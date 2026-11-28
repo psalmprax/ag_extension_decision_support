@@ -3279,5 +3279,15 @@
     "diag_history_photo_check": "Ukaguzi wa picha",
     "diag_history_symptom_check": "Ukaguzi wa dalili",
     "diag_history_no_crop": "Zao halijarekodiwa",
-    "diag_history_no_confidence": "Uhakika: haujatolewa"
+    "diag_history_no_confidence": "Uhakika: haujatolewa",
+    "diag_measured": "Sahihi mara {right}% kwenye picha {samples} zilizowekewa lebo za zao hili",
+    "diag_my_crop": "zao",
+    "diag_officer_message": "Nimekagua picha ya {crop} yangu. Ukaguzi unasema huenda ni {disease} (uhakika {percent}%). Unaweza kuthibitisha ni nini?",
+    "diag_officer_message_no_cause": "Nimekagua picha ya {crop} yangu. Ukaguzi haukupata chanzo dhahiri (afya ya mmea: {health}). Unaweza kuangalia?",
+    "chat_photo_too_many": "Tuma picha zisizozidi {max} kwa wakati mmoja",
+    "chat_check_photo_alt": "Picha uliyokagua",
+    "chat_check_title": "Ukaguzi wako wa picha",
+    "chat_check_hint": "Picha itatumwa pamoja na ujumbe ulio hapa chini. Badilisha ujumbe ukipenda, kisha tuma.",
+    "chat_check_send": "Tuma kwa afisa wangu",
+    "chat_check_discard": "Usitume ukaguzi huu"
 }

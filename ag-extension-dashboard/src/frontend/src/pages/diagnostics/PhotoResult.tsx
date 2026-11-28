@@ -13,6 +13,8 @@ import { TranslationNotice } from '@/components/diagnosis/TranslationNotice';
 import { useHowSure } from '@/hooks/useHowSure';
 import { useTranslatedTexts } from '@/hooks/useTranslatedTexts';
 import { useAppStore } from '@/store/useAppStore';
+import { photoFile, usePhotoCheckHandoff } from '@/store/photoCheckHandoff';
+import { cleanDiagnosisLabel, labelInSentence } from '@ag-extension/shared/api';
 import { SECONDARY_BUTTON } from '@/components/ui/controlStyles';
 import { PANEL_HEADING } from './panelHeading';
 
@@ -102,6 +104,40 @@ const HealthSummary: React.FC<{ needsReview: boolean; health: string; sure: stri
   );
 };
 
+/** The photo test result, when the check passed it for this crop and problem. */
+function measuredFrom(validation?: DiagnosisValidation | null): { samples: number; right: number } | undefined {
+  return validation?.status === 'tested' && validation.accuracy !== null
+    ? { samples: validation.samples, right: Math.round(validation.accuracy * 100) }
+    : undefined;
+}
+
+/** Takes the photo and a short summary to My officer, where the farmer reads, changes and sends it. */
+const AskOfficerButton: React.FC<{ crop: string; likeliest?: DiseaseDiagnosis; health: string; imagePreview: string | null }> = ({ crop, likeliest, health, imagePreview }) => {
+  const { t } = useLanguage();
+  const setActiveTab = useAppStore(s => s.setActiveTab);
+  const setHandoff = usePhotoCheckHandoff(s => s.setHandoff);
+  const handOver = async () => {
+    const cropName = crop || t('diag_my_crop', { defaultValue: 'crop' });
+    const text = likeliest
+      ? t('diag_officer_message', {
+          defaultValue: 'I checked a photo of my {crop}. The check says it may be {disease} ({percent}% sure). Can you confirm what it is?',
+          crop: cropName, disease: labelInSentence(cleanDiagnosisLabel(likeliest.disease)), percent: Math.round(likeliest.confidence * 100),
+        })
+      : t('diag_officer_message_no_cause', {
+          defaultValue: 'I checked a photo of my {crop}. The check found no clear cause (plant health: {health}). Can you take a look?',
+          crop: cropName, health,
+        });
+    setHandoff({ text, photo: await photoFile(imagePreview) });
+    setActiveTab('officerchat');
+  };
+  return (
+    <button type="button" className={`${SECONDARY_BUTTON} w-full justify-center`} onClick={() => void handOver()}>
+      <MessageSquare className="w-4 h-4" aria-hidden="true" />
+      {t('diag_ask_my_officer', { defaultValue: 'Ask my officer about this' })}
+    </button>
+  );
+};
+
 /** What a photo check found, worded for a farmer (short, what to do today) or an officer (everything). */
 export const AnalysisResultsHUD: React.FC<{
   imageAnalysis: ImageAnalysisData | null;
@@ -113,7 +149,6 @@ export const AnalysisResultsHUD: React.FC<{
 }> = ({ imageAnalysis, imagePreview, offlineQueued, cropType }) => {
   const { t } = useLanguage();
   const howSure = useHowSure();
-  const setActiveTab = useAppStore(s => s.setActiveTab);
   const audience: ResultAudience = useAppStore(s => s.user?.role) === 'farmer' ? 'farmer' : 'officer';
   const nutrients = imageAnalysis?.nutrientDeficiencies ?? [];
   const crop = imageAnalysis?.detectedCrop ?? '';
@@ -130,7 +165,9 @@ export const AnalysisResultsHUD: React.FC<{
   const unavailable = imageAnalysis.recommendations.includes(UNAVAILABLE);
   const needsReview = imageAnalysis.reviewStatus === 'needs_expert_review' || imageAnalysis.provenance.evidenceStatus !== 'verified_source';
   const isFarmer = audience === 'farmer';
-  const [likeliest, ...others] = imageAnalysis.diseases;
+  // Surest first: the photo test result (validation) is about the top answer.
+  const [likeliest, ...others] = [...imageAnalysis.diseases].sort((a, b) => b.confidence - a.confidence);
+  const measured = measuredFrom(imageAnalysis.validation);
   const stepKeys = isFarmer ? imageAnalysis.stepKeys?.filter(key => FARMER_STEP_KEYS.includes(key)) : imageAnalysis.stepKeys;
   const cause = (disease: DiseaseDiagnosis) => (
     <PossibleCause
@@ -141,6 +178,7 @@ export const AnalysisResultsHUD: React.FC<{
       description={disease.description}
       symptoms={!isFarmer && Array.isArray(disease.symptoms) ? disease.symptoms : undefined}
       confirmedBySource={disease.reviewStatus !== 'needs_expert_review' && disease.provenance.evidenceStatus === 'verified_source'}
+      measured={disease === likeliest ? measured : undefined}
     />
   );
   const nutrientList = nutrients.length > 0 && (
@@ -183,7 +221,7 @@ export const AnalysisResultsHUD: React.FC<{
           <h4 className="text-sm font-medium text-slate-900 dark:text-theme-text-primary">
             {isFarmer ? t('diag_most_likely', { defaultValue: 'Most likely' }) : t('ui_image_analysis_tab_possible_pathological_matches')}
           </h4>
-          {isFarmer ? cause(likeliest) : imageAnalysis.diseases.map(cause)}
+          {isFarmer ? cause(likeliest) : [likeliest, ...others].map(cause)}
         </div>
       )}
 
@@ -207,10 +245,7 @@ export const AnalysisResultsHUD: React.FC<{
       />
 
       {!unavailable && isFarmer && (
-        <button type="button" className={`${SECONDARY_BUTTON} w-full justify-center`} onClick={() => setActiveTab('officerchat')}>
-          <MessageSquare className="w-4 h-4" aria-hidden="true" />
-          {t('diag_ask_my_officer', { defaultValue: 'Ask my officer about this' })}
-        </button>
+        <AskOfficerButton crop={cropType?.trim() || crop} likeliest={likeliest} health={shownHealth} imagePreview={imagePreview} />
       )}
     </div>
   );

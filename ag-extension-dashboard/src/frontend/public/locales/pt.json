@@ -3279,5 +3279,15 @@
     "diag_history_photo_check": "Verificação por foto",
     "diag_history_symptom_check": "Verificação de sintomas",
     "diag_history_no_crop": "Cultura não registada",
-    "diag_history_no_confidence": "Certeza: não indicada"
+    "diag_history_no_confidence": "Certeza: não indicada",
+    "diag_measured": "Certo em {right}% das vezes em {samples} fotos rotuladas desta cultura",
+    "diag_my_crop": "cultura",
+    "diag_officer_message": "Verifiquei uma foto da minha {crop}. A verificação diz que pode ser {disease} ({percent}% de certeza). Pode confirmar o que é?",
+    "diag_officer_message_no_cause": "Verifiquei uma foto da minha {crop}. A verificação não encontrou uma causa clara (saúde da planta: {health}). Pode ver?",
+    "chat_photo_too_many": "Envie no máximo {max} fotos de cada vez",
+    "chat_check_photo_alt": "A foto que verificou",
+    "chat_check_title": "A sua verificação por foto",
+    "chat_check_hint": "A foto vai com a mensagem abaixo. Altere a mensagem se quiser e depois envie.",
+    "chat_check_send": "Enviar ao meu extensionista",
+    "chat_check_discard": "Não enviar esta verificação"
 }

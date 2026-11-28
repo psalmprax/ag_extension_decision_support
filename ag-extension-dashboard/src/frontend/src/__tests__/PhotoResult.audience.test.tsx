@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { usePhotoCheckHandoff } from '@/store/photoCheckHandoff';
 import { useAppStore } from '@/store/useAppStore';
 import { AnalysisResultsHUD, type ImageAnalysisData } from '../pages/diagnostics/PhotoResult';
 import type { DiseaseDiagnosis } from '../api/diseaseService';
@@ -29,10 +30,13 @@ const show = (cropType = 'cassava') => render(
   <AnalysisResultsHUD imageAnalysis={analysis} imagePreview="data:image/png;base64,AA" offlineQueued={false} getSeverityColor={() => ''} cropType={cropType} />,
 );
 
-afterEach(() => useAppStore.setState({ user: null }));
+afterEach(() => {
+  useAppStore.setState({ user: null });
+  usePhotoCheckHandoff.setState({ handoff: null });
+});
 
 describe('a photo result, for the person reading it', () => {
-  it('gives a farmer the likeliest cause, what to do today and a way to ask their officer', () => {
+  it('gives a farmer the likeliest cause, what to do today and a way to ask their officer', async () => {
     asRole('farmer');
     show();
     expect(screen.getByRole('heading', { name: 'Most likely' })).toBeInTheDocument();
@@ -46,7 +50,11 @@ describe('a photo result, for the person reading it', () => {
     expect(screen.getAllByRole('note')).toHaveLength(1);
     expect(screen.getByRole('note')).toHaveTextContent('Not yet tested on labelled photos of this crop and problem. This is what the photo suggests, not a confirmed diagnosis. Ask your extension officer to confirm it');
     fireEvent.click(screen.getByRole('button', { name: 'Ask my officer about this' }));
-    expect(useAppStore.getState().activeTab).toBe('officerchat');
+    await waitFor(() => expect(useAppStore.getState().activeTab).toBe('officerchat'));
+    // The farmer sends it from My officer, with the photo; nothing has been sent yet.
+    const handoff = usePhotoCheckHandoff.getState().handoff;
+    expect(handoff?.text).toBe('I checked a photo of my cassava. The check says it may be cassava mosaic disease (30% sure). Can you confirm what it is?');
+    expect(handoff?.photo).toBeInstanceOf(File);
   });
 
   it('gives an officer every possibility, the signs, the source and all the steps', () => {
@@ -59,6 +67,18 @@ describe('a photo result, for the person reading it', () => {
     expect(screen.getByText(/Record the crop, growth stage/)).toBeInTheDocument();
     expect(screen.getByRole('note')).toHaveTextContent('Confirm it on the farm before advising treatment');
     expect(screen.queryByRole('button', { name: 'Ask my officer about this' })).not.toBeInTheDocument();
+  });
+
+  it('shows how often the check was right on labelled photos, once it passed that test, instead of the model’s guess', () => {
+    asRole('extension_officer');
+    render(
+      <AnalysisResultsHUD
+        imageAnalysis={{ ...analysis, validation: { status: 'tested', samples: 40, accuracy: 0.91 } }}
+        imagePreview={null} offlineQueued={false} getSeverityColor={() => ''}
+      />,
+    );
+    expect(screen.getByText('Right 91% of the time on 40 labelled photos of this crop')).toBeInTheDocument();
+    expect(screen.getByText('How sure: unlikely (20%)')).toBeInTheDocument();
   });
 
   it('says so when the photo does not look like the crop that was typed', () => {

@@ -3279,5 +3279,15 @@
     "diag_history_photo_check": "Photo check",
     "diag_history_symptom_check": "Symptom check",
     "diag_history_no_crop": "Crop not recorded",
-    "diag_history_no_confidence": "How sure: not given"
+    "diag_history_no_confidence": "How sure: not given",
+    "diag_measured": "Right {right}% of the time on {samples} labelled photos of this crop",
+    "diag_my_crop": "crop",
+    "diag_officer_message": "I checked a photo of my {crop}. The check says it may be {disease} ({percent}% sure). Can you confirm what it is?",
+    "diag_officer_message_no_cause": "I checked a photo of my {crop}. The check found no clear cause (plant health: {health}). Can you take a look?",
+    "chat_photo_too_many": "Send at most {max} photos at a time",
+    "chat_check_photo_alt": "The photo you checked",
+    "chat_check_title": "Your photo check",
+    "chat_check_hint": "The photo goes with the message below. Change the message if you like, then send.",
+    "chat_check_send": "Send to my officer",
+    "chat_check_discard": "Do not send this check"
 }

@@ -2,7 +2,7 @@ jest.mock('../services/aiProvider/aiProvider', () => ({ AIRouter: { routeRequest
 
 import { AIRouter } from '../services/aiProvider/aiProvider';
 import { plantDiseaseService } from '../services/plantDiseaseService';
-import { cleanDiagnosisLabel } from '@/shared-api/diagnosisWording';
+import { cleanDiagnosisLabel, labelInSentence } from '@/shared-api/diagnosisWording';
 
 describe('result names', () => {
   it('lose the model’s own hedging and Title Case, keeping acronyms and proper names', () => {
@@ -13,6 +13,14 @@ describe('result names', () => {
     expect(cleanDiagnosisLabel('Possible Panama disease')).toBe('Panama disease');
     expect(cleanDiagnosisLabel('late blight')).toBe('Late blight');
     expect(cleanDiagnosisLabel('Unconfirmed')).toBe('Unconfirmed');
+  });
+
+  it('read naturally inside a sentence, keeping places, genera and acronyms capitalised', () => {
+    expect(labelInSentence('Cassava mosaic disease')).toBe('cassava mosaic disease');
+    expect(labelInSentence('Panama disease')).toBe('Panama disease');
+    expect(labelInSentence('Fusarium wilt')).toBe('Fusarium wilt');
+    expect(labelInSentence('Xanthomonas wilt of banana')).toBe('Xanthomonas wilt of banana');
+    expect(labelInSentence('CMD')).toBe('CMD');
   });
 });
 

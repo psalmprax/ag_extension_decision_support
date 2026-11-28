@@ -22,6 +22,11 @@ export interface PossibleCauseProps {
   safetyNotice?: string;
   /** True only when a checked source backs this and no expert review is pending. */
   confirmedBySource: boolean;
+  /**
+   * How this check did on labelled photos of the crop and problem, when it passed that test:
+   * shown instead of the model's own guess, which is not a measured accuracy.
+   */
+  measured?: { samples: number; right: number };
   onMore?: () => void;
 }
 
@@ -44,6 +49,7 @@ export const PossibleCause: React.FC<PossibleCauseProps> = ({
   symptoms,
   safetyNotice,
   confirmedBySource,
+  measured,
   onMore,
 }) => {
   const { t } = useLanguage();
@@ -72,7 +78,11 @@ export const PossibleCause: React.FC<PossibleCauseProps> = ({
         )}
       </div>
       <p className="flex flex-wrap justify-between gap-2 text-xs text-slate-700 dark:text-theme-text-secondary">
-        <span>{howSure(confidence)}</span>
+        <span>
+          {measured
+            ? t('diag_measured', { defaultValue: 'Right {right}% of the time on {samples} labelled photos of this crop', right: measured.right, samples: measured.samples })
+            : howSure(confidence)}
+        </span>
         <span className="text-slate-600 dark:text-theme-text-muted">
           {confirmedBySource
             ? t('diag_source_checked', 'From a checked source')

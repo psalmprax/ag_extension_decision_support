@@ -38,12 +38,25 @@ export function cleanDiagnosisLabel(label: string): string {
 }
 
 /**
+ * First words that keep their capital inside a sentence: a place (Panama disease) or the
+ * Latin genus of the pathogen or pest a common name starts with (Fusarium wilt).
+ */
+const PROPER_FIRST_WORDS = new Set([
+  'panama', 'alternaria', 'aspergillus', 'bactrocera', 'bemisia', 'bipolaris', 'botrytis', 'busseola', 'cercospora',
+  'chilo', 'colletotrichum', 'erwinia', 'exserohilum', 'fusarium', 'helicoverpa', 'magnaporthe', 'mycosphaerella',
+  'pectobacterium', 'peronosclerospora', 'phytophthora', 'prostephanus', 'pseudomonas', 'puccinia', 'pyricularia',
+  'pythium', 'ralstonia', 'rhizoctonia', 'sclerotinia', 'sesamia', 'septoria', 'sitophilus', 'spodoptera', 'striga',
+  'tuta', 'ustilago', 'xanthomonas',
+]);
+
+/**
  * A cleaned name placed inside a sentence ("Possible cassava mosaic disease"): a lower-case
- * first letter, unless the first word is an acronym (CMD) or the name was not in English.
+ * first letter, unless the first word is an acronym (CMD), a place or a genus (Fusarium wilt).
  */
 export function labelInSentence(name: string): string {
   const first = name.split(/\s+/)[0] ?? '';
-  return isAcronym(first) ? name : name.charAt(0).toLowerCase() + name.slice(1);
+  if (isAcronym(first) || PROPER_FIRST_WORDS.has(first.replace(/[^A-Za-z]/g, '').toLowerCase())) return name;
+  return name.charAt(0).toLowerCase() + name.slice(1);
 }
 
 /**
