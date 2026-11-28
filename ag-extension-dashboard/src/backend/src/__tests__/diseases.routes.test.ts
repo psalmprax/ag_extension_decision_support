@@ -204,7 +204,7 @@ describe('Diseases Routes', () => {
             ]));
         });
 
-        it('records only symptom matches above 0.5 confidence using normalized 0-1 values', async () => {
+        it('records every symptom match for the history, confidence normalised to 0-1 (outbreak counts filter later)', async () => {
             const provenance = {
                 evidenceStatus: 'no_verified_source' as const,
                 source: 'test',
@@ -236,12 +236,14 @@ describe('Diseases Routes', () => {
                 .send({ symptoms: ['spots'], cropType: 'maize' })
                 .expect(200);
 
-            expect(mockRecordDiagnosisEvent).toHaveBeenCalledTimes(1);
+            await new Promise(resolve => setImmediate(resolve));
+            expect(mockRecordDiagnosisEvent).toHaveBeenCalledTimes(2);
             expect(mockRecordDiagnosisEvent).toHaveBeenCalledWith(expect.objectContaining({
                 diseaseLabel: 'Possible Rust',
                 confidence: 0.85,
                 source: 'symptom_diagnosis',
             }));
+            expect(mockRecordDiagnosisEvent).toHaveBeenCalledWith(expect.objectContaining({ diseaseLabel: 'Weak match', confidence: 0.49 }));
         });
 
         it('returns 500 when service throws', async () => {

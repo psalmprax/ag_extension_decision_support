@@ -398,11 +398,22 @@ Model confidence and symptom-match scores are not proof of a diagnosis, at any v
 
 ## Reading a result
 
-- **Most likely** and **Also possible** - likely causes, each with how sure the model is. The top candidate is not a certainty.
-- **Evidence** - the symptoms the assessment relied on.
-- **Provenance** - which engine produced the result and whether it ran on the device, online, or was unavailable.
-- **Translation** - when your app language is not English, the result is machine-translated and says so; **Show original** shows the English.
+Every result is worded as a possibility: **Possible cassava mosaic disease**, never a confirmed diagnosis. The screen also says which crop the check saw in the photo (**Crop in the photo: cassava**) and warns when that is not the crop you typed. When no crop was typed, as with the camera scanner, the crop the check saw is the one recorded.
+
+Farmers and officers see the same check worded for them:
+
+| | Farmer | Extension officer |
+|---|---|---|
+| Causes | **Most likely**, with the others under **Other possibilities** | Every possible cause, with the signs the check saw |
+| Warning | One note: what the photo suggests, ask your officer before you treat, and use only products approved in your country | One note: confirm on the farm before advising treatment |
+| Steps | **What to do today**: watch the plants, do not move plant material, no products from a photo alone, check soil moisture | All steps, including what to record and the soil or leaf test before fertiliser |
+| Source | Not shown | Which model produced the result |
+| Next | **Ask my officer about this** opens **My officer** | - |
+
+- **How sure** is said in words with the model's own figure, for example "unlikely (30%)". The figure is the model's estimate, not a measured accuracy. Where the check has been tested on labelled photos of that crop and problem, the warning says how often it was right.
+- **Translation** - when your app language is not English, the result is machine-translated and says so; **Show original** shows the English. The standard steps are written in each pilot language, not machine-translated.
 - **Treatment guidance** - specific treatment and prevention instructions are withheld until a qualified local expert confirms the diagnosis and applicable authorization.
+- **Your recent diagnoses** lists every check you ran, however unsure, with the crop and how sure in words. Outbreak counts and map layers use only checks the model rated at least 50%.
 
 If the service is unavailable, the screen says so and offers the on-device scanner and the symptom questionnaire. It does not fabricate a diagnosis.
 

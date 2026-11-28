@@ -1,4 +1,5 @@
 import apiClient from './client';
+import type { DiagnosisStepKey } from '@ag-extension/shared/api';
 import { shrinkForVision } from '@/lib/visionPhoto';
 
 export const MAX_DIAGNOSIS_VIDEO_BYTES = 30 * 1024 * 1024;
@@ -82,6 +83,10 @@ export const analyzePlantImage = async (
     diseases: DiseaseDiagnosis[];
     nutrientDeficiencies?: string[];
     recommendations: string[];
+    /** The crop the check saw in the photo, in English common words; null when it could not tell. */
+    detectedCrop?: string | null;
+    /** The standard steps, by key, for showing in the reader's language. */
+    stepKeys?: DiagnosisStepKey[];
     confidence: number;
     reviewStatus: DiagnosticReviewStatus;
     provenance: DiagnosticProvenance;

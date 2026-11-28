@@ -23,6 +23,7 @@ jest.mock('../services/cacheService', () => ({
     cacheSet: jest.fn().mockResolvedValue(undefined),
 }));
 
+jest.mock('../services/access/farmerScope', () => ({ ...jest.requireActual('../services/access/farmerScope'), requestCanSeeFarmer: jest.fn().mockResolvedValue(true) }));
 jest.mock('../services/outbreakService', () => ({
     outbreakService: {
         recordDiagnosisEvent: jest.fn().mockResolvedValue(undefined),
@@ -123,6 +124,7 @@ describe('Diseases Route — Outbreak Intelligence Event Recording', () => {
 
         expect(response.status).toBe(200);
         expect(response.body.success).toBe(true);
+        await new Promise(resolve => setImmediate(resolve));
         expect(outbreakService.recordDiagnosisEvent).toHaveBeenCalledWith(
             expect.objectContaining({
                 crop: 'Maize',
@@ -133,7 +135,8 @@ describe('Diseases Route — Outbreak Intelligence Event Recording', () => {
                 source: 'symptom_diagnosis',
             })
         );
-        expect(outbreakService.recordDiagnosisEvent).toHaveBeenCalledTimes(1);
+        // Every check is kept for the history; outbreak counts filter by confidence themselves.
+        expect(outbreakService.recordDiagnosisEvent).toHaveBeenCalledTimes(2);
     });
 
     it('POST /api/v1/diseases/diagnose/image triggers outbreakService.recordDiagnosisEvent for detected diseases', async () => {
@@ -193,6 +196,7 @@ describe('Diseases Route — Outbreak Intelligence Event Recording', () => {
 
         expect(response.status).toBe(200);
         expect(response.body.success).toBe(true);
+        await new Promise(resolve => setImmediate(resolve));
         expect(outbreakService.recordDiagnosisEvent).toHaveBeenCalledWith(
             expect.objectContaining({
                 crop: 'Banana',
@@ -203,6 +207,32 @@ describe('Diseases Route — Outbreak Intelligence Event Recording', () => {
                 source: 'ai_vision',
             })
         );
-        expect(outbreakService.recordDiagnosisEvent).toHaveBeenCalledTimes(1);
+        // Every check is kept for the history; outbreak counts filter by confidence themselves.
+        expect(outbreakService.recordDiagnosisEvent).toHaveBeenCalledTimes(2);
+    });
+    it('a farmer’s photo check is recorded on their farmer record, with the crop the model saw when none was typed', async () => {
+        const farmerToken = makeOfficerToken({ userId: 'user-farmer-1', role: 'farmer' });
+        const analyze = jest.spyOn(plantDiseaseService, 'analyzeImage').mockResolvedValueOnce({
+            overallHealth: 'stressed',
+            detectedCrop: 'cassava',
+            diseases: [{
+                disease: 'Cassava mosaic disease', confidence: 0.3, reviewStatus: 'needs_expert_review', safetyNotice: 'Notice', severity: 'mild',
+                description: 'Virus', symptoms: [], treatment: [], prevention: [],
+                provenance: { evidenceStatus: 'no_verified_source', source: 'test', sourceUrl: null, sourceTimestamp: null, provider: null, model: null, generatedAt: new Date().toISOString() },
+            }],
+            nutrientDeficiencies: [], recommendations: [], confidence: 0.3, reviewStatus: 'needs_expert_review',
+            provenance: { evidenceStatus: 'no_verified_source', source: 'test', sourceUrl: null, sourceTimestamp: null, provider: null, model: null, generatedAt: new Date().toISOString() },
+        });
+        const response = await request(app)
+            .post('/api/v1/ai/diseases/diagnose/image')
+            .set('Authorization', `Bearer ${farmerToken}`)
+            .send({ imageData: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' });
+        expect(response.status).toBe(200);
+        expect(analyze).toHaveBeenCalledWith(expect.any(String), undefined);
+        await new Promise(resolve => setImmediate(resolve));
+        // The database mock answers the farmer-record lookup with id "rep-1".
+        expect(outbreakService.recordDiagnosisEvent).toHaveBeenCalledWith(expect.objectContaining({
+            farmerId: 'rep-1', userId: 'user-farmer-1', crop: 'cassava', confidence: 0.3, source: 'ai_vision',
+        }));
     });
 });

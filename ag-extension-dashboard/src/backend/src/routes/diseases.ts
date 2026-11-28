@@ -10,6 +10,7 @@ import { logSensitiveAction } from '@/middleware/auditMiddleware';
 import { outbreakService } from '@/services/outbreakService';
 import { agronomicSafetyGuard } from '@/services/security/agronomicSafetyGuard';
 import { withValidation } from '@/services/diagnosisTests/gate';
+import { requestCanSeeFarmer } from '@/services/access/farmerScope';
 
 const router = Router();
 
@@ -144,31 +145,51 @@ function rejectUnsafeRecommendation(req: AuthRequest, res: Response): boolean {
     return false;
 }
 
+/**
+ * The farmer record a check is about: a farmer's own record (their account is not their farmer
+ * id), or the farmer an officer names when they may see that farmer; otherwise none.
+ */
+async function diagnosisFarmerId(req: AuthRequest): Promise<string | null> {
+    if (req.user?.role === 'farmer') {
+        const { rows } = await query<{ id: string }>('SELECT id FROM farmers WHERE user_id = $1 LIMIT 1', [req.user.userId]);
+        return rows[0]?.id ?? null;
+    }
+    const named = typeof req.body.farmerId === 'string' ? req.body.farmerId : null;
+    return named && (await requestCanSeeFarmer(req, named)) ? named : null;
+}
+
+/**
+ * Every check goes into the person's history, whatever the confidence; the outbreak counts
+ * read only the surer ones (OUTBREAK_MIN_CONFIDENCE in the outbreak service).
+ */
+function recordDiagnosisEvents(
+    req: AuthRequest,
+    items: Array<{ disease: string; confidence: unknown }>,
+    crop: string,
+    source: 'symptom_diagnosis' | 'ai_vision',
+): void {
+    void (async () => {
+        const farmerId = await diagnosisFarmerId(req);
+        const district = typeof req.body.district === 'string' && req.body.district ? req.body.district : null;
+        for (const item of items) {
+            const confidence = parseDiagnosisConfidence(item.confidence);
+            if (confidence === null || !item.disease) continue;
+            await outbreakService.recordDiagnosisEvent({
+                farmerId,
+                userId: req.user?.userId ?? null,
+                district,
+                crop,
+                diseaseLabel: item.disease,
+                confidence,
+                source,
+            });
+        }
+    })().catch(err => logger.error(`[outbreak] failed to record ${source} event:`, err));
+}
+
 function recordSymptomOutbreakEvents(req: AuthRequest, diagnosis: DiseaseDiagnosis[]): void {
     const { cropType } = req.body;
-    // Feed outbreak intelligence system with high-confidence symptom diagnoses
-    try {
-        const resolvedFarmerId = req.body.farmerId || (req.user?.role === 'farmer' ? req.user.userId : null);
-        const resolvedDistrict = req.body.district || null;
-        for (const item of diagnosis) {
-            const confidence = parseDiagnosisConfidence(item.confidence);
-            if (confidence !== null && confidence >= 0.5) {
-                void outbreakService
-                    .recordDiagnosisEvent({
-                        farmerId: resolvedFarmerId,
-                        userId: req.user?.userId ?? null,
-                        district: resolvedDistrict,
-                        crop: cropType || 'unspecified',
-                        diseaseLabel: item.disease,
-                        confidence,
-                        source: 'symptom_diagnosis',
-                    })
-                    .catch(err => logger.error('[outbreak] failed to record symptom diagnosis event:', err));
-            }
-        }
-    } catch (outbreakErr) {
-        logger.error('[outbreak] error processing symptom diagnosis events:', outbreakErr);
-    }
+    recordDiagnosisEvents(req, diagnosis, typeof cropType === 'string' && cropType ? cropType : 'unspecified', 'symptom_diagnosis');
 }
 
 function validatePlantImage(imageData: string, res: Response): boolean {
@@ -227,32 +248,8 @@ function parseDiagnosisConfidence(confidence: unknown): number | null {
     return parsed <= 100 ? parsed / 100 : null;
 }
 
-function recordImageOutbreakEvents(req: AuthRequest, analysis: PlantImageAnalysis): void {
-    const { cropType } = req.body;
-    // Feed outbreak intelligence system with detected image diseases
-    try {
-        const resolvedFarmerId = req.body.farmerId || (req.user?.role === 'farmer' ? req.user.userId : null);
-        const resolvedDistrict = req.body.district || null;
-        if (analysis.diseases && Array.isArray(analysis.diseases)) {
-            for (const item of analysis.diseases) {
-                const confidence = parseDiagnosisConfidence(item.confidence);
-                if (confidence === null || confidence < 0.5) continue;
-                void outbreakService
-                    .recordDiagnosisEvent({
-                        farmerId: resolvedFarmerId,
-                        userId: req.user?.userId ?? null,
-                        district: resolvedDistrict,
-                        crop: cropType || 'unspecified',
-                        diseaseLabel: item.disease,
-                        confidence,
-                        source: 'ai_vision',
-                    })
-                    .catch(err => logger.error('[outbreak] failed to record image diagnosis event:', err));
-            }
-        }
-    } catch (outbreakErr) {
-        logger.error('[outbreak] error processing image diagnosis events:', outbreakErr);
-    }
+function recordImageOutbreakEvents(req: AuthRequest, analysis: PlantImageAnalysis, crop: string): void {
+    recordDiagnosisEvents(req, Array.isArray(analysis.diseases) ? analysis.diseases : [], crop, 'ai_vision');
 }
 
 // Diagnose diseases from symptoms
@@ -306,11 +303,15 @@ router.post('/diagnose/image', allowedRoles, checkUsageLimit('ai_vision'), async
 
         // Each diagnosis carries how it did on labelled photos of this crop; untested ones
         // are marked for the officer to confirm.
-        const analysis = await withValidation(await plantDiseaseService.analyzeImage(imageData, cropType), cropType);
+        const typedCrop = typeof cropType === 'string' && cropType.trim() ? cropType.trim() : undefined;
+        const raw = await plantDiseaseService.analyzeImage(imageData, typedCrop);
+        // No crop typed (the camera scanner sends none): the crop the model saw stands in.
+        const crop = typedCrop ?? raw.detectedCrop ?? undefined;
+        const analysis = await withValidation(raw, crop);
 
         const reportId = await saveDiagnosisReport(req, analysis);
 
-        recordImageOutbreakEvents(req, analysis);
+        recordImageOutbreakEvents(req, analysis, crop ?? 'unspecified');
 
         res.json({ success: true, data: { ...analysis, reportId } });
     } catch (error) {

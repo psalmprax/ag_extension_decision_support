@@ -1,5 +1,6 @@
 import React from 'react';
 import { ShieldAlert } from 'lucide-react';
+import { cleanDiagnosisLabel, labelInSentence } from '@ag-extension/shared/api';
 import { useLanguage } from '@/lib/LanguageContext';
 import { useHowSure } from '@/hooks/useHowSure';
 import { useTranslatedTexts } from '@/hooks/useTranslatedTexts';
@@ -17,7 +18,8 @@ export interface PossibleCauseProps {
   description: string;
   /** Signs of this disease the check reported, if any. */
   symptoms?: string[];
-  safetyNotice: string;
+  /** A reminder to confirm before treating; left out where the page shows one warning for all causes. */
+  safetyNotice?: string;
   /** True only when a checked source backs this and no expert review is pending. */
   confirmedBySource: boolean;
   onMore?: () => void;
@@ -31,8 +33,8 @@ const SERIOUSNESS: Record<string, { key: string; english: string; tone: string }
 
 /**
  * One thing a symptom or photo check thinks the problem could be, said the way an
- * officer would: "Might be late blight", how sure, how serious, what it is, and the
- * reminder to confirm before treating.
+ * officer would: "Possible late blight", how sure, how serious, what it is, and (where the
+ * page has no warning of its own) the reminder to confirm before treating.
  */
 export const PossibleCause: React.FC<PossibleCauseProps> = ({
   disease,
@@ -48,13 +50,16 @@ export const PossibleCause: React.FC<PossibleCauseProps> = ({
   const howSure = useHowSure();
   const seriousness = severity ? SERIOUSNESS[severity.toLowerCase()] : undefined;
   // What the check wrote is in English; it is shown in the app language, with the original a tap away.
-  const translation = useTranslatedTexts([disease, description, safetyNotice, ...(symptoms ?? [])]);
+  // Older results carry the model's own hedging ("Unconfirmed ...") and Title Case.
+  const label = cleanDiagnosisLabel(disease);
+  const translation = useTranslatedTexts([label, description, safetyNotice ?? '', ...(symptoms ?? [])]);
   const [shownDisease, shownDescription, shownNotice, ...shownSymptoms] = translation.texts;
   // The English name stays beside a translated one: it is the name in sources and on product labels.
-  const diseaseName = shownDisease === disease ? disease : `${shownDisease} (${disease})`;
+  // Untranslated, it reads inside the sentence: "Possible cassava mosaic disease (CMD)".
+  const diseaseName = shownDisease === label ? labelInSentence(label) : `${shownDisease} (${label})`;
   const name = confirmedBySource
     ? t('diag_looks_like', { defaultValue: 'Looks like {disease}', disease: diseaseName })
-    : t('diag_might_be', { defaultValue: 'Might be {disease}', disease: diseaseName });
+    : t('diag_possible', { defaultValue: 'Possible {disease}', disease: diseaseName });
 
   return (
     <div className="p-4 rounded-lg bg-white dark:bg-theme-bg-primary border border-slate-900/[0.08] dark:border-white/[0.08] space-y-2">
@@ -80,10 +85,12 @@ export const PossibleCause: React.FC<PossibleCauseProps> = ({
           {t('diag_signs', { defaultValue: 'Signs: {signs}', signs: shownSymptoms.join('; ') })}
         </p>
       )}
-      <p className="flex items-start gap-1.5 text-xs text-amber-800 dark:text-amber-300">
-        <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-        {shownNotice}
-      </p>
+      {safetyNotice && (
+        <p className="flex items-start gap-1.5 text-xs text-amber-800 dark:text-amber-300">
+          <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+          {shownNotice}
+        </p>
+      )}
       <TranslationNotice translation={translation} />
       {onMore && (
         <div className="pt-2 border-t border-slate-900/[0.08] dark:border-white/[0.08] flex justify-end">

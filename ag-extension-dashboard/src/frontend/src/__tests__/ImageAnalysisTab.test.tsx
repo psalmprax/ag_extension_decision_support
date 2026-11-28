@@ -127,7 +127,7 @@ describe('ImageAnalysisTab Provenance Display', () => {
     expect(screen.getByText('Plant health: stressed')).toBeInTheDocument();
     // How sure the check is, in words first: a bare percentage reads like a lab result.
     expect(screen.getByText('How sure: fairly sure (85%)')).toBeInTheDocument();
-    expect(screen.getByText(/not a confirmed diagnosis\. Ask your officer or a local expert to confirm before you treat/)).toBeInTheDocument();
+    expect(screen.getByText(/Not a confirmed diagnosis\. Confirm it on the farm before advising treatment/)).toBeInTheDocument();
     expect(screen.getByText('Possible nutrient shortage (not confirmed)')).toBeInTheDocument();
     expect(screen.getByText('Possible nitrogen deficiency')).toBeInTheDocument();
     expect(screen.getByText('Check soil moisture and drainage before changing irrigation.')).toBeInTheDocument();
@@ -152,7 +152,7 @@ describe('ImageAnalysisTab Provenance Display', () => {
       />
     );
 
-    expect(screen.getByText('Might be Rust')).toBeInTheDocument();
+    expect(screen.getByText('Possible rust')).toBeInTheDocument();
     expect(screen.getByText('Orange pustules may be consistent with rust.')).toBeInTheDocument();
     expect(screen.getByText('Signs: Orange spots on leaf undersides')).toBeInTheDocument();
     expect(screen.queryByText('Possible nutrient shortage (not confirmed)')).not.toBeInTheDocument();
@@ -177,7 +177,7 @@ describe('ImageAnalysisTab Provenance Display', () => {
       />
     );
 
-    expect(screen.getByText('Might be Rust')).toBeInTheDocument();
+    expect(screen.getByText('Possible rust')).toBeInTheDocument();
     expect(screen.getByText('Orange pustules may be consistent with rust.')).toBeInTheDocument();
     expect(screen.queryByText(/Signs:/)).not.toBeInTheDocument();
   });

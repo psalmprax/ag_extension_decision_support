@@ -1,0 +1,66 @@
+/**
+ * How a photo check's results are worded, shared by the server (which writes them) and the
+ * app (which shows and translates them).
+ *
+ * Every result is shown as "Possible <name>", so the names themselves carry no hedging of
+ * their own: vision models often write "Unconfirmed Cassava Mosaic Disease" or "Suspected
+ * Caterpillar Whorl Feeding", which then reads "Possible unconfirmed ...".
+ */
+
+const HEDGE_PREFIX = /^(?:(?:possible|possibly|probable|probably|likely|suspected|unconfirmed|potential|might\s+be|may\s+be|could\s+be)\b[\s:,-]*)+/i;
+const HEDGE_SUFFIX = /\s*\((?:unconfirmed|suspected|possible|not\s+confirmed)\)\s*$/i;
+
+/** A word in capitals with at least two letters (CMD, BXW), kept as written. */
+function isAcronym(word: string): boolean {
+  const letters = word.replace(/[^A-Za-z]/g, '');
+  return letters.length >= 2 && letters === letters.toUpperCase();
+}
+
+/**
+ * A result's name without hedging words, in sentence case: "Unconfirmed Cassava Mosaic Disease
+ * (CMD)" becomes "Cassava mosaic disease (CMD)". Title Case is only undone when every word is
+ * capitalised, so a name already in sentence case keeps its proper nouns.
+ */
+export function cleanDiagnosisLabel(label: string): string {
+  let text = label.trim();
+  let previous = '';
+  while (text !== previous) {
+    previous = text;
+    text = text.replace(HEDGE_PREFIX, '').replace(HEDGE_SUFFIX, '').trim();
+  }
+  if (!text) return label.trim();
+  const words = text.split(/\s+/);
+  const titleCase = words.length > 1 && words.every(w => !/^[a-z]/.test(w));
+  const cased = titleCase
+    ? words.map((w, i) => (i === 0 || isAcronym(w) ? w : w.toLowerCase())).join(' ')
+    : text;
+  return cased.charAt(0).toUpperCase() + cased.slice(1);
+}
+
+/**
+ * A cleaned name placed inside a sentence ("Possible cassava mosaic disease"): a lower-case
+ * first letter, unless the first word is an acronym (CMD) or the name was not in English.
+ */
+export function labelInSentence(name: string): string {
+  const first = name.split(/\s+/)[0] ?? '';
+  return isAcronym(first) ? name : name.charAt(0).toLowerCase() + name.slice(1);
+}
+
+/**
+ * The standard steps after a photo check, by key, so the app can show them in the reader's
+ * language. The English text is what the server stores and sends.
+ */
+export const DIAGNOSIS_STEPS = {
+  monitor: 'Monitor the affected plants and the ones around them for changes. Photograph both sides of the leaves and the whole plant.',
+  do_not_move: 'Do not move plants or plant parts from this field to other fields until you know what it is.',
+  record: 'Record the crop, growth stage, where in the field you see it, when it started and any recent rain or watering. Share this with your extension officer.',
+  no_product_from_photo: 'Do not choose a pesticide or fertilizer from a photo alone. First find the cause, and which products are allowed where you farm.',
+  check_moisture: 'Check soil moisture and drainage before changing irrigation; discoloration can have several causes.',
+  test_before_fertiliser: 'A photograph cannot confirm a nutrient deficiency. Use an appropriate soil or leaf-tissue test before choosing fertilizer.',
+} as const;
+
+export type DiagnosisStepKey = keyof typeof DIAGNOSIS_STEPS;
+
+/** Steps for any photo check, and the extra two when the plant looks stressed or short of nutrients. */
+export const IMAGE_STEP_KEYS: DiagnosisStepKey[] = ['monitor', 'do_not_move', 'record', 'no_product_from_photo'];
+export const STRESS_STEP_KEYS: DiagnosisStepKey[] = ['check_moisture', 'test_before_fertiliser'];

@@ -37,8 +37,9 @@ describe('diagnosis history panel', () => {
 
     renderPanel();
 
-    expect(await screen.findByText('Fall armyworm')).toBeInTheDocument();
-    expect(screen.getByText(/92\.0%/)).toBeInTheDocument();
+    expect(await screen.findByText('Possible fall armyworm')).toBeInTheDocument();
+    // Said in words, as on the result screen, not as a precise-looking 92.0%.
+    expect(screen.getByText(/How sure: .* \(92%\)/)).toBeInTheDocument();
     expect(screen.getByText(/maize · Nakuru/)).toBeInTheDocument();
     expect(screen.getByText(/extension tool/)).toBeInTheDocument();
   });

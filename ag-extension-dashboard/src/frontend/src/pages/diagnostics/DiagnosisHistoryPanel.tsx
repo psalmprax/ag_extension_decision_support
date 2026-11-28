@@ -3,6 +3,8 @@ import { appLocale } from '@/lib/appLocale';
 import { AlertTriangle, History, Loader2 } from 'lucide-react';
 import { getDiagnosisHistory, type DiagnosisHistoryEntry } from '@/api/diseaseService';
 import { useLanguage } from '@/lib/LanguageContext';
+import { useHowSure } from '@/hooks/useHowSure';
+import { cleanDiagnosisLabel, labelInSentence } from '@ag-extension/shared/api';
 
 const formatWhen = (iso: string) => {
   const date = new Date(iso);
@@ -10,25 +12,40 @@ const formatWhen = (iso: string) => {
   return date.toLocaleString(appLocale(), { dateStyle: 'medium', timeStyle: 'short' });
 };
 
-const formatSource = (source: string) => source.replace(/_/g, ' ');
+const SOURCE_LABEL: Record<string, { key: string; english: string }> = {
+  ai_vision: { key: 'diag_history_photo_check', english: 'Photo check' },
+  symptom_diagnosis: { key: 'diag_history_symptom_check', english: 'Symptom check' },
+};
 
-const HistoryRow = ({ entry }: { entry: DiagnosisHistoryEntry }) => (
-  <li className="py-3 flex items-start justify-between gap-4">
-    <div className="min-w-0">
-      <p className="text-xs font-medium text-white truncate">{entry.diseaseLabel}</p>
-      <p className="text-xxs text-slate-400 mt-0.5">
-        {[entry.crop, entry.district].filter(Boolean).join(' · ') || 'Location not recorded'}
-        {entry.source ? ` · ${formatSource(entry.source)}` : ''}
-      </p>
-    </div>
-    <div className="text-end shrink-0">
-      <p className="text-xs font-mono tabular-nums text-emerald-400">
-        {entry.confidence === null ? 'n/a' : `${(entry.confidence * 100).toFixed(1)}%`}
-      </p>
-      <p className="text-xxs text-slate-500 font-mono tabular-nums mt-0.5">{formatWhen(entry.createdAt)}</p>
-    </div>
-  </li>
-);
+/**
+ * One past check, said the way the result screen says it: "Possible cassava mosaic disease",
+ * how sure in words, the crop, and what kind of check it was.
+ */
+const HistoryRow = ({ entry }: { entry: DiagnosisHistoryEntry }) => {
+  const { t } = useLanguage();
+  const howSure = useHowSure();
+  const crop = entry.crop && entry.crop !== 'unspecified' ? entry.crop : t('diag_history_no_crop', { defaultValue: 'Crop not recorded' });
+  const known = entry.source ? SOURCE_LABEL[entry.source] : undefined;
+  const source = known ? t(known.key, { defaultValue: known.english }) : entry.source?.replace(/_/g, ' ') ?? null;
+  return (
+    <li className="py-3 flex items-start justify-between gap-4">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-slate-900 dark:text-theme-text-primary">
+          {t('diag_possible', { defaultValue: 'Possible {disease}', disease: labelInSentence(cleanDiagnosisLabel(entry.diseaseLabel)) })}
+        </p>
+        <p className="text-xs text-slate-600 dark:text-theme-text-muted mt-0.5">
+          {[crop, entry.district, source].filter(Boolean).join(' · ')}
+        </p>
+      </div>
+      <div className="text-end shrink-0">
+        <p className="text-xs text-slate-700 dark:text-theme-text-secondary">
+          {entry.confidence === null ? t('diag_history_no_confidence', { defaultValue: 'How sure: not given' }) : howSure(entry.confidence)}
+        </p>
+        <p className="text-xs text-slate-500 dark:text-theme-text-muted tabular-nums mt-0.5">{formatWhen(entry.createdAt)}</p>
+      </div>
+    </li>
+  );
+};
 
 /**
  * The caller's own diagnosis history: what was concluded, on which crop, and
