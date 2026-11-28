@@ -166,7 +166,7 @@ export const AnalysisResultsHUD: React.FC<{
   const needsReview = imageAnalysis.reviewStatus === 'needs_expert_review' || imageAnalysis.provenance.evidenceStatus !== 'verified_source';
   const isFarmer = audience === 'farmer';
   // Surest first: the photo test result (validation) is about the top answer.
-  const [likeliest, ...others] = [...imageAnalysis.diseases].sort((a, b) => b.confidence - a.confidence);
+  const [likeliest, ...others] = imageAnalysis.diseases.toSorted((a, b) => b.confidence - a.confidence);
   const measured = measuredFrom(imageAnalysis.validation);
   const stepKeys = isFarmer ? imageAnalysis.stepKeys?.filter(key => FARMER_STEP_KEYS.includes(key)) : imageAnalysis.stepKeys;
   const cause = (disease: DiseaseDiagnosis) => (
