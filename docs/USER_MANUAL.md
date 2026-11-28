@@ -56,7 +56,7 @@ The landing page at the platform address explains the service before anyone sign
 
 - **Language.** The globe button in the top bar switches the whole page, including the voice advisor, into any of the 37 supported languages. Type in its search box to find a language quickly.
 - **Menu.** On wide screens the top bar shows the main sections; the menu button holds the rest. On phones every section is in the menu.
-- **Voice advisor.** The **Ask copilot** button opens a public assistant you can type or speak to. It answers in the page language when it speaks it (English, Swahili, French, Spanish or Portuguese) and is limited to 10 questions an hour per visitor. Its answers are AI-assisted guidance; check that they apply locally.
+- **Voice advisor.** The **Ask copilot** button opens a public assistant you can type or speak to. It answers in the page language when it speaks it (English, Swahili, French, Spanish or Portuguese) and is limited to 10 requests an hour per internet address (IP address), not per person: people sharing a connection share the limit, and typed questions, speech-to-text and read-aloud all count, so one spoken question can use two or three. Its answers are AI-assisted guidance; check that they apply locally.
 - **Sign in** and **Get started** lead to the sign-in and registration screens.
 
 ## Create an account
@@ -620,7 +620,7 @@ Totals beside the map count farms mapped, crop stress reports, pest clusters and
 Payments are currently switched off while pricing is decided. Until they are switched on:
 
 - No plan can be bought or changed in the app, and upgrade buttons are hidden.
-- A paid service your account does not include says **Not included in your account yet**, with **Ask us for access**. That button writes an email to `info@gpfed.com`; an administrator then opens the service for your account (see below).
+- A paid service your account does not include says **Not included in your account yet**, with **Ask us for access**. That button writes an email to `info@gpfed.com`; for a service that can be granted, an administrator then opens it for your account (see below). Disease diagnosis and SMS come only with a paid plan.
 - **Billing & subscription** is in the menu only for administrators and accounts already on a paid plan.
 
 ## Free plan
@@ -757,7 +757,7 @@ The dashboard header shows how many changes wait to sync, with **Sync now** to t
 | Symptom | Likely cause | What to do |
 |---|---|---|
 | A menu item has a lock symbol | The service is not included in your account | Open it and select **Ask us for access** (Chapter 14) |
-| "Not included in your account yet" | Free plan, and the service has not been granted | Ask for access; an administrator can grant it |
+| "Not included in your account yet" | Free plan, and the service has not been granted | For a grantable service, ask for access and an administrator can grant it. Disease diagnosis and SMS cannot be granted on their own; they need a paid plan (Chapter 14) |
 | Billing & subscription is missing from the menu | Payments are switched off and the account is on the Free plan | Nothing to buy for now; ask for access to the service you need |
 | "Asking the AI is not included in this account" in Knowledge | Knowledge AI answers are a paid service | Read the guides; ask for access to AI answers |
 | Diagnosis returns "unavailable" | Vision provider not configured or unreachable | Use the camera scanner or **Describe symptoms**; report the outage |

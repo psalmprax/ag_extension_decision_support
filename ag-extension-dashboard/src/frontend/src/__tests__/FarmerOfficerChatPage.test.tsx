@@ -152,6 +152,15 @@ describe("the farmer's mobile tabs", () => {
     expect(screen.getByRole('button', { name: /AI scan/ })).toBeInTheDocument();
   });
 
+  it('mark the Pro tabs with a lock for a Free farmer, and leave the rest unlocked', () => {
+    useAppStore.setState({ user: { id: 'f1', email: 'f1@test.dev', role: 'farmer', planName: 'free' } as never });
+    render(<MobileBottomNav activeTab="farmer_dashboard" setActiveTab={vi.fn()} sidebarOpen={false} setSidebarOpen={vi.fn()} />);
+    const locked = (name: RegExp) => Boolean(screen.getByRole('button', { name }).querySelector('.lucide-lock'));
+    expect(locked(/AI scan/)).toBe(true);
+    expect(locked(/My officer/)).toBe(true);
+    expect(locked(/Home/)).toBe(false);
+  });
+
   it('offers earlier messages when the thread has more than the latest page', async () => {
     const loadEarlier = vi.fn().mockResolvedValue(undefined);
     renderPage({

@@ -55,7 +55,11 @@ test.describe('a farmer works through every menu page', () => {
     await expect(picker).toHaveValue(JOURNEY.farmer.id);
     await expect(picker.locator('option')).toHaveCount(2); // the prompt and my own record
     const api = await apiAs(request, farmer);
-    // 404, not 403: the server does not confirm that a farmer outside my reach exists.
+    // My own soil profile loads...
+    const own = await api.get(`/api/soil/farmer/${JOURNEY.farmer.id}`);
+    expect(own.status()).toBe(200);
+    expect(Array.isArray((await own.json()).data?.labResults)).toBe(true);
+    // ...and another farmer's does not: 404, not 403, so the server does not confirm that farmer exists.
     expect((await api.get(`/api/soil/farmer/${SEEDED.mzuzuFarmerId}`)).status()).toBe(404);
   });
 
