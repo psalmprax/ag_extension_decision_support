@@ -3289,5 +3289,16 @@
     "chat_check_title": "Votre contrôle photo",
     "chat_check_hint": "La photo part avec le message ci-dessous. Modifiez le message si vous le souhaitez, puis envoyez.",
     "chat_check_send": "Envoyer à mon conseiller",
-    "chat_check_discard": "Ne pas envoyer ce contrôle"
+    "chat_check_discard": "Ne pas envoyer ce contrôle",
+    "frame_check_button": "Vérifier cette image",
+    "frame_check_checking": "Vérification…",
+    "frame_check_title": "Contrôle d’image",
+    "frame_check_close": "Fermer le contrôle d’image",
+    "frame_check_still": "L’image en cours de vérification",
+    "frame_check_note": "Vérifier cette image utilise un contrôle photo de votre forfait. Prévenez d’abord l’agriculteur : l’image est conservée avec le résultat.",
+    "frame_check_upgrade": "Votre forfait n’inclut pas les contrôles photo, qu’utilisent les contrôles d’image. Consultez Facturation et accès pour les obtenir.",
+    "frame_check_limit": "Vous avez utilisé tous les contrôles photo de votre forfait pour cette période.",
+    "frame_check_unavailable": "Le contrôle est indisponible pour le moment. Aucun diagnostic n’a été fait et aucun contrôle photo n’a été utilisé.",
+    "frame_check_failed": "L’image n’a pas pu être vérifiée. Réessayez avec la plante immobile et nette.",
+    "diag_history_video_check": "Contrôle en appel vidéo"
 }

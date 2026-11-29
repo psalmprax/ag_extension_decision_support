@@ -75,6 +75,9 @@ const DIAGNOSTIC_SAFETY_NOTICE =
   'This is a starting point, not a diagnosis. Ask your extension officer or an agronomist to confirm it, and follow the product label approved in your country before you treat.';
 const WITHHELD_TREATMENT =
   'We do not suggest a treatment until a local expert has confirmed what it is and which products are allowed where you farm.';
+/** The step a stand-in result carries when the vision service gave no analysis; nothing was diagnosed. */
+export const ANALYSIS_UNAVAILABLE = 'Analysis was unavailable; do not treat this as a diagnosis';
+
 const GENERAL_PREVENTION = [DIAGNOSIS_STEPS.monitor, DIAGNOSIS_STEPS.do_not_move];
 
 /** The crop the model named, as a short lower-case common name; null for anything else. */
@@ -366,7 +369,7 @@ class PlantDiseaseService {
 
       const cropSpecifier = cropType && cropType.trim() && cropType.toLowerCase() !== 'all' && cropType.toLowerCase() !== 'unspecified'
         ? `Target crop identified: ${cropType.trim()}. Focus specifically on known pathology, physiological stress markers, and nutrient dynamics for ${cropType.trim()}.`
-        : 'Analyze the specimen leaf image across known crop pathology and plant physiology.';
+        : 'Analyze the plant in the image (a leaf, stem, fruit, root or the whole plant; it may be a still taken from a video call) across known crop pathology and plant physiology.';
 
       const prompt = `You are a professional agricultural plant pathologist and crop extension specialist.
 ${cropSpecifier}
@@ -787,7 +790,7 @@ IMPORTANT: Return ONLY the JSON object, surrounded by \`\`\`json and \`\`\`. Do 
       diseases: [],
       nutrientDeficiencies: [],
       recommendations: [
-        'Analysis was unavailable; do not treat this as a diagnosis',
+        ANALYSIS_UNAVAILABLE,
         'Provide clear photos of affected plant parts for another attempt',
         'Consider an in-person agronomist or laboratory assessment',
       ],

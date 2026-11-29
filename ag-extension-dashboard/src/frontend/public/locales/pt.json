@@ -3289,5 +3289,16 @@
     "chat_check_title": "A sua verificação por foto",
     "chat_check_hint": "A foto vai com a mensagem abaixo. Altere a mensagem se quiser e depois envie.",
     "chat_check_send": "Enviar ao meu extensionista",
-    "chat_check_discard": "Não enviar esta verificação"
+    "chat_check_discard": "Não enviar esta verificação",
+    "frame_check_button": "Verificar esta imagem",
+    "frame_check_checking": "A verificar…",
+    "frame_check_title": "Verificação de imagem",
+    "frame_check_close": "Fechar a verificação de imagem",
+    "frame_check_still": "A imagem a ser verificada",
+    "frame_check_note": "Verificar esta imagem usa uma verificação por foto do seu plano. Avise primeiro o agricultor: a imagem fica guardada com o resultado.",
+    "frame_check_upgrade": "O seu plano não inclui verificações por foto, que as verificações de imagem usam. Veja Faturação e acesso para as obter.",
+    "frame_check_limit": "Já usou todas as verificações por foto do seu plano neste período.",
+    "frame_check_unavailable": "A verificação não está disponível agora. Nada foi diagnosticado e nenhuma verificação por foto foi usada.",
+    "frame_check_failed": "Não foi possível verificar a imagem. Tente de novo com a planta parada e focada.",
+    "diag_history_video_check": "Verificação em videochamada"
 }

@@ -3289,5 +3289,16 @@
     "chat_check_title": "Your photo check",
     "chat_check_hint": "The photo goes with the message below. Change the message if you like, then send.",
     "chat_check_send": "Send to my officer",
-    "chat_check_discard": "Do not send this check"
+    "chat_check_discard": "Do not send this check",
+    "frame_check_button": "Check this frame",
+    "frame_check_checking": "Checking…",
+    "frame_check_title": "Frame check",
+    "frame_check_close": "Close the frame check",
+    "frame_check_still": "The still being checked",
+    "frame_check_note": "Check this frame uses one photo check from your plan. Tell the farmer first: the still is kept with the result.",
+    "frame_check_upgrade": "Your plan does not include photo checks, which frame checks use. See Billing and access to get them.",
+    "frame_check_limit": "You have used all the photo checks in your plan for this period.",
+    "frame_check_unavailable": "The check is unavailable right now. Nothing was diagnosed, and no photo check was used.",
+    "frame_check_failed": "The frame could not be checked. Try again with the plant steady and in focus.",
+    "diag_history_video_check": "Video call check"
 }

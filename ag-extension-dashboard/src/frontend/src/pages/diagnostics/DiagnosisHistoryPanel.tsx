@@ -15,6 +15,7 @@ const formatWhen = (iso: string) => {
 const SOURCE_LABEL: Record<string, { key: string; english: string }> = {
   ai_vision: { key: 'diag_history_photo_check', english: 'Photo check' },
   symptom_diagnosis: { key: 'diag_history_symptom_check', english: 'Symptom check' },
+  video_call: { key: 'diag_history_video_check', english: 'Video call check' },
 };
 
 /**

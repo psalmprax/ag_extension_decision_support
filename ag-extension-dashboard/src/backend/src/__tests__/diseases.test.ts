@@ -235,4 +235,27 @@ describe('Diseases Route — Outbreak Intelligence Event Recording', () => {
             farmerId: 'rep-1', userId: 'user-farmer-1', crop: 'cassava', confidence: 0.3, source: 'ai_vision',
         }));
     });
+    it('a still from a video call is recorded as a video-call check against the farmer named', async () => {
+        const officerToken = makeOfficerToken();
+        jest.spyOn(plantDiseaseService, 'analyzeImage').mockResolvedValueOnce({
+            overallHealth: 'stressed',
+            detectedCrop: 'maize',
+            diseases: [{
+                disease: 'Leaf rust', confidence: 0.6, reviewStatus: 'needs_expert_review', safetyNotice: 'Notice', severity: 'mild',
+                description: 'Spots', symptoms: [], treatment: [], prevention: [],
+                provenance: { evidenceStatus: 'no_verified_source', source: 'test', sourceUrl: null, sourceTimestamp: null, provider: null, model: null, generatedAt: new Date().toISOString() },
+            }],
+            nutrientDeficiencies: [], recommendations: [], confidence: 0.6, reviewStatus: 'needs_expert_review',
+            provenance: { evidenceStatus: 'no_verified_source', source: 'test', sourceUrl: null, sourceTimestamp: null, provider: null, model: null, generatedAt: new Date().toISOString() },
+        });
+        const response = await request(app)
+            .post('/api/v1/ai/diseases/diagnose/image')
+            .set('Authorization', `Bearer ${officerToken}`)
+            .send({ imageData: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', farmerId: 'farm-123', capturedFrom: 'video_call' });
+        expect(response.status).toBe(200);
+        await new Promise(resolve => setImmediate(resolve));
+        expect(outbreakService.recordDiagnosisEvent).toHaveBeenCalledWith(expect.objectContaining({
+            farmerId: 'farm-123', crop: 'maize', source: 'video_call',
+        }));
+    });
 });

@@ -423,6 +423,14 @@ Select **Video**, choose an MP4, WebM or MOV file up to 30 MB, and start the ana
 
 The result is unverified and is not a diagnosis. If the video cannot be decoded, the provider is unavailable, or its response cannot be safely interpreted, the screen reports the failure and keeps the selected video for retry. Deployment-specific proxy or request-body limits can be lower than 30 MB.
 
+## Check a plant during a video call
+
+In a video call with a farmer, extension officers and administrators see **Check this frame** on the farmer's video. Ask the farmer to hold the leaf, stem or fruit still and in good light, then press it. The still goes through the same check as a photo, and the result appears under the call, worded as on this page. When the call was started from the farmer's record, the check is saved in that farmer's history as a **Video call check**.
+
+- Each frame check uses **one photo check from your plan**, the same allowance as photo uploads. A plan without photo checks, or one that has used them up for the period, is told so and nothing is checked. If the check service is unavailable, nothing is diagnosed and nothing is used.
+- Tell the farmer before you check a frame: the still is kept with the result.
+- A video still is usually less sharp than a photo. If the result is unclear, ask the farmer to send a photo in **My officer** instead.
+
 ## Describe symptoms
 
 When a photo is not possible, describe the symptoms in **Describe symptoms**. The result is explicitly labelled as an internal heuristic, not a laboratory confirmation, and carries a confidence statement. Use it to decide whether to visit, not as a final determination.
@@ -632,7 +640,7 @@ Every account has a plan. New accounts are on the Free plan, which is deliberate
 | SMS | Not included |
 | AI agronomist and Farmer chat | Not included |
 | Written reports | Not included |
-| Disease and soil photo diagnosis | Not included |
+| Disease and soil photo diagnosis, including frame checks in video calls | Not included |
 | Speech transcription | 100 per cycle |
 | WhatsApp and Telegram broadcasting | Not included |
 | Knowledge searches | 3 per day |

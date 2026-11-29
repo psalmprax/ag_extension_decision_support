@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { authorize, optionalAuth, AuthRequest } from '@/middleware/authorize';
 import { checkUsageLimit } from '@/middleware/usageMiddleware';
-import { plantDiseaseService, type DiseaseDiagnosis, type PlantImageAnalysis } from '@/services/plantDiseaseService';
+import { ANALYSIS_UNAVAILABLE, plantDiseaseService, type DiseaseDiagnosis, type PlantImageAnalysis } from '@/services/plantDiseaseService';
 import { MAX_UPLOAD_BYTES } from '@/services/uploadService';
 import { query } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
@@ -166,7 +166,7 @@ function recordDiagnosisEvents(
     req: AuthRequest,
     items: Array<{ disease: string; confidence: unknown }>,
     crop: string,
-    source: 'symptom_diagnosis' | 'ai_vision',
+    source: 'symptom_diagnosis' | 'ai_vision' | 'video_call',
 ): void {
     void (async () => {
         const farmerId = await diagnosisFarmerId(req);
@@ -249,7 +249,9 @@ function parseDiagnosisConfidence(confidence: unknown): number | null {
 }
 
 function recordImageOutbreakEvents(req: AuthRequest, analysis: PlantImageAnalysis, crop: string): void {
-    recordDiagnosisEvents(req, Array.isArray(analysis.diseases) ? analysis.diseases : [], crop, 'ai_vision');
+    // A still taken during a video call is recorded as such, so the history can say so.
+    const source = req.body.capturedFrom === 'video_call' ? 'video_call' : 'ai_vision';
+    recordDiagnosisEvents(req, Array.isArray(analysis.diseases) ? analysis.diseases : [], crop, source);
 }
 
 // Diagnose diseases from symptoms
@@ -308,6 +310,7 @@ router.post('/diagnose/image', allowedRoles, checkUsageLimit('ai_vision'), async
         // No crop typed (the camera scanner sends none): the crop the model saw stands in.
         const crop = typedCrop ?? raw.detectedCrop ?? undefined;
         const analysis = await withValidation(raw, crop);
+        if (analysis.recommendations.includes(ANALYSIS_UNAVAILABLE)) res.locals.usageNotMetered = true;
 
         const reportId = await saveDiagnosisReport(req, analysis);
 

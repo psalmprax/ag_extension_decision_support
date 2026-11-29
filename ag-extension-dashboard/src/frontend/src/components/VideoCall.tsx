@@ -2,6 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Mic, MicOff, Video, VideoOff, PhoneOff, Phone, Users, Circle, Square, Download } from 'lucide-react';
 import { useLanguage } from '../lib/LanguageContext';
 import { useWebRTC } from '../hooks/useWebRTC';
+import { useAppStore } from '../store/useAppStore';
+import { RemoteVideo } from './videoCall/RemoteVideo';
+import { useFrameCheck } from './videoCall/useFrameCheck';
+import { FrameCheckNote, FrameCheckPanel } from './videoCall/FrameCheckPanel';
 
 interface VideoCallProps {
   roomId: string;
@@ -9,6 +13,8 @@ interface VideoCallProps {
   userName: string;
   isHost?: boolean;
   onEnd?: () => void;
+  /** The farmer this call is with, when known: frame checks are recorded against them. */
+  farmerId?: string;
 }
 
 const ErrorState = ({
@@ -230,7 +236,7 @@ const RecordingBar: React.FC<{ recordedUrl: string; roomId: string; t: (k: strin
   </div>
 );
 
-export function VideoCall({ roomId, userId, userName, isHost = false, onEnd }: VideoCallProps) {
+export function VideoCall({ roomId, userId, userName, isHost = false, onEnd, farmerId }: VideoCallProps) {
   const {
     localStream,
     remoteStreams,
@@ -251,6 +257,9 @@ export function VideoCall({ roomId, userId, userName, isHost = false, onEnd }: V
     stopRecording,
   } = useWebRTC();
   const { t } = useLanguage();
+  // Officers and administrators may check crops; farmers are the ones showing them.
+  const canCheck = ['extension_officer', 'admin'].includes(useAppStore(s => s.user?.role) ?? '');
+  const frameCheck = useFrameCheck(farmerId);
 
   const [isJoining, setIsJoining] = useState(false);
 
@@ -317,7 +326,13 @@ export function VideoCall({ roomId, userId, userName, isHost = false, onEnd }: V
           isHost={isHost}
         />
         {Array.from(remoteStreams.entries()).map(([peerId, stream]) => (
-          <RemoteVideo key={peerId} stream={stream} peerId={peerId} />
+          <RemoteVideo
+            key={peerId}
+            stream={stream}
+            peerId={peerId}
+            onCheckFrame={canCheck ? frame => void frameCheck.check(frame) : undefined}
+            checking={frameCheck.state.status === 'checking'}
+          />
         ))}
         {remoteStreams.size === 0 && (
           <div className="relative bg-gray-800/80 border border-dashed border-gray-700/80 rounded-lg overflow-hidden aspect-video w-full flex flex-col items-center justify-center p-6 text-center shadow-inner">
@@ -387,42 +402,9 @@ export function VideoCall({ roomId, userId, userName, isHost = false, onEnd }: V
           )}
         </div>
       </div>
+      {canCheck && remoteStreams.size > 0 && <FrameCheckNote />}
+      <FrameCheckPanel state={frameCheck.state} onClose={frameCheck.close} />
       {recordedUrl && <RecordingBar recordedUrl={recordedUrl} roomId={roomId} t={t} />}
-    </div>
-  );
-}
-
-// Remote Video Component
-function RemoteVideo({ stream, peerId }: { stream: MediaStream; peerId: string }) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    if (videoRef.current && stream) {
-      if (videoRef.current.srcObject !== stream) {
-        videoRef.current.srcObject = stream;
-      }
-      videoRef.current.play().catch(() => {});
-    }
-  }, [stream]);
-
-  return (
-    <div className="relative bg-gray-800 rounded-lg overflow-hidden aspect-video w-full flex items-center justify-center border border-gray-700/50 shadow-md">
-      <video
-        ref={el => {
-          videoRef.current = el;
-          if (el && stream && el.srcObject !== stream) {
-            el.srcObject = stream;
-            el.play().catch(() => {});
-          }
-        }}
-        autoPlay
-        playsInline
-        className="w-full h-full object-cover"
-      />
-      <div className="absolute bottom-2 start-2 bg-black/60 backdrop-blur-sm text-white px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 shadow">
-        <span className="w-2 h-2 rounded-full bg-emerald-400" />
-        <span>{peerId.slice(0, 8)}</span>
-      </div>
     </div>
   );
 }

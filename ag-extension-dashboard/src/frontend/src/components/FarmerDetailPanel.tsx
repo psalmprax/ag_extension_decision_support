@@ -6,11 +6,11 @@ import { Farmer, Visit } from '@/types/dashboard';
 import { Button } from './ui/Button';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FarmerDetailHeader } from './FarmerDetailHeader';
-import { X, TrendingUp, Clock, ChevronRight, Activity, History, FileText, Link2, ListChecks } from 'lucide-react';
+import { TrendingUp, Clock, ChevronRight, Activity, History, FileText, ListChecks } from 'lucide-react';
 import { FarmerProgressLog } from './progress/FarmerProgressLog';
 
 type DetailTab = 'overview' | 'history' | 'progress' | 'insights';
-import { VideoCall } from './VideoCall';
+import { FarmerVideoCallModal } from './farmerDetail/FarmerVideoCallModal';
 import { useLanguage } from '@/lib/LanguageContext';
 import { useAppStore } from '@/store/useAppStore';
 import { useNavigate } from 'react-router-dom';
@@ -20,7 +20,6 @@ import { generateSynthesis } from '@/api/chatbotService';
 import { fetchPriorityScore, updateVisit } from '@/api/visitService';
 import { SatelliteInsights } from './SatelliteInsights';
 import { ConfirmModal } from './ConfirmModal';
-import { copyWithToast } from '@/lib/copyText';
 import { HistoryTabContent } from './farmerDetail/HistoryTabContent';
 import { OverviewTabContent } from './farmerDetail/OverviewTabContent';
 
@@ -427,47 +426,13 @@ export const FarmerDetailPanel: React.FC<FarmerDetailPanelProps> = ({
         variant="danger"
       />
       {showVideoCall && (
-        <motion.div
-          key="video-call-overlay"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/[0.04] dark:bg-black/40 backdrop-blur-md"
-        >
-          <div
-            className={`w-full max-w-4xl max-h-[90vh] overflow-hidden relative ${radiusClass} border border-slate-900/[0.08] dark:border-white/[0.08] shadow-2xl`}
-          >
-            <button
-              onClick={() => {
-                const inviteLink = `${window.location.origin}/tele-call/farmer-${farmer.id}`;
-                void copyWithToast(inviteLink, 'Invite link copied — share it with the farmer to join this call.');
-              }}
-              className="absolute top-4 end-16 z-[110] px-3 py-2 bg-slate-900/[0.04] dark:bg-black/40 hover:bg-black/70 text-slate-900 dark:text-theme-text-primary text-xs font-medium rounded-xl backdrop-blur-md transition-all flex items-center gap-1.5"
-            >
-              <Link2 className="w-4 h-4" />
-              {t('ui_farmer_detail_panel_invite')}
-            </button>
-            <button
-              onClick={() => setShowVideoCall(false)}
-              aria-label="Close video call"
-              className="absolute top-4 end-4 z-[110] p-2 bg-slate-900/[0.04] dark:bg-black/40 hover:bg-black/70 text-slate-900 dark:text-theme-text-primary rounded-xl backdrop-blur-md transition-all"
-            >
-              <X className="w-6 h-6" />
-            </button>
-            <div className="overflow-y-auto max-h-[85vh]">
-              <VideoCall
-                roomId={`farmer-${farmer.id}`}
-                userId={storeUser?.id || 'host-user'}
-                userName={
-                  `${storeUser?.firstName || ''} ${storeUser?.lastName || ''}`.trim() ||
-                  'Extension Officer'
-                }
-                isHost={true}
-                onEnd={() => setShowVideoCall(false)}
-              />
-            </div>
-          </div>
-        </motion.div>
+        <FarmerVideoCallModal
+          farmerId={farmer.id}
+          radiusClass={radiusClass}
+          userId={storeUser?.id || 'host-user'}
+          userName={`${storeUser?.firstName || ''} ${storeUser?.lastName || ''}`.trim() || 'Extension Officer'}
+          onClose={() => setShowVideoCall(false)}
+        />
       )}
     </AnimatePresence>
   );

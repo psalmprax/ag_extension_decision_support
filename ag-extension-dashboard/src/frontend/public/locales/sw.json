@@ -3289,5 +3289,16 @@
     "chat_check_title": "Ukaguzi wako wa picha",
     "chat_check_hint": "Picha itatumwa pamoja na ujumbe ulio hapa chini. Badilisha ujumbe ukipenda, kisha tuma.",
     "chat_check_send": "Tuma kwa afisa wangu",
-    "chat_check_discard": "Usitume ukaguzi huu"
+    "chat_check_discard": "Usitume ukaguzi huu",
+    "frame_check_button": "Kagua picha hii",
+    "frame_check_checking": "Inakagua…",
+    "frame_check_title": "Ukaguzi wa picha ya video",
+    "frame_check_close": "Funga ukaguzi wa picha",
+    "frame_check_still": "Picha inayokaguliwa",
+    "frame_check_note": "Kukagua picha hii kunatumia ukaguzi mmoja wa picha kutoka kwenye mpango wako. Mwambie mkulima kwanza: picha huhifadhiwa pamoja na matokeo.",
+    "frame_check_upgrade": "Mpango wako haujumuishi ukaguzi wa picha, ambao ukaguzi huu unatumia. Angalia Malipo na ufikiaji kuupata.",
+    "frame_check_limit": "Umetumia ukaguzi wote wa picha katika mpango wako kwa kipindi hiki.",
+    "frame_check_unavailable": "Ukaguzi haupatikani kwa sasa. Hakuna utambuzi uliofanywa, na hakuna ukaguzi wa picha uliotumika.",
+    "frame_check_failed": "Picha haikuweza kukaguliwa. Jaribu tena mmea ukiwa umetulia na unaonekana wazi.",
+    "diag_history_video_check": "Ukaguzi kwenye simu ya video"
 }

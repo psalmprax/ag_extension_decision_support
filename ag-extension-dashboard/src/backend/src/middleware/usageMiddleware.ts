@@ -65,7 +65,9 @@ export const checkUsageLimit = (type: UsageType, options: { meter?: boolean } = 
 
         if (meter && type !== 'knowledge' && typeof res.on === 'function') {
             res.on('finish', () => {
-                if (res.statusCode >= 200 && res.statusCode < 300) {
+                // A route sets res.locals.usageNotMetered when it answered without doing the paid
+                // work (an AI service that was down): the person is not charged for nothing.
+                if (res.statusCode >= 200 && res.statusCode < 300 && !res.locals?.usageNotMetered) {
                     usageService.incrementUsage(userId, type).catch(err =>
                         logger.warn(`Failed to meter ${type} usage for ${userId}:`, err)
                     );

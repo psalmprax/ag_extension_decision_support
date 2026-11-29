@@ -432,7 +432,7 @@ class UsageService {
             { type: 'ai_chat', label: 'AI agronomist questions' },
             { type: 'sms', label: 'SMS messages' },
             { type: 'report', label: 'Reports' },
-            { type: 'ai_vision', label: 'Photo checks' },
+            { type: 'ai_vision', label: 'Photo checks (including video-call frames)' },
             { type: 'speech', label: 'Speech minutes' },
             { type: 'whatsapp', label: 'WhatsApp messages' },
         ];
