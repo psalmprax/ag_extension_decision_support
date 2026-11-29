@@ -403,6 +403,15 @@ class WebRTCService {
             socket.to(data.roomId).emit('video-toggled', { userId: data.userId, enabled: data.enabled });
         });
 
+        // A participant took a still of the call to check a plant: everyone else in the room is told,
+        // under the name the server has for the sender (not one the sender could make up).
+        socket.on('frame-captured', async (data: { roomId: string }) => {
+            if (!data?.roomId || typeof data.roomId !== 'string' || !socket.rooms.has(data.roomId)) return;
+            const room = await this.getRoom(data.roomId);
+            const sender = room ? Array.from(room.participants.values()).find(p => p.socketId === socket.id) : undefined;
+            socket.to(data.roomId).emit('frame-captured', { userName: sender?.name ?? '', at: new Date().toISOString() });
+        });
+
         socket.on('end-call', async (data: { roomId: string; userId: string }) => {
             if (!data?.roomId || typeof data.roomId !== 'string') return;
             const roomId = data.roomId.trim();

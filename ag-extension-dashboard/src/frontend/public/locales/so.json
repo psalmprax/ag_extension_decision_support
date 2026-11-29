@@ -3300,5 +3300,8 @@
     "frame_check_limit": "You have used all the photo checks in your plan for this period.",
     "frame_check_unavailable": "The check is unavailable right now. Nothing was diagnosed, and no photo check was used.",
     "frame_check_failed": "The frame could not be checked. Try again with the plant steady and in focus.",
-    "diag_history_video_check": "Video call check"
+    "diag_history_video_check": "Video call check",
+    "frame_notice_text": "{name} took a picture of your video to check the plant. The picture is kept with the result.",
+    "frame_notice_someone": "The other person",
+    "frame_notice_close": "Close this notice"
 }

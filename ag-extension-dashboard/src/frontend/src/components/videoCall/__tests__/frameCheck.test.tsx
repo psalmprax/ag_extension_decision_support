@@ -5,6 +5,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { RemoteVideo } from '../RemoteVideo';
 import { FrameCheckPanel } from '../FrameCheckPanel';
 import { useFrameCheck } from '../useFrameCheck';
+import { FrameCapturedNotice } from '../FrameCapturedNotice';
 
 vi.mock('@/api/diseaseService', () => ({ analyzePlantImage: vi.fn() }));
 vi.mock('../captureFrame', () => ({ captureFrame: () => 'data:image/jpeg;base64,AAAA' }));
@@ -65,5 +66,17 @@ describe('checking a frame of a video call', () => {
     render(<FrameCheckPanel state={{ status: 'done', frame: 'data:image/jpeg;base64,AAAA', result }} onClose={vi.fn()} />);
     expect(screen.getByRole('heading', { name: 'Possible leaf rust' })).toBeInTheDocument();
     expect(screen.getByText('Crop in the photo: maize')).toBeInTheDocument();
+  });
+});
+
+describe('the person on camera', () => {
+  it('is told who took a picture of their video, and the notice closes itself', () => {
+    vi.useFakeTimers();
+    const onClose = vi.fn();
+    render(<FrameCapturedNotice notice={{ userName: 'Daniel Banda', at: '2026-11-29T05:00:00Z' }} onClose={onClose} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Daniel Banda took a picture of your video to check the plant. The picture is kept with the result.');
+    vi.advanceTimersByTime(15_000);
+    expect(onClose).toHaveBeenCalled();
+    vi.useRealTimers();
   });
 });

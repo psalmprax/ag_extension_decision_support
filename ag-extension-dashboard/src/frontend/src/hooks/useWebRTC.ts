@@ -25,6 +25,11 @@ interface UseWebRTCReturn {
   recordedUrl: string | null;
   startRecording: () => void;
   stopRecording: () => void;
+  /** Someone else in the call took a still of this camera to check a plant. */
+  frameNotice: { userName: string; at: string } | null;
+  clearFrameNotice: () => void;
+  /** Tells the others in the call that a still of their video is being checked. */
+  announceFrameCapture: () => void;
 }
 
 type PeerConnections = Map<string, RTCPeerConnection>;
@@ -75,6 +80,8 @@ export function useWebRTC(): UseWebRTCReturn {
   const [isVideoEnabled, setIsVideoEnabled] = useState(true);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [error, setError] = useState<string | null>(null);
+  /** Someone else in the call took a still of this camera to check a plant (who, and when). */
+  const [frameNotice, setFrameNotice] = useState<{ userName: string; at: string } | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -208,6 +215,8 @@ export function useWebRTC(): UseWebRTCReturn {
     socket.on('offer', (data: { offer: RTCSessionDescriptionInit; from: string }) => handleRemoteOffer(socket, data));
     socket.on('answer', (data: { answer: RTCSessionDescriptionInit; from: string }) => handleRemoteAnswer(data));
     socket.on('ice-candidate', (data: { candidate: RTCIceCandidateInit; from: string }) => handleRemoteIce(data));
+    socket.on('frame-captured', (data: { userName?: string; at?: string }) =>
+      setFrameNotice({ userName: data?.userName ?? '', at: data?.at ?? new Date().toISOString() }));
 
     socketRef.current = socket;
     const peerConnections = peerConnectionsRef.current;
@@ -482,6 +491,13 @@ export function useWebRTC(): UseWebRTCReturn {
     else setIsRecording(false);
   }, []);
 
+  const clearFrameNotice = useCallback(() => setFrameNotice(null), []);
+
+  /** Tells everyone else in the call that a still of their video is being checked. */
+  const announceFrameCapture = useCallback(() => {
+    if (currentRoomRef.current) socketRef.current?.emit('frame-captured', { roomId: currentRoomRef.current });
+  }, []);
+
   // Bandwidth adaptation logging: poll getStats every 8s while in call (top-notch observability)
   useEffect(() => {
     if (!isInCall) return;
@@ -515,5 +531,8 @@ export function useWebRTC(): UseWebRTCReturn {
     recordedUrl,
     startRecording,
     stopRecording,
+    frameNotice,
+    clearFrameNotice,
+    announceFrameCapture,
   };
 }

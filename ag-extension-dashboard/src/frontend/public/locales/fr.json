@@ -3300,5 +3300,8 @@
     "frame_check_limit": "Vous avez utilisé tous les contrôles photo de votre forfait pour cette période.",
     "frame_check_unavailable": "Le contrôle est indisponible pour le moment. Aucun diagnostic n’a été fait et aucun contrôle photo n’a été utilisé.",
     "frame_check_failed": "L’image n’a pas pu être vérifiée. Réessayez avec la plante immobile et nette.",
-    "diag_history_video_check": "Contrôle en appel vidéo"
+    "diag_history_video_check": "Contrôle en appel vidéo",
+    "frame_notice_text": "{name} a pris une image de votre vidéo pour vérifier la plante. L’image est conservée avec le résultat.",
+    "frame_notice_someone": "L’autre personne",
+    "frame_notice_close": "Fermer cet avis"
 }

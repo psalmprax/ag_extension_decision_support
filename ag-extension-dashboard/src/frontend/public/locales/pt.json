@@ -3300,5 +3300,8 @@
     "frame_check_limit": "Já usou todas as verificações por foto do seu plano neste período.",
     "frame_check_unavailable": "A verificação não está disponível agora. Nada foi diagnosticado e nenhuma verificação por foto foi usada.",
     "frame_check_failed": "Não foi possível verificar a imagem. Tente de novo com a planta parada e focada.",
-    "diag_history_video_check": "Verificação em videochamada"
+    "diag_history_video_check": "Verificação em videochamada",
+    "frame_notice_text": "{name} tirou uma imagem do seu vídeo para verificar a planta. A imagem fica guardada com o resultado.",
+    "frame_notice_someone": "A outra pessoa",
+    "frame_notice_close": "Fechar este aviso"
 }

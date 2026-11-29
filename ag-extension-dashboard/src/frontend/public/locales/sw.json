@@ -3300,5 +3300,8 @@
     "frame_check_limit": "Umetumia ukaguzi wote wa picha katika mpango wako kwa kipindi hiki.",
     "frame_check_unavailable": "Ukaguzi haupatikani kwa sasa. Hakuna utambuzi uliofanywa, na hakuna ukaguzi wa picha uliotumika.",
     "frame_check_failed": "Picha haikuweza kukaguliwa. Jaribu tena mmea ukiwa umetulia na unaonekana wazi.",
-    "diag_history_video_check": "Ukaguzi kwenye simu ya video"
+    "diag_history_video_check": "Ukaguzi kwenye simu ya video",
+    "frame_notice_text": "{name} amepiga picha ya video yako kukagua mmea. Picha huhifadhiwa pamoja na matokeo.",
+    "frame_notice_someone": "Mtu mwingine",
+    "frame_notice_close": "Funga taarifa hii"
 }

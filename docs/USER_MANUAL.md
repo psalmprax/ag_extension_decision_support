@@ -428,7 +428,7 @@ The result is unverified and is not a diagnosis. If the video cannot be decoded,
 In a video call with a farmer, extension officers and administrators see **Check this frame** on the farmer's video. Ask the farmer to hold the leaf, stem or fruit still and in good light, then press it. The still goes through the same check as a photo, and the result appears under the call, worded as on this page. When the call was started from the farmer's record, the check is saved in that farmer's history as a **Video call check**.
 
 - Each frame check uses **one photo check from your plan**, the same allowance as photo uploads. A plan without photo checks, or one that has used them up for the period, is told so and nothing is checked. If the check service is unavailable, nothing is diagnosed and nothing is used.
-- Tell the farmer before you check a frame: the still is kept with the result.
+- The farmer is told on their screen, by your name, when you take a still: "Daniel Banda took a picture of your video to check the plant. The picture is kept with the result." Still say so out loud first.
 - A video still is usually less sharp than a photo. If the result is unclear, ask the farmer to send a photo in **My officer** instead.
 
 ## Describe symptoms
