@@ -338,7 +338,9 @@ SOURCES["kaggle_crops20k"] = Source(
     "so rights to every photo are not verified",
     "jawadali1045, 20k+ Multi-Class Crop Disease Images (Kaggle); cotton, rice, maize, sugarcane and wheat",
     by_name({}), "holdout",
-    archive=("https://www.kaggle.com/api/v1/datasets/download/jawadali1045/20k-multi-class-crop-disease-images", None),
+    # MD5 of the download first used (2.51 GB, 30 November 2026): a changed dataset is skipped, not used unseen.
+    archive=("https://www.kaggle.com/api/v1/datasets/download/jawadali1045/20k-multi-class-crop-disease-images",
+             "c2f86d297a17d21155d340ac133a9075"),
     archive_label=lambda folder: KAGGLE_CROPS20K.get(snake(folder)), folders=True, auth="kaggle", opt_in=True)
 
 # Left out on purpose: Project-AgML/corn_maize_leaf_disease re-uses PlantDoc photos (it would put
