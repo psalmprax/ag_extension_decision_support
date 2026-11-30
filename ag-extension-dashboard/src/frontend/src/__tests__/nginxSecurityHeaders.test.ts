@@ -62,6 +62,20 @@ describe('nginx security headers', () => {
 
   // Read-aloud answers come back as base64 audio and play from a data: URL (recorded voice notes
   // play from blob: URLs). With media-src 'self' alone the browser refuses to load them.
+  it('runs only script files from allowed hosts, never script written into the page', () => {
+    const csp = snippet.match(/Content-Security-Policy "([^"]+)"/)![1];
+    // script-src-elem and script-src-attr override script-src for <script> tags and on…=
+    // attributes, so all three count. 'unsafe-inline' in any lets injected markup run.
+    for (const name of ['script-src', 'script-src-elem', 'script-src-attr']) {
+      const directive = csp.split(';').map(part => part.trim()).find(part => part.startsWith(`${name} `));
+      expect(directive, name).not.toMatch(/'unsafe-inline'|'unsafe-eval'/);
+    }
+    // The page itself must then carry none: one script, loaded from a file.
+    const page = readFileSync(resolve(__dirname, '../../index.html'), 'utf8');
+    expect(page.match(/<script(?![^>]*\bsrc=)[^>]*>/g) ?? []).toEqual([]);
+    expect(page.match(/\son[a-z]+\s*=\s*["']/g) ?? []).toEqual([]);
+  });
+
   it('lets spoken answers and voice notes play', () => {
     const csp = snippet.match(/Content-Security-Policy "([^"]+)"/)![1];
     const media = csp.split(';').map(part => part.trim()).find(part => part.startsWith('media-src '))!.split(/\s+/);
