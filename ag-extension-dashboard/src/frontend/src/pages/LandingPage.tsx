@@ -1,3 +1,4 @@
+import React from 'react';
 import { useMotionValue } from 'framer-motion';
 import { Navbar } from './landing/sections/Navbar';
 import { Hero } from './landing/sections/Hero';
@@ -21,6 +22,18 @@ import { useLanguage } from '@/lib/LanguageContext';
 // is for, how it stays safe, what organisations get, the data behind it, who it
 // supports, questions, the mission, and one call to action. No ambient motion:
 // the hero carries the page.
+
+/**
+ * A section below the first screen. The browser skips its layout and paint until it comes near the
+ * screen (content-visibility), which cuts the work before the page can respond on a slow phone; the
+ * section stays in the page, so its id still answers the menu's links and find-in-page still sees it.
+ */
+function BelowFold({ children }: { children: React.ReactNode }) {
+  return <div className="[content-visibility:auto] [contain-intrinsic-size:auto_900px]">{children}</div>;
+}
+
+const BELOW_FOLD_SECTIONS = [FarmerServices, HowItWorks, Problem, Features, TrustAndSafety, AgentOS, Pipeline, Ecosystem, FAQ, Mission, CTA];
+
 export function LandingPage() {
   const { t } = useLanguage();
   // Hero accepts motion values for an optional scroll effect; the page holds
@@ -41,20 +54,16 @@ export function LandingPage() {
 
       <main id="main-content">
         <Hero heroY={heroY} heroOpacity={heroOpacity} />
-        <FarmerServices />
-        <HowItWorks />
-        <Problem />
-        <Features />
-        <TrustAndSafety />
-        <AgentOS />
-        <Pipeline />
-        <Ecosystem />
-        <FAQ />
-        <Mission />
-        <CTA />
+        {BELOW_FOLD_SECTIONS.map((Section, index) => (
+          <BelowFold key={index}>
+            <Section />
+          </BelowFold>
+        ))}
       </main>
 
-      <Footer />
+      <BelowFold>
+        <Footer />
+      </BelowFold>
       <TalkingAssistant />
     </div>
   );

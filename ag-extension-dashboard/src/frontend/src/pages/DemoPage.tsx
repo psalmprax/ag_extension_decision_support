@@ -1,23 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Brain,
-  Smartphone,
-  Database,
-  ArrowLeft,
-  Play,
-  Activity,
-  CheckCircle,
-  MapPin,
-  Radio,
-  Zap,
-  Bot,
-} from 'lucide-react';
+import { Brain, Smartphone, Database, ArrowLeft, Play, Activity, CheckCircle, MapPin, Radio, Zap, Bot } from 'lucide-react';
 import { UssdGatewayTester } from '@/components/telecom/UssdGatewayTester';
 import { AgroEcosystemCanvasScrubber } from '@/components/canvas-ui/AgroEcosystemCanvasScrubber';
 import { useLanguage } from '@/lib/LanguageContext';
 import { tabButtonClass } from '@/components/ui/controlStyles';
+import { LOGO_ICON_SRC } from '@/lib/brandAssets';
 
 export function DemoPage({
   initialTab = 'scrubber',
@@ -117,7 +106,7 @@ export function DemoPage({
             </button>
             <div className="w-px h-5 bg-white/[0.12]" aria-hidden="true" />
             <div className="flex items-center gap-2">
-              <img src="/logo.png" alt="" className="w-7 h-7 object-contain" />
+              <img src={LOGO_ICON_SRC} alt="" className="w-7 h-7 object-contain" />
               <span className="text-base font-medium text-white">{t('app_title')}</span>
             </div>
           </div>

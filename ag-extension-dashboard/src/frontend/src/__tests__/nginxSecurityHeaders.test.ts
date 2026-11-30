@@ -31,7 +31,7 @@ function locationBlocks(text: string): Array<{ head: string; body: string }> {
 
 describe('nginx security headers', () => {
   it('lists the headers once, in the shared file', () => {
-    for (const header of ['Content-Security-Policy', 'Strict-Transport-Security', 'X-Frame-Options', 'X-Content-Type-Options', 'Referrer-Policy', 'Permissions-Policy']) {
+    for (const header of ['Content-Security-Policy', 'Strict-Transport-Security', 'X-Frame-Options', 'X-Content-Type-Options', 'Referrer-Policy', 'Permissions-Policy', 'Cross-Origin-Opener-Policy']) {
       expect(snippet).toContain(`add_header ${header}`);
       expect(conf).not.toContain(`add_header ${header}`);
     }
@@ -78,5 +78,19 @@ describe('nginx security headers', () => {
     const offline = readFileSync(resolve(__dirname, '../lib/offlineTiles.ts'), 'utf8');
     expect(TILE_LAYERS.street.url).toBe('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
     expect(offline).toContain('https://tile.openstreetmap.org/${z}/${x}/${y}.png');
+  });
+
+  it('isolates the page from other sites\' windows, but keeps the windows it opens itself', () => {
+    expect(snippet).toContain('add_header Cross-Origin-Opener-Policy "same-origin-allow-popups" always;');
+  });
+
+  it('serves a real robots.txt, and keeps crawlers off the staging site', () => {
+    const robots = locationBlocks(conf).find(block => block.head === '= /robots.txt');
+    expect(robots?.body).toContain('try_files $uri =404;');
+    expect(robots?.body).toContain(INCLUDE);
+    expect(robots?.body).toMatch(/if \(\$host ~\* \^staging\\\.\) \{\s*return 200 "User-agent: \*\\nDisallow: \/\\n";/);
+    const file = readFileSync(resolve(__dirname, '../../public/robots.txt'), 'utf8');
+    const rules = file.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('#'));
+    expect(rules).toEqual(['User-agent: *', 'Allow: /', 'Disallow: /api/']);
   });
 });

@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Menu, X } from 'lucide-react';
 import { useLanguage } from '@/lib/LanguageContext';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { LOGO_ICON_SRC } from '@/lib/brandAssets';
 
 const TALKING_ASSISTANT_HASH = '#talking-assistant';
 
@@ -80,7 +81,7 @@ export function Navbar() {
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
             className="flex items-center gap-2.5 text-start rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
-            <img src="/logo.png" alt="" width={28} height={28} className="w-7 h-7 object-contain" />
+            <img src={LOGO_ICON_SRC} alt="" width={28} height={28} className="w-7 h-7 object-contain" />
             <span className="text-base font-medium text-white">{t('app_title')}</span>
           </button>
 

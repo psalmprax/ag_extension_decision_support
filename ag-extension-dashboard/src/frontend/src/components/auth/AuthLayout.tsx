@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { useLanguage } from '@/lib/LanguageContext';
+import { landingSrcSet } from '@/pages/landing/sections/landingImages';
+import { LOGO_ICON_SRC } from '@/lib/brandAssets';
+import { DecorativePhoto } from '@/pages/landing/sections/DecorativePhoto';
 
 interface AuthLayoutProps {
   /** Accessible name of the page region, e.g. "Login page". */
@@ -36,14 +39,12 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ label, headline, body, w
       aria-label={label}
     >
       <div className="absolute inset-0 pointer-events-none overflow-hidden z-0" aria-hidden="true">
-        <img
+        <DecorativePhoto
           src="/images/landing/maize-field-sunrise.webp"
-          alt=""
           width={1319}
           height={860}
           className="w-full h-full object-cover object-center opacity-40"
           loading="eager"
-          decoding="async"
         />
         <div className="absolute inset-0 bg-[#0d1a14]/85" />
       </div>
@@ -68,14 +69,15 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ label, headline, body, w
             className={`hidden lg:flex ${wide ? 'lg:col-span-5' : 'lg:col-span-6'} flex-col justify-between rounded-lg overflow-hidden relative self-stretch min-h-[520px] border border-white/[0.08]`}
           >
             <img
-              src="/images/landing/officer-farmer-hero-1024.webp"
+              src="/images/landing/officer-farmer-hero.webp"
+              srcSet={landingSrcSet('/images/landing/officer-farmer-hero.webp', 1920)}
+              sizes="(min-width: 1024px) 50vw, 100vw"
               alt=""
-              aria-hidden="true"
               className="absolute inset-0 w-full h-full object-cover"
             />
             <div data-scrim className="absolute inset-0 bg-gradient-to-t from-[#0d1a14] via-[#0d1a14]/50 to-[#0d1a14]/30" />
             <div className="relative flex items-center gap-2.5 p-7">
-              <img src="/logo.png" alt="" className="w-7 h-7 object-contain" />
+              <img src={LOGO_ICON_SRC} alt="" className="w-7 h-7 object-contain" />
               <span className="text-base font-medium text-white">{t('app_title')}</span>
             </div>
             <div className="relative p-7">

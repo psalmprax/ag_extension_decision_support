@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mail, Shield, X } from 'lucide-react';
 import { useLanguage } from '@/lib/LanguageContext';
+import { LOGO_ICON_SRC } from '@/lib/brandAssets';
 
 const FOOTER_LINK = 'text-[#9db2a6] hover:text-white transition-colors';
 
@@ -40,7 +41,7 @@ export function Footer() {
                 className="flex items-center gap-3 mb-4 cursor-pointer group text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-lg"
               >
                 <img
-                  src="/logo.png"
+                  src={LOGO_ICON_SRC}
                   alt="GPExts Logo"
                   width={36}
                   height={36}
@@ -60,9 +61,9 @@ export function Footer() {
               </a>
             </div>
             <div>
-              <h4 className="text-sm font-medium text-white mb-4">
+              <h2 className="text-sm font-medium text-white mb-4">
                 {t('ui_footer_product_features')}
-              </h4>
+              </h2>
               <ul className="space-y-2.5 sm:space-y-3 text-sm">
                 {FOOTER_SECTION_LINKS.map(link => (
                   <li key={link.href}>
@@ -74,9 +75,9 @@ export function Footer() {
               </ul>
             </div>
             <div>
-              <h4 className="text-sm font-medium text-white mb-4">
+              <h2 className="text-sm font-medium text-white mb-4">
                 {t('ui_footer_overview_contact')}
-              </h4>
+              </h2>
               <ul className="space-y-2.5 sm:space-y-3 text-sm">
                 {FOOTER_OVERVIEW_LINKS.map(link => (
                   <li key={link.href}>
@@ -103,9 +104,9 @@ export function Footer() {
               </ul>
             </div>
             <div>
-              <h4 className="text-sm font-medium text-white mb-4">
+              <h2 className="text-sm font-medium text-white mb-4">
                 {t('ui_demo_page_get_started')}
-              </h4>
+              </h2>
               <ul className="space-y-2.5 sm:space-y-3 text-sm">
                 <li>
                   <button

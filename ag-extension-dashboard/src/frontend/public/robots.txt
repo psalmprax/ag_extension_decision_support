@@ -1,0 +1,5 @@
+# GPExts public site. Search engines may read the public pages; the API is not for indexing.
+# The staging site answers with its own robots.txt that keeps crawlers out (see nginx.conf).
+User-agent: *
+Allow: /
+Disallow: /api/

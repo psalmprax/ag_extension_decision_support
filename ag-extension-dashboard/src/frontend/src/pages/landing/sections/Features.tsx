@@ -4,6 +4,7 @@ import { BarChart3, CheckCircle2, MessageSquare, Smartphone } from 'lucide-react
 import { stagger, fadeUp } from '../variants';
 import { useLanguage } from '@/lib/LanguageContext';
 import { CARD_TITLE, SECTION_TITLE } from './sectionStyles';
+import { landingSrcSet } from './landingImages';
 
 export function Features() {
   const { t } = useLanguage();
@@ -42,6 +43,8 @@ export function Features() {
                 <div className="relative aspect-[16/11] sm:aspect-[4/3] w-full overflow-hidden bg-[#0d1a14]">
                   <img
                     src="/images/landing/farmer-inspecting-ear.webp"
+                    srcSet={landingSrcSet('/images/landing/farmer-inspecting-ear.webp', 999)}
+                    sizes="(min-width: 1024px) 33vw, 100vw"
                     alt={t('landing_alt_farmer_inspecting', { defaultValue: 'A farmer checking her maize' })}
                     width={600}
                     height={450}
@@ -98,6 +101,8 @@ export function Features() {
                 <div className="relative aspect-[16/11] sm:aspect-[4/3] w-full overflow-hidden bg-[#0d1a14]">
                   <img
                     src="/images/landing/persona-officer.webp"
+                    srcSet={landingSrcSet('/images/landing/persona-officer.webp', 1200)}
+                    sizes="(min-width: 1024px) 33vw, 100vw"
                     alt={t('landing_alt_officer_scanning', { defaultValue: 'An extension officer photographing a maize leaf with a phone' })}
                     width={600}
                     height={450}
@@ -154,6 +159,8 @@ export function Features() {
                 <div className="relative aspect-[16/11] sm:aspect-[4/3] w-full overflow-hidden bg-[#0d1a14]">
                   <img
                     src="/images/landing/persona-manager.webp"
+                    srcSet={landingSrcSet('/images/landing/persona-manager.webp', 835)}
+                    sizes="(min-width: 1024px) 33vw, 100vw"
                     alt={t('landing_alt_manager_dashboard', { defaultValue: 'A manager reviewing field maps and yields on screens' })}
                     width={600}
                     height={450}
