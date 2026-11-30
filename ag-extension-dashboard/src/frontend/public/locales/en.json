@@ -1108,7 +1108,7 @@
     "ui_farmer_detail_panel_invite": "Invite",
     "ui_farmer_detail_panel_refresh": "Refresh",
     "ui_farmer_map_expand": "Expand",
-    "ui_farmer_map_extension_officer_active_gps_node": "Extension officer / Active GPS node",
+    "ui_farmer_map_extension_officer_active_gps_node": "This device's location",
     "ui_farmer_map_farm_area": "Farm area",
     "ui_farmer_map_lat": "Lat:",
     "ui_farmer_map_lng": ", lng:",

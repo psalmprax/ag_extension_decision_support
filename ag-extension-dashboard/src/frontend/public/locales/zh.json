@@ -1108,7 +1108,7 @@
     "ui_farmer_detail_panel_invite": "邀请",
     "ui_farmer_detail_panel_refresh": "刷新",
     "ui_farmer_map_expand": "展开",
-    "ui_farmer_map_extension_officer_active_gps_node": "推广员 / 活跃 GPS 节点",
+    "ui_farmer_map_extension_officer_active_gps_node": "本设备的位置",
     "ui_farmer_map_farm_area": "农场面积",
     "ui_farmer_map_lat": "纬度:",
     "ui_farmer_map_lng": ", 经度:",

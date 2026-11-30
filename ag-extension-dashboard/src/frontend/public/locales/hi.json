@@ -1108,7 +1108,7 @@
     "ui_farmer_detail_panel_invite": "आमंत्रित करें",
     "ui_farmer_detail_panel_refresh": "रीफ्रेश करें",
     "ui_farmer_map_expand": "विस्तार करें",
-    "ui_farmer_map_extension_officer_active_gps_node": "विस्तार अधिकारी / सक्रिय GPS नोड",
+    "ui_farmer_map_extension_officer_active_gps_node": "इस डिवाइस का स्थान",
     "ui_farmer_map_farm_area": "खेत का क्षेत्र",
     "ui_farmer_map_lat": "अक्षांश (Lat):",
     "ui_farmer_map_lng": ", देशांतर (Lng):",

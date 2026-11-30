@@ -81,7 +81,6 @@ export function FarmerMap({
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
 
-  const darkMode = useAppStore(state => state.darkMode);
   const isDemo = useAppStore(state => state.isDemo);
   const user = useAppStore(state => state.user);
   const themeName = useAppStore(state => state.themeName) as ThemeName;
@@ -245,7 +244,7 @@ export function FarmerMap({
       {currentUserLocation && (
         <Marker position={currentUserLocation} icon={createCurrentUserMarkerIcon()}>
           <Popup
-            className={`glass-popup ${darkMode ? 'glass-popup-dark' : ''}`}
+            className="glass-popup"
             closeButton={false}
           >
             <div className="p-4 flex flex-col items-center text-center">
@@ -253,10 +252,10 @@ export function FarmerMap({
                 <Crosshair className="w-5 h-5" />
               </div>
               <h4 className="font-medium text-sm text-gray-900 dark:text-white">{t('ui_farmer_map_your_location')}</h4>
-              <p className="text-xs text-gray-500 dark:text-theme-text-muted mt-1">
+              <p className="text-xs text-slate-600 dark:text-theme-text-secondary mt-1">
                 {t('ui_farmer_map_extension_officer_active_gps_node')}
               </p>
-              <span className="text-xxs text-slate-500 font-medium mt-2 px-2 py-0.5 rounded-md bg-slate-50 dark:bg-theme-bg-primary/40">
+              <span className="text-xs tabular-nums text-slate-700 dark:text-theme-text-secondary mt-2 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-theme-bg-primary">
                 {t('ui_farmer_map_lat')} {currentUserLocation[0].toFixed(4)}{t('ui_farmer_map_lng')} {currentUserLocation[1].toFixed(4)}
               </span>
             </div>
@@ -283,7 +282,7 @@ export function FarmerMap({
             }}
           >
             <Popup
-              className={`glass-popup ${darkMode ? 'glass-popup-dark' : ''}`}
+              className="glass-popup"
               closeButton={false}
             >
               <div className="p-0 overflow-hidden">

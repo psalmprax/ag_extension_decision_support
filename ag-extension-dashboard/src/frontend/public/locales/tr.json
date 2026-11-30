@@ -1108,7 +1108,7 @@
     "ui_farmer_detail_panel_invite": "Davet Et",
     "ui_farmer_detail_panel_refresh": "Yenile",
     "ui_farmer_map_expand": "Genişlet",
-    "ui_farmer_map_extension_officer_active_gps_node": "Yayım Görevlisi / Aktif GPS Düğümü",
+    "ui_farmer_map_extension_officer_active_gps_node": "Bu cihazın konumu",
     "ui_farmer_map_farm_area": "Çiftlik Alanı",
     "ui_farmer_map_lat": "Enlem:",
     "ui_farmer_map_lng": ", Boylam:",

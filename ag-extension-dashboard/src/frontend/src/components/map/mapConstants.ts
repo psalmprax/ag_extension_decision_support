@@ -200,37 +200,23 @@ export const MAP_STYLES = `
     opacity: 0;
   }
 
+  /* Map popups sit on a solid theme surface: a see-through, blurred grey washed out their text. */
   .glass-popup .leaflet-popup-content-wrapper {
-    background: var(--color-outline) !important;
-    backdrop-filter: blur(20px) !important;
-    border-radius: 24px !important;
-    border: 1px solid var(--color-outline) !important;
-    box-shadow: 
-      0 20px 40px var(--color-outline),
-      0 0 0 1px var(--color-outline) inset !important;
+    background: rgb(var(--color-bg-secondary-rgb)) !important;
+    border-radius: 12px !important;
+    border: 1px solid rgb(var(--color-text-primary-rgb) / 0.1) !important;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.25) !important;
     padding: 0 !important;
     overflow: hidden;
   }
-  
+
   .glass-popup .leaflet-popup-content {
     margin: 0 !important;
     width: 300px !important;
   }
-  
-  .glass-popup .leaflet-popup-tip {
-    background: var(--color-outline) !important;
-    backdrop-filter: blur(20px) !important;
-  }
 
-  .glass-popup-dark .leaflet-popup-content-wrapper {
-    background: var(--color-outline) !important;
-    backdrop-filter: blur(20px) !important;
-    border: 1px solid var(--color-outline) !important;
-    box-shadow: 0 20px 40px var(--color-outline) !important;
-  }
-  
-  .glass-popup-dark .leaflet-popup-tip {
-    background: var(--color-outline) !important;
+  .glass-popup .leaflet-popup-tip {
+    background: rgb(var(--color-bg-secondary-rgb)) !important;
   }
 
   .leaflet-control-zoom {

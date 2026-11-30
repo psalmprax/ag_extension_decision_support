@@ -1108,7 +1108,7 @@
     "ui_farmer_detail_panel_invite": "Inviter",
     "ui_farmer_detail_panel_refresh": "Actualiser",
     "ui_farmer_map_expand": "Agrandir",
-    "ui_farmer_map_extension_officer_active_gps_node": "Agent de vulgarisation / Nœud GPS actif",
+    "ui_farmer_map_extension_officer_active_gps_node": "Position de cet appareil",
     "ui_farmer_map_farm_area": "Zone de l'exploitation",
     "ui_farmer_map_lat": "Lat :",
     "ui_farmer_map_lng": ", Long :",

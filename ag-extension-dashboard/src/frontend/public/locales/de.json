@@ -1108,7 +1108,7 @@
     "ui_farmer_detail_panel_invite": "Einladen",
     "ui_farmer_detail_panel_refresh": "Aktualisieren",
     "ui_farmer_map_expand": "Erweitern",
-    "ui_farmer_map_extension_officer_active_gps_node": "Beratungsfachkraft / Aktiver GPS Node",
+    "ui_farmer_map_extension_officer_active_gps_node": "Standort dieses Geräts",
     "ui_farmer_map_farm_area": "Betriebsfläche",
     "ui_farmer_map_lat": "Breitengrad:",
     "ui_farmer_map_lng": ", Längengrad:",

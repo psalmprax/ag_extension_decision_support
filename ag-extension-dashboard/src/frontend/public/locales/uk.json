@@ -1108,7 +1108,7 @@
     "ui_farmer_detail_panel_invite": "Запросити",
     "ui_farmer_detail_panel_refresh": "Оновити",
     "ui_farmer_map_expand": "Розгорнути",
-    "ui_farmer_map_extension_officer_active_gps_node": "Агроконсультант / Активний вузол GPS",
+    "ui_farmer_map_extension_officer_active_gps_node": "Місцезнаходження цього пристрою",
     "ui_farmer_map_farm_area": "Площа ферми",
     "ui_farmer_map_lat": "Шир.:",
     "ui_farmer_map_lng": ", Довг.:",

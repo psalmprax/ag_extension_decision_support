@@ -1108,7 +1108,7 @@
     "ui_farmer_detail_panel_invite": "Invita",
     "ui_farmer_detail_panel_refresh": "Aggiorna",
     "ui_farmer_map_expand": "Espandi",
-    "ui_farmer_map_extension_officer_active_gps_node": "Tecnico agricolo / Nodo GPS attivo",
+    "ui_farmer_map_extension_officer_active_gps_node": "Posizione di questo dispositivo",
     "ui_farmer_map_farm_area": "Area dell'azienda agricola",
     "ui_farmer_map_lat": "Lat:",
     "ui_farmer_map_lng": ", Long:",
