@@ -19,7 +19,7 @@ describe('the field’s satellite record', () => {
       greenness: { month: '2026-10', ndvi: 0.31, stdAnomaly: -1.4, clearObservations: 4, source: 'NDVI anomaly, Digital Earth Africa' },
       floodHistory: { frequency: 0, wetObservations: 0, clearObservations: 412, source: 'WOfS all-time summary, Digital Earth Africa' },
       cropland2019: { cropland: true, probabilityPct: 87, source: 'Cropland extent 2019, Digital Earth Africa' },
-      worldCereal2021: { temporaryCrops: true, maizeMainSeason: null, maizeConfidencePct: null, source: 'ESA WorldCereal 2021, Digital Earth Africa' },
+      worldCereal2021: { temporaryCrops: true, maizeMainSeason: null, source: 'ESA WorldCereal 2021, Digital Earth Africa' },
     });
     wrap(<FieldSatellitePanel fieldId="f1" hasLocation />);
     expect(await screen.findByText(/20 mm in October 2026: 33% of the average for that month over 10 earlier years \(60 mm\)\./)).toBeInTheDocument();

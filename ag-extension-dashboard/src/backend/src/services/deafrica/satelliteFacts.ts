@@ -14,7 +14,7 @@ const BASELINE_YEARS = 10;
 
 function value(bands: Bands, name: string, nodataAtOrBelow?: number): number | null {
     const v = bands[name];
-    if (v === null || v === undefined) return null;
+    if (typeof v !== 'number') return null;
     return nodataAtOrBelow !== undefined && v <= nodataAtOrBelow ? null : v;
 }
 
@@ -115,22 +115,27 @@ export async function cropland2019(lat: number, lng: number): Promise<Cropland20
     return { cropland: mask === 1, probabilityPct: prob, source: 'Cropland extent 2019, Digital Earth Africa' };
 }
 
-/** WorldCereal classes are 100 (present) and 0 (absent); anything else is no answer. */
-function worldCerealClass(bands: Bands): { present: boolean | null; confidencePct: number | null } {
-    const names = Object.keys(bands);
-    const classBand = names.find(n => /class/i.test(n)) ?? names.find(n => !/conf/i.test(n));
-    const confidenceBand = names.find(n => /conf/i.test(n));
-    const cls = classBand ? bands[classBand] : null;
-    return {
-        present: cls === 100 ? true : cls === 0 ? false : null,
-        confidencePct: confidenceBand ? bands[confidenceBand] ?? null : null,
-    };
+/**
+ * The classes in DE Africa's WorldCereal product definitions (digitalearthafrica/config,
+ * products/esa_worldcereal_*.odc-product.yaml): 0 "other land cover/use", 100 "temporary crops"
+ * or "maize cropland", 255 "no data". The map service answers with the label; the number is read
+ * too. Anything else, an empty class or "no data" is no answer. The map service publishes only
+ * the classification band, so there is no confidence to report.
+ */
+const WORLDCEREAL_PRESENT = new Set(['temporary crops', 'maize cropland']);
+const WORLDCEREAL_ABSENT = 'other land cover/use';
+
+function worldCerealPresent(bands: Bands): boolean | null {
+    const cls = bands.classification;
+    if (typeof cls === 'number') return cls === 100 ? true : cls === 0 ? false : null;
+    if (typeof cls !== 'string') return null;
+    const label = cls.toLowerCase();
+    return WORLDCEREAL_PRESENT.has(label) ? true : label === WORLDCEREAL_ABSENT ? false : null;
 }
 
 export interface WorldCereal2021 {
     temporaryCrops: boolean | null;
     maizeMainSeason: boolean | null;
-    maizeConfidencePct: number | null;
     source: 'ESA WorldCereal 2021, Digital Earth Africa';
 }
 
@@ -139,16 +144,10 @@ export async function worldCereal2021(lat: number, lng: number): Promise<WorldCe
         readPointOrNull('esa_worldcereal_temporarycrops', lat, lng),
         readPointOrNull('esa_worldcereal_maize_main', lat, lng),
     ]);
-    if (!crops && !maize) return null;
-    const cropsClass = crops ? worldCerealClass(crops.bands) : { present: null, confidencePct: null };
-    const maizeClass = maize ? worldCerealClass(maize.bands) : { present: null, confidencePct: null };
-    if (cropsClass.present === null && maizeClass.present === null) return null;
-    return {
-        temporaryCrops: cropsClass.present,
-        maizeMainSeason: maizeClass.present,
-        maizeConfidencePct: maizeClass.confidencePct,
-        source: 'ESA WorldCereal 2021, Digital Earth Africa',
-    };
+    const temporaryCrops = crops ? worldCerealPresent(crops.bands) : null;
+    const maizeMainSeason = maize ? worldCerealPresent(maize.bands) : null;
+    if (temporaryCrops === null && maizeMainSeason === null) return null;
+    return { temporaryCrops, maizeMainSeason, source: 'ESA WorldCereal 2021, Digital Earth Africa' };
 }
 
 export interface SatelliteRecord {
