@@ -5,9 +5,9 @@ test.describe('@release public accessibility gates', () => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
 
     await expect(page.locator('main')).toBeVisible();
-    // The landing page has both a top-nav "Get started" and a hero "Get started free"
-    // button — assert the hero CTA (exact name) and the nav action separately.
-    await expect(page.getByRole('button', { name: 'Get started free' })).toBeVisible();
+    // The landing page has both a top-nav "Get started" and a closing "Create your account"
+    // button — assert the closing CTA (exact name) and the nav action separately.
+    await expect(page.getByRole('button', { name: 'Create your account' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Get started', exact: true }).first()).toBeVisible();
     // "Sign in" appears in both the top nav and the footer/contact section.
     await expect(page.getByRole('button', { name: 'Sign in' }).first()).toBeVisible();

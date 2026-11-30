@@ -26,7 +26,7 @@ on:
         required: false
         default: ''
       sources:
-        description: 'Datasets to use, comma-separated (empty = all; names are in SOURCES in the script)'
+        description: 'Datasets to use, comma-separated (empty = all open sources; names are in SOURCES in the script). Start with + to add to them, e.g. +kaggle_crops20k (opt-in; needs the KAGGLE_USERNAME and KAGGLE_KEY secrets)'
         required: false
         default: ''
       smoke:
@@ -68,6 +68,9 @@ jobs:
           MAX_TRAIN_PER_LABEL: ${{ inputs.max_train_per_label || '' }}
           SOURCES: ${{ inputs.sources || '' }}
           SMOKE: ${{ inputs.smoke || 'false' }}
+          # Only the opt-in kaggle_crops20k source reads these (scripts/ml/train_disease_classifier.py).
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
         run: |
           # 300 of the job's 330 minutes: the rest is for setup, the summary and the upload.
           args=(--out out --epochs "$EPOCHS" --workers 4 --time-budget-minutes 300)

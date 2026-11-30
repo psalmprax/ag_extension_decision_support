@@ -54,7 +54,7 @@ export interface FieldSatelliteRecord {
   greenness: { month: string; ndvi: number | null; stdAnomaly: number; clearObservations: number | null; source: string } | null;
   floodHistory: { frequency: number; wetObservations: number | null; clearObservations: number | null; source: string } | null;
   cropland2019: { cropland: boolean; probabilityPct: number | null; source: string } | null;
-  worldCereal2021: { temporaryCrops: boolean | null; maizeMainSeason: boolean | null; maizeConfidencePct: number | null; source: string } | null;
+  worldCereal2021: { temporaryCrops: boolean | null; maizeMainSeason: boolean | null; source: string } | null;
 }
 
 /** Soil test results, NASA POWER weather and the satellite record for one saved field. */

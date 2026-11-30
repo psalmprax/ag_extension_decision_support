@@ -20,7 +20,11 @@ const LATEST_REFRESH_MS = 24 * 60 * 60 * 1000;
 /** Half the side of the tiny box asked for, in degrees (about 5 m); its centre pixel is the point. */
 const HALF_BOX_DEG = 0.00005;
 
-export type Bands = Record<string, number | null>;
+/**
+ * A band's value: a number, the label of a labelled class (datacube-ows answers a band with a
+ * flags definition, such as WorldCereal's classification, with its label, not its number), or null.
+ */
+export type Bands = Record<string, number | string | null>;
 
 export interface PointReading {
     /** YYYY-MM-DD the values are for; null when the layer has no data at the point. */
@@ -36,10 +40,21 @@ function day(value: unknown): string | null {
     return match ? match[1] : null;
 }
 
+/** A labelled class arrives as { "<class description>": "<label>" }; an empty object is no class. */
+function classLabel(value: object): string | null {
+    const label = Object.values(value).find((v): v is string => typeof v === 'string' && v.trim() !== '');
+    return label ? label.trim() : null;
+}
+
 function bandValues(raw: unknown): Bands {
     const out: Bands = {};
     if (!raw || typeof raw !== 'object') return out;
     for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+            out[name] = classLabel(value);
+            continue;
+        }
+        // Plain strings are numbers or "n/a" (no data), never labels.
         const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
         out[name] = Number.isFinite(n) ? n : null;
     }

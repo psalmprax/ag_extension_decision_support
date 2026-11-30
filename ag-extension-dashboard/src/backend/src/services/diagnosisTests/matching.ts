@@ -6,12 +6,42 @@
  */
 const FILLER = new Set(['disease', 'of', 'the', 'and', 'on', 'in', 'a', 'virus', 'infection', 'spp', 'sp']);
 
+/**
+ * The same problem under another common name or spelling, written one way, so a label and an
+ * answer that name it differently still match ("stripe rust" is "yellow rust"). Applied to both.
+ */
+const SAME_PROBLEM: Array<[RegExp, string]> = [
+    [/\bgrey\b/g, 'gray'],
+    [/\bmealybugs?\b/g, 'mealy bug'],
+    [/\bstripe rust\b/g, 'yellow rust'],
+    [/\bblack (stem )?rust\b/g, 'stem rust'],
+    [/\bbrown (leaf )?rust\b/g, 'leaf rust'],
+    [/\b(fusarium )?head blight\b/g, 'scab'],
+    [/\bwhite fl(y|ies)\b/g, 'whitefly'],
+    [/\barmy worms?\b/g, 'armyworm'],
+    [/\bstalk borers?\b/g, 'stem borer'],
+    [/\bcob rot\b/g, 'ear rot'],
+    [/\bcotton stainers?\b/g, 'red cotton bug'],
+];
+
+/** One word for singular and plural ("aphids", "whiteflies"), applied to label and answer alike. */
+function singular(word: string): string {
+    if (word.length > 4 && word.endsWith('ies')) return `${word.slice(0, -3)}y`;
+    if (word.length > 3 && word.endsWith('s') && !/(ss|us|is)$/.test(word)) return word.slice(0, -1);
+    return word;
+}
+
 export function labelWords(text: string): string[] {
     if (typeof text !== 'string') return [];
-    return text.toLowerCase()
+    // Singular first, so a same-problem name also matches its plural ("brown rusts" is "leaf rust").
+    const singularText = text.toLowerCase()
         .replace(/\([^)]*\)/g, ' ')
         .replace(/[^\p{L}\p{N}\s]/gu, ' ')
         .split(/\s+/)
+        .map(singular)
+        .join(' ');
+    return SAME_PROBLEM.reduce((words, [pattern, name]) => words.replace(pattern, name), singularText)
+        .split(' ')
         .filter(word => word.length > 1 && !FILLER.has(word));
 }
 

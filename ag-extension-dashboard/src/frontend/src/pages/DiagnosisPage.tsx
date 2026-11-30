@@ -64,7 +64,7 @@ export function DiagnosisPage() {
         {/* What the clinic can and cannot do, before the tool itself. */}
         <p className="text-sm text-[#9db2a6] max-w-3xl">
           {t('diagnosis_public_terms', {
-            defaultValue: 'Free for farmers. Sign in to request an analysis. Results are possible causes, not a diagnosis: confirm with an extension officer before you treat.',
+            defaultValue: 'Photo checks come with a paid plan. Sign in to request an analysis. Results are possible causes, not a diagnosis: confirm with an extension officer before you treat.',
           })}
         </p>
 

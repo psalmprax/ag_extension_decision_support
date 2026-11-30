@@ -201,7 +201,7 @@ router.post(
           success: true,
           data: {
             text: DOMAIN_GUARD_MESSAGE,
-            source: 'GP-Ext Agronomic Domain Guard',
+            source: 'GPExts agronomy topic check',
             citations: [],
             entitySlots: parsed.entitySlots ?? {},
           },
@@ -252,7 +252,7 @@ router.post(
         success: true,
         data: {
           text,
-          source: 'GP-Ext AI-assisted agronomy guidance',
+          source: 'GPExts AI-assisted agronomy guidance',
           citations: rag.citations,
           advisoryQuality: validated.evidence,
           safety: guarded.boundaryCheck,

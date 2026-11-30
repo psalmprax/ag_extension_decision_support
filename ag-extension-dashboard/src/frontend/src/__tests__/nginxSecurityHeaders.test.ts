@@ -60,6 +60,14 @@ describe('nginx security headers', () => {
     }
   });
 
+  // Read-aloud answers come back as base64 audio and play from a data: URL (recorded voice notes
+  // play from blob: URLs). With media-src 'self' alone the browser refuses to load them.
+  it('lets spoken answers and voice notes play', () => {
+    const csp = snippet.match(/Content-Security-Policy "([^"]+)"/)![1];
+    const media = csp.split(';').map(part => part.trim()).find(part => part.startsWith('media-src '))!.split(/\s+/);
+    expect(media).toEqual(expect.arrayContaining(["'self'", 'data:', 'blob:']));
+  });
+
   it('never caches the service worker as immutable', () => {
     const worker = locationBlocks(conf).find(block => block.head.endsWith('= /sw.js'));
     expect(worker?.body).toContain('add_header Cache-Control "no-cache";');
