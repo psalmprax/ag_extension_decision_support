@@ -6,7 +6,10 @@ listed model; one that does not leaves the folder's model alone and is recorded 
 lastCandidate, which the app shows as the reason no disease model runs. The same gate is
 checked again in the app (src/services/edgeModelManifest.ts, FIELD_EVALUATION_FLOOR).
 
-Usage: python scripts/ml/install_disease_model.py out ag-extension-dashboard/src/frontend/models
+A model trained with opt-in data whose rights are not verified (manifest "unverifiedData") is not
+installed unless --allow-unverified-data is given, after someone has signed off on that data.
+
+Usage: python scripts/ml/install_disease_model.py out ag-extension-dashboard/src/frontend/models [--allow-unverified-data]
 """
 from __future__ import annotations
 
@@ -29,8 +32,12 @@ def passes(evaluation: dict) -> bool:
     )
 
 
-def main(out: Path, models: Path) -> int:
+def main(out: Path, models: Path, allow_unverified_data: bool = False) -> int:
     entry = json.loads((out / "manifest.json").read_text())["models"][0]
+    if entry.get("unverifiedData") and not allow_unverified_data:
+        print(f"{entry['name']}: not installed: trained with data whose rights are not verified "
+              f"({', '.join(entry['unverifiedData'])}). Add --allow-unverified-data only after signing off on it.")
+        return 1
     evaluation = entry["fieldEvaluation"]
     manifest_path = models / "manifest.json"
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {"models": []}
@@ -51,4 +58,8 @@ def main(out: Path, models: Path) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(sys.argv[1]), Path(sys.argv[2])))
+    flags = [arg for arg in sys.argv[1:] if arg.startswith("--")]
+    paths = [arg for arg in sys.argv[1:] if not arg.startswith("--")]
+    if len(paths) != 2 or set(flags) - {"--allow-unverified-data"}:
+        sys.exit(__doc__)
+    sys.exit(main(Path(paths[0]), Path(paths[1]), "--allow-unverified-data" in flags))

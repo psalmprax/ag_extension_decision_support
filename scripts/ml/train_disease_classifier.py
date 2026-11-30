@@ -17,7 +17,8 @@ Train the on-device plant disease classifier on field photos and export it for t
 
 What it does, in order:
   1. Streams leaf photos from the sources in SOURCES (all CC0, CC-BY or CC-BY-SA, so commercial
-     use is allowed with credit). Streaming keeps multi-GB sets off the runner's disk; each label
+     use is allowed with credit; opt-in sources whose rights are not verified are used only when
+     named with --sources +name, and the model card says so). Streaming keeps multi-GB sets off the runner's disk; each label
      keeps a random --max-train-per-label photos per source, so no crop or source crowds out the
      rest.
   2. Holds out test photos. Sources with a published test split use it. The others hold out 15%
@@ -181,8 +182,15 @@ class Source:
     plain_box: str | None = None
     # A YOLO-format zip read straight from its archive (URL, MD5), with a function that turns each
     # class name in its data.yaml into a label, or None when the name is not recognised.
-    archive: tuple[str, str] | None = None
+    archive: tuple[str, str | None] | None = None
     archive_label: Callable[[str], "str | None"] | None = None
+    # A zip of class folders (crop_disease/photo.jpg) instead of a YOLO archive; photos in folders
+    # archive_label does not map are left out. Scored as a 15% holdout, apart from the headline.
+    folders: bool = False
+    # Credentials the download needs: "kaggle" reads KAGGLE_USERNAME and KAGGLE_KEY.
+    auth: str | None = None
+    # Used only when named with --sources +name: rights to every photo are not verified.
+    opt_in: bool = False
 
 
 SOURCES: dict[str, Source] = {
@@ -301,6 +309,38 @@ SOURCES: dict[str, Source] = {
                     boxes={"Cocoa": "cocoa___healthy_pod", "Pod Borer": "cocoa___pod_borer", "Black Pod Rot": "cocoa___black_pod_rot"},
                     plain_box="Cocoa"),
 }
+# Opt-in (--sources +kaggle_crops20k): a Kaggle set published as CC0 that was gathered from many websites;
+# stock-photo and Bugwood watermarks show not every photo is the uploader's to give away. Its folders map
+# to the labels the open sources already use; the three left out have an unclear crop, a doubtful label
+# (the "yellow rust" sugarcane photos look like yellow leaf disease) or two photos.
+KAGGLE_CROPS20K = {
+    "american_bollworm_on_cotton": "cotton___bollworm", "bollworm_on_cotton": "cotton___bollworm",
+    "pink_bollworm_in_cotton": "cotton___pink_bollworm", "anthracnose_on_cotton": "cotton___anthracnose",
+    "bacterial_blight_in_cotton": "cotton___bacterial_blight", "cotton_aphid": "cotton___aphids",
+    "healthy_cotton": "cotton___healthy", "leaf_curl": "cotton___curl_virus", "wilt": "cotton___wilt",
+    "cotton_mealy_bug": "cotton___mealybug", "cotton_whitefly": "cotton___whitefly",
+    "red_cotton_bug": "cotton___red_cotton_bug", "thirps_on_cotton": "cotton___thrips",
+    "becterial_blight_in_rice": "rice___bacterial_leaf_blight", "brownspot": "rice___brown_spot",
+    "rice_blast": "rice___blast", "tungro": "rice___tungro", "leaf_smut": "rice___leaf_smut",
+    "common_rust": "corn___rust", "gray_leaf_spot": "corn___gray_leaf_spot", "healthy_maize": "corn___healthy",
+    "maize_ear_rot": "corn___ear_rot", "maize_fall_armyworm": "corn___fall_armyworm", "maize_stem_borer": "corn___stem_borer",
+    "mosaic_sugarcane": "sugarcane___mosaic", "redrot_sugarcane": "sugarcane___red_rot",
+    "redrust_sugarcane": "sugarcane___rust", "sugarcane_healthy": "sugarcane___healthy",
+    "healthy_wheat": "wheat___healthy", "wheat_healthy": "wheat___healthy", "flag_smut": "wheat___smut",
+    "wheat_brown_leaf_rust": "wheat___leaf_rust", "wheat_black_rust": "wheat___stem_rust",
+    "wheat_yellow_rust": "wheat___stripe_rust", "wheat_leaf_blight": "wheat___leaf_blight",
+    "wheat_powdery_mildew": "wheat___powdery_mildew", "wheat_scab": "wheat___fusarium_head_blight",
+    "wheat_aphid": "wheat___aphids", "wheat_mite": "wheat___mites", "wheat_stem_fly": "wheat___stem_fly",
+}
+SOURCES["kaggle_crops20k"] = Source(
+    "kaggle.com/datasets/jawadali1045/20k-multi-class-crop-disease-images",
+    "CC0-1.0 as published on Kaggle; gathered from many websites (stock-photo and Bugwood watermarks seen), "
+    "so rights to every photo are not verified",
+    "jawadali1045, 20k+ Multi-Class Crop Disease Images (Kaggle); cotton, rice, maize, sugarcane and wheat",
+    by_name({}), "holdout",
+    archive=("https://www.kaggle.com/api/v1/datasets/download/jawadali1045/20k-multi-class-crop-disease-images", None),
+    archive_label=lambda folder: KAGGLE_CROPS20K.get(snake(folder)), folders=True, auth="kaggle", opt_in=True)
+
 # Left out on purpose: Project-AgML/corn_maize_leaf_disease re-uses PlantDoc photos (it would put
 # PlantDoc test photos into training); Project-AgML/bean_disease_uganda (iBean) comes from the
 # same lab as beans_ug and may share photos with its test split; TOM2024's "augmented" config
@@ -466,6 +506,8 @@ def sample_rows(name: str, source: Source, side_of: Callable[[str, dict], str], 
 def load_source(name: str, args, rng: random.Random) -> tuple[list[Sample], list[Sample]]:
     source = SOURCES[name]
     train_cap, test_cap = args.max_train_per_label, args.max_test_per_label
+    if source.folders:
+        return load_folder_archive(name, source, args, rng)
     if source.boxes or source.archive:
         train, test = load_yolo_archive(name, source, args) if source.archive else load_box_source(name, source, args)
         if not test:
@@ -567,19 +609,32 @@ def load_box_source(name: str, source: Source, args) -> tuple[list[Sample], list
     return train, test
 
 
-def download(url: str, md5: str) -> Path:
-    """The archive in a temporary file, checked against its published MD5."""
+def download(url: str, md5: str | None, auth: str | None = None) -> Path:
+    """The archive in a temporary file, checked against its published MD5. With no published MD5
+    (a Kaggle download), its MD5 is printed so the next run can pin it."""
+    import base64
     import hashlib
+    import os
     import tempfile
     import urllib.request
 
+    request = urllib.request.Request(url)
+    if auth == "kaggle":
+        user, key = os.environ.get("KAGGLE_USERNAME", ""), os.environ.get("KAGGLE_KEY", "")
+        if not user or not key:
+            raise ValueError("needs the KAGGLE_USERNAME and KAGGLE_KEY secrets (from kaggle.json)")
+        token = base64.b64encode(f"{user}:{key}".encode()).decode()
+        # Not passed on to the storage host Kaggle redirects to, which has its own signed address.
+        request.add_unredirected_header("Authorization", f"Basic {token}")
     target = Path(tempfile.mkdtemp()) / "archive.zip"
     digest = hashlib.md5()
-    with urllib.request.urlopen(url, timeout=120) as response, target.open("wb") as out:
+    with urllib.request.urlopen(request, timeout=120) as response, target.open("wb") as out:
         while chunk := response.read(1 << 20):
             digest.update(chunk)
             out.write(chunk)
-    if digest.hexdigest() != md5:
+    if md5 is None:
+        print(f"  archive MD5 {digest.hexdigest()} ({target.stat().st_size / 1e9:.2f} GB)", flush=True)
+    elif digest.hexdigest() != md5:
         raise ValueError(f"MD5 {digest.hexdigest()} does not match the published {md5}")
     return target
 
@@ -644,6 +699,86 @@ def load_yolo_archive(name: str, source: Source, args) -> tuple[list[Sample], li
     finally:
         path.unlink(missing_ok=True)
     return train, test
+
+
+SPLIT_FOLDERS = {"train", "training", "test", "testing", "valid", "validation", "val"}
+FOLDER_PHOTO = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
+
+
+def folder_photos(path: Path, tmp: Path) -> list[tuple[str, Path, str]]:
+    """(class folder, archive, member) for every photo, looking one level into zips inside the zip.
+    The class folder is the innermost folder that is not a train/test/valid split."""
+    import zipfile
+
+    found = []
+    with zipfile.ZipFile(path) as archive:
+        seen = set()
+        for info in archive.infolist():
+            parts = info.filename.split("/")
+            if info.is_dir() or "__MACOSX" in parts or parts[-1].startswith("."):
+                continue
+            if info.filename.lower().endswith(".zip") and path.parent == tmp.parent:
+                inner = tmp / f"inner_{len(seen)}.zip"
+                with archive.open(info) as src, inner.open("wb") as out:
+                    while chunk := src.read(1 << 20):
+                        out.write(chunk)
+                seen.add(inner)
+                found += folder_photos(inner, tmp)
+                continue
+            if not info.filename.lower().endswith(FOLDER_PHOTO):
+                continue
+            folders = [p for p in parts[:-1] if p.lower() not in SPLIT_FOLDERS]
+            if folders:
+                found.append((folders[-1], path, info.filename))
+    return found
+
+
+def load_folder_archive(name: str, source: Source, args, rng: random.Random) -> tuple[list[Sample], list[Sample]]:
+    """A zip of class folders. Each folder maps to a label through archive_label, or is left out
+    (and listed). Up to a little over --max-train-per-label photos per label are decoded, then 15%
+    are held out with copies of one picture kept on one side."""
+    import shutil
+    import zipfile
+
+    from PIL import Image
+
+    path = download(*source.archive, auth=source.auth)
+    tmp = path.parent / "inner"
+    tmp.mkdir(exist_ok=True)
+    try:
+        by_label: dict[str, list[tuple[Path, str]]] = {}
+        unmapped: dict[str, int] = {}
+        for folder, archive_path, member in folder_photos(path, tmp):
+            label = source.archive_label(folder)
+            if label is None:
+                unmapped[folder] = unmapped.get(folder, 0) + 1
+            else:
+                by_label.setdefault(canonical(label), []).append((archive_path, member))
+        if unmapped:
+            print(f"  {name} folders left out: " + ", ".join(f"{k} ({v})" for k, v in sorted(unmapped.items())), flush=True)
+        cap = args.max_train_per_label
+        pool_cap = None if cap is None else round(cap / 0.85) + 1
+        short = round(args.size * 1.15)
+        pool: list[Sample] = []
+        archives: dict[Path, zipfile.ZipFile] = {}
+        for label, members in sorted(by_label.items()):
+            rng.shuffle(members)
+            for archive_path, member in members[:pool_cap]:
+                archive = archives.setdefault(archive_path, zipfile.ZipFile(archive_path))
+                try:
+                    image = Image.open(io.BytesIO(archive.read(member)))
+                    if min(image.size) < source.min_side:
+                        continue
+                    image.draft("RGB", (short, short))
+                    pool.append(Sample(compact(image, args.size), label, name))
+                except Exception as error:  # a damaged file is skipped, not fatal
+                    print(f"  skipped an unreadable photo {member}: {error}", flush=True)
+        for archive in archives.values():
+            archive.close()
+        train, test = holdout(pool, 0.15, args.seed)
+        return cap_per_label(train, cap, rng), cap_per_label(test, args.max_test_per_label, rng)
+    finally:
+        shutil.rmtree(path.parent, ignore_errors=True)
 
 
 def drop_copies_of_test_photos(splits: Splits) -> int:
@@ -987,6 +1122,10 @@ def write_outputs(out: Path, labels: list[str], headline: dict, holdout_scores: 
         entry["holdoutEvaluation"] = evaluation_entry(holdout_scores, "random 15% holdouts of " + ", ".join(held))
     if args.smoke:
         entry["fieldEvaluation"]["smoke"] = True
+    unverified_data = [name for name in sources if name in SOURCES and SOURCES[name].opt_in]
+    if unverified_data:
+        # install_disease_model.py refuses such a model unless told otherwise (see its --allow-unverified-data).
+        entry["unverifiedData"] = unverified_data
     (out / "manifest.json").write_text(json.dumps({"models": [entry]}, indent=2) + "\n")
 
     def source_rows(scores: dict) -> list[str]:
@@ -1078,6 +1217,9 @@ def write_outputs(out: Path, labels: list[str], headline: dict, holdout_scores: 
         config = f", config `{source.config}`" if source.config else ""
         url = f"https://{source.repo}" if source.archive else f"https://huggingface.co/datasets/{source.repo}"
         lines.append(f"- {name}: [{source.repo}]({url}){config}, {source.licence}. {source.credit}.")
+    if unverified_data:
+        lines += ["", f"**Not cleared for release:** this model was trained with opt-in data whose rights are not verified "
+                      f"({', '.join(unverified_data)}). Retrain without it, or get legal sign-off, before it ships."]
     lines += [
         "",
         "CC-BY data must be credited wherever the model is shown or shared; CC-BY-SA data adds share-alike terms",
@@ -1097,7 +1239,11 @@ def write_outputs(out: Path, labels: list[str], headline: dict, holdout_scores: 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--sources", default=",".join(SOURCES), help=f"Comma-separated, from: {', '.join(SOURCES)}")
+    defaults = [name for name, source in SOURCES.items() if not source.opt_in]
+    opt_in = [name for name, source in SOURCES.items() if source.opt_in]
+    parser.add_argument("--sources", default=",".join(defaults),
+                        help=f"Comma-separated, from: {', '.join(SOURCES)}. Starting with + adds to the defaults; "
+                             f"opt-in sources ({', '.join(opt_in)}) are used only when named")
     parser.add_argument("--arch", default="mobilenetv3_small_100")
     parser.add_argument("--size", type=int, default=224)
     parser.add_argument("--epochs", type=int, default=10, help="At most this many; fewer when the time budget needs it")
@@ -1123,7 +1269,9 @@ def main() -> int:
     torch.manual_seed(args.seed)
     args.out.mkdir(parents=True, exist_ok=True)
 
-    sources = ["smoke"] if args.smoke else [s.strip() for s in args.sources.split(",") if s.strip()]
+    named = [s.strip().lstrip("+") for s in args.sources.split(",") if s.strip().lstrip("+")]
+    sources = ["smoke"] if args.smoke else (defaults + [s for s in named if s not in defaults]
+                                            if args.sources.strip().startswith("+") else named)
     unknown = [s for s in sources if s != "smoke" and s not in SOURCES]
     if unknown:
         print(f"Unknown sources: {', '.join(unknown)}. Choose from: {', '.join(SOURCES)}", file=sys.stderr)
