@@ -38,6 +38,8 @@ export interface PlotTelemetry {
   moisture: number | null;
   temp: number | null;
   loading: boolean;
+  /** The farm has a location, so a missing reading means the source had none, not "no location". */
+  located?: boolean;
 }
 
 export function toPlotTelemetry(conversationId: string, profile: FarmerSoilProfile): PlotTelemetry {
@@ -49,5 +51,6 @@ export function toPlotTelemetry(conversationId: string, profile: FarmerSoilProfi
     moisture: moisture == null ? null : Number((moisture * 100).toFixed(1)),
     temp: profile.moisture?.soilTemperature.avgTop6cm ?? null,
     loading: false,
+    located: profile.location != null,
   };
 }

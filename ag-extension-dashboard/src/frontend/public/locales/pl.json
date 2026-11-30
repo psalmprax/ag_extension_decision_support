@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "Wigor roślinności NDVI",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "Modelowane Open-Meteo",
+    "plot_soil_temperature": "Temperatura gleby, górne 6 cm",
     "ui_plot_telemetry_drawer_plot_telemetry": "Telemetria działki",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Wielospektralny Sentinel-2 — dodaj wielokąt pola dla NDVI",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "pH gleby i węgiel",

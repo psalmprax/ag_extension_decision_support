@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { formatDate } from '@/lib/appLocale';
-import { Users, Plus, Lock, MessageSquare, ArrowLeft, Trash2, Mic } from 'lucide-react';
+import { Users, Plus, Lock, MessageSquare, ArrowLeft, Trash2 } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useLanguage } from '@/lib/LanguageContext';
 import { useDeviceThermalMemoryBudget } from '@/hooks/useDeviceThermalMemoryBudget';
@@ -13,7 +13,7 @@ import { UnreadCount } from '@/components/chat/UnreadCount';
 import { useAppStore } from '@/store/useAppStore';
 import { useConversationRealtime } from '@/hooks/useConversationRealtime';
 import { PlotTelemetryDrawer, type DetectedHazard, type HazardEvaluation } from '@/components/chat/PlotTelemetryDrawer';
-import { VoiceNoteTaker } from '@/components/audio/VoiceNoteTaker';
+import { DictationPanel } from '@/components/chat/DictationPanel';
 import { fetchWeather } from '@/api/weatherService';
 import apiClient from '@/api/client';
 import { buildHazardDays, toPlotTelemetry, type PlotTelemetry, type WeatherForecastDay } from './farmerChatSafety';
@@ -138,8 +138,11 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-150px)] md:h-[calc(100vh-140px)] gap-4 md:gap-6">
-      <PageHeader photo="farmerWithPhone"
+    <div className="flex flex-col h-[calc(100dvh-150px)] md:h-[calc(100vh-140px)] min-h-[26rem] gap-4 md:gap-6">
+      {/* On phones and short windows an open conversation gets the height; the banner returns with
+          the list. The title stays for screen readers while the banner is hidden. */}
+      {activeFarmerConvId && <h1 className="sr-only hidden max-md:block [@media(max-height:50rem)]:block">{t('ui_farmer_chat_page_farmer_chat')}</h1>}
+      <PageHeader photo="farmerWithPhone" className={activeFarmerConvId ? 'max-md:hidden [@media(max-height:50rem)]:hidden' : undefined}
         title={t('ui_farmer_chat_page_farmer_chat')}
         description={t('chat_subtitle') || 'Messages with your farmers by SMS, WhatsApp and Telegram.'}
         actions={
@@ -345,7 +348,7 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
               </div>
 
               {/* Messages Scroll Area */}
-              <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-4">
+              <div className="flex-1 min-h-[7rem] overflow-y-auto p-4 sm:p-6 space-y-4" data-testid="farmer-chat-thread">
                 {typingUser && (
                   <div className="flex justify-start">
                     <div className="px-3 py-1.5 rounded-full bg-slate-200/80 dark:bg-theme-bg-tertiary/80 border border-slate-300/60 dark:border-white/[0.06] text-xxs text-slate-600 dark:text-white/60">
@@ -369,31 +372,14 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
                 />
               )}
 
-              {/* Voice Note Composer for Extension Officer / Hands-free */}
               {showVoiceComposer && (
-                <div className="p-3 max-h-[50%] min-h-0 overflow-y-auto bg-white dark:bg-theme-bg-secondary/95 border-t border-emerald-500/20 backdrop-blur-md">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xxs text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5 font-medium">
-                      <Mic className="w-3 h-3" />
-                      {t('ui_farmer_chat_page_multilingual_voice_dictation')}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowVoiceComposer(false)}
-                      className="text-slate-500 hover:text-slate-800 dark:text-white/40 dark:hover:text-white text-xxs px-2 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-white/10"
-                    >
-                      {t('common_close')}
-                    </button>
-                  </div>
-                  <VoiceNoteTaker
-                    compact
-                    placeholder="Dictate field advice in Kiswahili, English, Hausa, or Chichewa..."
-                    onSaveNote={transcript => {
-                      setFarmerChatInput(farmerChatInput ? `${farmerChatInput} ${transcript}` : transcript);
-                      setShowVoiceComposer(false);
-                    }}
-                  />
-                </div>
+                <DictationPanel
+                  onClose={() => setShowVoiceComposer(false)}
+                  onText={transcript => {
+                    setFarmerChatInput(farmerChatInput ? `${farmerChatInput} ${transcript}` : transcript);
+                    setShowVoiceComposer(false);
+                  }}
+                />
               )}
 
               <OfficerChatComposer

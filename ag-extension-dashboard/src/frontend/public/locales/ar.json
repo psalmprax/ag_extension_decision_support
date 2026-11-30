@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "حيوية الغطاء النباتي NDVI",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "نمذجة Open-Meteo",
+    "plot_soil_temperature": "حرارة التربة، أعلى 6 سم",
     "ui_plot_telemetry_drawer_plot_telemetry": "قياسات الحقل عن بُعد",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Sentinel-2 متعدد الأطياف — أضف مضلع الحقل لـ NDVI",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "درجة حموضة التربة والكربون",

@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "Vigor kanopi NDVI",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "Pemodelan Open-Meteo",
+    "plot_soil_temperature": "Suhu tanah, 6 cm teratas",
     "ui_plot_telemetry_drawer_plot_telemetry": "Telemetri lahan",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Multispektral Sentinel-2 — tambahkan poligon lahan untuk NDVI",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "pH dan karbon tanah",

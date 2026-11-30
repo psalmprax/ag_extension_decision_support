@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "NDVI canopy vigor",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "Open-Meteo modeled",
+    "plot_soil_temperature": "Soil temperature, top 6 cm",
     "ui_plot_telemetry_drawer_plot_telemetry": "Plot telemetry",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Sentinel-2 multispectral — add field polygon for NDVI",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "Soil pH and carbon",

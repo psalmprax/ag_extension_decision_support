@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "NDVI amandla esivalo",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "Open-Meteo okumodelwe",
+    "plot_soil_temperature": "Izinga lokushisa lomhlabathi, u-6 cm ophezulu",
     "ui_plot_telemetry_drawer_plot_telemetry": "I-Telemetry ye-Plot",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Sentinel-2 Multispectral — engeza ipholigoni yensimu ye-NDVI",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "I-pH yenhlabathi nekhabhoni",

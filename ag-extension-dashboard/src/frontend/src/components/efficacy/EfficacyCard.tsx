@@ -7,6 +7,9 @@ import { useThemeClasses } from '@/hooks/useThemeClasses';
 import { useLanguage } from '@/lib/LanguageContext';
 import { CardHeading } from '@/components/ui/CardHeading';
 
+// Fewer outcomes than this show only the counts: "100%" from one outcome claims far more than it says.
+const MIN_OUTCOMES_FOR_RATE = 5;
+
 const VERDICTS: { key: OutcomeVerdict; label: string; tone: string }[] = [
     { key: 'resolved', label: 'Resolved', tone: 'bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/30' },
     { key: 'improved', label: 'Improved', tone: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' },
@@ -121,8 +124,8 @@ export function EfficacyCard() {
                     <div className="flex items-center gap-2">
                         <CheckCircle2 className="w-8 h-8 text-green-500" />
                         <div>
-                            {/* No tracked outcomes is "not measured yet", not a 0% success rate. */}
-                            <p className="text-2xl font-medium leading-none">{summary.data.totalOutcomes > 0 ? `${summary.data.overallSuccessRate}%` : '—'}</p>
+                            {/* Too few tracked outcomes is "not measured yet", not a 0% or 100% success rate. */}
+                            <p className="text-2xl font-medium leading-none">{summary.data.totalOutcomes >= MIN_OUTCOMES_FOR_RATE ? `${summary.data.overallSuccessRate}%` : '—'}</p>
                             <p className="text-xxs text-gray-400">{t('ui_efficacy_card_success_rate')}</p>
                         </div>
                     </div>

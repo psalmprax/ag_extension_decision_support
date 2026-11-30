@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "NDVI amaanyi g'ebikoola",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "Open-Meteo ekyusiddwa",
+    "plot_soil_temperature": "Ebbugumu ly'ettaka, sentimita 6 eza waggulu",
     "ui_plot_telemetry_drawer_plot_telemetry": "Data y’ennimiro",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Sentinel-2 multispectral — gattako poligon y'ennimiro ya NDVI",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "Soil pH ne carbon",

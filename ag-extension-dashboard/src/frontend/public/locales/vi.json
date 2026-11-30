@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "Sức sống tán lá NDVI",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "Mô hình hóa Open-Meteo",
+    "plot_soil_temperature": "Nhiệt độ đất, 6 cm trên cùng",
     "ui_plot_telemetry_drawer_plot_telemetry": "Telemetry lô đất",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Đa phổ Sentinel-2 — thêm đa giác ruộng cho NDVI",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "pH và carbon trong đất",

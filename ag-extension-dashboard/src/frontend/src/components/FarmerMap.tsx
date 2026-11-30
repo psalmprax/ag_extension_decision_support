@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { OutbreakLayer } from '@/components/outbreaks/OutbreakLayer';
 import { MapContainer, TileLayer, Marker, Popup, ZoomControl } from 'react-leaflet';
 import L from 'leaflet';
@@ -30,6 +30,7 @@ import {
 } from './map/mapConstants';
 import { MapController } from './map/MapController';
 import { useFrameFarmers } from './map/useFrameFarmers';
+import { useDeviceLocation } from './map/useDeviceLocation';
 import { LayerSwitcher } from './map/LayerSwitcher';
 import { MapLegend } from './map/MapLegend';
 import { ExpandedMapModal } from './map/ExpandedMapModal';
@@ -100,32 +101,6 @@ export function FarmerMap({
   );
 
   useFrameFarmers(farmers, { setMapBounds, setMapCenter, setMapZoom });
-  useEffect(() => {
-    if (!('geolocation' in navigator) || !('permissions' in navigator)) return;
-    let permissionStatus: PermissionStatus | undefined;
-    let cancelled = false;
-    const updateLocationIfGranted = () => {
-      if (permissionStatus?.state !== 'granted' || cancelled) return;
-      navigator.geolocation.getCurrentPosition(
-        pos => {
-          moveMap([pos.coords.latitude, pos.coords.longitude], 14, true);
-          toast.success('GPS position synchronized.', { id: 'gps-detect' });
-        },
-        () => {},
-        { timeout: 5000, maximumAge: 60000 }
-      );
-    };
-    navigator.permissions.query({ name: 'geolocation' }).then(result => {
-      if (cancelled) return;
-      permissionStatus = result;
-      result.addEventListener('change', updateLocationIfGranted);
-      updateLocationIfGranted();
-    }).catch(() => {});
-    return () => {
-      cancelled = true;
-      permissionStatus?.removeEventListener('change', updateLocationIfGranted);
-    };
-  }, []);
 
   const stats = useMemo(() => {
     const cropCounts = farmers.reduce(
@@ -170,6 +145,8 @@ export function FarmerMap({
     setMapZoom(zoom);
     setMapBounds(undefined);
   };
+  // A location the browser already allows: marked, but the map stays on the farms if there are any.
+  useDeviceLocation(farmers.length > 0, { mark: setCurrentUserLocation, moveTo: at => moveMap(at, 14, true) });
   const showAreaWithoutLocation = () => {
     moveMap(farmers.length > 0 ? [farmers[0].lat, farmers[0].lng] : [-1.2863, 36.8172], farmers.length > 0 ? 12 : 7, false);
     toast(t('ui_farmer_map_location_unavailable', { defaultValue: "Your location isn't available, so the map shows the area without a location marker." }), { id: 'gps-detect' });
@@ -402,8 +379,9 @@ export function FarmerMap({
   );
 
   return (
+    // isolate keeps the map's own layers (controls at 400 and 1000) under the header and its menus.
     <div
-      className={`relative w-full rounded-lg overflow-hidden border ${
+      className={`relative isolate w-full rounded-lg overflow-hidden border ${
         themeName === 'cyber'
           ? 'border-gray-800 bg-gray-900/40'
           : 'border-slate-900/[0.08] dark:border-white/[0.08] bg-white dark:bg-theme-bg-primary'

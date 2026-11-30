@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "NDVI कैनोपी विगर",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "Open-Meteo द्वारा मॉडल किया गया",
+    "plot_soil_temperature": "मिट्टी का तापमान, ऊपरी 6 सेमी",
     "ui_plot_telemetry_drawer_plot_telemetry": "प्लॉट टेलीमेट्री",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Sentinel-2 मल्टीस्पेक्ट्रल — NDVI के लिए फील्ड पॉलीगॉन जोड़ें",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "मिट्टी का pH और कार्बन",
