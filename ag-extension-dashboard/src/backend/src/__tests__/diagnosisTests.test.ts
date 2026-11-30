@@ -25,6 +25,28 @@ describe('matching a diagnosis to the label', () => {
         expect(matchesLabel('Gray leaf spot', 'northern leaf blight')).toBe(false);
     });
 
+    it('accepts the other common name, spelling or plural of the same problem', () => {
+        expect(matchesLabel('Grey Leaf Spot (Cercospora zeae-maydis)', 'gray leaf spot')).toBe(true);
+        expect(matchesLabel('Stripe Rust (Puccinia striiformis)', 'yellow rust')).toBe(true);
+        expect(matchesLabel('Black Rust', 'stem rust')).toBe(true);
+        expect(matchesLabel('Brown Rust (Puccinia triticina)', 'leaf rust')).toBe(true);
+        expect(matchesLabel('Fusarium Head Blight', 'scab')).toBe(true);
+        expect(matchesLabel('Cotton Mealybug (Phenacoccus solenopsis)', 'mealy bug')).toBe(true);
+        expect(matchesLabel('Aphids', 'aphid')).toBe(true);
+        expect(matchesLabel('Whiteflies (Bemisia tabaci)', 'whitefly')).toBe(true);
+        expect(matchesLabel('Fall Army Worm', 'fall armyworm')).toBe(true);
+        expect(matchesLabel('Maize Stalk Borer (Busseola fusca)', 'stem borer')).toBe(true);
+        expect(matchesLabel('Cob Rot', 'ear rot')).toBe(true);
+        expect(matchesLabel('Cotton Stainer (Dysdercus spp.)', 'red cotton bug')).toBe(true);
+    });
+
+    it('still tells apart problems that only share a word', () => {
+        expect(matchesLabel('Yellow Rust', 'stem rust')).toBe(false);
+        expect(matchesLabel('Leaf Rust', 'stem rust')).toBe(false);
+        expect(matchesLabel('Pink Bollworm', 'american bollworm')).toBe(false);
+        expect(matchesLabel('Leaf Blight', 'scab')).toBe(false);
+    });
+
     it('reads a photo with no disease as healthy', () => {
         expect(topPrediction({ overallHealth: 'healthy', diseases: [] }).name).toBe('healthy');
         expect(normaliseLabel('  Leaf  Rust ')).toBe('leaf rust');
