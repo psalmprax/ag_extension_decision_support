@@ -14,10 +14,11 @@ interface JWTPayload {
 }
 
 /**
- * Shared bearer-token auth for the session-management routes — JWT signature
- * (HS256-pinned) plus session-revocation check, matching the `authorize`
- * middleware. Hand-rolled `jwt.verify` calls here previously skipped the
- * revocation check, letting logged-out tokens list/revoke sessions.
+ * Shared auth for the session-management routes: the bearer header or the web app's httpOnly
+ * sign-in cookie, the JWT signature (HS256-pinned) and the session-revocation check, matching
+ * the `authorize` middleware. Hand-rolled `jwt.verify` calls here previously skipped the
+ * revocation check, letting logged-out tokens list/revoke sessions; a header-only pre-check then
+ * turned the web app (cookie) away from every route.
  */
 async function requireSession(req: Request): Promise<{ decoded: JWTPayload; token: string } | null> {
     // Header first, then the httpOnly auth cookie — mirrors authorize().
@@ -38,11 +39,6 @@ async function requireSession(req: Request): Promise<{ decoded: JWTPayload; toke
  * List active sessions for the current user.
  */
 router.get('/sessions', async (req: Request, res: Response) => {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-        return res.status(401).json({ success: false, error: 'Unauthorized' });
-    }
-
     try {
         const session = await requireSession(req);
         if (!session) {
@@ -66,11 +62,6 @@ router.get('/sessions', async (req: Request, res: Response) => {
  * Revoke a specific active session.
  */
 router.delete('/sessions/:id', async (req: Request, res: Response) => {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-        return res.status(401).json({ success: false, error: 'Unauthorized' });
-    }
-
     try {
         const session = await requireSession(req);
         if (!session) {
@@ -95,11 +86,6 @@ router.delete('/sessions/:id', async (req: Request, res: Response) => {
  * Revoke all other active sessions except the current one.
  */
 router.post('/sessions/revoke-others', async (req: Request, res: Response) => {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-        return res.status(401).json({ success: false, error: 'Unauthorized' });
-    }
-
     try {
         const session = await requireSession(req);
         if (!session) {

@@ -26,6 +26,7 @@ import toast from 'react-hot-toast';
 import apiClient from '@/api/client';
 import { logout } from '@/api/authService';
 import { PasswordChangeInput } from '@/components/profile/PasswordChangeInput';
+import { SignedInDevices } from '@/components/profile/SignedInDevices';
 import { AVATAR_PRESETS, DEFAULT_PREFERENCES, getSavedProfileData, saveProfileLocally } from './profileDefaults';
 import { TAB_ROW, tabButtonClass } from '@/components/ui/controlStyles';
 
@@ -559,8 +560,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose }) =
                         </button>
                       </div>
                     </form>
-
-                    {/* Two-Factor Authentication */}
+                    <SignedInDevices />
                     <div className="p-4 rounded-xl bg-slate-50 dark:bg-theme-bg-tertiary/60 border border-slate-200 dark:border-white/[0.12] flex items-center justify-between">
                       <div>
                         <div className="text-xs font-medium text-slate-800 dark:text-theme-text-primary">
