@@ -766,7 +766,9 @@ def load_folder_archive(name: str, source: Source, args, rng: random.Random) -> 
         for label, members in sorted(by_label.items()):
             rng.shuffle(members)
             for archive_path, member in members[:pool_cap]:
-                archive = archives.setdefault(archive_path, zipfile.ZipFile(archive_path))
+                archive = archives.get(archive_path)
+                if archive is None:  # opened once: reading a large archive's index per photo is slow
+                    archive = archives[archive_path] = zipfile.ZipFile(archive_path)
                 try:
                     image = Image.open(io.BytesIO(archive.read(member)))
                     if min(image.size) < source.min_side:
@@ -1271,7 +1273,8 @@ def main() -> int:
     torch.manual_seed(args.seed)
     args.out.mkdir(parents=True, exist_ok=True)
 
-    named = [s.strip().lstrip("+") for s in args.sources.split(",") if s.strip().lstrip("+")]
+    # Each source once, in the order first named, so none is loaded (or reported skipped) twice.
+    named = list(dict.fromkeys(s.strip().lstrip("+") for s in args.sources.split(",") if s.strip().lstrip("+")))
     sources = ["smoke"] if args.smoke else (defaults + [s for s in named if s not in defaults]
                                             if args.sources.strip().startswith("+") else named)
     unknown = [s for s in sources if s != "smoke" and s not in SOURCES]

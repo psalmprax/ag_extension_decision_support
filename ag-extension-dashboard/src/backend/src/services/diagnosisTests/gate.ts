@@ -7,7 +7,7 @@
 import { query } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
 import type { PlantImageAnalysis } from '@/services/plantDiseaseService';
-import { matchesLabel, normaliseLabel } from './matching';
+import { labelWords, matchesLabel, normaliseLabel } from './matching';
 
 export const MIN_SAMPLES = Number(process.env.DIAGNOSIS_MIN_SAMPLES || 20);
 export const MIN_ACCURACY = Number(process.env.DIAGNOSIS_MIN_ACCURACY || 0.85);
@@ -23,12 +23,27 @@ export interface DiagnosisValidation {
 
 interface ClassStatusRow { label: string; samples: number; correct: number }
 
+/** How specifically a label names a problem: its distinct words, with same-problem names made one. */
+function specificity(label: string): number {
+    return new Set(labelWords(label)).size;
+}
+
+/**
+ * The test result a diagnosis is judged on. Of the stored classes its name matches, only the most
+ * specific count ("Leaf Rust" is judged on "leaf rust" photos, not on a looser "rust" class), and
+ * those are added up ("stripe rust" and "yellow rust" are one problem). Row order does not matter.
+ */
 export function validationFor(disease: string, classes: ClassStatusRow[]): DiagnosisValidation {
-    const row = classes.find(c => typeof c.label === 'string' && matchesLabel(disease, c.label));
-    if (!row || row.samples === 0) return { status: 'not_tested', samples: row?.samples ?? 0, accuracy: null };
-    const accuracy = row.correct / row.samples;
-    const passed = row.samples >= MIN_SAMPLES && accuracy >= MIN_ACCURACY;
-    return { status: passed ? 'tested' : 'below_threshold', samples: row.samples, accuracy };
+    const matching = classes.filter(c => typeof c.label === 'string' && matchesLabel(disease, c.label));
+    const most = Math.max(0, ...matching.map(c => specificity(c.label)));
+    const rows = matching.filter(c => specificity(c.label) === most);
+    // Counts can arrive as strings (Postgres bigint), so they are added as numbers.
+    const samples = rows.reduce((total, c) => total + Number(c.samples || 0), 0);
+    const correct = rows.reduce((total, c) => total + Number(c.correct || 0), 0);
+    if (samples === 0) return { status: 'not_tested', samples: 0, accuracy: null };
+    const accuracy = correct / samples;
+    const passed = samples >= MIN_SAMPLES && accuracy >= MIN_ACCURACY;
+    return { status: passed ? 'tested' : 'below_threshold', samples, accuracy };
 }
 
 /** The analysis with each diagnosis's test result; untested ones need the officer's confirmation. */

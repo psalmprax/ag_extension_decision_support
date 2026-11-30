@@ -35,6 +35,8 @@ describe('matching a diagnosis to the label', () => {
         expect(matchesLabel('Aphids', 'aphid')).toBe(true);
         expect(matchesLabel('Whiteflies (Bemisia tabaci)', 'whitefly')).toBe(true);
         expect(matchesLabel('Fall Army Worm', 'fall armyworm')).toBe(true);
+        expect(matchesLabel('Brown Rusts', 'leaf rust')).toBe(true);
+        expect(matchesLabel('Stripe rusts', 'yellow rust')).toBe(true);
         expect(matchesLabel('Maize Stalk Borer (Busseola fusca)', 'stem borer')).toBe(true);
         expect(matchesLabel('Cob Rot', 'ear rot')).toBe(true);
         expect(matchesLabel('Cotton Stainer (Dysdercus spp.)', 'red cotton bug')).toBe(true);
@@ -61,6 +63,23 @@ describe('what a farmer is told', () => {
         expect(validationFor('Northern Leaf Blight', [{ ...passing, correct: Math.floor(MIN_SAMPLES / 2) }]).status).toBe('below_threshold');
         expect(validationFor('Northern Leaf Blight', [{ ...passing, samples: 3, correct: 3 }]).status).toBe('below_threshold');
         expect(validationFor('Common rust', [passing]).status).toBe('not_tested');
+    });
+
+    it('judges a diagnosis on the most specific matching class, whatever order the rows come in', () => {
+        const loose = { label: 'rust', samples: MIN_SAMPLES, correct: MIN_SAMPLES };
+        const exact = { label: 'leaf rust', samples: 5, correct: 2 };
+        for (const rows of [[loose, exact], [exact, loose]]) {
+            expect(validationFor('Leaf Rust', rows)).toEqual({ status: 'below_threshold', samples: 5, accuracy: 0.4 });
+        }
+    });
+
+    it('adds up classes that name the same problem under two names', () => {
+        const half = Math.ceil(MIN_SAMPLES / 2);
+        const stripe = { label: 'stripe rust', samples: half, correct: half };
+        const yellow = { label: 'yellow rust', samples: String(half) as unknown as number, correct: half };
+        for (const rows of [[stripe, yellow], [yellow, stripe]]) {
+            expect(validationFor('Yellow Rust (Puccinia striiformis)', rows)).toEqual({ status: 'tested', samples: 2 * half, accuracy: 1 });
+        }
     });
 
     it('sends an untested diagnosis to the officer, however sure the AI is', async () => {

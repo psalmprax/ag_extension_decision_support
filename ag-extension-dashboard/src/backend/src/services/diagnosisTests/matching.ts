@@ -33,14 +33,16 @@ function singular(word: string): string {
 
 export function labelWords(text: string): string[] {
     if (typeof text !== 'string') return [];
-    const plain = text.toLowerCase()
+    // Singular first, so a same-problem name also matches its plural ("brown rusts" is "leaf rust").
+    const singularText = text.toLowerCase()
         .replace(/\([^)]*\)/g, ' ')
         .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-        .replace(/\s+/g, ' ');
-    return SAME_PROBLEM.reduce((words, [pattern, name]) => words.replace(pattern, name), plain)
+        .split(/\s+/)
+        .map(singular)
+        .join(' ');
+    return SAME_PROBLEM.reduce((words, [pattern, name]) => words.replace(pattern, name), singularText)
         .split(' ')
-        .filter(word => word.length > 1 && !FILLER.has(word))
-        .map(singular);
+        .filter(word => word.length > 1 && !FILLER.has(word));
 }
 
 /** The label as stored: lower case, single spaces, so "Leaf Rust " and "leaf rust" are one class. */
