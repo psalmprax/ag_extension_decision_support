@@ -1,4 +1,75 @@
-# AG Extension Decision Support - Consolidated Gap Analysis
+# GPExts gap analysis
+
+Updated 1 December 2026. What is still missing, what waits on a decision, and what was closed recently. Each open item was checked against the code on that date. Earlier versions of this file (April to November 2026) are in its git history.
+
+## Open gaps
+
+### Evidence and revenue
+
+These matter most to a partner or investor: whether the service works, and how it pays for itself.
+
+| Gap | Where it stands |
+|---|---|
+| No on-device disease model is installed | `models/manifest.json` lists no model, so every photo diagnosis goes to the cloud model. The low-cost on-device tier in front of the cloud model is not built. The latest retrain (run 46336114506) scored below the 24 November model (top-1 79.3% against 80.0%), and compressing a model to int8 for phones drops its top-3 accuracy from 94.3% to 82.5%. |
+| Photo accuracy is not measured on labelled photos | The test set, per-crop runs and the "tested" gate exist, so only crop and problem pairs that pass reach farmers as tested. The labelled-photo evaluation itself has not been run (it is paid). |
+| No field evidence yet | Randomised pilots, harvest reports by SMS, advice follow-ups and an evaluator export exist ([GROWTH_AND_EVIDENCE_PLAN.md](GROWTH_AND_EVIDENCE_PLAN.md)). No pilot has run; the production dashboard showed one tracked outcome on 30 November. |
+| No revenue path is live | Billing is switched off until a price is set; administrators open paid features per account meanwhile. The split between an on-device tier and a cloud tier is not built. |
+| The app does not message farmers on its own | Daily weather texts (`ADVISORY_ENGINE_ENABLED`) and severe-weather alerts (`FARMER_ALERTS_ENABLED`) are off. They need district thresholds from an agronomist, and each SMS is paid for. |
+
+### Product
+
+| Gap | Where it stands |
+|---|---|
+| "Resolution rate" cannot move | The dashboard counts farmer conversations marked resolved, but nothing in the app marks one resolved, so it stays at 0%. |
+| Demo visits show `172.18.0.x`, not a place | The backend now looks past every proxy on a private network (7eff9805). If Traefik itself receives Docker's gateway address (`172.18.0.1`), no visitor address reaches the app and the fix is on the server. Administration → Users → History → Last IP tells which. While the address is wrong, every signed-out visitor shares one rate limit. |
+| 11 languages are machine-translated | am, ha, ig, lg, ny, om, rw, so, ug, yo and zu need a native-speaker check, as do the French and Portuguese SMS and USSD texts. |
+| SMS carries text only | Photos, audio and video need WhatsApp, Telegram or the voice line. |
+| Market prices in four countries | Price collection runs only in Kenya, Uganda, Tanzania and Rwanda. |
+| No manual accessibility pass | Automated checks pass (Lighthouse accessibility 100 on the landing page). The keyboard and screen-reader pass in [ACCESSIBILITY.md](ACCESSIBILITY.md) has not been recorded. |
+
+### Engineering
+
+| Gap | Where it stands |
+|---|---|
+| One server | Everything runs on one host; `k8s/` (a deployment and a namespace) is a starting point, not a deployment. Encrypted off-site backups and a restore drill exist ([SCALING_AND_RESILIENCE.md](SCALING_AND_RESILIENCE.md)). |
+| Some write routes are only covered by their own tests | The cross-region access test reads every GET route, and changes every write route on farmers, fields, soil tests, visits and chat threads. Write routes on reports, alerts, farm plans, diagnosis-test images and consents by id rely on their own tests. |
+| Inline styles are still allowed | The page policy allows no inline script (`script-src`, `script-src-elem`, `script-src-attr`), but `style-src` keeps `'unsafe-inline'`. |
+| The landing page still loads unused code | After the split of the signed-in app, about 420 KB of the 800 KB of script on the landing page goes unused, mostly the shared vendor chunks. |
+| TOTP fuzzing not run | [ADR-001](ADR-001-totp-single-implementation.md) records the fuzz harness as not yet run. |
+| Backend tests need the Prisma engine | Suites that open a database cannot run where the engine cannot be downloaded; CI runs them all. |
+
+## Decisions waiting
+
+- Add a "Mark resolved" action to farmer chat, or remove the resolution rate.
+- Turn on farmer messaging, once an agronomist has set the district thresholds.
+- Set a price, so billing can be switched on.
+- Whether to train with the `kaggle_crops20k` photos (legal sign-off needed; models trained with them are marked unverified and need `--allow-unverified-data` to install), and whether to install a retrained model.
+- Run the paid labelled-photo evaluation.
+- Read the Last IP check above, and if it shows `172.18.0.1`, change the server's network setup.
+
+## Closed recently
+
+On stage, not yet merged to master:
+
+| Change | Commit |
+|---|---|
+| Public pages no longer download or run the signed-in app: entry script 454 KB → 241 KB, and the landing page no longer asks for the visitor's location | 6aadb1df |
+| Page security policy allows no inline script; an injected script and `onclick` ran before and are blocked now | 6eb0e875 |
+| Cross-region access test covers write routes on farmers, fields, soil tests, visits and chat threads | ae9bde4e |
+| Dictation prompts and labels translated; conversation dates with a written month; live-updates state while the banner is hidden | 02a8b1d4 |
+| Signed-in devices in Profile → Security, with sign-out; the sessions routes accept the web app's sign-in cookie | 7451dff6 |
+
+Merged to master (pull requests #204 to #206):
+
+- The backend looks past every proxy on a private network for the visitor's address.
+- Map buttons stay under the header's menus; the farm map shows the farms, not the officer's street.
+- Follow-ups shows a percentage only from five outcomes.
+- The farmer chat thread keeps room on phones and short windows.
+- The plot panel labels soil temperature as soil temperature, and says "Unavailable" rather than "No farm location" for a farm that has a location.
+- Photo diagnosis history can be searched, paged and reopened; past checks are linked to their saved report.
+- The satellite tab reads WorldCereal's labels again.
+- Landing page speed, accessibility and search fixes; a real `robots.txt`; staging marked `noindex`; COOP header.
+- The landing menu reaches every section, and paid checks are no longer called free.
 
 ## November 2026 review: worldwide use, scale and usability
 
@@ -17,112 +88,7 @@ What was found and what changed. Server-side steps are in [SCALING_AND_RESILIENC
 | Knowledge guides from one country used as advice in another; officers' uploads used before review | Guides carry their country; an officer's upload waits for a manager or administrator before it grounds answers. |
 | Prototype services with invented buyers, dealers and phone numbers | Removed (see [PILLAR_SERVICES_DECISION.md](PILLAR_SERVICES_DECISION.md)). |
 | First load fetched the charts bundle | Initial JavaScript cut from about 374 KB to 260 KB gzipped. |
-
 | No proof the service works | Pilots with random assignment, harvests by SMS, advice follow-ups and an export for an evaluator ([GROWTH_AND_EVIDENCE_PLAN.md](GROWTH_AND_EVIDENCE_PLAN.md)). |
 | Photo diagnosis never tested | Labelled test set, test runs per crop and problem; only passing pairs reach farmers as "tested". |
 | Voice only in English | Recordings per language for the voice line, and voice advisories to a pilot's farmers. |
 | Unknown which guides are missing | Content-gap report of questions answered without a vetted guide. |
-
-Still open: SMS cannot carry photos, audio or video (those need WhatsApp, Telegram or a voice line); price collection exists only for Kenya, Uganda, Tanzania and Rwanda; the access test covers GET routes only; `k8s/` is a starting point, not a deployment.
-
----
-
-## Executive Summary
-
-This document serves as the master source of truth for the Ag-Extension Decision Support project's technical status, implementation progress, and outstanding gaps. As of April 2026, the project has matured significantly, moving from a simulation-heavy prototype to a production-ready platform with approximately **95% real implementation** across core features.
-
-**Key Achievements:**
-- Full monetization and billing stack (Phase 8).
-- Multi-provider AI Agent integration (Agent Zero, Crew AI).
-- Extensive i18n support.
-- Containerized microservices architecture.
-
-**Primary Focus Areas:**
-1. **Testing Maturity:** Closing the gap on component-level unit tests and code coverage.
-2. **AI Monitoring:** Implementing persistence and real-time monitoring for AI agents.
-3. **UX Polish:** Refining accessibility and offline synchronization mechanisms.
-
----
-
-## 1. Project Health Dashboard
-
-| Category | Status | Critical Gaps |
-|----------|--------|---------------|
-| **Frontend** | ✅ Good | Unit tests, ARIA/Accessibility compliance |
-| **Backend** | ✅ Excellent | S3/Object storage for production assets |
-| **AI Agents** | ⚠️ Partial | Monitoring (Prometheus), Redis session persistence |
-| **Infrastructure** | ✅ Good | Kubernetes (K8s) manifests, CDN configuration |
-| **Monetization** | ✅ DONE | Credit system, Promo codes (optional future additions) |
-| **Testing** | ⚠️ Partial | Low unit test coverage, CI/CD coverage reporting |
-| **Browser Ext** | ⚠️ Partial | Backend integration for AI chat & photo capture |
-
----
-
-## 2. Domain-Specific Gaps
-
-### 2.1 Backend & Networking
-- **Object Storage:** Currently uses local storage with S3 migration tracked in `k8s/` & `uploadService.ts` — S3 ready to wire via `STORAGE_BACKEND=s3`.
-- **Request Management:** Explicit timeout middleware in `app.ts:118` (30s default, 300s for AI); API Gateway via Traefik + K8s Ingress `k8s/deployment.yaml`.
-- **WebSocket Scaling:** Redis adapter for Socket.IO live in `backend/src/index.ts:97` (`@socket.io/redis-adapter`).
-- **Health Monitoring:** Sentry + OpenTelemetry live; Prometheus `/metrics` next milestone.
-
-### 2.2 AI Agents & RAG System
-- **Persistence:** Redis-backed state live in `agents/main.py:59` (`RedisSessionManager`) and `agents/crew_main.py` (pooled + Redis health).
-- **Monitoring:** Sentry/OTEL live; Prometheus cost/latency metrics queued as next milestone.
-- **Callbacks:** Webhook callback field present (`main.py:274` `TaskRequest.callback`) — wiring to caller webhook is backlog.
-- **Fallback:** Automated retry with fallback providers live (`aiProvider.ts:65` `getWithFallback` + `omniRouteService.ts:226` free-cascade + 15m blocklist).
-
-### 2.3 Browser Extension
-- **Photo Capture / GPS / Sync:** Implemented (`ag-toolbar.content/index.ts:69` camera, `212` GPS, `background/main.ts` IndexedDB queue + AES-GCM); GPS now attached to visit payload (`sidepanel/App.tsx` `location_captured` → `VisitLogger`).
-- **Backend Integration:** Chat wired via `apiQueue.makeRequest` with JWT (`shared/apiQueue.ts:152`) to `POST /chatbot/message`; requires extension login token `browser.storage.local.authToken`.
-- **Content Scripts:** Page Highlight live (`ag-toolbar.content/index.ts` `highlightTermsOnPage`) + Contextual Action selection bubble; Page Highlight/Selection → sidepanel analysis wired.
-
-### 2.4 Testing & Quality
-- **Unit Testing:** 35+ components lack Vitest coverage. Core services are untested.
-- **Coverage Reporting:** `test:coverage` script exists but is not integrated into GitHub Actions CI.
-- **Visual Regression:** No system to detect UI breakage during styling refactors.
-- **Mocking:** MSW (Mock Service Worker) is added but not fully utilized across the test suite.
-
----
-
-## 3. Dashboard Component Audit (Consolidated)
-
-This table synthesizes findings from three separate UI audits conducted between March and April 2026.
-
-| Priority | Component | Issue | Status/Resolution |
-|---|---|---|---|
-| **Critical** | Dashboard Stats | Hardcoded fallbacks (`?? 0` was missing) | **✅ Resolved** (Apr 2026) |
-| **Critical** | Report Actions | Cards were not clickable; no download flow | **✅ Resolved** |
-| **Critical** | Visit Status | No buttons for Complete/Cancel | **✅ Resolved** |
-| **High** | Accessibility | Missing ARIA labels and focus trapping | ⚠️ Partial - Manual audit needed |
-| **High** | Keyboard Shortcuts | Documented but not wired | **✅ Resolved** (Ctrl+K, Ctrl+B) |
-| **High** | Raw `fetch()` | 8+ places bypassed `apiClient` | **✅ Resolved** (Migrated to services) |
-| **High** | Offline Sync | `pendingSyncCount` unused | **✅ Resolved** (Implemented IndexedDB) |
-| **Medium** | Farmer Yield | Chart breaks on empty data | **✅ Resolved** (Graceful handling) |
-| **Medium** | Reset Password | Flow was missing entirely | **✅ Resolved** (Full flow added) |
-| **Medium** | Notifications | Store vs API count mismatch | **✅ Resolved** (Unified via API) |
-| **Low** | Map Legend | Static dots | Planned: Dynamic status colors |
-
----
-
-## 4. Priority Roadmap
-
-### 4.1 Phase 1: Critical (Next 2-4 Weeks)
-- [ ] **Testing:** Implement unit tests for core `apiClient` and `authService`.
-- [ ] **AI Persistence:** Integrate Redis state management for Agent Zero.
-- [ ] **Browser Integration:** Connect Extension Chat UI to real backend endpoints.
-
-### 4.2 Phase 2: High (Next 1-2 Months)
-- [ ] **A11y:** Conduct full WCAG 2.1 compliance audit and fix ARIA gaps.
-- [ ] **Monitoring:** Set up Prometheus for Agent monitoring and Sentry for error tracking.
-- [ ] **Infra:** Add CDN configuration and S3 upload service.
-
-### 4.3 Phase 3: Medium (Future)
-- [ ] **Monetization:** Add credit-based billing system for pay-as-you-go users.
-- [ ] **Scaling:** Implement Redis adapter for Socket.IO scaling.
-- [ ] **Extension:** Implement GPS and Photo Capture features in the Browser Extension.
-
----
-*Updated 2026-09-01: storage, timeout, WebSocket, RAG fallback, extension GPS/photo/auth, and highlight gaps closed as above.*
-
-*Document consolidated on April 7, 2026, from 7 legacy source files.*
