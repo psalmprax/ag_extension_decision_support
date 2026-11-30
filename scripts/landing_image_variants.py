@@ -9,7 +9,12 @@ square avatar thumbnail the page shows at 28 and 56 CSS pixels.
 
 Run from the repository root after adding or replacing a landing photo:
     python3 scripts/landing_image_variants.py
+
+The hero photo's copies (KEEP below) were made by hand at another quality, so ordinary runs leave
+them alone. After replacing that photo, regenerate its copies too:
+    python3 scripts/landing_image_variants.py --refresh-kept
 """
+import argparse
 from pathlib import Path
 
 from PIL import Image
@@ -18,7 +23,7 @@ PUBLIC = Path('ag-extension-dashboard/src/frontend/public')
 LANDING = PUBLIC / 'images' / 'landing'
 STEPS = (640, 1024)
 QUALITY = 60
-# Copies already made by hand at another quality; left as they are.
+# Copies already made by hand at another quality; left as they are unless --refresh-kept is given.
 KEEP = {'officer-farmer-hero'}
 
 
@@ -31,9 +36,9 @@ def save(image: Image.Image, target: Path) -> None:
     print(f'{target.relative_to(PUBLIC)}  {image.size[0]}x{image.size[1]}  {target.stat().st_size // 1024} KiB')
 
 
-def photo_steps() -> None:
+def photo_steps(refresh_kept: bool) -> None:
     for path in sorted(LANDING.glob('*.webp')):
-        if is_variant(path) or path.stem in KEEP:
+        if is_variant(path) or (path.stem in KEEP and not refresh_kept):
             continue
         with Image.open(path) as source:
             image = source.convert('RGB')
@@ -63,6 +68,9 @@ def small_logo(size: int) -> None:
 
 
 if __name__ == '__main__':
-    photo_steps()
+    parser = argparse.ArgumentParser(description='Make the phone and tablet copies of the landing photos.')
+    parser.add_argument('--refresh-kept', action='store_true',
+                        help=f"also regenerate the hand-made copies of {', '.join(sorted(KEEP))} (after replacing that photo)")
+    photo_steps(parser.parse_args().refresh_kept)
     avatar_thumb('farmer-in-field-phone', 160)
     small_logo(64)

@@ -68,6 +68,18 @@ describe('Page readiness — Accessibility & smoke', () => {
     expect(missing).toEqual([]);
   }, 15000);
 
+  it('LandingPage skips layout of sections below the first screen, but not the footer and its pop-up', async () => {
+    const { container } = render(wrap(<LandingPage />));
+    await settleLanguage();
+    // content-visibility contains its subtree, so a fixed pop-up inside (the footer's legal
+    // policy) could not cover the screen: the footer stays outside the wrappers.
+    const wrapped = container.querySelectorAll('[class*="content-visibility:auto"]');
+    expect(wrapped.length).toBeGreaterThan(5);
+    const footer = container.querySelector('footer');
+    expect(footer).not.toBeNull();
+    expect(footer?.closest('[class*="content-visibility:auto"]')).toBeNull();
+  }, 15000);
+
   it('VisitsPage renders a table with column headers when given empty data', async () => {
     const noop = () => {};
     const { container } = render(

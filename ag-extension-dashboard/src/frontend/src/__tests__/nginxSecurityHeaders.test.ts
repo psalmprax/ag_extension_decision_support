@@ -84,11 +84,14 @@ describe('nginx security headers', () => {
     expect(snippet).toContain('add_header Cross-Origin-Opener-Policy "same-origin-allow-popups" always;');
   });
 
-  it('serves a real robots.txt, and keeps crawlers off the staging site', () => {
+  it('serves a real robots.txt, and marks every staging response noindex', () => {
     const robots = locationBlocks(conf).find(block => block.head === '= /robots.txt');
     expect(robots?.body).toContain('try_files $uri =404;');
     expect(robots?.body).toContain(INCLUDE);
-    expect(robots?.body).toMatch(/if \(\$host ~\* \^staging\\\.\) \{\s*return 200 "User-agent: \*\\nDisallow: \/\\n";/);
+    // Crawlers may fetch staging pages, so they see the noindex; a Disallow would hide it from them.
+    expect(robots?.body).not.toContain('Disallow');
+    expect(conf).toMatch(/map \$host \$robots_tag \{\s*~\*\^staging\\\.\s+"noindex, nofollow";\s*default\s+"";\s*\}/);
+    expect(snippet).toContain('add_header X-Robots-Tag $robots_tag always;');
     const file = readFileSync(resolve(__dirname, '../../public/robots.txt'), 'utf8');
     const rules = file.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('#'));
     expect(rules).toEqual(['User-agent: *', 'Allow: /', 'Disallow: /api/']);

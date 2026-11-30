@@ -61,9 +61,9 @@ export function LandingPage() {
         ))}
       </main>
 
-      <BelowFold>
-        <Footer />
-      </BelowFold>
+      {/* Not in a BelowFold wrapper: content-visibility contains its subtree, so the footer's
+          fixed legal-policy pop-up could not cover the screen from inside one. */}
+      <Footer />
       <TalkingAssistant />
     </div>
   );
