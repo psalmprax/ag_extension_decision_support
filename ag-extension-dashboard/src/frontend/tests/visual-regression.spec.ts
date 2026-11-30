@@ -46,9 +46,12 @@ test.describe('@release multi-viewport layout & visual stability gates', () => {
     // The ambient mesh orbs were removed in the design pass: none may come back.
     await expect(page.locator('.mesh-orb-1, .mesh-orb-2, .mesh-orb-3')).toHaveCount(0);
 
-    // Responsive hero backdrop must resolve to the 640px variant
-    const heroImg = page.locator('img[alt*="extension officer and a farmer"]').first();
+    // The hero backdrop is decorative (alt=""), and a phone loads its 640px copy whatever its
+    // pixel density (DecorativePhoto), not the 1920px photo.
+    const heroImg = page.locator('img[src="/images/landing/officer-farmer-hero.webp"]').first();
     await expect(heroImg).toBeAttached();
+    await expect(heroImg).toHaveAttribute('alt', '');
     await expect(heroImg).toHaveAttribute('srcset', /officer-farmer-hero-640\.webp 640w/);
+    await expect.poll(() => heroImg.evaluate(img => (img as HTMLImageElement).currentSrc)).toContain('officer-farmer-hero-640.webp');
   });
 });

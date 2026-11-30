@@ -9,25 +9,32 @@ import { OutreachDeliveryWidget } from '@/components/campaigns/OutreachDeliveryW
 interface FieldOperationsGridProps {
   /** Officers and administrators review crop-stress and outbreak alerts before farmers hear. */
   showReview: boolean;
-  /** Cards for the last column that depend on the dashboard's own state (role, demo). */
+  /** A last card that depends on the dashboard's own state (role, demo). */
   extra?: React.ReactNode;
 }
 
-/** The dashboard's field operations: tools and standings, alerts and advisories, outreach. */
-export const FieldOperationsGrid: React.FC<FieldOperationsGridProps> = ({ showReview, extra }) => (
-  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 mb-6 sm:mb-8">
-    <div className="space-y-4 sm:space-y-6">
-      <FieldToolsCard />
-      <LeaderboardCard />
+/**
+ * The dashboard's field operations: tools and standings, alerts and advisories, outreach.
+ * The cards flow through balanced columns rather than three fixed ones, so a long card (alerts to
+ * review with many alerts) does not leave the columns beside it half empty. Each card stays whole.
+ */
+export const FieldOperationsGrid: React.FC<FieldOperationsGridProps> = ({ showReview, extra }) => {
+  const cards: Array<[string, React.ReactNode]> = [
+    ['tools', <FieldToolsCard />],
+    ['leaderboard', <LeaderboardCard />],
+    ...(showReview ? [['review', <AlertsToReviewCard />] as [string, React.ReactNode]] : []),
+    ['advisories', <AdvisoriesCard />],
+    ['follow-ups', <EfficacyCard />],
+    ['outreach', <OutreachDeliveryWidget />],
+    ...(extra ? [['extra', extra] as [string, React.ReactNode]] : []),
+  ];
+  return (
+    <div data-testid="field-operations" className="columns-1 md:columns-2 lg:columns-3 gap-4 sm:gap-6 mb-2">
+      {cards.map(([key, card]) => (
+        <div key={key} className="break-inside-avoid mb-4 sm:mb-6">
+          {card}
+        </div>
+      ))}
     </div>
-    <div className="space-y-4 sm:space-y-6">
-      {showReview && <AlertsToReviewCard />}
-      <AdvisoriesCard />
-      <EfficacyCard />
-    </div>
-    <div className="space-y-4 sm:space-y-6">
-      <OutreachDeliveryWidget />
-      {extra}
-    </div>
-  </div>
-);
+  );
+};

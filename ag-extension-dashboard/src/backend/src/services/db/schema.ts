@@ -352,6 +352,7 @@ export async function createTables(pool: Pool): Promise<void> {
       CREATE INDEX IF NOT EXISTS diagnosis_events_created_at_idx ON diagnosis_events(created_at);
       ALTER TABLE diagnosis_events ADD COLUMN IF NOT EXISTS user_id UUID;
       CREATE INDEX IF NOT EXISTS diagnosis_events_user_id_created_at_idx ON diagnosis_events(user_id, created_at);
+      ALTER TABLE diagnosis_events ADD COLUMN IF NOT EXISTS report_id UUID;
 
       CREATE TABLE IF NOT EXISTS district_adjacency (
         district VARCHAR(100) NOT NULL,

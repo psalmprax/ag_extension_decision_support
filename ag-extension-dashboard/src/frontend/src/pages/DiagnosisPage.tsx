@@ -6,6 +6,7 @@ import {
 import { useLanguage } from '@/lib/LanguageContext';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { DiseaseDiagnosis } from './DiseaseDiagnosis';
+import { LOGO_ICON_SRC } from '@/lib/brandAssets';
 
 export function DiagnosisPage() {
   const { t } = useLanguage();
@@ -30,7 +31,7 @@ export function DiagnosisPage() {
           </Link>
 
           <div className="hidden md:flex items-center gap-2.5 ps-2 border-s border-white/10">
-            <img src="/logo.png" alt="GPExts Logo" className="w-7 h-7 object-contain rounded-md" />
+            <img src={LOGO_ICON_SRC} alt="GPExts Logo" className="w-7 h-7 object-contain rounded-md" />
             <div>
               <span className="text-sm font-medium text-white block leading-none">
                 {t('ui_diagnosis_page_gpexts_crop_doctor')}

@@ -304,6 +304,9 @@ describe('Diseases Routes', () => {
                 overallHealth: 'diseased',
                 reportId: 'report-456',
             }));
+            // The history entry keeps the saved result, so it can be opened again later.
+            await new Promise(resolve => setImmediate(resolve));
+            expect(mockRecordDiagnosisEvent).toHaveBeenCalledWith(expect.objectContaining({ reportId: 'report-456', source: 'ai_vision' }));
         });
     });
 

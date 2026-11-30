@@ -10,6 +10,7 @@ import { MarketPriceCard } from './MarketPriceCard';
 import { useLandingPrices } from './useLandingPrices';
 import { useLanguage } from '@/lib/LanguageContext';
 import { CARD_TITLE, SECTION_TITLE } from './sectionStyles';
+import { DecorativePhoto } from './DecorativePhoto';
 
 export function FarmerServices() {
   const { t } = useLanguage();
@@ -25,11 +26,8 @@ export function FarmerServices() {
     <section id="services" className="relative py-20 sm:py-28 border-t border-white/[0.06]  overflow-hidden">
       {/* Subtle Agricultural Crop Backdrop Layer */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
-        <img
+        <DecorativePhoto
           src="/images/landing/maize-field-sunrise.webp"
-          alt=""
-          role="presentation"
-          aria-hidden="true"
           width={1319}
           height={860}
           className="w-full h-full object-cover object-center opacity-10 filter saturate-125 contrast-105 pointer-events-none"

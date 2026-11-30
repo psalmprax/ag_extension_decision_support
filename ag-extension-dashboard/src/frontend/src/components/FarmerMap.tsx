@@ -81,7 +81,6 @@ export function FarmerMap({
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
 
-  const darkMode = useAppStore(state => state.darkMode);
   const isDemo = useAppStore(state => state.isDemo);
   const user = useAppStore(state => state.user);
   const themeName = useAppStore(state => state.themeName) as ThemeName;
@@ -108,7 +107,10 @@ export function FarmerMap({
     const updateLocationIfGranted = () => {
       if (permissionStatus?.state !== 'granted' || cancelled) return;
       navigator.geolocation.getCurrentPosition(
-        pos => applyGpsLocation(pos.coords.latitude, pos.coords.longitude, 'GPS position synchronized.'),
+        pos => {
+          moveMap([pos.coords.latitude, pos.coords.longitude], 14, true);
+          toast.success('GPS position synchronized.', { id: 'gps-detect' });
+        },
         () => {},
         { timeout: 5000, maximumAge: 60000 }
       );
@@ -160,29 +162,26 @@ export function FarmerMap({
     });
   }, [farmers, searchQuery]);
 
-  const applyGpsLocation = (lat: number, lng: number, message: string) => {
-    setCurrentUserLocation([lat, lng]);
-    setMapCenter([lat, lng]);
-    setMapZoom(14);
+  // Moves the map. The "your location" marker goes only where the device says it is: without the
+  // device's location the map shows the farmers' area (or the default region) and no marker.
+  const moveMap = (center: [number, number], zoom: number, isDeviceLocation: boolean) => {
+    setCurrentUserLocation(isDeviceLocation ? center : null);
+    setMapCenter(center);
+    setMapZoom(zoom);
     setMapBounds(undefined);
-    toast.success(message, { id: 'gps-detect' });
+  };
+  const showAreaWithoutLocation = () => {
+    moveMap(farmers.length > 0 ? [farmers[0].lat, farmers[0].lng] : [-1.2863, 36.8172], farmers.length > 0 ? 12 : 7, false);
+    toast(t('ui_farmer_map_location_unavailable', { defaultValue: "Your location isn't available, so the map shows the area without a location marker." }), { id: 'gps-detect' });
   };
 
   const handleLocateMe = () => {
-    const fallbackLat = farmers.length > 0 ? farmers[0].lat + 0.003 : -1.2863;
-    const fallbackLng = farmers.length > 0 ? farmers[0].lng + 0.003 : 36.8172;
-
-    if (!('geolocation' in navigator)) {
-      applyGpsLocation(fallbackLat, fallbackLng, 'Using regional GPS fallback (East Africa Hub)');
-      return;
-    }
-
+    if (!('geolocation' in navigator)) return showAreaWithoutLocation();
     toast.loading('Detecting your location...', { id: 'gps-detect' });
-    navigator.geolocation.getCurrentPosition(
-      pos => applyGpsLocation(pos.coords.latitude, pos.coords.longitude, 'Location updated!'),
-      () => applyGpsLocation(fallbackLat, fallbackLng, 'Using regional GPS fallback (East Africa Hub)'),
-      { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
-    );
+    navigator.geolocation.getCurrentPosition(pos => {
+      moveMap([pos.coords.latitude, pos.coords.longitude], 14, true);
+      toast.success('Location updated!', { id: 'gps-detect' });
+    }, showAreaWithoutLocation, { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 });
   };
 
   const handleFarmerMarkerSelect = useCallback((farmer: FarmerData) => {
@@ -245,7 +244,7 @@ export function FarmerMap({
       {currentUserLocation && (
         <Marker position={currentUserLocation} icon={createCurrentUserMarkerIcon()}>
           <Popup
-            className={`glass-popup ${darkMode ? 'glass-popup-dark' : ''}`}
+            className="glass-popup"
             closeButton={false}
           >
             <div className="p-4 flex flex-col items-center text-center">
@@ -253,10 +252,10 @@ export function FarmerMap({
                 <Crosshair className="w-5 h-5" />
               </div>
               <h4 className="font-medium text-sm text-gray-900 dark:text-white">{t('ui_farmer_map_your_location')}</h4>
-              <p className="text-xs text-gray-500 dark:text-theme-text-muted mt-1">
+              <p className="text-xs text-slate-600 dark:text-theme-text-secondary mt-1">
                 {t('ui_farmer_map_extension_officer_active_gps_node')}
               </p>
-              <span className="text-xxs text-slate-500 font-medium mt-2 px-2 py-0.5 rounded-md bg-slate-50 dark:bg-theme-bg-primary/40">
+              <span className="text-xs tabular-nums text-slate-700 dark:text-theme-text-secondary mt-2 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-theme-bg-primary">
                 {t('ui_farmer_map_lat')} {currentUserLocation[0].toFixed(4)}{t('ui_farmer_map_lng')} {currentUserLocation[1].toFixed(4)}
               </span>
             </div>
@@ -283,7 +282,7 @@ export function FarmerMap({
             }}
           >
             <Popup
-              className={`glass-popup ${darkMode ? 'glass-popup-dark' : ''}`}
+              className="glass-popup"
               closeButton={false}
             >
               <div className="p-0 overflow-hidden">

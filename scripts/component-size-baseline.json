@@ -19,7 +19,7 @@
   "components/USSDSimulatorDrawer.tsx": 401,
   "components/VideoCall.tsx": 404,
   "components/campaigns/GoalModeCampaignModal.tsx": 607,
-  "components/canvas-ui/DiseaseSaliencyCanvas.tsx": 338,
+  "components/canvas-ui/DiseaseSaliencyCanvas.tsx": 330,
   "components/canvas-ui/RagKnowledgeGraphCanvas.tsx": 440,
   "components/canvas-ui/SoilNutrientHeatmapCanvas.tsx": 524,
   "components/channels/ChannelOnboardingModal.tsx": 488,

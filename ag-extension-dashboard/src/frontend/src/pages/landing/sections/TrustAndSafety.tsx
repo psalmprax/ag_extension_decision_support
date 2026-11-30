@@ -7,6 +7,7 @@ import {
 import { stagger, fadeUp } from '../variants';
 import { useLanguage } from '@/lib/LanguageContext';
 import { CARD_TITLE, SECTION_TITLE } from './sectionStyles';
+import { DecorativePhoto } from './DecorativePhoto';
 
 export function TrustAndSafety() {
   const { t } = useLanguage();
@@ -14,13 +15,10 @@ export function TrustAndSafety() {
     <section id="trust-safety" className="relative py-20 sm:py-28 border-t border-white/[0.06] bg-[#0d1a14] overflow-hidden">
       {/* Subtle Farm Inspection Crop Backdrop */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
-        <img
+        <DecorativePhoto
           src="/images/landing/farmer-inspecting-ear.webp"
-          alt=""
-          role="presentation"
-          aria-hidden="true"
-          width={600}
-          height={450}
+          width={999}
+          height={666}
           className="w-full h-full object-cover object-center opacity-[0.08] filter saturate-125 contrast-105 pointer-events-none"
         />
         <div data-scrim className="absolute inset-0 bg-gradient-to-b from-[#0d1a14] via-[#0d1a14]/85 to-[#0d1a14]" />

@@ -86,7 +86,7 @@ export const PossibleCause: React.FC<PossibleCauseProps> = ({
         <span className="text-slate-600 dark:text-theme-text-muted">
           {confirmedBySource
             ? t('diag_source_checked', 'From a checked source')
-            : t('diag_source_unchecked', 'Not checked by an expert yet')}
+            : t('diag_source_unchecked', 'From this check')}
         </span>
       </p>
       <p className="text-sm text-slate-800 dark:text-theme-text-secondary leading-relaxed">{shownDescription}</p>

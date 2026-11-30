@@ -37,6 +37,23 @@ interface DiagnosisHistoryRow {
     confidence: string | number | null;
     source: string;
     created_at: Date | string;
+    has_result: boolean | null;
+}
+
+interface SavedResultRow {
+    id: string;
+    user_id: string | null;
+    created_at: Date | string;
+    content: unknown;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_SEARCH_LENGTH = 100;
+
+/** A search box entry as an ILIKE pattern, taken literally: %, _ and \\ match themselves. */
+function historySearchPattern(raw: unknown): string | null {
+    const text = typeof raw === 'string' ? raw.trim().slice(0, MAX_SEARCH_LENGTH) : '';
+    return text ? `%${text.replace(/[\\%_]/g, '\\$&')}%` : null;
 }
 
 /**
@@ -67,13 +84,16 @@ router.get('/history', authorize(['admin', 'regional_manager', 'extension_office
         const parsedOffset = parseInt(String(req.query.offset ?? '0'), 10);
         const offset = Number.isFinite(parsedOffset) ? Math.max(0, parsedOffset) : 0;
 
+        // Search matches the problem, crop or district the entry was recorded with.
+        const pattern = historySearchPattern(req.query.q);
         const { rows } = await query<DiagnosisHistoryRow>(
-            `SELECT id, farmer_id, district, crop, disease_label, confidence, source, created_at
+            `SELECT id, farmer_id, district, crop, disease_label, confidence, source, created_at,
+                    report_id IS NOT NULL AS has_result
                FROM diagnosis_events
-              WHERE user_id = $1
+              WHERE user_id = $1${pattern ? ' AND (disease_label ILIKE $4 OR crop ILIKE $4 OR district ILIKE $4)' : ''}
               ORDER BY created_at DESC
               LIMIT $2 OFFSET $3`,
-            [targetUserId, limit, offset]
+            pattern ? [targetUserId, limit, offset, pattern] : [targetUserId, limit, offset]
         );
 
         res.json({
@@ -88,6 +108,7 @@ router.get('/history', authorize(['admin', 'regional_manager', 'extension_office
                     confidence: row.confidence === null ? null : Number(row.confidence),
                     source: row.source,
                     createdAt: row.created_at,
+                    hasResult: row.has_result === true,
                 })),
                 limit,
                 offset,
@@ -96,6 +117,37 @@ router.get('/history', authorize(['admin', 'regional_manager', 'extension_office
     } catch (error) {
         logger.error('Failed to read diagnosis history:', error);
         safeError(res, 500, 'Failed to read diagnosis history');
+    }
+});
+
+/**
+ * GET /history/:id/result — the full photo-check result saved with a history entry, for the
+ * account that made the check (or an administrator). Anyone else, an entry without a saved
+ * result, and an id that is not one all get "not found", so nothing reveals that an entry exists.
+ */
+router.get('/history/:id/result', authorize(['admin', 'regional_manager', 'extension_officer', 'farmer']), async (req: AuthRequest, res: Response) => {
+    const notFound = () => res.status(404).json({ success: false, error: 'No saved result for this entry' });
+    try {
+        const { id } = req.params;
+        if (!UUID_PATTERN.test(id)) return notFound();
+        const { rows } = await query<SavedResultRow>(
+            `SELECT e.id, e.user_id, e.created_at, r.content
+               FROM diagnosis_events e
+               JOIN reports r ON r.id = e.report_id
+              WHERE e.id = $1 AND r.type = 'disease_diagnosis'`,
+            [id]
+        );
+        const row = rows[0];
+        if (!row || (row.user_id !== req.user?.userId && req.user?.role !== 'admin')) return notFound();
+
+        const content = typeof row.content === 'string' ? JSON.parse(row.content) as unknown : row.content;
+        if (!content || typeof content !== 'object') return notFound();
+        const { metadata, ...analysis } = content as Record<string, unknown> & { metadata?: { cropType?: unknown } };
+        const cropType = typeof metadata?.cropType === 'string' && metadata.cropType.trim() ? metadata.cropType : null;
+        return res.json({ success: true, data: { id: row.id, createdAt: row.created_at, cropType, analysis } });
+    } catch (error) {
+        logger.error('Failed to read saved diagnosis result:', error);
+        return safeError(res, 500, 'Failed to read the saved result');
     }
 });
 
@@ -167,6 +219,7 @@ function recordDiagnosisEvents(
     items: Array<{ disease: string; confidence: unknown }>,
     crop: string,
     source: 'symptom_diagnosis' | 'ai_vision' | 'video_call',
+    reportId: string | null = null,
 ): void {
     void (async () => {
         const farmerId = await diagnosisFarmerId(req);
@@ -182,6 +235,7 @@ function recordDiagnosisEvents(
                 diseaseLabel: item.disease,
                 confidence,
                 source,
+                reportId,
             });
         }
     })().catch(err => logger.error(`[outbreak] failed to record ${source} event:`, err));
@@ -248,10 +302,10 @@ function parseDiagnosisConfidence(confidence: unknown): number | null {
     return parsed <= 100 ? parsed / 100 : null;
 }
 
-function recordImageOutbreakEvents(req: AuthRequest, analysis: PlantImageAnalysis, crop: string): void {
+function recordImageOutbreakEvents(req: AuthRequest, analysis: PlantImageAnalysis, crop: string, reportId: string | null): void {
     // A still taken during a video call is recorded as such, so the history can say so.
     const source = req.body.capturedFrom === 'video_call' ? 'video_call' : 'ai_vision';
-    recordDiagnosisEvents(req, Array.isArray(analysis.diseases) ? analysis.diseases : [], crop, source);
+    recordDiagnosisEvents(req, Array.isArray(analysis.diseases) ? analysis.diseases : [], crop, source, reportId);
 }
 
 // Diagnose diseases from symptoms
@@ -314,7 +368,7 @@ router.post('/diagnose/image', allowedRoles, checkUsageLimit('ai_vision'), async
 
         const reportId = await saveDiagnosisReport(req, analysis);
 
-        recordImageOutbreakEvents(req, analysis, crop ?? 'unspecified');
+        recordImageOutbreakEvents(req, analysis, crop ?? 'unspecified', reportId);
 
         res.json({ success: true, data: { ...analysis, reportId } });
     } catch (error) {

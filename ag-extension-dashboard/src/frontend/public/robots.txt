@@ -1,0 +1,5 @@
+# GPExts public site. Search engines may read the public pages; the API is not for indexing.
+# The staging site serves this file too; its pages carry X-Robots-Tag: noindex (see nginx.conf).
+User-agent: *
+Allow: /
+Disallow: /api/

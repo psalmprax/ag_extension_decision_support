@@ -7,7 +7,7 @@ export function certaintyKey(confidence: number): 'diag_sure_high' | 'diag_sure_
   return 'diag_sure_low';
 }
 
-const CERTAINTY_ENGLISH = { diag_sure_high: 'fairly sure', diag_sure_medium: 'not sure', diag_sure_low: 'unlikely' } as const;
+const CERTAINTY_ENGLISH = { diag_sure_high: 'fairly sure', diag_sure_medium: 'somewhat sure', diag_sure_low: 'unlikely' } as const;
 
 /** "How sure: fairly sure (82%)", for any check's confidence. */
 export function useHowSure(): (confidence: number) => string {

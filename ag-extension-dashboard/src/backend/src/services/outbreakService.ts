@@ -49,6 +49,8 @@ export interface DiagnosisEventInput {
     diseaseLabel: string;
     confidence?: number | null;
     source?: string;
+    /** The saved photo-check report, so the history can open the full result. */
+    reportId?: string | null;
 }
 
 export interface DifferentialPrivacyOptions {
@@ -133,8 +135,8 @@ export const outbreakService = {
 
     async recordDiagnosisEvent(input: DiagnosisEventInput): Promise<void> {
         await query(
-            `INSERT INTO diagnosis_events (farmer_id, user_id, district, crop, disease_label, confidence, source)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+            `INSERT INTO diagnosis_events (farmer_id, user_id, district, crop, disease_label, confidence, source, report_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
             [
                 input.farmerId || null,
                 input.userId || null,
@@ -143,6 +145,7 @@ export const outbreakService = {
                 input.diseaseLabel,
                 input.confidence ?? null,
                 input.source || 'extension_tool',
+                input.reportId || null,
             ]
         );
     },

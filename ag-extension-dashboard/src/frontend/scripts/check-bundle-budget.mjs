@@ -42,8 +42,13 @@ const gzipped = await Promise.all(
   locales.map(async item => ({ ...item, gzipBytes: gzipSync(await readFile(item.file), { level: NGINX_GZIP_LEVEL }).length }))
 );
 const largestLocale = gzipped.reduce((largest, item) => (item.gzipBytes > largest.gzipBytes ? item : largest), { file: '', bytes: 0, gzipBytes: 0 });
+// A landing photo's smaller copies (scripts/landing_image_variants.py: <name>-640.webp,
+// <name>-1024.webp, <name>-thumb.webp) stand in for the photo on smaller screens. Each visitor
+// loads one size, so the copies add nothing to what anyone downloads: only the full photo counts.
+const isPhotoCopy = item =>
+  item.file.includes(`${path.sep}images${path.sep}landing${path.sep}`) && /-(\d+|thumb)\.webp$/.test(item.file);
 const shippedFiles = sizes.filter(
-  item => !item.file.endsWith('.map') && !isUnder('models')(item) && !isUnder('locales')(item)
+  item => !item.file.endsWith('.map') && !isUnder('models')(item) && !isUnder('locales')(item) && !isPhotoCopy(item)
 );
 const totalBytes = shippedFiles.reduce((total, item) => total + item.bytes, 0);
 

@@ -109,6 +109,8 @@ export interface DiagnosisHistoryEntry {
   confidence: number | null;
   source: string | null;
   createdAt: string;
+  /** A photo check whose full result was saved, so it can be opened again. */
+  hasResult: boolean;
 }
 
 export interface DiagnosisHistoryPage {
@@ -117,14 +119,34 @@ export interface DiagnosisHistoryPage {
   offset: number;
 }
 
-/** The caller's own diagnosis events; administrators may audit another account by id. */
+/**
+ * The caller's own diagnosis events, newest first; administrators may audit another account by id.
+ * A search matches the problem, crop or district; offset skips the entries already shown.
+ */
 export const getDiagnosisHistory = async (
   limit = 20,
-  userId?: string
+  userId?: string,
+  search?: string,
+  offset = 0,
 ): Promise<{ success: boolean; data: DiagnosisHistoryPage }> => {
   const response = await apiClient.get('/ai/diseases/history', {
-    params: userId ? { limit, userId } : { limit },
+    params: { limit, ...(offset > 0 ? { offset } : {}), ...(userId ? { userId } : {}), ...(search ? { q: search } : {}) },
   });
+  return response.data;
+};
+
+/** A full photo-check result saved with a history entry. */
+export interface SavedDiagnosisResult<Analysis> {
+  id: string;
+  createdAt: string;
+  cropType: string | null;
+  analysis: Analysis;
+}
+
+export const getSavedDiagnosisResult = async <Analysis,>(
+  historyId: string,
+): Promise<{ success: boolean; data: SavedDiagnosisResult<Analysis> }> => {
+  const response = await apiClient.get(`/ai/diseases/history/${encodeURIComponent(historyId)}/result`);
   return response.data;
 };
 

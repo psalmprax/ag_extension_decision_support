@@ -37,6 +37,7 @@
   "GET /api/v1/ai/diseases",
   "GET /api/v1/ai/diseases/:diseaseName",
   "GET /api/v1/ai/diseases/history",
+  "GET /api/v1/ai/diseases/history/:id/result",
   "GET /api/v1/ai/memories",
   "GET /api/v1/ai/memories/summary",
   "GET /api/v1/ai/reviews",

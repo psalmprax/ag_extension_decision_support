@@ -9,6 +9,7 @@ import { cn } from '@/lib/cn';
 import { GlobalSearch } from './GlobalSearch';
 import { ProfileMenu } from './ProfileMenu';
 import { useLanguage } from '@/lib/LanguageContext';
+import { LOGO_ICON_SRC } from '@/lib/brandAssets';
 
 const ICON_BUTTON =
   'h-10 w-10 flex items-center justify-center rounded-md text-slate-500 dark:text-theme-text-muted hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white transition-colors';
@@ -93,7 +94,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             <Menu className="w-5 h-5" />
           </button>
           <Link to="/dashboard" aria-label={t('header_go_dashboard', { defaultValue: 'Go to dashboard' })}>
-            <img src="/logo.png" alt="" className="w-7 h-7 rounded-md" />
+            <img src={LOGO_ICON_SRC} alt="" className="w-7 h-7 rounded-md" />
           </Link>
         </div>
 

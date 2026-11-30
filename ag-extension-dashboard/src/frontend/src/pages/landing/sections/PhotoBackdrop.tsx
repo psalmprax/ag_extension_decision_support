@@ -1,4 +1,5 @@
 import React from 'react';
+import { DecorativePhoto } from './DecorativePhoto';
 
 interface PhotoBackdropProps {
   src: string;
@@ -16,13 +17,10 @@ interface PhotoBackdropProps {
 export function PhotoBackdrop({ src, width, height, position = 'center' }: PhotoBackdropProps) {
   return (
     <div className="absolute inset-0 pointer-events-none overflow-hidden z-0" aria-hidden="true">
-      <img
+      <DecorativePhoto
         src={src}
-        alt=""
         width={width}
         height={height}
-        loading="lazy"
-        decoding="async"
         style={{ objectPosition: position }}
         className="w-full h-full object-cover opacity-50 saturate-125"
       />

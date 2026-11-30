@@ -4,6 +4,7 @@ import { Download, X, Smartphone, Share, PlusSquare, ShieldCheck, WifiOff } from
 import { useThemeClasses } from '@/hooks/useThemeClasses';
 import { useLanguage } from '@/lib/LanguageContext';
 import { safeStorage } from '@/lib/safeStorage';
+import { LOGO_ICON_SRC } from '@/lib/brandAssets';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -116,7 +117,7 @@ export const PwaInstallPrompt: React.FC = () => {
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-                <img src="/logo.png" alt="GPExts" className="w-7 h-7 object-contain rounded-md" />
+                <img src={LOGO_ICON_SRC} alt="GPExts" className="w-7 h-7 object-contain rounded-md" />
               </div>
               <div>
                 <h4 className="text-sm font-medium tracking-tight text-white flex items-center gap-1.5">

@@ -13,6 +13,8 @@ import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { useLanguage } from '@/lib/LanguageContext';
 import { HeroHighlights } from './HeroHighlights';
 import { HERO_TITLE } from './sectionStyles';
+import { landingSrcSet } from './landingImages';
+import { DecorativePhoto } from './DecorativePhoto';
 
 export function Hero({ heroY, heroOpacity }: { heroY: MotionValue<number>; heroOpacity: MotionValue<number> }) {
   const { t } = useLanguage();
@@ -30,29 +32,19 @@ export function Hero({ heroY, heroOpacity }: { heroY: MotionValue<number>; heroO
     <section className="relative min-h-screen flex items-start sm:items-center pt-20 sm:pt-24 pb-12 sm:pb-20 overflow-hidden">
       {/* Authentic Agricultural Partnership Backdrop with Warm Agrarian Lighting */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
-        <img
+        <DecorativePhoto
           src="/images/landing/officer-farmer-hero.webp"
-          srcSet="/images/landing/officer-farmer-hero-640.webp 640w, /images/landing/officer-farmer-hero-1024.webp 1024w, /images/landing/officer-farmer-hero.webp 1920w"
-          sizes="(max-width: 640px) 640px, (max-width: 1100px) 1024px, 1920px"
-          alt={t('landing_alt_officer_with_farmer', { defaultValue: 'An extension officer and a farmer looking at a tablet in a maize field' })}
-          role="presentation"
-          aria-hidden="true"
           width={1920}
           height={1080}
           className="w-full h-full object-cover object-center opacity-30 filter saturate-125 contrast-105 transition-opacity duration-700"
           loading="eager"
-          decoding="async"
         />
-        <img
+        <DecorativePhoto
           src="/images/landing/maize-field-sunrise.webp"
-          alt=""
-          role="presentation"
-          aria-hidden="true"
           width={1319}
           height={860}
           className="absolute inset-0 w-full h-full object-cover object-center opacity-20 mix-blend-screen pointer-events-none"
           loading="eager"
-          decoding="async"
         />
         {/* Soft, warm agrarian sunlit vignette overlays */}
         <div data-scrim className="absolute inset-0 bg-gradient-to-b from-stone-950/75 via-emerald-950/60 to-[#0d1a14]/95" />
@@ -78,20 +70,17 @@ export function Hero({ heroY, heroOpacity }: { heroY: MotionValue<number>; heroO
         {/* Left column — Farmer-Friendly Value Proposition */}
         <motion.div initial="hidden" animate="visible" variants={stagger} className="space-y-6 sm:space-y-8 text-center sm:text-start mx-auto sm:mx-0 min-w-0 max-w-full">
 
-          {/* Main Headline */}
-          <motion.h1 variants={fadeUp} className={HERO_TITLE}>
+          {/* Headline and intro: on screen from the first paint, not faded in after the scripts run
+              (the intro is the largest text on a phone, so its paint is what the page is timed by). */}
+          <h1 className={HERO_TITLE}>
             <span className="block">{t('ui_hero_heal_your_crops')}</span>
             <span className="block">{t('ui_hero_protect_your_harvest')}</span>
             <span className="block">{t('ui_hero_grow_with_confidence')}</span>
-          </motion.h1>
+          </h1>
 
-          {/* Subtitle */}
-          <motion.p
-            variants={fadeUp}
-            className="text-base sm:text-lg text-[#c5d3cb] leading-relaxed max-w-xl mx-auto sm:mx-0"
-          >
+          <p className="text-base sm:text-lg text-[#c5d3cb] leading-relaxed max-w-xl mx-auto sm:mx-0">
             {t('ui_hero_share_a_crop_photo_or_symptoms_for_a')}
-          </motion.p>
+          </p>
           <HeroHighlights />
           {/* Action CTAs */}
           <motion.div variants={fadeUp} className="flex flex-col sm:flex-row gap-3 pt-1">
@@ -220,7 +209,13 @@ export function Hero({ heroY, heroOpacity }: { heroY: MotionValue<number>; heroO
               <div className="relative h-[210px] sm:h-[230px] w-full overflow-hidden bg-white/[0.03]">
                 <img
                   src="/images/landing/maize-leaf-diagnostics.webp"
+                  srcSet={landingSrcSet('/images/landing/maize-leaf-diagnostics.webp', 1200)}
+                  sizes="(min-width: 1024px) 40vw, 100vw"
                   alt={t('landing_alt_leaf_illustration', { defaultValue: 'Illustration of a maize leaf close up' })}
+                  width={1200}
+                  height={896}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover object-center filter saturate-110"
                 />
                 <div data-scrim className="absolute inset-0 bg-gradient-to-t from-[#0d1a14] via-transparent to-black/30" />
@@ -253,7 +248,7 @@ export function Hero({ heroY, heroOpacity }: { heroY: MotionValue<number>; heroO
                     <span className="text-[10px] font-medium text-emerald-400 block">
                       {t('ui_hero_example_next_step')}
                     </span>
-                    <h3 className="text-sm font-medium text-white">{t('ui_hero_unconfirmed_leaf_symptoms')}</h3>
+                    <p className="text-sm font-medium text-white">{t('ui_hero_unconfirmed_leaf_symptoms')}</p>
                   </div>
                   <span className="px-2 py-1 rounded-full text-[10px] font-medium bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
                     <AlertCircle className="w-3 h-3" />
@@ -334,10 +329,12 @@ export function Hero({ heroY, heroOpacity }: { heroY: MotionValue<number>; heroO
           >
             <div className="w-14 h-14 rounded-xl overflow-hidden shrink-0 border border-emerald-400/30">
               <img
-                src="/images/landing/farmer-in-field-phone.webp"
+                src="/images/landing/farmer-in-field-phone-thumb.webp"
                 alt={t('landing_alt_farmer_phone', { defaultValue: 'A farmer using a phone in her maize field' })}
-                width={120}
-                height={120}
+                width={160}
+                height={160}
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover object-top"
               />
             </div>

@@ -3,7 +3,9 @@ export function interpolate(template: string, params: Record<string, unknown>): 
   let result = template;
   for (const [key, value] of Object.entries(params)) {
     if (key !== 'defaultValue' && value !== undefined && value !== null) {
-      result = result.replace(new RegExp(`\\{${key}\\}`, 'g'), String(value));
+      // A replacement function, not a string: the value goes in as written ("$&" and "$1" stay literal).
+      const text = String(value);
+      result = result.replace(new RegExp(`\\{${key}\\}`, 'g'), () => text);
     }
   }
   return result;
