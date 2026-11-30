@@ -101,7 +101,7 @@ describe('TalkingAssistant Component', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(launcher);
 
-    expect(screen.getByRole('dialog', { name: /Agronomic copilot/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /Farm advisor/i })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('textbox', { name: /Your question/i })).toHaveFocus());
   });
 
@@ -192,7 +192,7 @@ describe('TalkingAssistant Component', () => {
         success: true,
         data: {
           text: 'Intercropping maize with Desmodium repels stem borers and suppresses Striga weed.',
-          source: 'GP-Ext RAG Knowledge Base v2',
+          source: 'GPExts knowledge base',
           citations: [
             {
               sourceId: 'icipe-push-pull',

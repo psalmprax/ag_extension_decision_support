@@ -227,7 +227,7 @@ async function fetchPublicDemoAdvisory(
       return {
         text:
           RATE_LIMIT_MESSAGES[language] ??
-          t('assistant_rate_limit', { defaultValue: 'Demo limit reached (10 questions an hour). Create a free account to keep asking.' }),
+          t('assistant_rate_limit', { defaultValue: 'Demo limit reached (10 questions an hour). To keep asking, create an account and choose a paid plan.' }),
         source: t('assistant_rate_limit_badge', { defaultValue: 'Demo limit: 10 questions an hour' }),
       };
     }

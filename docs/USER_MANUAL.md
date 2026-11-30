@@ -54,9 +54,9 @@ A dedicated Android and iOS build of the dashboard also exists in this repositor
 
 The landing page at the platform address explains the service before anyone signs in.
 
-- **Language.** The globe button in the top bar switches the whole page, including the voice advisor, into any of the 37 supported languages. Type in its search box to find a language quickly.
-- **Menu.** On wide screens the top bar shows the main sections; the menu button holds the rest. On phones every section is in the menu.
-- **Voice advisor.** The **Ask copilot** button opens a public assistant you can type or speak to. It answers in the page language when it speaks it (English, Swahili, French, Spanish or Portuguese) and is limited to 10 requests an hour per internet address (IP address), not per person: people sharing a connection share the limit, and typed questions, speech-to-text and read-aloud all count, so one spoken question can use two or three. Its answers are AI-assisted guidance; check that they apply locally.
+- **Language.** The globe button in the top bar switches the whole page, including the farm advisor, into any of the 37 supported languages. Type in its search box to find a language quickly.
+- **Menu.** The top bar shows as many sections as fit the screen. The menu button, there at every width, lists the sections the bar does not show, including Data pipeline, Capabilities, Mission and Contact, which are only in the menu. On phones every section is in the menu. Press Escape or tap outside the menu to close it.
+- **Farm advisor.** The **Ask the advisor** button opens a public assistant you can type or speak to. It answers in the page language when it speaks it (English, Swahili, French, Spanish or Portuguese) and is limited to 10 requests an hour per internet address (IP address), not per person: people sharing a connection share the limit, and typed questions, speech-to-text and read-aloud all count, so one spoken question can use two or three. Its answers are AI-assisted guidance; check that they apply locally. Asking more than the demo allows needs an account on a paid plan.
 - **Sign in** and **Get started** lead to the sign-in and registration screens.
 
 ## Create an account
