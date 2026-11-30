@@ -54,6 +54,7 @@ const rows = [
         confidence: '0.82',
         source: 'ai_vision',
         created_at: '2026-11-01T10:00:00.000Z',
+        has_result: true,
     },
 ];
 
@@ -80,6 +81,7 @@ describe('GET /api/ai/diseases/history', () => {
                 confidence: 0.82,
                 source: 'ai_vision',
                 createdAt: '2026-11-01T10:00:00.000Z',
+                hasResult: true,
             },
         ]);
         expect(res.body.data).toMatchObject({ limit: 25, offset: 0 });
@@ -110,5 +112,65 @@ describe('GET /api/ai/diseases/history', () => {
         await asOfficer().query({ limit: '500', offset: '-10' }).expect(200);
 
         expect(mockQuery.mock.calls[0][1]).toEqual(['officer-1', 100, 0]);
+    });
+});
+
+describe('searching the history', () => {
+    it('matches the problem, crop or district, with the search taken literally', async () => {
+        await asOfficer().query({ q: '  50%_rust ' }).expect(200);
+
+        const [sql, params] = mockQuery.mock.calls[0];
+        expect(String(sql)).toContain('disease_label ILIKE $4 OR crop ILIKE $4 OR district ILIKE $4');
+        expect(params).toEqual(['officer-1', 25, 0, '%50\\%\\_rust%']);
+    });
+
+    it('ignores an empty search', async () => {
+        await asOfficer().query({ q: '   ' }).expect(200);
+
+        expect(String(mockQuery.mock.calls[0][0])).not.toContain('ILIKE');
+        expect(mockQuery.mock.calls[0][1]).toEqual(['officer-1', 25, 0]);
+    });
+});
+
+describe('GET /api/ai/diseases/history/:id/result', () => {
+    const ID = '0b6c3f2e-9d6a-4c51-8d0e-3a1f2b4c5d6e';
+    const analysis = { overallHealth: 'stressed', diseases: [{ disease: 'Cassava leaf spot', confidence: 0.6 }], recommendations: [] };
+    const saved = (userId: string, content: unknown) => ({
+        rows: [{ id: ID, user_id: userId, created_at: '2026-11-30T05:00:00.000Z', content }],
+        rowCount: 1,
+    });
+
+    it('gives the caller the full result saved with their check, without the bookkeeping', async () => {
+        mockQuery.mockResolvedValueOnce(saved('officer-1', { ...analysis, metadata: { cropType: 'cassava', generatedAt: 'x' } }) as never);
+
+        const res = await request(app).get(`/api/ai/diseases/history/${ID}/result`).set('x-test-user', 'officer-1').expect(200);
+
+        expect(res.body.data).toEqual({ id: ID, createdAt: '2026-11-30T05:00:00.000Z', cropType: 'cassava', analysis });
+        expect(String(mockQuery.mock.calls[0][0])).toContain("r.type = 'disease_diagnosis'");
+        expect(mockQuery.mock.calls[0][1]).toEqual([ID]);
+    });
+
+    it('reads a result stored as text too', async () => {
+        mockQuery.mockResolvedValueOnce(saved('officer-1', JSON.stringify(analysis)) as never);
+
+        const res = await request(app).get(`/api/ai/diseases/history/${ID}/result`).set('x-test-user', 'officer-1').expect(200);
+
+        expect(res.body.data).toMatchObject({ cropType: null, analysis });
+    });
+
+    it('answers "not found" for someone else\'s check, and lets an administrator read it', async () => {
+        mockQuery.mockResolvedValue(saved('officer-2', analysis) as never);
+
+        await request(app).get(`/api/ai/diseases/history/${ID}/result`).set('x-test-user', 'officer-1').expect(404);
+        await request(app).get(`/api/ai/diseases/history/${ID}/result`)
+            .set('x-test-user', 'admin-1').set('x-test-role', 'admin').expect(200);
+    });
+
+    it('answers "not found" when no full result was saved, or the id is not one', async () => {
+        mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 } as never);
+        await request(app).get(`/api/ai/diseases/history/${ID}/result`).expect(404);
+
+        await request(app).get('/api/ai/diseases/history/not-an-id/result').expect(404);
+        expect(mockQuery).toHaveBeenCalledTimes(1);
     });
 });

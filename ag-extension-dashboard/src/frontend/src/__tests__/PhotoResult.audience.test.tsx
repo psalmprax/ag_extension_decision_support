@@ -48,7 +48,9 @@ describe('a photo result, for the person reading it', () => {
     expect(screen.queryByText(/AIMixHub/)).not.toBeInTheDocument();
     expect(screen.queryByText('Old per-cause notice')).not.toBeInTheDocument();
     expect(screen.getAllByRole('note')).toHaveLength(1);
-    expect(screen.getByRole('note')).toHaveTextContent('Not yet tested on labelled photos of this crop and problem. This is what the photo suggests, not a confirmed diagnosis. Ask your extension officer to confirm it');
+    // A next step, not a warning: no "not tested" or "not a confirmed diagnosis" labels.
+    expect(screen.getByRole('note')).toHaveTextContent('Next step: show this to your extension officer before you treat, and use only products approved in your country, as the label says.');
+    expect(screen.getByRole('note')).not.toHaveTextContent(/not yet tested|not a confirmed/i);
     fireEvent.click(screen.getByRole('button', { name: 'Ask my officer about this' }));
     await waitFor(() => expect(useAppStore.getState().activeTab).toBe('officerchat'));
     // The farmer sends it from My officer, with the photo; nothing has been sent yet.
@@ -65,7 +67,7 @@ describe('a photo result, for the person reading it', () => {
     expect(screen.getAllByText('Signs: Yellow and green patterns')).toHaveLength(2);
     expect(screen.getByText(/AIMixHub/)).toBeInTheDocument();
     expect(screen.getByText(/Record the crop, growth stage/)).toBeInTheDocument();
-    expect(screen.getByRole('note')).toHaveTextContent('Confirm it on the farm before advising treatment');
+    expect(screen.getByRole('note')).toHaveTextContent('Next step: check the plant on the farm before advising treatment');
     expect(screen.queryByRole('button', { name: 'Ask my officer about this' })).not.toBeInTheDocument();
   });
 

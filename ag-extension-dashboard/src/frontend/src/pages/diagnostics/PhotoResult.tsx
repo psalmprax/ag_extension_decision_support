@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle, CloudOff, ImageOff, MessageSquare, ShieldAlert, Sprout } from 'lucide-react';
+import { CheckCircle, CloudOff, ImageOff, Leaf, MessageSquare, ShieldAlert, Sprout } from 'lucide-react';
 import type { DiagnosisStepKey } from '@ag-extension/shared/api';
 import type { DiagnosticProvenance, DiseaseDiagnosis, DiagnosticReviewStatus } from '../../api/diseaseService';
 import { DiseaseSaliencyCanvas } from '@/components/canvas-ui/DiseaseSaliencyCanvas';
@@ -91,10 +91,10 @@ const EmptyResult: React.FC = () => {
 const HealthSummary: React.FC<{ needsReview: boolean; health: string; sure: string; source: string | null }> = ({ needsReview, health, sure, source }) => {
   const { t } = useLanguage();
   return (
-    <div className={`p-3.5 rounded-lg bg-white dark:bg-theme-bg-primary border ${needsReview ? 'border-amber-500/30' : 'border-emerald-500/30'} space-y-1`}>
+    <div className="p-3.5 rounded-lg bg-white dark:bg-theme-bg-primary border border-slate-900/[0.08] dark:border-white/[0.08] space-y-1">
       <div className="flex items-center gap-2">
         {needsReview
-          ? <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+          ? <Leaf className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
           : <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />}
         <h4 className="text-sm font-medium text-slate-900 dark:text-theme-text-primary">{t('diag_plant_health', { defaultValue: 'Plant health: {health}', health })}</h4>
       </div>
@@ -193,9 +193,12 @@ export const AnalysisResultsHUD: React.FC<{
 
   return (
     <div className={PANEL}>
-      <div className="rounded-lg p-2 bg-white dark:bg-theme-bg-primary border border-slate-900/[0.08] dark:border-white/[0.08]">
-        <DiseaseSaliencyCanvas imageSrc={imagePreview || undefined} detections={[]} />
-      </div>
+      {/* A saved result opened from the history has no photo: the photo is not kept. */}
+      {imagePreview && (
+        <div className="rounded-lg p-2 bg-white dark:bg-theme-bg-primary border border-slate-900/[0.08] dark:border-white/[0.08]">
+          <DiseaseSaliencyCanvas imageSrc={imagePreview} detections={[]} />
+        </div>
+      )}
 
       {unavailable ? (
         <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-start gap-2 text-amber-800 dark:text-amber-300">

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import {
   Activity,
@@ -11,11 +12,12 @@ import {
 import { useLanguage } from '../lib/LanguageContext';
 import { useThemeClasses } from '@/hooks/useThemeClasses';
 import { useAppStore } from '../store/useAppStore';
-import { getDiseaseInfo, getAllDiseases, type DiseaseInfo } from '../api/diseaseService';
+import { getDiseaseInfo, getAllDiseases, getSavedDiagnosisResult, type DiagnosisHistoryEntry, type DiseaseInfo } from '../api/diseaseService';
 
 // Import sub-components
 import { SymptomDiagnosisTab } from './diagnostics/SymptomDiagnosisTab';
-import { ImageAnalysisTab } from './diagnostics/ImageAnalysisTab';
+import { ImageAnalysisTab, type ImageAnalysisData } from './diagnostics/ImageAnalysisTab';
+import { SavedPhotoResult } from './diagnostics/SavedPhotoResult';
 import { SoilDiagnosticsTab } from './diagnostics/SoilDiagnosticsTab';
 import { DiseaseLibraryTab } from './diagnostics/DiseaseLibraryTab';
 import { DiseaseInfoModal } from './diagnostics/DiseaseInfoModal';
@@ -47,6 +49,19 @@ export function DiseaseDiagnosis() {
   const [diseaseInfo, setDiseaseInfo] = useState<DiseaseInfo | null>(null);
   const [isLoadingInfo, setIsLoadingInfo] = useState(false);
   const [showScannerModal, setShowScannerModal] = useState(false);
+
+  // A past photo check opened from the history, shown in the photo tab's result column.
+  const [openedEntry, setOpenedEntry] = useState<DiagnosisHistoryEntry | null>(null);
+  const savedResult = useQuery({
+    queryKey: ['ai', 'diseases', 'history', 'result', openedEntry?.id],
+    queryFn: async () => (await getSavedDiagnosisResult<ImageAnalysisData>(openedEntry?.id ?? '')).data,
+    enabled: !!openedEntry,
+    retry: false,
+  });
+  const openHistoryEntry = (entry: DiagnosisHistoryEntry) => {
+    setActiveTab('image');
+    setOpenedEntry(entry);
+  };
 
   // Load available diseases
   useEffect(() => {
@@ -90,6 +105,8 @@ export function DiseaseDiagnosis() {
         return 'text-slate-400 bg-slate-500/10 border border-slate-500/30';
     }
   };
+
+  const history = <DiagnosisHistoryPanel onOpen={openHistoryEntry} openedId={openedEntry?.id ?? null} />;
 
   return (
     <div className="space-y-6">
@@ -158,6 +175,16 @@ export function DiseaseDiagnosis() {
               }
               getSeverityColor={getSeverityColor}
               onOpenScanner={() => setShowScannerModal(true)}
+              aside={history}
+              onNewCheck={() => setOpenedEntry(null)}
+              saved={openedEntry && (
+                <SavedPhotoResult
+                  createdAt={openedEntry.createdAt}
+                  result={{ isLoading: savedResult.isLoading, isError: savedResult.isError, data: savedResult.data, retry: () => void savedResult.refetch() }}
+                  onClose={() => setOpenedEntry(null)}
+                  getSeverityColor={getSeverityColor}
+                />
+              )}
             />
           )}
 
@@ -185,8 +212,8 @@ export function DiseaseDiagnosis() {
           )}
         </div>
 
-        {/* Everything the signed-in account has concluded so far */}
-        <DiagnosisHistoryPanel />
+        {/* Everything the signed-in account has concluded so far; the photo tab shows it beside its result. */}
+        {activeTab !== 'image' && history}
 
         {/* Disease Info Modal */}
         <DiseaseInfoModal

@@ -1312,6 +1312,8 @@ model DiagnosisEvent {
   diseaseLabel String   @map("disease_label") @db.VarChar(150)
   confidence   Float?
   source       String   @default("extension_tool") @db.VarChar(30)
+  /// The saved photo-check report (reports.id) the entry came from; empty for symptom checks.
+  reportId     String?  @map("report_id") @db.Uuid
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamp(6)
 
   farmer Farmer? @relation(fields: [farmerId], references: [id])

@@ -22,7 +22,7 @@ describe('a possible cause, said the way an officer would', () => {
   it('says "possible" until a checked source backs it, and "looks like" after', () => {
     const { rerender } = render(<PossibleCause {...base} confirmedBySource={false} />);
     expect(screen.getByRole('heading', { name: 'Possible late blight' })).toBeInTheDocument();
-    expect(screen.getByText('Not checked by an expert yet')).toBeInTheDocument();
+    expect(screen.getByText('From the AI check')).toBeInTheDocument();
     rerender(<PossibleCause {...base} confirmedBySource />);
     expect(screen.getByRole('heading', { name: 'Looks like late blight' })).toBeInTheDocument();
     expect(screen.getByText('From a checked source')).toBeInTheDocument();

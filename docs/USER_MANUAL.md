@@ -405,15 +405,16 @@ Farmers and officers see the same check worded for them:
 | | Farmer | Extension officer |
 |---|---|---|
 | Causes | **Most likely**, with the others under **Other possibilities** | Every possible cause, with the signs the check saw |
-| Warning | One note: what the photo suggests, ask your officer before you treat, and use only products approved in your country | One note: confirm on the farm before advising treatment |
+| Next step | One note: show the result to your officer before you treat, and use only products approved in your country | One note: check the plant on the farm before advising treatment |
 | Steps | **What to do today**: watch the plants, do not move plant material, no products from a photo alone, check soil moisture | All steps, including what to record and the soil or leaf test before fertiliser |
 | Source | Not shown | Which model produced the result |
 | Next | **Ask my officer about this** opens **My officer** | - |
 
-- **How sure** is said in words with the model's own figure, for example "unlikely (30%)". The figure is the model's estimate, not a measured accuracy. Where the check has been tested on labelled photos of that crop and problem, the warning says how often it was right.
+- **How sure** is said in words with the model's own figure: "fairly sure" from 75%, "somewhat sure" from 50%, "unlikely" below that, for example "unlikely (30%)". The figure is the model's estimate, not a measured accuracy. Where the check has been tested on labelled photos of that crop and problem, the next-step note says how often it was right.
 - **Translation** - when your app language is not English, the result is machine-translated and says so; **Show original** shows the English. The standard steps are written in each pilot language, not machine-translated.
 - **Treatment guidance** - specific treatment and prevention instructions are withheld until a qualified local expert confirms the diagnosis and applicable authorization.
-- **Your recent diagnoses** lists every check you ran, however unsure, with the crop and how sure in words. Outbreak counts and map layers use only checks the model rated at least 50%.
+- **Your recent diagnoses** lists every check you ran, however unsure, with the crop and how sure in words. On the **Leaf photo** tab it sits under your photo. Search it by problem, crop or district. Select a photo check to open its full result again in the result column; checks marked **Summary only** (symptom checks, and photo checks whose full result was not kept) list the summary alone. The photo itself is not kept, so a reopened result has no picture. Outbreak counts and map layers use only checks the model rated at least 50%.
+- **On a wide screen** the result column keeps to the screen's height and scrolls on its own, so you can read a long result beside your photo.
 
 If the service is unavailable, the screen says so and offers the on-device scanner and the symptom questionnaire. It does not fabricate a diagnosis.
 
