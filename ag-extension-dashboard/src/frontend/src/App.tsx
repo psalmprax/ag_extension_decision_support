@@ -1,11 +1,5 @@
 import React from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
-import { Login } from './pages/Login';
-import { Register } from './pages/Register';
-import { ForgotPassword } from './pages/ForgotPassword';
-import { ResetPassword } from './pages/ResetPassword';
-import { VerifyEmail } from './pages/VerifyEmail';
-import { useState, Suspense, lazy } from 'react';
+import { useState, Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
 import { logout as apiLogout } from '@/api/authService';
 import { fetchFarmers } from '@/api/farmerService';
@@ -32,9 +26,8 @@ import { useAppShortcuts } from './hooks/useAppShortcuts';
 import { useBulkActions } from './hooks/useBulkActions';
 import { useAppSearch } from './hooks/useAppSearch';
 import { useAppChat } from './hooks/useAppChat';
-import { useAppTheme } from './hooks/useAppTheme';
 import { useAppBootstrap } from './hooks/useAppBootstrap';
-import { useAppAuth, hasAuthSession } from './hooks/useAppAuth';
+import { hasAuthSession, type useAppAuth } from './hooks/useAppAuth';
 import { useAppModalState } from './hooks/useAppModalState';
 import { useAppQueries } from './hooks/useAppQueries';
 import { useAppMenuActions } from './hooks/useAppMenuActions';
@@ -44,29 +37,16 @@ import { ensurePersistentQueueStorage } from '@/api/syncQueueService';
 import { OfflineQueueBanner } from './components/common/OfflineQueueBanner';
 import { safeStorage } from '@/lib/safeStorage';
 
-// Lazy loaded components
-const LandingPage = lazy(() =>
-  import('./pages/LandingPage').then(m => ({ default: m.LandingPage }))
-);
-const DemoPage = lazy(() => import('./pages/DemoPage').then(m => ({ default: m.DemoPage })));
-const TeleCallJoinPage = lazy(() =>
-  import('./pages/TeleCallJoinPage').then(m => ({ default: m.TeleCallJoinPage }))
-);
-const KnowledgeBase = lazy(() =>
-  // webpackChunkName guides Rollup's async-chunk naming (was generic "index")
-  import(/* webpackChunkName: "knowledge-base" */ './components/KnowledgeBase').then(m => ({ default: m.KnowledgeBase }))
-);
-const AdvisoryStudioPage = lazy(() =>
-  import('./pages/AdvisoryStudioPage').then(m => ({ default: m.AdvisoryStudioPage }))
-);
-const DiagnosisPage = lazy(() =>
-  import('./pages/DiagnosisPage').then(m => ({ default: m.DiagnosisPage }))
-);
+type SignedInAppProps = ReturnType<typeof useAppAuth>;
 
-function App() {
+/**
+ * The signed-in app: header, sidebar, every tab, and the work behind them (data, chat, offline
+ * queue, location for the weather). AppRoot loads it lazily once someone has signed in, and
+ * passes the session it checked.
+ */
+function App({ user, isOfficer }: SignedInAppProps) {
   const { t, language } = useLanguage();
   const {
-    themeName,
     darkMode,
     sidebarOpen,
     setSidebarOpen,
@@ -100,9 +80,7 @@ function App() {
   const { headingClass } = useThemeClasses();
 
   // Theme, auth, and bootstrap hooks
-  useAppTheme(themeName, darkMode);
   const { weatherLocation, setWeatherLocation } = useAppBootstrap(storeUser, setActiveTab);
-  const { user, isOfficer } = useAppAuth(storeUser, setUser as (user: unknown) => void);
   const effectiveUser = user || storeUser;
 
   // Logout handler — the backend clears the auth cookies; only the cached
@@ -328,54 +306,6 @@ function App() {
     return true;
   });
   useRoleTabGuard(activeTab, setActiveTab, navItems.map(item => item.id), Boolean(effectiveUser));
-
-  // Public routes
-  if (!effectiveUser) {
-    return (
-      <AppErrorBoundary componentName="PublicAuth">
-        <Suspense
-          fallback={
-            <div className="min-h-screen flex items-center justify-center">
-              <Loader2 className="w-8 h-8 animate-spin text-green-600" />
-            </div>
-          }
-        >
-          <Routes>
-            <Route
-              path="/login"
-              element={<Login />}
-            />
-            <Route path="/signin" element={<Navigate to="/login" replace />} />
-            <Route
-              path="/register"
-              element={<Register />}
-            />
-            <Route path="/signup" element={<Navigate to="/register" replace />} />
-            <Route path="/forgot-password" element={<ForgotPassword />} />
-            <Route path="/reset-password" element={<ResetPassword />} />
-            <Route path="/verify-email" element={<VerifyEmail />} />
-            <Route
-              path="/tele-call/:roomId"
-              element={
-                <div className="min-h-screen bg-slate-950">
-                  <TeleCallJoinPage />
-                </div>
-              }
-            />
-            <Route path="/demo" element={<DemoPage />} />
-            <Route path="/demo/rag" element={<DemoPage initialTab="rag" />} />
-            <Route path="/demo/synthesis" element={<DemoPage initialTab="synthesis" />} />
-            <Route path="/demo/telemetry" element={<DemoPage initialTab="telemetry" />} />
-            <Route path="/knowledge" element={<div className="min-h-screen bg-theme-bg-primary"><KnowledgeBase /></div>} />
-            <Route path="/advisory-studio" element={<AdvisoryStudioPage />} />
-            <Route path="/diagnosis" element={<DiagnosisPage />} />
-            <Route path="/disease-diagnosis" element={<DiagnosisPage />} />
-            <Route path="*" element={<LandingPage />} />
-          </Routes>
-        </Suspense>
-      </AppErrorBoundary>
-    );
-  }
 
   return (
     <>
