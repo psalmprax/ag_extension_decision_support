@@ -129,7 +129,7 @@ describe('ImageAnalysisTab Provenance Display', () => {
     expect(screen.getByText('How sure: fairly sure (85%)')).toBeInTheDocument();
     expect(screen.getByText(/Next step: check the plant on the farm before advising treatment/)).toBeInTheDocument();
     expect(screen.getByText('Possible nutrient shortage')).toBeInTheDocument();
-    expect(screen.getByText('A soil or leaf test will tell you for sure.')).toBeInTheDocument();
+    expect(screen.getByText('A soil or leaf test can help find out.')).toBeInTheDocument();
     expect(screen.getByText('Possible nitrogen deficiency')).toBeInTheDocument();
     expect(screen.getByText('Check soil moisture and drainage before changing irrigation.')).toBeInTheDocument();
   });

@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "Jak funguje kontrola plodin",
     "ui_how_it_works_no_expensive_equipment_no_technical": "Žádné drahé vybavení, žádné technické školení. Stačí zamířit, naskenovat a chránit svou úrodu.",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "Tuto fotku jsme nemohli zkontrolovat, proto není výsledek. Zkuste to znovu nebo se zeptejte poradce.",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Rozbor půdy nebo listů to potvrdí s jistotou.",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Rozbor půdy nebo listů může pomoci to zjistit.",
     "ui_image_analysis_tab_guidance": "Co dělat teď",
     "ui_image_analysis_tab_model_reported_confidence": "Důvěra hlášená modelem:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "Offline. Fotografie bude zkontrolována, až budete opět online.",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "střední",
     "diag_serious_severe": "vážné",
     "diag_source_checked": "Z ověřeného zdroje",
-    "diag_source_unchecked": "Z kontroly AI",
+    "diag_source_unchecked": "Z této kontroly",
     "diag_more_about": "Více o: {disease}",
     "diag_signs": "Příznaky: {signs}",
     "diag_plant_health": "Stav rostliny: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "Jen shrnutí",
     "diag_saved_result_from": "Uložený výsledek z {when}",
     "diag_saved_result_close": "Zavřít uložený výsledek",
-    "diag_saved_result_failed": "Uložený výsledek se nepodařilo načíst."
+    "diag_saved_result_failed": "Uložený výsledek se nepodařilo načíst.",
+    "diag_history_show_more": "Zobrazit starší kontroly",
+    "ui_farmer_map_location_unavailable": "Vaše poloha není dostupná, mapa proto ukazuje oblast bez značky polohy."
 }

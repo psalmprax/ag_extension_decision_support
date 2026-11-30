@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "Cách thức kiểm tra cây trồng hoạt động",
     "ui_how_it_works_no_expensive_equipment_no_technical": "Không cần thiết bị đắt tiền, không cần đào tạo kỹ thuật. Chỉ cần hướng camera, quét và bảo vệ mùa màng của bạn.",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "Chúng tôi không kiểm tra được ảnh này nên không có kết quả. Hãy thử lại hoặc hỏi cán bộ khuyến nông.",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Xét nghiệm đất hoặc lá sẽ cho biết chắc chắn.",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Xét nghiệm đất hoặc lá có thể giúp tìm ra.",
     "ui_image_analysis_tab_guidance": "Việc cần làm bây giờ",
     "ui_image_analysis_tab_model_reported_confidence": "Độ tin cậy do mô hình báo cáo:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "Đang ngoại tuyến. Ảnh sẽ được kiểm tra khi bạn kết nối lại.",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "vừa",
     "diag_serious_severe": "nặng",
     "diag_source_checked": "Từ nguồn đã kiểm tra",
-    "diag_source_unchecked": "Từ kiểm tra AI",
+    "diag_source_unchecked": "Từ lần kiểm tra này",
     "diag_more_about": "Tìm hiểu thêm về {disease}",
     "diag_signs": "Dấu hiệu: {signs}",
     "diag_plant_health": "Tình trạng cây: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "Chỉ có tóm tắt",
     "diag_saved_result_from": "Kết quả đã lưu lúc {when}",
     "diag_saved_result_close": "Đóng kết quả đã lưu",
-    "diag_saved_result_failed": "Không tải được kết quả đã lưu."
+    "diag_saved_result_failed": "Không tải được kết quả đã lưu.",
+    "diag_history_show_more": "Hiện các lần kiểm tra cũ hơn",
+    "ui_farmer_map_location_unavailable": "Không lấy được vị trí của bạn, nên bản đồ hiển thị khu vực mà không có dấu vị trí."
 }

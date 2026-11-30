@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "زىرائەت تەكشۈرۈش قانداق ئىشلەيدۇ",
     "ui_how_it_works_no_expensive_equipment_no_technical": "قىممەت باھالىق ئۈسكۈنىلەر ياكى تېخنىكىلىق تەربىيەنىڭ ھاجىتى يوق. پەقەت نىشانلاڭ، سىكاننېرلاڭ ۋە ھوسۇلىڭىزنى قوغداڭ.",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "بۇ رەسىمنى تەكشۈرەلمىدۇق، شۇڭا نەتىجە يوق. قايتا سىناڭ ياكى خادىمىڭىزدىن سوراڭ.",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "تۇپراق ياكى يوپۇرماق تەكشۈرۈشى ئېنىق ئېيتىپ بېرىدۇ.",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "تۇپراق ياكى يوپۇرماق تەكشۈرۈشى بىلىشكە ياردەم بېرەلەيدۇ.",
     "ui_image_analysis_tab_guidance": "ھازىر نېمە قىلىش كېرەك",
     "ui_image_analysis_tab_model_reported_confidence": "مودېل دوكلات قىلغان ئىشەنچ دەرىجىسى:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "تور يوق. تورغا قايتا ئۇلانغاندىن كېيىن سۈرەت تەكشۈرۈلىدۇ.",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "ئوتتۇراھال",
     "diag_serious_severe": "ئېغىر",
     "diag_source_checked": "تەكشۈرۈلگەن مەنبەدىن",
-    "diag_source_unchecked": "AI تەكشۈرۈشىدىن",
+    "diag_source_unchecked": "بۇ تەكشۈرۈشتىن",
     "diag_more_about": "{disease} توغرىسىدا تېخىمۇ كۆپ",
     "diag_signs": "ئالامەتلەر: {signs}",
     "diag_plant_health": "ئۆسۈملۈك ئەھۋالى: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "قىسقىچە مەزمۇنلا",
     "diag_saved_result_from": "{when} دىكى ساقلانغان نەتىجە",
     "diag_saved_result_close": "ساقلانغان نەتىجىنى تاقاش",
-    "diag_saved_result_failed": "ساقلانغان نەتىجىنى يۈكلىگىلى بولمىدى."
+    "diag_saved_result_failed": "ساقلانغان نەتىجىنى يۈكلىگىلى بولمىدى.",
+    "diag_history_show_more": "كونا تەكشۈرۈشلەرنى كۆرسىتىش",
+    "ui_farmer_map_location_unavailable": "ئورنىڭىزغا ئېرىشكىلى بولمىدى، شۇڭا خەرىتە رايوننى ئورۇن بەلگىسىسىز كۆرسىتىدۇ."
 }

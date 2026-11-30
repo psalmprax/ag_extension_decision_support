@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "فصل کی جانچ کیسے کام کرتی ہے",
     "ui_how_it_works_no_expensive_equipment_no_technical": "کوئی مہنگا سامان نہیں، کوئی تکنیکی تربیت نہیں۔ بس پوائنٹ کریں، اسکین کریں، اور اپنی فصل کی حفاظت کریں۔",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "ہم یہ تصویر نہیں جانچ سکے، اس لیے کوئی نتیجہ نہیں ہے۔ دوبارہ کوشش کریں یا اپنے افسر سے پوچھیں۔",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "مٹی یا پتے کا ٹیسٹ یقینی طور پر بتائے گا۔",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "مٹی یا پتے کا ٹیسٹ جاننے میں مدد کر سکتا ہے۔",
     "ui_image_analysis_tab_guidance": "اب کیا کریں",
     "ui_image_analysis_tab_model_reported_confidence": "ماڈل کی رپورٹ کردہ اعتماد کی سطح:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "آف لائن۔ آپ کے دوبارہ آن لائن ہونے پر تصویر کی جانچ کی جائے گی۔",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "درمیانہ",
     "diag_serious_severe": "سنگین",
     "diag_source_checked": "جانچے گئے ذریعے سے",
-    "diag_source_unchecked": "اے آئی جانچ سے",
+    "diag_source_unchecked": "اس جانچ سے",
     "diag_more_about": "{disease} کے بارے میں مزید",
     "diag_signs": "علامات: {signs}",
     "diag_plant_health": "پودے کی حالت: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "صرف خلاصہ",
     "diag_saved_result_from": "{when} کا محفوظ نتیجہ",
     "diag_saved_result_close": "محفوظ نتیجہ بند کریں",
-    "diag_saved_result_failed": "محفوظ نتیجہ لوڈ نہیں ہو سکا۔"
+    "diag_saved_result_failed": "محفوظ نتیجہ لوڈ نہیں ہو سکا۔",
+    "diag_history_show_more": "پرانی جانچیں دکھائیں",
+    "ui_farmer_map_location_unavailable": "آپ کا مقام دستیاب نہیں، اس لیے نقشہ مقام کے نشان کے بغیر علاقہ دکھا رہا ہے۔"
 }

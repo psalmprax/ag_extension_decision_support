@@ -77,8 +77,8 @@ vi.mock('@/api/visitService', () => ({
 }));
 
 vi.mock('react-hot-toast', () => {
-  // Like the real library: toast() itself shows a plain message, with success/error beside it.
-  const toast = Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() });
+  // Like the real library: toast() itself shows a plain message, with success/error/loading beside it.
+  const toast = Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), loading: vi.fn(), dismiss: vi.fn() });
   return { default: toast, toast };
 });
 

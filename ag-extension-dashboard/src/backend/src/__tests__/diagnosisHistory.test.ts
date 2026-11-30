@@ -2,7 +2,7 @@ import request from 'supertest';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import diseaseRouter from '@/routes/diseases';
-import { query } from '@/services/databaseService';
+import { query, type TypedQueryResult } from '@/services/databaseService';
 
 jest.mock('@/services/plantDiseaseService', () => ({
     plantDiseaseService: {
@@ -64,7 +64,7 @@ function asOfficer(userId = 'officer-1') {
 
 beforeEach(() => {
     jest.clearAllMocks();
-    mockQuery.mockResolvedValue({ rows, rowCount: rows.length } as never);
+    mockQuery.mockResolvedValue({ rows, rowCount: rows.length });
 });
 
 describe('GET /api/ai/diseases/history', () => {
@@ -135,13 +135,14 @@ describe('searching the history', () => {
 describe('GET /api/ai/diseases/history/:id/result', () => {
     const ID = '0b6c3f2e-9d6a-4c51-8d0e-3a1f2b4c5d6e';
     const analysis = { overallHealth: 'stressed', diseases: [{ disease: 'Cassava leaf spot', confidence: 0.6 }], recommendations: [] };
-    const saved = (userId: string, content: unknown) => ({
+    interface SavedResultRow { id: string; user_id: string; created_at: string; content: unknown }
+    const saved = (userId: string, content: unknown): TypedQueryResult<SavedResultRow> => ({
         rows: [{ id: ID, user_id: userId, created_at: '2026-11-30T05:00:00.000Z', content }],
         rowCount: 1,
     });
 
     it('gives the caller the full result saved with their check, without the bookkeeping', async () => {
-        mockQuery.mockResolvedValueOnce(saved('officer-1', { ...analysis, metadata: { cropType: 'cassava', generatedAt: 'x' } }) as never);
+        mockQuery.mockResolvedValueOnce(saved('officer-1', { ...analysis, metadata: { cropType: 'cassava', generatedAt: 'x' } }));
 
         const res = await request(app).get(`/api/ai/diseases/history/${ID}/result`).set('x-test-user', 'officer-1').expect(200);
 
@@ -151,7 +152,7 @@ describe('GET /api/ai/diseases/history/:id/result', () => {
     });
 
     it('reads a result stored as text too', async () => {
-        mockQuery.mockResolvedValueOnce(saved('officer-1', JSON.stringify(analysis)) as never);
+        mockQuery.mockResolvedValueOnce(saved('officer-1', JSON.stringify(analysis)));
 
         const res = await request(app).get(`/api/ai/diseases/history/${ID}/result`).set('x-test-user', 'officer-1').expect(200);
 
@@ -159,7 +160,7 @@ describe('GET /api/ai/diseases/history/:id/result', () => {
     });
 
     it('answers "not found" for someone else\'s check, and lets an administrator read it', async () => {
-        mockQuery.mockResolvedValue(saved('officer-2', analysis) as never);
+        mockQuery.mockResolvedValue(saved('officer-2', analysis));
 
         await request(app).get(`/api/ai/diseases/history/${ID}/result`).set('x-test-user', 'officer-1').expect(404);
         await request(app).get(`/api/ai/diseases/history/${ID}/result`)
@@ -167,7 +168,7 @@ describe('GET /api/ai/diseases/history/:id/result', () => {
     });
 
     it('answers "not found" when no full result was saved, or the id is not one', async () => {
-        mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 } as never);
+        mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
         await request(app).get(`/api/ai/diseases/history/${ID}/result`).expect(404);
 
         await request(app).get('/api/ai/diseases/history/not-an-id/result').expect(404);

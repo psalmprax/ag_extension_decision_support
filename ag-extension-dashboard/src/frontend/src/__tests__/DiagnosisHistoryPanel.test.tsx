@@ -19,7 +19,7 @@ const entry = (id: string, diseaseLabel: string, hasResult: boolean) => ({
   id, farmerId: null, district: 'Kabale', crop: 'cassava', diseaseLabel, confidence: 0.6,
   source: 'ai_vision', createdAt: '2026-11-30T05:00:00.000Z', hasResult,
 });
-const page = (items: ReturnType<typeof entry>[]) => ({ success: true, data: { items, limit: 20, offset: 0 } });
+const page = (items: ReturnType<typeof entry>[], offset = 0) => ({ success: true, data: { items, limit: 20, offset } });
 
 describe('diagnosis history panel', () => {
   it('lists the caller diagnoses with match strength, crop, district and source', async () => {
@@ -92,7 +92,25 @@ describe('diagnosis history panel', () => {
     vi.mocked(getDiagnosisHistory).mockResolvedValue(page([]));
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search your diagnoses' }), { target: { value: 'maize' } });
 
-    await waitFor(() => expect(getDiagnosisHistory).toHaveBeenLastCalledWith(20, undefined, 'maize'));
+    await waitFor(() => expect(getDiagnosisHistory).toHaveBeenLastCalledWith(20, undefined, 'maize', 0));
     expect(await screen.findByText('No diagnoses match “maize”.')).toBeInTheDocument();
+  });
+
+  it('shows older checks a page at a time, after the ones already listed', async () => {
+    const first = Array.from({ length: 20 }, (_, i) => entry(`a${i}`, `Problem ${i}`, true));
+    vi.mocked(getDiagnosisHistory)
+      .mockResolvedValueOnce(page(first))
+      .mockResolvedValueOnce(page([entry('b0', 'Older problem', true)], 20));
+
+    renderPanel({ onOpen: vi.fn() });
+    await screen.findByText('Possible problem 19');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show older checks' }));
+
+    expect(await screen.findByText('Possible older problem')).toBeInTheDocument();
+    expect(getDiagnosisHistory).toHaveBeenLastCalledWith(20, undefined, undefined, 20);
+    expect(screen.getByText('Possible problem 0')).toBeInTheDocument();
+    // A short page is the last one.
+    expect(screen.queryByRole('button', { name: 'Show older checks' })).not.toBeInTheDocument();
   });
 });

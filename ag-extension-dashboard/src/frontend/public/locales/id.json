@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "Cara kerja pemeriksaan tanaman",
     "ui_how_it_works_no_expensive_equipment_no_technical": "Tanpa peralatan mahal, tanpa pelatihan teknis. Cukup arahkan, pindai, dan lindungi hasil panen Anda.",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "Kami tidak bisa memeriksa foto ini, jadi tidak ada hasil. Coba lagi, atau tanyakan penyuluh Anda.",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Uji tanah atau daun akan memastikannya.",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Uji tanah atau daun dapat membantu mengetahuinya.",
     "ui_image_analysis_tab_guidance": "Yang perlu dilakukan sekarang",
     "ui_image_analysis_tab_model_reported_confidence": "Tingkat kepercayaan yang dilaporkan model:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "Luring. Foto akan diperiksa saat Anda kembali daring.",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "sedang",
     "diag_serious_severe": "parah",
     "diag_source_checked": "Dari sumber yang sudah diperiksa",
-    "diag_source_unchecked": "Dari pemeriksaan AI",
+    "diag_source_unchecked": "Dari pemeriksaan ini",
     "diag_more_about": "Selengkapnya tentang {disease}",
     "diag_signs": "Tanda: {signs}",
     "diag_plant_health": "Kondisi tanaman: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "Ringkasan saja",
     "diag_saved_result_from": "Hasil tersimpan dari {when}",
     "diag_saved_result_close": "Tutup hasil tersimpan",
-    "diag_saved_result_failed": "Hasil tersimpan tidak dapat dimuat."
+    "diag_saved_result_failed": "Hasil tersimpan tidak dapat dimuat.",
+    "diag_history_show_more": "Tampilkan pemeriksaan lama",
+    "ui_farmer_map_location_unavailable": "Lokasi Anda tidak tersedia, jadi peta menampilkan area tanpa penanda lokasi."
 }

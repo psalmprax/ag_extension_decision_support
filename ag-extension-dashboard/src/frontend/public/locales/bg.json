@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "Как работи проверката на културите",
     "ui_how_it_works_no_expensive_equipment_no_technical": "Без скъпо оборудване, без техническо обучение. Просто насочете, сканирайте и защитете реколтата си.",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "Не успяхме да проверим тази снимка, затова няма резултат. Опитайте отново или попитайте консултанта си.",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Анализ на почвата или листата ще покаже със сигурност.",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Анализ на почвата или листата може да помогне да разберете.",
     "ui_image_analysis_tab_guidance": "Какво да направите сега",
     "ui_image_analysis_tab_model_reported_confidence": "Доверие, докладвано от модела:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "Офлайн. Снимката ще бъде проверена, когато отново сте онлайн.",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "умерено",
     "diag_serious_severe": "сериозно",
     "diag_source_checked": "От проверен източник",
-    "diag_source_unchecked": "От проверката с ИИ",
+    "diag_source_unchecked": "От тази проверка",
     "diag_more_about": "Още за {disease}",
     "diag_signs": "Признаци: {signs}",
     "diag_plant_health": "Състояние на растението: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "Само обобщение",
     "diag_saved_result_from": "Запазен резултат от {when}",
     "diag_saved_result_close": "Затваряне на запазения резултат",
-    "diag_saved_result_failed": "Запазеният резултат не можа да се зареди."
+    "diag_saved_result_failed": "Запазеният резултат не можа да се зареди.",
+    "diag_history_show_more": "Показване на по-стари проверки",
+    "ui_farmer_map_location_unavailable": "Местоположението ви не е налично, затова картата показва района без маркер за местоположение."
 }

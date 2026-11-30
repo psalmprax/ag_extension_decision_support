@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "Come funziona un controllo delle colture",
     "ui_how_it_works_no_expensive_equipment_no_technical": "Nessuna attrezzatura costosa, nessuna formazione tecnica. Basta puntare, scansionare e proteggere il tuo raccolto.",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "Non abbiamo potuto controllare questa foto, quindi non c'è un risultato. Riprova o chiedi al tuo tecnico.",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Un’analisi del suolo o delle foglie lo dirà con certezza.",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Un’analisi del suolo o delle foglie può aiutare a scoprirlo.",
     "ui_image_analysis_tab_guidance": "Cosa fare ora",
     "ui_image_analysis_tab_model_reported_confidence": "Livello di confidenza riportato dal modello:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "Offline. La foto verrà controllata quando sarai di nuovo online.",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "moderata",
     "diag_serious_severe": "grave",
     "diag_source_checked": "Da una fonte verificata",
-    "diag_source_unchecked": "Dal controllo IA",
+    "diag_source_unchecked": "Da questo controllo",
     "diag_more_about": "Di più su {disease}",
     "diag_signs": "Segni: {signs}",
     "diag_plant_health": "Stato della pianta: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "Solo riepilogo",
     "diag_saved_result_from": "Risultato salvato del {when}",
     "diag_saved_result_close": "Chiudi il risultato salvato",
-    "diag_saved_result_failed": "Impossibile caricare il risultato salvato."
+    "diag_saved_result_failed": "Impossibile caricare il risultato salvato.",
+    "diag_history_show_more": "Mostra controlli precedenti",
+    "ui_farmer_map_location_unavailable": "La tua posizione non è disponibile, quindi la mappa mostra la zona senza indicatore di posizione."
 }

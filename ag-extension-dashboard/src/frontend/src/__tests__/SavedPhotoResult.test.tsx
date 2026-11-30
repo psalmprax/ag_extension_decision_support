@@ -15,7 +15,7 @@ const analysis: ImageAnalysisData = {
   confidence: 0.7,
   reviewStatus: 'needs_expert_review',
   provenance: {
-    evidenceStatus: 'needs_review', source: 'AI vision analysis', sourceUrl: null, sourceTimestamp: null,
+    evidenceStatus: 'no_verified_source', source: 'AI vision analysis', sourceUrl: null, sourceTimestamp: null,
     provider: null, model: null, generatedAt: '2026-11-30T05:00:00.000Z',
   },
 };

@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "Yadda binciken amfanin gona ke aiki",
     "ui_how_it_works_no_expensive_equipment_no_technical": "Babu kayan aiki masu tsada, babu horon fasaha. Kawai nuna, duba, kuma kare amfanin gonarka.",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "Ba mu iya duba wannan hoton ba, don haka babu sakamako. Sake gwadawa, ko ka tambayi jami'inka.",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Gwajin ƙasa ko ganye zai tabbatar maka.",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Gwajin ƙasa ko ganye zai iya taimakawa a gano.",
     "ui_image_analysis_tab_guidance": "Abin da za ka yi yanzu",
     "ui_image_analysis_tab_model_reported_confidence": "Kwarin gwiwar da samfurin ya bayar:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "Babu intanet. Za a duba hoton lokacin da kuka dawo kan layi.",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "matsakaici",
     "diag_serious_severe": "babba",
     "diag_source_checked": "Daga majiya da aka tantance",
-    "diag_source_unchecked": "Daga binciken AI",
+    "diag_source_unchecked": "Daga wannan bincike",
     "diag_more_about": "Ƙari game da {disease}",
     "diag_signs": "Alamomi: {signs}",
     "diag_plant_health": "Lafiyar shuka: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "Taƙaitawa kawai",
     "diag_saved_result_from": "Sakamakon da aka adana daga {when}",
     "diag_saved_result_close": "Rufe sakamakon da aka adana",
-    "diag_saved_result_failed": "Ba a iya buɗe sakamakon da aka adana ba."
+    "diag_saved_result_failed": "Ba a iya buɗe sakamakon da aka adana ba.",
+    "diag_history_show_more": "Nuna tsofaffin bincike",
+    "ui_farmer_map_location_unavailable": "Ba a samu wurinka ba, don haka taswirar tana nuna yankin ba tare da alamar wuri ba."
 }

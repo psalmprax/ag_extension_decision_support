@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "Πώς λειτουργεί ο έλεγχος καλλιεργειών",
     "ui_how_it_works_no_expensive_equipment_no_technical": "Χωρίς ακριβό εξοπλισμό, χωρίς τεχνική εκπαίδευση. Απλώς στοχεύστε, σαρώστε και προστατέψτε τη σοδειά σας.",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "Δεν μπορέσαμε να ελέγξουμε αυτή τη φωτογραφία, οπότε δεν υπάρχει αποτέλεσμα. Δοκιμάστε ξανά ή ρωτήστε τον γεωπόνο σας.",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Μια ανάλυση εδάφους ή φύλλων θα το δείξει με βεβαιότητα.",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Μια ανάλυση εδάφους ή φύλλων μπορεί να βοηθήσει να το διαπιστώσετε.",
     "ui_image_analysis_tab_guidance": "Τι να κάνετε τώρα",
     "ui_image_analysis_tab_model_reported_confidence": "Επίπεδο εμπιστοσύνης μοντέλου:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "Εκτός σύνδεσης. Η φωτογραφία θα ελεγχθεί μόλις συνδεθείτε ξανά στο διαδίκτυο.",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "μέτριο",
     "diag_serious_severe": "σοβαρό",
     "diag_source_checked": "Από ελεγμένη πηγή",
-    "diag_source_unchecked": "Από τον έλεγχο ΤΝ",
+    "diag_source_unchecked": "Από αυτόν τον έλεγχο",
     "diag_more_about": "Περισσότερα για: {disease}",
     "diag_signs": "Σημάδια: {signs}",
     "diag_plant_health": "Κατάσταση φυτού: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "Μόνο σύνοψη",
     "diag_saved_result_from": "Αποθηκευμένο αποτέλεσμα από {when}",
     "diag_saved_result_close": "Κλείσιμο αποθηκευμένου αποτελέσματος",
-    "diag_saved_result_failed": "Το αποθηκευμένο αποτέλεσμα δεν φορτώθηκε."
+    "diag_saved_result_failed": "Το αποθηκευμένο αποτέλεσμα δεν φορτώθηκε.",
+    "diag_history_show_more": "Εμφάνιση παλαιότερων ελέγχων",
+    "ui_farmer_map_location_unavailable": "Η τοποθεσία σας δεν είναι διαθέσιμη, οπότε ο χάρτης δείχνει την περιοχή χωρίς δείκτη τοποθεσίας."
 }

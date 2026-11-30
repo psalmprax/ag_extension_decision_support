@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "የሰብል ምርመራ እንዴት እንደሚሰራ",
     "ui_how_it_works_no_expensive_equipment_no_technical": "ውድ መሳሪያዎች አያስፈልጉም፣ ምንም አይነት የቴክኒክ ስልጠና አያስፈልግም። በቀላሉ ያመልክቱ፣ ይቃኙ እና ምርትዎን ይጠብቁ።",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "ይህን ፎቶ ማጣራት አልቻልንም፤ ስለዚህ ውጤት የለም። እንደገና ይሞክሩ ወይም ባለሙያዎን ይጠይቁ።",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "የአፈር ወይም የቅጠል ምርመራ በእርግጠኝነት ይነግርዎታል።",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "የአፈር ወይም የቅጠል ምርመራ ለማወቅ ሊረዳ ይችላል።",
     "ui_image_analysis_tab_guidance": "አሁን ምን ማድረግ",
     "ui_image_analysis_tab_model_reported_confidence": "ሞዴሉ የዘገበው የመተማመን ደረጃ:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "ከመስመር ውጭ። እንደገና መስመር ላይ ሲሆኑ ፎቶው ይጣራል።",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "መካከለኛ",
     "diag_serious_severe": "ከባድ",
     "diag_source_checked": "ከተረጋገጠ ምንጭ",
-    "diag_source_unchecked": "ከAI ፍተሻው",
+    "diag_source_unchecked": "ከዚህ ፍተሻ",
     "diag_more_about": "ስለ {disease} ተጨማሪ",
     "diag_signs": "ምልክቶች፦ {signs}",
     "diag_plant_health": "የተክሉ ጤና፦ {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "ማጠቃለያ ብቻ",
     "diag_saved_result_from": "የተቀመጠ ውጤት፣ {when}",
     "diag_saved_result_close": "የተቀመጠውን ውጤት ዝጋ",
-    "diag_saved_result_failed": "የተቀመጠው ውጤት ሊጫን አልቻለም።"
+    "diag_saved_result_failed": "የተቀመጠው ውጤት ሊጫን አልቻለም።",
+    "diag_history_show_more": "የቆዩ ፍተሻዎችን አሳይ",
+    "ui_farmer_map_location_unavailable": "አካባቢዎ አይገኝም፤ ስለዚህ ካርታው ያለ አካባቢ ምልክት አካባቢውን ያሳያል።"
 }

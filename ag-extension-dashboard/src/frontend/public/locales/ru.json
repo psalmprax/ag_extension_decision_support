@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "Как работает проверка посевов",
     "ui_how_it_works_no_expensive_equipment_no_technical": "Никакого дорогостоящего оборудования, никакой технической подготовки. Просто наведите камеру, отсканируйте и защитите свой урожай.",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "Мы не смогли проверить это фото, поэтому результата нет. Попробуйте ещё раз или спросите консультанта.",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Анализ почвы или листьев покажет точно.",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Анализ почвы или листьев может помочь это выяснить.",
     "ui_image_analysis_tab_guidance": "Что делать сейчас",
     "ui_image_analysis_tab_model_reported_confidence": "Уверенность модели:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "Офлайн. Фотография будет проверена, когда вы снова будете в сети.",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "умеренно",
     "diag_serious_severe": "серьёзно",
     "diag_source_checked": "Из проверенного источника",
-    "diag_source_unchecked": "По проверке ИИ",
+    "diag_source_unchecked": "По этой проверке",
     "diag_more_about": "Подробнее: {disease}",
     "diag_signs": "Признаки: {signs}",
     "diag_plant_health": "Состояние растения: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "Только сводка",
     "diag_saved_result_from": "Сохранённый результат от {when}",
     "diag_saved_result_close": "Закрыть сохранённый результат",
-    "diag_saved_result_failed": "Не удалось загрузить сохранённый результат."
+    "diag_saved_result_failed": "Не удалось загрузить сохранённый результат.",
+    "diag_history_show_more": "Показать более ранние проверки",
+    "ui_farmer_map_location_unavailable": "Ваше местоположение недоступно, поэтому карта показывает район без отметки местоположения."
 }

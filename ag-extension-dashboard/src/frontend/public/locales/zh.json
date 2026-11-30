@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "作物检查的工作原理",
     "ui_how_it_works_no_expensive_equipment_no_technical": "无需昂贵的设备，无需技术培训。只需对准、扫描，即可保护您的收成。",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "我们无法检查这张照片，所以没有结果。请重试，或询问你的农技员。",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "土壤或叶片检测可以确定。",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "土壤或叶片检测可以帮助弄清原因。",
     "ui_image_analysis_tab_guidance": "现在该做什么",
     "ui_image_analysis_tab_model_reported_confidence": "模型报告置信度：",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "离线状态。照片将在您恢复联网后进行检查。",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "中等",
     "diag_serious_severe": "重",
     "diag_source_checked": "来自经过核实的来源",
-    "diag_source_unchecked": "来自 AI 检查",
+    "diag_source_unchecked": "来自本次检查",
     "diag_more_about": "了解{disease}",
     "diag_signs": "症状：{signs}",
     "diag_plant_health": "植株状况：{health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "仅有摘要",
     "diag_saved_result_from": "{when} 保存的结果",
     "diag_saved_result_close": "关闭已保存的结果",
-    "diag_saved_result_failed": "无法加载已保存的结果。"
+    "diag_saved_result_failed": "无法加载已保存的结果。",
+    "diag_history_show_more": "显示更早的检查",
+    "ui_farmer_map_location_unavailable": "无法获取您的位置，因此地图显示该区域，不带位置标记。"
 }

@@ -107,7 +107,10 @@ export function FarmerMap({
     const updateLocationIfGranted = () => {
       if (permissionStatus?.state !== 'granted' || cancelled) return;
       navigator.geolocation.getCurrentPosition(
-        pos => applyGpsLocation(pos.coords.latitude, pos.coords.longitude, 'GPS position synchronized.'),
+        pos => {
+          moveMap([pos.coords.latitude, pos.coords.longitude], 14, true);
+          toast.success('GPS position synchronized.', { id: 'gps-detect' });
+        },
         () => {},
         { timeout: 5000, maximumAge: 60000 }
       );
@@ -159,29 +162,26 @@ export function FarmerMap({
     });
   }, [farmers, searchQuery]);
 
-  const applyGpsLocation = (lat: number, lng: number, message: string) => {
-    setCurrentUserLocation([lat, lng]);
-    setMapCenter([lat, lng]);
-    setMapZoom(14);
+  // Moves the map. The "your location" marker goes only where the device says it is: without the
+  // device's location the map shows the farmers' area (or the default region) and no marker.
+  const moveMap = (center: [number, number], zoom: number, isDeviceLocation: boolean) => {
+    setCurrentUserLocation(isDeviceLocation ? center : null);
+    setMapCenter(center);
+    setMapZoom(zoom);
     setMapBounds(undefined);
-    toast.success(message, { id: 'gps-detect' });
+  };
+  const showAreaWithoutLocation = () => {
+    moveMap(farmers.length > 0 ? [farmers[0].lat, farmers[0].lng] : [-1.2863, 36.8172], farmers.length > 0 ? 12 : 7, false);
+    toast(t('ui_farmer_map_location_unavailable', { defaultValue: "Your location isn't available, so the map shows the area without a location marker." }), { id: 'gps-detect' });
   };
 
   const handleLocateMe = () => {
-    const fallbackLat = farmers.length > 0 ? farmers[0].lat + 0.003 : -1.2863;
-    const fallbackLng = farmers.length > 0 ? farmers[0].lng + 0.003 : 36.8172;
-
-    if (!('geolocation' in navigator)) {
-      applyGpsLocation(fallbackLat, fallbackLng, 'Using regional GPS fallback (East Africa Hub)');
-      return;
-    }
-
+    if (!('geolocation' in navigator)) return showAreaWithoutLocation();
     toast.loading('Detecting your location...', { id: 'gps-detect' });
-    navigator.geolocation.getCurrentPosition(
-      pos => applyGpsLocation(pos.coords.latitude, pos.coords.longitude, 'Location updated!'),
-      () => applyGpsLocation(fallbackLat, fallbackLng, 'Using regional GPS fallback (East Africa Hub)'),
-      { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
-    );
+    navigator.geolocation.getCurrentPosition(pos => {
+      moveMap([pos.coords.latitude, pos.coords.longitude], 14, true);
+      toast.success('Location updated!', { id: 'gps-detect' });
+    }, showAreaWithoutLocation, { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 });
   };
 
   const handleFarmerMarkerSelect = useCallback((farmer: FarmerData) => {

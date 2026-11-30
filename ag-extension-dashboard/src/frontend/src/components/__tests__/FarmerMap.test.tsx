@@ -141,3 +141,38 @@ describe('FarmerMap Component - Unexpanded State', () => {
     expect(onFarmerClick).toHaveBeenCalledWith(customFarmers[0]);
   });
 });
+
+describe('FarmerMap Component - your location', () => {
+  const farmers = [{ id: 'f-1', name: 'John Doe', lat: -0.5, lng: 37.0, crop: 'Maize', region: 'Nyeri', size: 5 }];
+  const locate = (outcome: 'fails' | 'works') => {
+    const getCurrentPosition = vi.fn((ok: PositionCallback, fail?: PositionErrorCallback | null) => {
+      if (outcome === 'works') ok({ coords: { latitude: 0.35, longitude: 32.58 } } as GeolocationPosition);
+      else fail?.({ code: 1, message: 'denied' } as GeolocationPositionError);
+    });
+    Object.defineProperty(navigator, 'geolocation', { value: { getCurrentPosition }, configurable: true });
+  };
+
+  it('puts no "your location" marker on a stand-in point when the location is not available', async () => {
+    locate('fails');
+    await renderWithProviders(<FarmerMap farmers={farmers} />);
+
+    act(() => {
+      fireEvent.click(screen.getByTitle(/Show my location/i));
+    });
+
+    // Only the farmer's marker: the stand-in point beside the farmers is not where the device is.
+    expect(screen.getAllByTestId('map-marker')).toHaveLength(1);
+  });
+
+  it('marks the location the device gives', async () => {
+    locate('works');
+    await renderWithProviders(<FarmerMap farmers={farmers} />);
+
+    act(() => {
+      fireEvent.click(screen.getByTitle(/Show my location/i));
+    });
+
+    const positions = screen.getAllByTestId('map-marker').map(marker => marker.getAttribute('data-position'));
+    expect(positions).toContain('[0.35,32.58]');
+  });
+});

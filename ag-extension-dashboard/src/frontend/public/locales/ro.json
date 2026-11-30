@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "Cum funcționează verificarea culturilor",
     "ui_how_it_works_no_expensive_equipment_no_technical": "Fără echipamente scumpe, fără pregătire tehnică. Doar îndreptați, scanați și protejați-vă recolta.",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "Nu am putut verifica această fotografie, așa că nu există rezultat. Încercați din nou sau întrebați-vă consultantul.",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "O analiză a solului sau a frunzelor vă va spune sigur.",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "O analiză a solului sau a frunzelor vă poate ajuta să aflați.",
     "ui_image_analysis_tab_guidance": "Ce să faceți acum",
     "ui_image_analysis_tab_model_reported_confidence": "Încrederea raportată de model:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "Offline. Fotografia va fi verificată când veți fi din nou online.",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "moderat",
     "diag_serious_severe": "grav",
     "diag_source_checked": "Dintr-o sursă verificată",
-    "diag_source_unchecked": "Din verificarea cu IA",
+    "diag_source_unchecked": "Din această verificare",
     "diag_more_about": "Mai multe despre {disease}",
     "diag_signs": "Semne: {signs}",
     "diag_plant_health": "Starea plantei: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "Doar rezumat",
     "diag_saved_result_from": "Rezultat salvat din {when}",
     "diag_saved_result_close": "Închideți rezultatul salvat",
-    "diag_saved_result_failed": "Rezultatul salvat nu a putut fi încărcat."
+    "diag_saved_result_failed": "Rezultatul salvat nu a putut fi încărcat.",
+    "diag_history_show_more": "Afișați verificările mai vechi",
+    "ui_farmer_map_location_unavailable": "Locația dvs. nu este disponibilă, așa că harta arată zona fără marcaj de locație."
 }

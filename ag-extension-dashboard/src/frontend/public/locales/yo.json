@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "Bí àyẹ̀wò ohun ọ̀gbìn ṣe ń ṣiṣẹ́",
     "ui_how_it_works_no_expensive_equipment_no_technical": "Kò sí ohun èlò tó ṣeyebíye, kò sí ìdánilẹ́kọ̀ọ́ ìmọ̀ ẹ̀rọ. Kàn tọ́ka, ṣàwárí, kí o sì dáàbò bo ìkórè rẹ.",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "A kò lè ṣàyẹ̀wò fọ́tò yìí, nítorí náà kò sí èsì. Gbìyànjú lẹ́ẹ̀kan sí i, tàbí béèrè lọ́wọ́ òṣìṣẹ́ rẹ.",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Àyẹ̀wò ilẹ̀ tàbí ewé yóò sọ fún ọ dájúdájú.",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Àyẹ̀wò ilẹ̀ tàbí ewé lè ṣèrànwọ́ láti mọ̀.",
     "ui_image_analysis_tab_guidance": "Ohun tí o lè ṣe báyìí",
     "ui_image_analysis_tab_model_reported_confidence": "Ìgbẹ́kẹ̀lé tí àwòṣe náà ròyìn:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "Lọ́fáìnì. A ó ṣàyẹ̀wò fọ́tò náà nígbà tí o bá padà wà lórí Íntánẹ́ẹ̀tì.",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "àárín",
     "diag_serious_severe": "líle",
     "diag_source_checked": "Láti orísun tí a ti ṣàyẹ̀wò",
-    "diag_source_unchecked": "Láti inú àyẹ̀wò AI",
+    "diag_source_unchecked": "Láti inú àyẹ̀wò yìí",
     "diag_more_about": "Síwájú sí i nípa {disease}",
     "diag_signs": "Àmì: {signs}",
     "diag_plant_health": "Ìlera ọ̀gbìn: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "Àkópọ̀ nìkan",
     "diag_saved_result_from": "Àbájáde tí a fipamọ́ láti {when}",
     "diag_saved_result_close": "Pa àbájáde tí a fipamọ́",
-    "diag_saved_result_failed": "A kò lè ṣí àbájáde tí a fipamọ́."
+    "diag_saved_result_failed": "A kò lè ṣí àbájáde tí a fipamọ́.",
+    "diag_history_show_more": "Fi àwọn àyẹ̀wò àtijọ́ hàn",
+    "ui_farmer_map_location_unavailable": "A kò rí ibi tí o wà, nítorí náà máàpù fi agbègbè náà hàn láìsí àmì ibi."
 }

@@ -21,7 +21,7 @@ describe('symptom evidence labeling', () => {
       t={key => key} addNotification={vi.fn()} onViewDiseaseInfo={vi.fn()} getSeverityColor={() => ''} />);
     fireEvent.click(screen.getByRole('button', { name: /Dark dead spots/ }));
     fireEvent.click(screen.getByRole('button', { name: /Check symptoms/i }));
-    expect(await screen.findByText('From the AI check')).toBeInTheDocument();
+    expect(await screen.findByText('From this check')).toBeInTheDocument();
     expect(screen.getByText('Possible rust')).toBeInTheDocument();
     // A symptom check's "severity" is how well the signs matched, not how serious the disease is.
     expect(screen.queryByText(/How serious/)).not.toBeInTheDocument();

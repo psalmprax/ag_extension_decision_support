@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "كيف يعمل فحص المحاصيل",
     "ui_how_it_works_no_expensive_equipment_no_technical": "لا حاجة لمعدات باهظة الثمن أو تدريب تقني. فقط وجه الكاميرا، امسح ضوئياً، واحمهِ محصولك.",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "لم نتمكن من فحص هذه الصورة، لذا لا توجد نتيجة. حاول مجدداً أو اسأل مرشدك.",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "فحص التربة أو الأوراق سيخبرك بيقين.",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "قد يساعد فحص التربة أو الأوراق في معرفة ذلك.",
     "ui_image_analysis_tab_guidance": "ماذا تفعل الآن",
     "ui_image_analysis_tab_model_reported_confidence": "مستوى الثقة الذي أبلغ عنه النموذج:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "غير متصل. سيتم فحص الصورة عند عودة الاتصال بالإنترنت.",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "متوسطة",
     "diag_serious_severe": "شديدة",
     "diag_source_checked": "من مصدر تم التحقق منه",
-    "diag_source_unchecked": "من فحص الذكاء الاصطناعي",
+    "diag_source_unchecked": "من هذا الفحص",
     "diag_more_about": "المزيد عن {disease}",
     "diag_signs": "العلامات: {signs}",
     "diag_plant_health": "حالة النبات: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "ملخص فقط",
     "diag_saved_result_from": "نتيجة محفوظة من {when}",
     "diag_saved_result_close": "إغلاق النتيجة المحفوظة",
-    "diag_saved_result_failed": "تعذّر تحميل النتيجة المحفوظة."
+    "diag_saved_result_failed": "تعذّر تحميل النتيجة المحفوظة.",
+    "diag_history_show_more": "عرض الفحوصات الأقدم",
+    "ui_farmer_map_location_unavailable": "موقعك غير متاح، لذا تعرض الخريطة المنطقة دون علامة للموقع."
 }

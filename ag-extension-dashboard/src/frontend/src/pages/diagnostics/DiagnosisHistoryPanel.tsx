@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { AlertTriangle, ChevronRight, History, Loader2, Search } from 'lucide-react';
 import { getDiagnosisHistory, type DiagnosisHistoryEntry } from '@/api/diseaseService';
 import { useLanguage } from '@/lib/LanguageContext';
@@ -16,6 +16,8 @@ const SOURCE_LABEL: Record<string, { key: string; english: string }> = {
 
 /** Waits for typing to pause before searching, so each key press is not a request. */
 const SEARCH_PAUSE_MS = 300;
+/** Entries per page; "Show older checks" asks for the next page. */
+const PAGE_SIZE = 20;
 
 /**
  * One past check, said the way the result screen says it: "Possible cassava mosaic disease",
@@ -66,13 +68,17 @@ export function DiagnosisHistoryPanel({ onOpen, openedId }: { onOpen?: (entry: D
     return () => window.clearTimeout(timer);
   }, [typed]);
 
-  const { data: entries, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: ['ai', 'diseases', 'history', search],
-    queryFn: async () => {
-      const res = await getDiagnosisHistory(20, undefined, search || undefined);
-      return res.success ? res.data.items : [];
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
+      const res = await getDiagnosisHistory(PAGE_SIZE, undefined, search || undefined, pageParam);
+      return res.success ? res.data : { items: [], limit: PAGE_SIZE, offset: pageParam };
     },
+    // A full page may have more after it; a short one is the last.
+    getNextPageParam: last => (last.items.length >= last.limit ? last.offset + last.limit : undefined),
   });
+  const entries = data?.pages.flatMap(page => page.items);
 
   return (
     <section className="p-5 rounded-lg bg-white dark:bg-white/[0.03] border border-slate-900/[0.08] dark:border-white/[0.08] space-y-3">
@@ -139,6 +145,18 @@ export function DiagnosisHistoryPanel({ onOpen, openedId }: { onOpen?: (entry: D
             </li>
           ))}
         </ul>
+      )}
+
+      {hasNextPage && !isError && (
+        <button
+          type="button"
+          onClick={() => void fetchNextPage()}
+          disabled={isFetchingNextPage}
+          className="w-full h-9 inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+        >
+          {isFetchingNextPage && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+          {t('diag_history_show_more', { defaultValue: 'Show older checks' })}
+        </button>
       )}
     </section>
   );

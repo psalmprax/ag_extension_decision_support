@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "फसल जांच कैसे काम करती है",
     "ui_how_it_works_no_expensive_equipment_no_technical": "कोई महंगा उपकरण नहीं, कोई तकनीकी प्रशिक्षण नहीं। बस पॉइंट करें, स्कैन करें और अपनी फसल की रक्षा करें।",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "हम यह फ़ोटो नहीं जाँच सके, इसलिए कोई नतीजा नहीं है। फिर कोशिश करें या अपने अधिकारी से पूछें।",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "मिट्टी या पत्ती की जाँच से पक्का पता चलेगा।",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "मिट्टी या पत्ती की जाँच से पता लगाने में मदद मिल सकती है।",
     "ui_image_analysis_tab_guidance": "अब क्या करें",
     "ui_image_analysis_tab_model_reported_confidence": "मॉडल-रिपोर्ट किया गया आत्मविश्वास:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "ऑफ़लाइन। ऑनलाइन होने पर फोटो की जांच की जाएगी।",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "मध्यम",
     "diag_serious_severe": "गंभीर",
     "diag_source_checked": "जाँचे गए स्रोत से",
-    "diag_source_unchecked": "एआई जाँच से",
+    "diag_source_unchecked": "इस जाँच से",
     "diag_more_about": "{disease} के बारे में और",
     "diag_signs": "लक्षण: {signs}",
     "diag_plant_health": "पौधे की हालत: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "केवल सारांश",
     "diag_saved_result_from": "{when} का सहेजा गया परिणाम",
     "diag_saved_result_close": "सहेजा गया परिणाम बंद करें",
-    "diag_saved_result_failed": "सहेजा गया परिणाम लोड नहीं हो सका।"
+    "diag_saved_result_failed": "सहेजा गया परिणाम लोड नहीं हो सका।",
+    "diag_history_show_more": "पुरानी जाँचें दिखाएँ",
+    "ui_farmer_map_location_unavailable": "आपका स्थान उपलब्ध नहीं है, इसलिए नक्शा बिना स्थान-चिह्न के क्षेत्र दिखा रहा है।"
 }

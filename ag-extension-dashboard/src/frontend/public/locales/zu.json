@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "Indlela ukuhlolwa kwezitshalo kusebenza ngayo",
     "ui_how_it_works_no_expensive_equipment_no_technical": "Ayikho imishini ebiza kakhulu, akukho ukuqeqeshwa kwezobuchwepheshe. Vele ukhombe, uskene, futhi uvikele isivuno sakho.",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "Asikwazanga ukuhlola lesi sithombe, ngakho awukho umphumela. Zama futhi, noma ubuze isikhulu sakho.",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Ukuhlolwa kwenhlabathi noma kweqabunga kuzokutshela ngokuqinisekile.",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Ukuhlolwa kwenhlabathi noma kweqabunga kungasiza ukuthola.",
     "ui_image_analysis_tab_guidance": "Okufanele ukwenze manje",
     "ui_image_analysis_tab_model_reported_confidence": "Ukuzethemba okubikwe yimodeli:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "Akukho uxhumano. Isithombe sizohlolwa uma usubuyile ku-inthanethi.",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "maphakathi",
     "diag_serious_severe": "kakhulu",
     "diag_source_checked": "Kusuka emthonjeni ohloliwe",
-    "diag_source_unchecked": "Kusukela ekuhlolweni kwe-AI",
+    "diag_source_unchecked": "Kusukela kulokhu kuhlola",
     "diag_more_about": "Okwengeziwe nge-{disease}",
     "diag_signs": "Izimpawu: {signs}",
     "diag_plant_health": "Impilo yesitshalo: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "Isifinyezo kuphela",
     "diag_saved_result_from": "Umphumela olondoloziwe ka-{when}",
     "diag_saved_result_close": "Vala umphumela olondoloziwe",
-    "diag_saved_result_failed": "Umphumela olondoloziwe awukwazanga ukulayishwa."
+    "diag_saved_result_failed": "Umphumela olondoloziwe awukwazanga ukulayishwa.",
+    "diag_history_show_more": "Bonisa ukuhlola okudala",
+    "ui_farmer_map_location_unavailable": "Indawo yakho ayitholakali, ngakho ibalazwe libonisa indawo ngaphandle kophawu lwendawo."
 }

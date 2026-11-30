@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "Bitki kontrolü nasıl çalışır",
     "ui_how_it_works_no_expensive_equipment_no_technical": "Pahalı ekipman yok, teknik eğitim yok. Sadece doğrultun, tarayın ve hasadınızı koruyun.",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "Bu fotoğrafı kontrol edemedik, bu yüzden sonuç yok. Tekrar deneyin ya da danışmanınıza sorun.",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Toprak veya yaprak analizi kesin olarak gösterir.",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Toprak veya yaprak analizi bunu anlamaya yardımcı olabilir.",
     "ui_image_analysis_tab_guidance": "Şimdi ne yapmalı",
     "ui_image_analysis_tab_model_reported_confidence": "Model tarafından bildirilen güven düzeyi:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "Çevrimdışı. Fotoğraf, tekrar çevrimiçi olduğunuzda kontrol edilecektir.",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "orta",
     "diag_serious_severe": "ağır",
     "diag_source_checked": "Kontrol edilmiş bir kaynaktan",
-    "diag_source_unchecked": "Yapay zekâ kontrolünden",
+    "diag_source_unchecked": "Bu kontrolden",
     "diag_more_about": "{disease} hakkında daha fazla",
     "diag_signs": "Belirtiler: {signs}",
     "diag_plant_health": "Bitkinin durumu: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "Yalnızca özet",
     "diag_saved_result_from": "{when} tarihli kayıtlı sonuç",
     "diag_saved_result_close": "Kayıtlı sonucu kapat",
-    "diag_saved_result_failed": "Kayıtlı sonuç yüklenemedi."
+    "diag_saved_result_failed": "Kayıtlı sonuç yüklenemedi.",
+    "diag_history_show_more": "Daha eski kontrolleri göster",
+    "ui_farmer_map_location_unavailable": "Konumunuz alınamıyor; harita bölgeyi konum işareti olmadan gösteriyor."
 }

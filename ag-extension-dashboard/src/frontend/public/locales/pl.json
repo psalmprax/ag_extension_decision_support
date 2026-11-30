@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "Jak działa kontrola upraw",
     "ui_how_it_works_no_expensive_equipment_no_technical": "Bez drogiego sprzętu, bez szkolenia technicznego. Po prostu wyceluj, zeskanuj i chroń swoje plony.",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "Nie mogliśmy sprawdzić tego zdjęcia, więc nie ma wyniku. Spróbuj ponownie lub zapytaj doradcę.",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Badanie gleby lub liści da pewną odpowiedź.",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "Badanie gleby lub liści może pomóc to ustalić.",
     "ui_image_analysis_tab_guidance": "Co zrobić teraz",
     "ui_image_analysis_tab_model_reported_confidence": "Poziom ufności modelu:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "Tryb offline. Zdjęcie zostanie sprawdzone po powrocie do sieci.",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "umiarkowane",
     "diag_serious_severe": "poważne",
     "diag_source_checked": "Ze sprawdzonego źródła",
-    "diag_source_unchecked": "Z kontroli AI",
+    "diag_source_unchecked": "Z tej kontroli",
     "diag_more_about": "Więcej o: {disease}",
     "diag_signs": "Objawy: {signs}",
     "diag_plant_health": "Stan rośliny: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "Tylko podsumowanie",
     "diag_saved_result_from": "Zapisany wynik z {when}",
     "diag_saved_result_close": "Zamknij zapisany wynik",
-    "diag_saved_result_failed": "Nie udało się wczytać zapisanego wyniku."
+    "diag_saved_result_failed": "Nie udało się wczytać zapisanego wyniku.",
+    "diag_history_show_more": "Pokaż starsze kontrole",
+    "ui_farmer_map_location_unavailable": "Twoja lokalizacja nie jest dostępna, więc mapa pokazuje okolicę bez znacznika lokalizacji."
 }

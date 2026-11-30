@@ -1396,7 +1396,7 @@
     "ui_how_it_works_heal_your_crops_in": "ক্রপ চেক কীভাবে কাজ করে",
     "ui_how_it_works_no_expensive_equipment_no_technical": "কোনো ব্যয়বহুল সরঞ্জাম বা প্রযুক্তিগত প্রশিক্ষণের প্রয়োজন নেই। শুধু পয়েন্ট করুন, স্ক্যান করুন এবং আপনার ফসল রক্ষা করুন।",
     "ui_image_analysis_tab_analysis_unavailable_no_diagnosis_wa": "আমরা এই ছবিটি যাচাই করতে পারিনি, তাই কোনো ফলাফল নেই। আবার চেষ্টা করুন বা আপনার কর্মকর্তাকে জিজ্ঞেস করুন।",
-    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "মাটি বা পাতার পরীক্ষা নিশ্চিতভাবে জানাবে।",
+    "ui_image_analysis_tab_appearance_alone_cannot_confirm_a_de": "মাটি বা পাতার পরীক্ষা জানতে সাহায্য করতে পারে।",
     "ui_image_analysis_tab_guidance": "এখন কী করবেন",
     "ui_image_analysis_tab_model_reported_confidence": "মডেল-রিপোর্টেড কনফিডেন্স:",
     "ui_image_analysis_tab_offline_diagnosis_pending_connectivi": "অফলাইন। আপনি অনলাইনে ফিরে এলে ছবিটি পরীক্ষা করা হবে।",
@@ -3090,7 +3090,7 @@
     "diag_serious_moderate": "মাঝারি",
     "diag_serious_severe": "গুরুতর",
     "diag_source_checked": "যাচাই করা উৎস থেকে",
-    "diag_source_unchecked": "এআই পরীক্ষা থেকে",
+    "diag_source_unchecked": "এই পরীক্ষা থেকে",
     "diag_more_about": "{disease} সম্পর্কে আরও",
     "diag_signs": "লক্ষণ: {signs}",
     "diag_plant_health": "গাছের অবস্থা: {health}",
@@ -3316,5 +3316,7 @@
     "diag_history_summary_only": "শুধু সারাংশ",
     "diag_saved_result_from": "{when}-এর সংরক্ষিত ফলাফল",
     "diag_saved_result_close": "সংরক্ষিত ফলাফল বন্ধ করুন",
-    "diag_saved_result_failed": "সংরক্ষিত ফলাফল লোড করা যায়নি।"
+    "diag_saved_result_failed": "সংরক্ষিত ফলাফল লোড করা যায়নি।",
+    "diag_history_show_more": "পুরোনো পরীক্ষা দেখান",
+    "ui_farmer_map_location_unavailable": "আপনার অবস্থান পাওয়া যাচ্ছে না, তাই মানচিত্র অবস্থান-চিহ্ন ছাড়াই এলাকাটি দেখাচ্ছে।"
 }
