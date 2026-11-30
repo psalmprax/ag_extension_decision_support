@@ -50,7 +50,7 @@ function formatTime(seconds: number): string {
  */
 export const VoiceNoteTaker: React.FC<VoiceNoteTakerProps> = ({
   onSaveNote,
-  placeholder = 'Speak your field observation, crop disease symptoms, or questions...',
+  placeholder,
   initialLanguage,
   compact = false,
   className = '',
@@ -125,7 +125,7 @@ export const VoiceNoteTaker: React.FC<VoiceNoteTakerProps> = ({
   return (
     <div
       role="region"
-      aria-label="Voice Note Taker"
+      aria-label={t('ui_voice_note_taker_audio_note_taker')}
       className={`rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white/95 dark:bg-theme-bg-secondary/95 shadow-sm p-4 transition-all ${className}`}
     >
       {/* Header with Language Selector & Status */}
@@ -150,7 +150,7 @@ export const VoiceNoteTaker: React.FC<VoiceNoteTakerProps> = ({
             type="button"
             onClick={() => setIsLanguageMenuOpen(!isLanguageMenuOpen)}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] bg-slate-50 dark:bg-theme-bg-tertiary/80 text-xs font-medium text-slate-700 dark:text-theme-text-primary hover:border-emerald-500/50 transition-colors"
-            aria-label={`Current language: ${activeLangObj.name}. Click to change.`}
+            aria-label={t('voice_change_language', 'Spoken language: {language}. Change it', { language: activeLangObj.name })}
           >
             <span className="text-xxs">{activeLangObj.name}</span>
             <Languages className="w-3 h-3 text-slate-400" />
@@ -194,7 +194,7 @@ export const VoiceNoteTaker: React.FC<VoiceNoteTakerProps> = ({
           type="button"
           onClick={toggleRecording}
           disabled={isTranscribing}
-          aria-label={isRecording ? 'Stop recording voice note' : 'Start speaking voice note'}
+          aria-label={isRecording ? t('chat_voice_stop') : t('visit_talk_start')}
           className={`relative group rounded-full flex items-center justify-center transition-all shadow-xl active:scale-95 ${
             compact ? 'w-14 h-14' : 'w-20 h-20'
           } ${
@@ -218,15 +218,15 @@ export const VoiceNoteTaker: React.FC<VoiceNoteTakerProps> = ({
 
         <p className="mt-3 text-xs font-medium text-slate-800 dark:text-theme-text-primary">
           {isRecording
-            ? `Listening in ${activeLangObj.name}...`
+            ? t('voice_listening_in', 'Listening in {language}…', { language: activeLangObj.name })
             : isTranscribing
-            ? 'Transcribing speech with AI...'
-            : `Tap mic to speak in ${activeLangObj.name}`}
+            ? `${t('ui_talking_assistant_transcribing')}…`
+            : t('voice_tap_to_speak', 'Tap the mic to speak in {language}', { language: activeLangObj.name })}
         </p>
         <p className="text-3xs text-slate-500 dark:text-theme-text-muted mt-0.5 max-w-xs">
           {isRecording
-            ? 'Speak clearly into your microphone; tap again when finished.'
-            : placeholder}
+            ? t('voice_speak_clearly', "Speak clearly, then tap again when you're done.")
+            : placeholder ?? t('voice_default_prompt', 'Describe what you see in the field, or ask your question.')}
         </p>
 
         {/* Interim live speech stream */}
@@ -260,7 +260,7 @@ export const VoiceNoteTaker: React.FC<VoiceNoteTakerProps> = ({
                 onClick={handleClear}
                 className="p-1 text-slate-400 hover:text-rose-500 transition-colors"
                 title="Clear transcript"
-                aria-label="Clear transcript"
+                aria-label={t('common_clear')}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>

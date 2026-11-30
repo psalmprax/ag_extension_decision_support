@@ -43,6 +43,18 @@ export function formatDate(value: string | number | Date, options: Intl.DateTime
   return Number.isNaN(date.getTime()) ? String(value) : new Intl.DateTimeFormat(appLocale(), options).format(date);
 }
 
+/**
+ * "27 Nov" in the app language, with the year when it is not this year: a written month reads
+ * the same whatever order the device puts day and month in (11/12/26 does not).
+ */
+export function formatDayMonth(value: string | number | Date, now: Date = new Date()): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
+  if (date.getFullYear() !== now.getFullYear()) options.year = 'numeric';
+  return formatDate(date, options);
+}
+
 /** "2 Mar 2023, 14:05" in the app language. */
 export function formatDateTime(value: string | number | Date): string {
   return formatDate(value, { dateStyle: 'medium', timeStyle: 'short' });

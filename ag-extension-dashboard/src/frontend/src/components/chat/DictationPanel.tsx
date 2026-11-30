@@ -26,7 +26,7 @@ export const DictationPanel: React.FC<{ onClose: () => void; onText: (transcript
       </div>
       <VoiceNoteTaker
         compact
-        placeholder="Dictate field advice in Kiswahili, English, Hausa, or Chichewa..."
+        placeholder={t('voice_dictation_prompt', 'The text goes into your reply, so you can check it before sending.')}
         onSaveNote={onText}
       />
     </div>
