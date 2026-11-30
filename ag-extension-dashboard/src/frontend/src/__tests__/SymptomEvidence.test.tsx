@@ -22,7 +22,7 @@ describe('symptom evidence labeling', () => {
     fireEvent.click(screen.getByRole('button', { name: /Dark dead spots/ }));
     fireEvent.click(screen.getByRole('button', { name: /Check symptoms/i }));
     expect(await screen.findByText('Not checked by an expert yet')).toBeInTheDocument();
-    expect(screen.getByText('Might be Rust')).toBeInTheDocument();
+    expect(screen.getByText('Possible rust')).toBeInTheDocument();
     // A symptom check's "severity" is how well the signs matched, not how serious the disease is.
     expect(screen.queryByText(/How serious/)).not.toBeInTheDocument();
     expect(screen.queryByText('From a checked source')).not.toBeInTheDocument();

@@ -3,6 +3,7 @@ import { scrollListToEnd } from '@/lib/scrollListToEnd';
 import { Loader2, Send, UserCheck } from 'lucide-react';
 import { createConversation, sendThreadMessage } from '@/api/chatbotService';
 import { FarmerAskAi } from '@/components/chat/FarmerAskAi';
+import { PhotoCheckHandoffCard } from '@/components/chat/PhotoCheckHandoffCard';
 import { ChatPhotoButton, type PhotoTarget } from '@/components/chat/ChatPhotoButton';
 import { DictationButton } from '@/components/voice/DictationButton';
 import { useDictationAppend } from '@/hooks/useDictationAppend';
@@ -149,6 +150,13 @@ export const FarmerOfficerChatPage: React.FC<ThreadPageProps> = ({
         </div>
 
         <div className="border-t border-slate-200 dark:border-white/10">
+          <PhotoCheckHandoffCard
+            resolveTarget={resolvePhotoTarget}
+            caption={farmerChatInput}
+            setCaption={setFarmerChatInput}
+            language={language}
+            onSent={id => loadFarmerMessages(id)}
+          />
           <FarmerAskAi
             ensureConversation={ensureConversation}
             input={farmerChatInput}

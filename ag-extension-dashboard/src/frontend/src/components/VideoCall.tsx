@@ -2,6 +2,12 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Mic, MicOff, Video, VideoOff, PhoneOff, Phone, Users, Circle, Square, Download } from 'lucide-react';
 import { useLanguage } from '../lib/LanguageContext';
 import { useWebRTC } from '../hooks/useWebRTC';
+import { useAppStore } from '../store/useAppStore';
+import { RemoteVideo } from './videoCall/RemoteVideo';
+import { useFrameCheck } from './videoCall/useFrameCheck';
+import { FrameCheckNote, FrameCheckPanel } from './videoCall/FrameCheckPanel';
+import { FrameCapturedNotice } from './videoCall/FrameCapturedNotice';
+import { WaitingForPeer } from './videoCall/WaitingForPeer';
 
 interface VideoCallProps {
   roomId: string;
@@ -9,6 +15,8 @@ interface VideoCallProps {
   userName: string;
   isHost?: boolean;
   onEnd?: () => void;
+  /** The farmer this call is with, when known: frame checks are recorded against them. */
+  farmerId?: string;
 }
 
 const ErrorState = ({
@@ -230,7 +238,7 @@ const RecordingBar: React.FC<{ recordedUrl: string; roomId: string; t: (k: strin
   </div>
 );
 
-export function VideoCall({ roomId, userId, userName, isHost = false, onEnd }: VideoCallProps) {
+export function VideoCall({ roomId, userId, userName, isHost = false, onEnd, farmerId }: VideoCallProps) {
   const {
     localStream,
     remoteStreams,
@@ -249,8 +257,14 @@ export function VideoCall({ roomId, userId, userName, isHost = false, onEnd }: V
     recordedUrl,
     startRecording,
     stopRecording,
+    frameNotice,
+    clearFrameNotice,
+    announceFrameCapture,
   } = useWebRTC();
   const { t } = useLanguage();
+  // Officers and administrators may check crops; farmers are the ones showing them.
+  const canCheck = ['extension_officer', 'admin'].includes(useAppStore(s => s.user?.role) ?? '');
+  const frameCheck = useFrameCheck(farmerId);
 
   const [isJoining, setIsJoining] = useState(false);
 
@@ -308,6 +322,7 @@ export function VideoCall({ roomId, userId, userName, isHost = false, onEnd }: V
 
   return (
     <div className="bg-gray-900 rounded-lg overflow-hidden border border-gray-800 shadow-2xl">
+      <FrameCapturedNotice notice={frameNotice} onClose={clearFrameNotice} />
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 min-h-[400px] items-center">
         <LocalVideo
           localStream={localStream}
@@ -317,27 +332,18 @@ export function VideoCall({ roomId, userId, userName, isHost = false, onEnd }: V
           isHost={isHost}
         />
         {Array.from(remoteStreams.entries()).map(([peerId, stream]) => (
-          <RemoteVideo key={peerId} stream={stream} peerId={peerId} />
+          <RemoteVideo
+            key={peerId}
+            stream={stream}
+            peerId={peerId}
+            onCheckFrame={canCheck ? frame => {
+              announceFrameCapture();
+              void frameCheck.check(frame);
+            } : undefined}
+            checking={frameCheck.state.status === 'checking'}
+          />
         ))}
-        {remoteStreams.size === 0 && (
-          <div className="relative bg-gray-800/80 border border-dashed border-gray-700/80 rounded-lg overflow-hidden aspect-video w-full flex flex-col items-center justify-center p-6 text-center shadow-inner">
-            <div className="w-14 h-14 rounded-full bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mb-3">
-              <Users className="w-7 h-7" />
-            </div>
-            <p className="text-white font-medium text-sm sm:text-base">
-              {t('video_waiting_others') || 'Waiting for others to join...'}
-            </p>
-            <p className="text-xs text-gray-400 mt-1.5 max-w-xs leading-relaxed">
-              {isHost
-                ? 'Your video feed is live. The participant will appear here as soon as they connect.'
-                : 'Waiting for the host or other participants to join...'}
-            </p>
-            <div className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1 bg-gray-900/80 rounded-md text-xxs font-mono text-gray-300 border border-gray-700/80 shadow-sm">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              {t('ui_video_call_room')} {roomId}
-            </div>
-          </div>
-        )}
+        {remoteStreams.size === 0 && <WaitingForPeer isHost={isHost} roomId={roomId} />}
       </div>
 
       <div className="bg-gray-800 px-4 py-3 flex items-center justify-between">
@@ -387,42 +393,9 @@ export function VideoCall({ roomId, userId, userName, isHost = false, onEnd }: V
           )}
         </div>
       </div>
+      {canCheck && remoteStreams.size > 0 && <FrameCheckNote />}
+      <FrameCheckPanel state={frameCheck.state} onClose={frameCheck.close} />
       {recordedUrl && <RecordingBar recordedUrl={recordedUrl} roomId={roomId} t={t} />}
-    </div>
-  );
-}
-
-// Remote Video Component
-function RemoteVideo({ stream, peerId }: { stream: MediaStream; peerId: string }) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    if (videoRef.current && stream) {
-      if (videoRef.current.srcObject !== stream) {
-        videoRef.current.srcObject = stream;
-      }
-      videoRef.current.play().catch(() => {});
-    }
-  }, [stream]);
-
-  return (
-    <div className="relative bg-gray-800 rounded-lg overflow-hidden aspect-video w-full flex items-center justify-center border border-gray-700/50 shadow-md">
-      <video
-        ref={el => {
-          videoRef.current = el;
-          if (el && stream && el.srcObject !== stream) {
-            el.srcObject = stream;
-            el.play().catch(() => {});
-          }
-        }}
-        autoPlay
-        playsInline
-        className="w-full h-full object-cover"
-      />
-      <div className="absolute bottom-2 start-2 bg-black/60 backdrop-blur-sm text-white px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 shadow">
-        <span className="w-2 h-2 rounded-full bg-emerald-400" />
-        <span>{peerId.slice(0, 8)}</span>
-      </div>
     </div>
   );
 }

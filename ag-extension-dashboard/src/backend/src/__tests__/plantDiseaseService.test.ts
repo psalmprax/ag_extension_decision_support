@@ -123,7 +123,8 @@ describe('PlantDiseaseService — Crop Isolation & Symptom Diagnostics', () => {
       expect(result.overallHealth).toBe('stressed');
       expect(result.confidence).toBe(0.85);
       expect(result.reviewStatus).toBe('needs_expert_review');
-      expect(result.nutrientDeficiencies).toEqual(['Possible nitrogen deficiency']);
+      // The app shows every result as "possible"; the name itself carries no hedge.
+      expect(result.nutrientDeficiencies).toEqual(['Nitrogen deficiency']);
       expect(result.recommendations.join(' ')).toContain('Check soil moisture and drainage');
       expect(result.recommendations.join(' ')).toContain('soil or leaf-tissue test');
       expect(result.recommendations.join(' ')).not.toContain('100 kg/ha');

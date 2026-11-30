@@ -72,12 +72,12 @@ describe('generated text in the app language', () => {
     expect(translateContent).toHaveBeenCalledWith(
       '1. Late blight\n2. A serious disease of tomatoes.\n3. Confirm with your officer.', 'sw', 'en',
     );
-    expect(await screen.findByRole('heading', { name: 'Might be Ukungu wa marehemu (Late blight)' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Possible Ukungu wa marehemu (Late blight)' })).toBeInTheDocument();
     expect(screen.getByText('Ugonjwa hatari wa nyanya.')).toBeInTheDocument();
     expect(screen.getByText(/Check product names and doses against the original/)).toBeInTheDocument();
 
     act(() => fireEvent.click(screen.getByRole('button', { name: 'Show original' })));
-    expect(screen.getByRole('heading', { name: 'Might be Late blight' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Possible late blight' })).toBeInTheDocument();
     expect(screen.getByText('A serious disease of tomatoes.')).toBeInTheDocument();
   });
 });

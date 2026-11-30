@@ -1,10 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import { ImagePlus, Loader2 } from 'lucide-react';
-import toast from 'react-hot-toast';
-import { sendThreadMessage } from '@/api/chatbotService';
-import { uploadFile } from '@/api/uploadService';
-import { getApiErrorMessage } from '@/lib/apiError';
 import { useLanguage } from '@/lib/LanguageContext';
+import { useSendThreadPhotos } from '@/hooks/useSendThreadPhotos';
 
 /** The thread a photo goes to, and the farmer it is about (uploads are filed under that farmer). */
 export interface PhotoTarget {
@@ -23,8 +20,6 @@ interface ChatPhotoButtonProps {
   disabled?: boolean;
 }
 
-const MAX_PHOTOS = 4;
-
 /**
  * Sends photos into a farmer–officer thread: pick up to four images, they are
  * uploaded under the thread's farmer and sent as one message, with the typed
@@ -40,29 +35,11 @@ export const ChatPhotoButton: React.FC<ChatPhotoButtonProps> = ({
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const { t } = useLanguage();
-  const [sending, setSending] = useState(false);
+  const { sendPhotos, sending } = useSendThreadPhotos(resolveTarget, language, onSent);
 
   const send = async (files: File[]) => {
-    if (files.length === 0) return;
-    if (files.length > MAX_PHOTOS) {
-      toast.error(`Send at most ${MAX_PHOTOS} photos at a time`);
-      return;
-    }
-    setSending(true);
-    try {
-      const target = await resolveTarget();
-      const uploads = await Promise.all(files.map(file => uploadFile(file, target.farmerId)));
-      const ids = uploads.map(upload => upload.id).filter((id): id is string => Boolean(id));
-      await sendThreadMessage(target.conversationId, caption.trim(), language, ids);
-      clearCaption();
-      await onSent(target.conversationId);
-    } catch (error) {
-      console.error('Sending a photo failed:', error);
-      toast.error(getApiErrorMessage(error, t('chat_photo_failed', { defaultValue: 'The photo could not be sent. Try again.' })));
-    } finally {
-      setSending(false);
-      if (inputRef.current) inputRef.current.value = '';
-    }
+    if (await sendPhotos(files, caption)) clearCaption();
+    if (inputRef.current) inputRef.current.value = '';
   };
 
   return (

@@ -29,7 +29,7 @@ export const ImageUploadViewfinder: React.FC<{
 }) => {
   const { t } = useLanguage();
   return (
-  <div className="p-5 rounded-lg bg-slate-50 dark:bg-white/[0.04] border border-slate-900/[0.08] dark:border-white/[0.08] flex flex-col justify-between space-y-4">
+  <div className="p-5 rounded-lg bg-slate-50 dark:bg-white/[0.04] border border-slate-900/[0.08] dark:border-white/[0.08] space-y-4">
     <div>
       <div className="flex items-center justify-between mb-3">
         <h3 className={PANEL_HEADING}>{t('ui_image_analysis_tab_specimen_photo_review')}</h3>

@@ -31,6 +31,13 @@ const tabTone = (isActive: boolean) =>
     : 'text-slate-600 dark:text-theme-text-secondary active:bg-slate-900/[0.05] dark:active:bg-white/[0.06]';
 
 /** The scan tab: same row height as the others, with a filled icon well. */
+/** The Pro lock on a tab a Free plan cannot open yet. */
+const LockBadge: React.FC = () => (
+  <span className="absolute -top-1 -end-1 w-4 h-4 rounded-full bg-amber-500 text-slate-950 flex items-center justify-center">
+    <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+  </span>
+);
+
 const SpecialCenterButton: React.FC<{
   item: NavItemConfig;
   isActive: boolean;
@@ -42,11 +49,7 @@ const SpecialCenterButton: React.FC<{
     <button onClick={onClick} className={`${TAB_BUTTON} ${tabTone(isActive)}`} aria-label={item.label} aria-current={isActive ? 'page' : undefined}>
       <span className="relative w-7 h-7 flex items-center justify-center">
         <Icon className="w-[22px] h-[22px]" aria-hidden="true" />
-        {isLocked && (
-          <span className="absolute -top-1 -end-1 w-4 h-4 rounded-full bg-amber-500 text-slate-950 flex items-center justify-center">
-            <Lock className="w-2.5 h-2.5" aria-hidden="true" />
-          </span>
-        )}
+        {isLocked && <LockBadge />}
       </span>
       <span className="text-[11px] leading-none truncate max-w-[72px]">{item.label}</span>
     </button>
@@ -56,13 +59,15 @@ const SpecialCenterButton: React.FC<{
 const StandardNavButton: React.FC<{
   item: NavItemConfig;
   isActive: boolean;
+  isLocked: boolean;
   onClick: () => void;
-}> = ({ item, isActive, onClick }) => {
+}> = ({ item, isActive, isLocked, onClick }) => {
   const Icon = item.icon;
   return (
     <button onClick={onClick} className={`${TAB_BUTTON} ${tabTone(isActive)}`} aria-current={isActive ? 'page' : undefined}>
-      <span className="w-7 h-7 flex items-center justify-center">
+      <span className="relative w-7 h-7 flex items-center justify-center">
         <Icon className="w-[22px] h-[22px]" aria-hidden="true" />
+        {isLocked && <LockBadge />}
       </span>
       <span className={`text-[11px] leading-none truncate max-w-[72px] ${isActive ? 'font-medium' : ''}`}>{item.label}</span>
     </button>
@@ -88,6 +93,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   const farmerItems: NavItemConfig[] = [
     { id: 'farmer_dashboard', label: t('nav_home', { defaultValue: 'Home' }), icon: LayoutDashboard },
     { id: 'officerchat', label: t('nav_officerchat', { defaultValue: 'My officer' }), icon: MessageSquare, requiresPro: true, service: 'chat' },
+    { id: 'disease_diagnosis', label: t('nav_ai_scan', { defaultValue: 'AI scan' }), icon: Camera, requiresPro: true },
     { id: 'knowledge', label: t('nav_knowledge', { defaultValue: 'Knowledge' }), icon: BookOpen },
   ];
 
@@ -145,6 +151,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               key={item.id}
               item={item}
               isActive={isActive}
+              isLocked={Boolean(isLocked)}
               onClick={() => handleTabClick(item.id)}
             />
           );

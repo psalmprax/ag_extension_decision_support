@@ -1,4 +1,5 @@
 import apiClient from './client';
+import type { DiagnosisStepKey } from '@ag-extension/shared/api';
 import { shrinkForVision } from '@/lib/visionPhoto';
 
 export const MAX_DIAGNOSIS_VIDEO_BYTES = 30 * 1024 * 1024;
@@ -74,7 +75,9 @@ export const getAllDiseases = async (): Promise<{ success: boolean; data: string
 
 export const analyzePlantImage = async (
   imageData: string,
-  cropType?: string
+  cropType?: string,
+  /** The farmer the check is about, and whether it is a still from a video call (recorded as such). */
+  context: { farmerId?: string; capturedFrom?: 'video_call' } = {},
 ): Promise<{
   success: boolean;
   data: {
@@ -82,6 +85,10 @@ export const analyzePlantImage = async (
     diseases: DiseaseDiagnosis[];
     nutrientDeficiencies?: string[];
     recommendations: string[];
+    /** The crop the check saw in the photo, in English common words; null when it could not tell. */
+    detectedCrop?: string | null;
+    /** The standard steps, by key, for showing in the reader's language. */
+    stepKeys?: DiagnosisStepKey[];
     confidence: number;
     reviewStatus: DiagnosticReviewStatus;
     provenance: DiagnosticProvenance;
@@ -89,7 +96,7 @@ export const analyzePlantImage = async (
   };
 }> => {
   // Shrunk to what the vision model needs: its cost grows with the photo's size.
-  const response = await apiClient.post('/ai/diseases/diagnose/image', { imageData: await shrinkForVision(imageData), cropType });
+  const response = await apiClient.post('/ai/diseases/diagnose/image', { imageData: await shrinkForVision(imageData), cropType, ...context });
   return response.data;
 };
 

@@ -19,12 +19,12 @@ describe('a possible cause, said the way an officer would', () => {
     expect(screen.getByText('How sure: fairly sure (82%)')).toBeInTheDocument();
   });
 
-  it('says "might be" until a checked source backs it, and "looks like" after', () => {
+  it('says "possible" until a checked source backs it, and "looks like" after', () => {
     const { rerender } = render(<PossibleCause {...base} confirmedBySource={false} />);
-    expect(screen.getByRole('heading', { name: 'Might be Late Blight' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Possible late blight' })).toBeInTheDocument();
     expect(screen.getByText('Not checked by an expert yet')).toBeInTheDocument();
     rerender(<PossibleCause {...base} confirmedBySource />);
-    expect(screen.getByRole('heading', { name: 'Looks like Late Blight' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Looks like late blight' })).toBeInTheDocument();
     expect(screen.getByText('From a checked source')).toBeInTheDocument();
   });
 

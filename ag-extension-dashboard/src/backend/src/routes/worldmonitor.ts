@@ -1,4 +1,5 @@
 import { Router, Response } from 'express';
+import { OUTBREAK_MIN_CONFIDENCE } from '@/services/outbreakService';
 import { z } from 'zod';
 import { authorize, AuthRequest } from '@/middleware/authorize';
 import { requirePaidPlan } from '@/middleware/subscriptionMiddleware';
@@ -150,7 +151,7 @@ async function fetchSoilHorizon(farmerPoints: Array<{ lat: string | null; lng: s
 
 /** 3. NDVI crop stress — live from diagnosis_events (last 30d) joined to farmer location when available. */
 async function fetchNdviPoints(clauses: string[], params: unknown[], nextIdx: number, limit: number): Promise<unknown[]> {
-  const ndviConditions = [`d.created_at > NOW() - INTERVAL '30 days'`, ...clauses];
+  const ndviConditions = [`d.created_at > NOW() - INTERVAL '30 days'`, `d.confidence >= ${OUTBREAK_MIN_CONFIDENCE}`, ...clauses];
   const ndviSql = `
       SELECT d.crop, d.disease_label, d.confidence, d.district, d.created_at, f.location_lat as lat, f.location_lng as lng
         FROM diagnosis_events d
@@ -205,6 +206,7 @@ async function fetchPestSwarm(clauses: string[], params: unknown[], nextIdx: num
           JOIN farmers f ON f.id = d.farmer_id
           LEFT JOIN users u ON u.id = d.user_id
          WHERE d.created_at > NOW() - INTERVAL '14 days'
+           AND d.confidence >= ${OUTBREAK_MIN_CONFIDENCE}
            AND f.location_lat IS NOT NULL AND f.location_lng IS NOT NULL
            AND d.disease_label ~* '(armyworm|locust|quelea)'
            ${clauses.length ? `AND ${clauses.join(' AND ')}` : ''}

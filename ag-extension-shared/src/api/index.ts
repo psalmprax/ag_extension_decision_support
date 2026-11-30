@@ -16,6 +16,7 @@ export * from './billing';
 export * from './notification';
 export * from './report';
 export * from './diseases';
+export * from './diagnosisWording';
 export * from './outbreaks';
 export * from './commercialKnowledge';
 export * from './autonomousCampaigns';

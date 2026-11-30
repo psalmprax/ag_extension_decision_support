@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { logger } from '@/utils/logger';
+import { cleanDiagnosisLabel, DIAGNOSIS_STEPS, IMAGE_STEP_KEYS, STRESS_STEP_KEYS, type DiagnosisStepKey } from '@/shared-api/diagnosisWording';
 import { AIRouter } from '@/services/aiProvider/aiProvider';
 import { agronomicSafetyGuard } from '@/services/security/agronomicSafetyGuard';
 
@@ -23,6 +24,7 @@ export interface DiagnosticProvenance {
 }
 
 export interface DiseaseDiagnosis {
+  /** The name without hedging words, in sentence case; the app shows every result as "possible" and translates it. */
   disease: string;
   confidence: number;
   reviewStatus: DiagnosticReviewStatus;
@@ -38,6 +40,10 @@ export interface DiseaseDiagnosis {
 
 export interface PlantImageAnalysis {
   overallHealth: 'healthy' | 'stressed' | 'diseased' | 'unknown';
+  /** The crop the model sees in the photo, in English common words; null when it cannot tell. */
+  detectedCrop?: string | null;
+  /** The standard steps shown, by key, so the app can show them in the reader's language. */
+  stepKeys?: DiagnosisStepKey[];
   diseases: DiseaseDiagnosis[];
   nutrientDeficiencies: string[];
   recommendations: string[];
@@ -69,19 +75,17 @@ const DIAGNOSTIC_SAFETY_NOTICE =
   'This is a starting point, not a diagnosis. Ask your extension officer or an agronomist to confirm it, and follow the product label approved in your country before you treat.';
 const WITHHELD_TREATMENT =
   'We do not suggest a treatment until a local expert has confirmed what it is and which products are allowed where you farm.';
-const GENERAL_PREVENTION = [
-  'Monitor the affected plants and the ones around them for changes. Photograph both sides of the leaves and the whole plant.',
-  'Do not move plants or plant parts from this field to other fields until you know what it is.',
-];
-const IMAGE_REVIEW_GUIDANCE = [
-  ...GENERAL_PREVENTION,
-  'Record the crop, growth stage, where in the field you see it, when it started and any recent rain or watering. Share this with your extension officer.',
-  'Do not choose a pesticide or fertilizer from a photo alone. First find the cause, and which products are allowed where you farm.',
-];
-const STRESS_REVIEW_GUIDANCE = [
-  'Check soil moisture and drainage before changing irrigation; discoloration can have several causes.',
-  'A photograph cannot confirm a nutrient deficiency. Use an appropriate soil or leaf-tissue test before choosing fertilizer.',
-];
+/** The step a stand-in result carries when the vision service gave no analysis; nothing was diagnosed. */
+export const ANALYSIS_UNAVAILABLE = 'Analysis was unavailable; do not treat this as a diagnosis';
+
+const GENERAL_PREVENTION = [DIAGNOSIS_STEPS.monitor, DIAGNOSIS_STEPS.do_not_move];
+
+/** The crop the model named, as a short lower-case common name; null for anything else. */
+function cleanDetectedCrop(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const crop = value.trim().toLowerCase();
+  return crop && crop.length <= 40 && !/unknown|unsure|unclear|none|n\/a/.test(crop) ? crop : null;
+}
 const SOIL_REVIEW_GUIDANCE = [
   'Obtain a laboratory soil test before choosing fertilizer or lime; a photograph cannot establish nutrient levels or pH.',
   'Record recent rainfall or irrigation and inspect moisture and drainage in the field.',
@@ -365,16 +369,17 @@ class PlantDiseaseService {
 
       const cropSpecifier = cropType && cropType.trim() && cropType.toLowerCase() !== 'all' && cropType.toLowerCase() !== 'unspecified'
         ? `Target crop identified: ${cropType.trim()}. Focus specifically on known pathology, physiological stress markers, and nutrient dynamics for ${cropType.trim()}.`
-        : 'Analyze the specimen leaf image across known crop pathology and plant physiology.';
+        : 'Analyze the plant in the image (a leaf, stem, fruit, root or the whole plant; it may be a still taken from a video call) across known crop pathology and plant physiology.';
 
       const prompt = `You are a professional agricultural plant pathologist and crop extension specialist.
 ${cropSpecifier}
 Provide a diagnostic analysis in JSON format. The JSON MUST strictly match the following schema:
 {
   "overallHealth": "healthy" | "stressed" | "diseased",
+  "detectedCrop": "the crop in the photo in one or two common English words (e.g. cassava, maize, yam), or null if you cannot tell",
   "diseases": [
     {
-      "disease": "Disease Name",
+      "disease": "Disease name, sentence case",
       "confidence": number (between 0 and 100),
       "severity": "mild" | "moderate" | "severe",
       "description": "Short explanation",
@@ -388,7 +393,8 @@ Provide a diagnostic analysis in JSON format. The JSON MUST strictly match the f
   "confidence": number (overall analysis confidence, 0 to 100)
 }
 IMPORTANT GUIDELINES:
-- A photograph alone cannot confirm a disease, nutrient deficiency or abiotic stress cause. Describe visible symptoms and label possible causes as unconfirmed; do not infer an exact nutrient deficiency from appearance alone.
+- A photograph alone cannot confirm a disease, nutrient deficiency or abiotic stress cause. Describe visible symptoms; do not infer an exact nutrient deficiency from appearance alone.
+- Give names plainly, in sentence case, without words such as "unconfirmed", "suspected", "possible" or "might be": the app already shows every result as possible.
 - Write "description", "symptoms" and "recommendations" in plain, everyday words a farmer understands: short sentences, and any technical or Latin term followed by a plain explanation.
 - Give low-risk observation and prevention steps suited to the target crop. Do not prescribe pesticides, fertilizer, foliar sprays, doses, mixtures or harvest/re-entry intervals. Leave treatment empty pending field confirmation and applicable local authorization.
 - Return ONLY the JSON object, surrounded by \`\`\`json and \`\`\`. Do not write any conversational text.`;
@@ -493,22 +499,26 @@ IMPORTANT: Return ONLY the JSON object, surrounded by \`\`\`json and \`\`\`. Do 
     const reviewStatus = getReviewStatus(confidence, provenance.evidenceStatus);
     const nutrientDeficiencies = (Array.isArray(analysis.nutrientDeficiencies) ? analysis.nutrientDeficiencies : [])
       .map(screenObservation)
-      .filter((observation): observation is string => observation !== undefined);
+      .filter((observation): observation is string => observation !== undefined)
+      .map(cleanDiagnosisLabel);
+    const stepKeys: DiagnosisStepKey[] = [
+      ...IMAGE_STEP_KEYS,
+      ...(analysis.overallHealth === 'stressed' || nutrientDeficiencies.length ? STRESS_STEP_KEYS : []),
+    ];
     return {
       ...analysis,
+      detectedCrop: cleanDetectedCrop(analysis.detectedCrop),
       confidence,
       reviewStatus,
       provenance,
       nutrientDeficiencies,
-      recommendations: [
-        ...IMAGE_REVIEW_GUIDANCE,
-        ...(analysis.overallHealth === 'stressed' || nutrientDeficiencies.length
-          ? STRESS_REVIEW_GUIDANCE : []),
-      ],
+      stepKeys,
+      recommendations: stepKeys.map(key => DIAGNOSIS_STEPS[key]),
       diseases: (analysis.diseases ?? []).map(disease => {
         const diseaseConfidence = normalizeConfidence(disease.confidence);
         return {
           ...disease,
+          disease: cleanDiagnosisLabel(String(disease.disease ?? '')),
           description: screenObservation(disease.description) ?? '',
           symptoms: (Array.isArray(disease.symptoms) ? disease.symptoms : [])
             .map(screenObservation)
@@ -780,7 +790,7 @@ IMPORTANT: Return ONLY the JSON object, surrounded by \`\`\`json and \`\`\`. Do 
       diseases: [],
       nutrientDeficiencies: [],
       recommendations: [
-        'Analysis was unavailable; do not treat this as a diagnosis',
+        ANALYSIS_UNAVAILABLE,
         'Provide clear photos of affected plant parts for another attempt',
         'Consider an in-person agronomist or laboratory assessment',
       ],

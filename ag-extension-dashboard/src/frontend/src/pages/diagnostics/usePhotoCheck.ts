@@ -7,7 +7,7 @@ import type { OfflineDiagnosisResult } from '@/services/edgePlantVisionClassifie
 import type { OnDeviceReason } from '@/components/edgeVision/OnDevicePhotoResult';
 import { useLanguage } from '@/lib/LanguageContext';
 import { shrinkForVision } from '@/lib/visionPhoto';
-import type { ImageAnalysisData } from './ImageAnalysisTab';
+import type { ImageAnalysisData } from './PhotoResult';
 
 /** The chosen photo as a data URL, shrunk for the online check (see visionPhoto.ts). */
 function processImageFile(file: File): Promise<string> {

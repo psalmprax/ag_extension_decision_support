@@ -37,6 +37,8 @@ export const K_ANONYMITY_MIN = 3;
 const TRAILING_DAYS = 14;
 /** Cases within a district+crop+disease window that trigger an alert. */
 export const ALERT_THRESHOLD = 5;
+/** Every check is kept for the person's history; outbreak counts use only those at least this sure. */
+export const OUTBREAK_MIN_CONFIDENCE = 0.5;
 
 export interface DiagnosisEventInput {
     farmerId?: string | null;
@@ -179,6 +181,7 @@ export const outbreakService = {
              LEFT JOIN farmers f ON f.id = de.farmer_id
              WHERE de.created_at >= NOW() - ($1 || ' days')::interval
                AND de.district IS NOT NULL
+               AND de.confidence >= ${OUTBREAK_MIN_CONFIDENCE}
                AND ${linkedDemoSql('de', options.viewer)}
                ${bboxClause}
              GROUP BY de.district, de.crop, de.disease_label
