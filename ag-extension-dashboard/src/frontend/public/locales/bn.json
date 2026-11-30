@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "NDVI ক্যানোপি ভিগর",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "Open-Meteo মডেল করা",
+    "plot_soil_temperature": "মাটির তাপমাত্রা, উপরের 6 সেমি",
     "ui_plot_telemetry_drawer_plot_telemetry": "প্লট টেলিমেট্রি",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Sentinel-2 মাল্টিস্পেকট্রাল — NDVI এর জন্য ফিল্ড পলিগন যোগ করুন",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "মাটির pH এবং কার্বন",

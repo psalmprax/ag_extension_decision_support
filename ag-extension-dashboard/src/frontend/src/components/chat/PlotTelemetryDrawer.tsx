@@ -27,7 +27,7 @@ export interface FarmerPlotSnapshot {
   temperature?: number;
 }
 
-type TelemetryReading = Pick<PlotTelemetry, 'ph' | 'soc' | 'moisture' | 'temp' | 'loading'>;
+type TelemetryReading = Pick<PlotTelemetry, 'ph' | 'soc' | 'moisture' | 'temp' | 'loading' | 'located'>;
 
 type Translate = (key: string, options?: { defaultValue?: string } & Record<string, unknown>) => string;
 
@@ -50,17 +50,17 @@ function soilValue(r: TelemetryReading, farmer?: FarmerPlotSnapshot): string {
 
 function soilSource(r: TelemetryReading, t: Translate, farmer?: FarmerPlotSnapshot): string {
   if (r.ph != null) return t('data_status_live', { defaultValue: 'Live' });
-  return farmer?.ph
-    ? t('plot_source_cached', { defaultValue: 'Saved reading' })
+  if (farmer?.ph) return t('plot_source_cached', { defaultValue: 'Saved reading' });
+  return missingReading(r, t);
+}
+
+/** Why a reading is missing: the farm has no location, or the source had nothing for it. */
+function missingReading(r: TelemetryReading, t: Translate): string {
+  return r.located
+    ? t('data_status_unavailable', { defaultValue: 'Unavailable' })
     : t('plot_source_no_location', { defaultValue: 'No farm location' });
 }
 
-function weatherValue(r: TelemetryReading, temp: (celsius: number) => string, farmer?: FarmerPlotSnapshot): string {
-  if (r.temp != null) return temp(r.temp);
-  if (r.moisture != null) return `${r.moisture}% VWC`;
-  if (farmer?.temperature) return temp(Number(farmer.temperature));
-  return '—';
-}
 
 function hazardHeadline(h: HazardEvaluation, t: Translate): string {
   if (h.status === 'loading') return '…';
@@ -77,7 +77,7 @@ function hazardDetail(h: HazardEvaluation, t: Translate): string | null {
   return t('plot_risk_checking', { defaultValue: 'Checking the forecast' });
 }
 
-/** Right-hand drawer in the farmer chat: plot vigor, soil, weather and forecast thresholds. */
+/** Right-hand drawer in the farmer chat: plot vigor, soil, soil temperature and forecast thresholds. */
 export const PlotTelemetryDrawer: React.FC<{
   farmer?: FarmerPlotSnapshot;
   telemetry: TelemetryReading;
@@ -112,9 +112,10 @@ export const PlotTelemetryDrawer: React.FC<{
       </div>
 
       <div className={CARD}>
-        <div className={LABEL}>{t('weather_title', { defaultValue: 'Weather' })}</div>
-        <div className="text-base font-medium text-slate-600 dark:text-theme-text-muted">{weatherValue(telemetry, units.temp, farmer)}</div>
-        <div className={NOTE}>{t('ui_plot_telemetry_drawer_open_meteo_modeled')} • {telemetry.temp != null ? t('data_status_live', { defaultValue: 'Live' }) : t('plot_source_no_location', { defaultValue: 'No farm location' })}</div>
+        {/* Open-Meteo's soil temperature at the farm, not the air temperature. */}
+        <div className={LABEL}>{t('plot_soil_temperature', { defaultValue: 'Soil temperature, top 6 cm' })}</div>
+        <div className="text-base font-medium text-slate-600 dark:text-theme-text-muted">{telemetry.temp != null ? units.temp(telemetry.temp) : '—'}</div>
+        <div className={NOTE}>{t('ui_plot_telemetry_drawer_open_meteo_modeled')} • {telemetry.temp != null ? t('data_status_live', { defaultValue: 'Live' }) : missingReading(telemetry, t)}</div>
       </div>
 
       <div className={CARD}>

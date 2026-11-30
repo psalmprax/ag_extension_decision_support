@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "NDVI agbára ewéko",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "Open-Meteo tí a ṣe àwòṣe rẹ̀",
+    "plot_soil_temperature": "Ìgbóná ilẹ̀, 6 cm òkè",
     "ui_plot_telemetry_drawer_plot_telemetry": "Dátà oko",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Sentinel-2 multispectral — fi ààlà pápá kún fún NDVI",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "pH ilẹ̀ àti carbon",

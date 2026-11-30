@@ -77,6 +77,12 @@ describe('FarmerMap Component - Unexpanded State', () => {
     expect(outerWrapper.style.height).toBe('350px');
   });
 
+  it('keeps its own layers, so the header and its menus stay on top', async () => {
+    const { container } = await renderWithProviders(<FarmerMap />);
+    // Without isolate, the map's buttons (layer 400) and controls (1000) drew over the header (50).
+    expect((container.firstChild as HTMLElement).className).toContain('isolate');
+  });
+
   it('renders farmer markers from props', async () => {
     const customFarmers = [
       {

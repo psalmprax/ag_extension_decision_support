@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "NDVI bitki örtüsü canlılığı",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "Open-Meteo modellemesi",
+    "plot_soil_temperature": "Toprak sıcaklığı, üst 6 cm",
     "ui_plot_telemetry_drawer_plot_telemetry": "Parsel Telemetrisi",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Sentinel-2 Multispektral — NDVI için parsel poligonu ekleyin",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "Toprak pH ve karbon",

@@ -77,3 +77,28 @@ describe('Farmer chat suggestion isolation', () => {
     expect(screen.getByText(/7\.3 pH/)).toBeTruthy();
   });
 });
+
+describe('Farmer chat layout', () => {
+  const props = (activeFarmerConvId: string | null) => ({
+    farmerConversations: [{ id: 'one', title: 'Farmer one', startedAt: '', updatedAt: '' }],
+    activeFarmerConvId, setActiveFarmerConvId: vi.fn(), loadFarmerMessages: vi.fn(),
+    farmerHistory: { hasEarlier: false, loadEarlier: vi.fn() }, farmerChatMessages: [{ role: 'user' as const, content: 'First message' }],
+    farmerChatInput: '', setFarmerChatInput: vi.fn(), handleFarmerChatSend: vi.fn(), loadFarmers: vi.fn(), setShowFarmerModal: vi.fn(),
+  });
+
+  it('keeps room for the messages and gives phones the whole height for an open conversation', async () => {
+    vi.mocked(getChatCompletion).mockResolvedValue({ success: true, data: { messages: [] } });
+    const { container } = render(<FarmerChatPage {...props('one')} />);
+    // Before: the thread could shrink to nothing under the suggestions, dictation and reply box.
+    const thread = screen.getByTestId('farmer-chat-thread');
+    expect(thread.className).toContain('min-h-[7rem]');
+    expect(thread.className).not.toContain('min-h-0');
+    expect(container.querySelector('[class*="max-md:hidden"]')).not.toBeNull();
+    await waitFor(() => expect(getChatCompletion).toHaveBeenCalled());
+  });
+
+  it('keeps the page banner on phones while the conversation list shows', () => {
+    const { container } = render(<FarmerChatPage {...props(null)} />);
+    expect(container.querySelector('[class*="max-md:hidden"]')).toBeNull();
+  });
+});

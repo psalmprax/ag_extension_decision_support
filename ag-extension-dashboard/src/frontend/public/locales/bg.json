@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "NDVI жизненост на короната",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "Open-Meteo моделирано",
+    "plot_soil_temperature": "Температура на почвата, горни 6 см",
     "ui_plot_telemetry_drawer_plot_telemetry": "Телеметрия на парцела",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Sentinel-2 мултиспектрално — добавете полигон на полето за NDVI",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "pH на почвата и въглерод",

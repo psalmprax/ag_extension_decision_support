@@ -65,7 +65,7 @@ export const BoundaryMap: React.FC<BoundaryMapProps> = ({ points, center, onTap,
   const positions = points.map(p => [p.lat, p.lng] as [number, number]);
   const satellite = TILE_LAYERS.satellite;
   return (
-    <div className="h-[52dvh] min-h-[280px] w-full overflow-hidden rounded-md border border-slate-900/[0.08] dark:border-white/[0.08]" role="region" aria-label={label}>
+    <div className="isolate h-[52dvh] min-h-[280px] w-full overflow-hidden rounded-md border border-slate-900/[0.08] dark:border-white/[0.08]" role="region" aria-label={label}>
       <MapContainer center={center ? [center.lat, center.lng] : WIDE_VIEW} zoom={center ? 17 : 4} style={{ height: '100%', width: '100%' }} scrollWheelZoom>
         <TileLayer url={satellite.url} attribution={satellite.attribution} maxZoom={satellite.maxZoom} />
         <Taps onTap={onTap} />

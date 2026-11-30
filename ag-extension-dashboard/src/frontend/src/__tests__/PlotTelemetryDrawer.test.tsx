@@ -47,8 +47,19 @@ describe('PlotTelemetryDrawer', () => {
     expect(screen.getByText(/Estimated thresholds only • 5\/7 days evaluated • not an outbreak diagnosis/)).toBeInTheDocument();
   });
 
-  it('labels the weather by its real source and keeps headings in the text font', () => {
+  it('says a reading is unavailable, not that the farm has no location, when the farm has one', () => {
+    render(<PlotTelemetryDrawer telemetry={{ ...empty, located: true }} hazardEval={idle} />);
+    expect(screen.getByText('ISRIC SoilGrids 250m • Unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Open-Meteo modeled • Unavailable')).toBeInTheDocument();
+    expect(screen.queryByText(/No farm location/)).not.toBeInTheDocument();
+  });
+
+  it('labels the soil temperature by what and where it measures, and keeps headings in the text font', () => {
     render(<PlotTelemetryDrawer telemetry={{ ...empty, temp: 18 }} hazardEval={{ conversationId: 'c1', status: 'ready', hazards: [] }} />);
+    // Open-Meteo's soil temperature in the top 6 cm, which the card used to call the weather.
+    expect(screen.getByText('Soil temperature, top 6 cm')).toBeInTheDocument();
+    expect(screen.queryByText('Weather')).not.toBeInTheDocument();
+    expect(screen.getByText('18°C')).toBeInTheDocument();
     expect(screen.queryByText(/NASA POWER/)).not.toBeInTheDocument();
     expect(screen.getByText('Open-Meteo modeled • Live')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Plot telemetry' }).className).not.toContain('font-mono');

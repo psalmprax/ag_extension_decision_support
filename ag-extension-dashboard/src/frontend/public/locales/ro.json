@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "Vigoarea coronamentului NDVI",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "Modelat Open-Meteo",
+    "plot_soil_temperature": "Temperatura solului, primii 6 cm",
     "ui_plot_telemetry_drawer_plot_telemetry": "Telemetrie parcelă",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Sentinel-2 Multispectral — adăugați poligonul parcelei pentru NDVI",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "pH-ul solului și carbon",

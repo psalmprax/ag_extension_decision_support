@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "NDVI 冠层活力",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "Open-Meteo 建模",
+    "plot_soil_temperature": "土壤温度（表层 6 厘米）",
     "ui_plot_telemetry_drawer_plot_telemetry": "地块遥测",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Sentinel-2 多光谱 — 添加 NDVI 地块多边形",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "土壤 pH 值与碳",

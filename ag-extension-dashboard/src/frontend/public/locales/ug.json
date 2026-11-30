@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "NDVI ئۆسۈملۈك قاپلىمىسىنىڭ ھاياتىي كۈچى",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "Open-Meteo مودېللانغان",
+    "plot_soil_temperature": "تۇپراق تېمپېراتۇرىسى، ئۈستىدىكى 6 سم",
     "ui_plot_telemetry_drawer_plot_telemetry": "ئېتىز تېلېمېتىرىيىسى",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Sentinel-2 كۆپ سپېكترلىق — NDVI ئۈچۈن ئېتىز كۆپبۇلۇڭى قوشۇش",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "تۇپراق pH ۋە كاربون",

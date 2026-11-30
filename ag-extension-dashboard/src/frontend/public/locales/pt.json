@@ -1582,6 +1582,7 @@
     "ui_plot_telemetry_drawer_isric_soilgrids_250m": "ISRIC SoilGrids 250m",
     "ui_plot_telemetry_drawer_ndvi_canopy_vigor": "Vigor do dossel NDVI",
     "ui_plot_telemetry_drawer_open_meteo_modeled": "Modelado por Open-Meteo",
+    "plot_soil_temperature": "Temperatura do solo, 6 cm superiores",
     "ui_plot_telemetry_drawer_plot_telemetry": "Telemetria do Talhão",
     "ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p": "Sentinel-2 Multispectral — adicionar polígono de campo para NDVI",
     "ui_plot_telemetry_drawer_soil_ph_carbon": "pH do solo e carbono",

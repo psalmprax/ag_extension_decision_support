@@ -110,15 +110,17 @@ import accountSmsPinRoutes from './routes/accountSmsPin';
 import workflowsRoutes from './routes/workflows';
 import { demoSessionGuard } from '@/middleware/demoSessionGuard';
 import { failureRecorder } from './middleware/failureRecorder';
+import { trustProxyFor } from '@/utils/clientIp';
 import clientErrorRoutes from './routes/clientErrors';
 import monitoringRoutes from './routes/monitoring';
 
 const app: Application = express();
-// Trust exactly the number of reverse-proxy hops in front of the app (default 1 = Traefik).
+// Look past the reverse-proxy hops in front of the app (default 1 = Traefik) and past any proxy
+// on a private network, so req.ip is the visitor's public address (see trustProxyFor).
 // `true` would take the left-most X-Forwarded-For value, which the client controls, and
 // let an attacker spoof req.ip to bypass per-IP rate limits and lockouts.
 const trustProxyHops = Number.parseInt(process.env.TRUST_PROXY_HOPS || '1', 10);
-app.set('trust proxy', Number.isFinite(trustProxyHops) && trustProxyHops >= 0 ? trustProxyHops : 1);
+app.set('trust proxy', trustProxyFor(Number.isFinite(trustProxyHops) && trustProxyHops >= 0 ? trustProxyHops : 1));
 
 const limiter = perUserRateLimit;
 
