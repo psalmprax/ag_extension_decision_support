@@ -57,6 +57,7 @@ On 1 December 2026, in pull request #207:
 | The landing page no longer loads the API schemas (zod) with its first script: 120 KB less | `@ag-extension/shared/ErrorBoundary` |
 | Login-code checks fuzzed (about 416,000 inputs over four seeds). It found that a secret with characters that upper-case into Base32 letters ('ﬀ', 'ß') was accepted; such secrets are now refused | `totpFuzz.test.ts`, [ADR-001](ADR-001-totp-single-implementation.md) |
 | Keyboard checks of the main flows | `tests-e2e/keyboard` |
+| Sending a reviewed alert to farmers answered 500 on every try (on master since 28 November), and Mark resolved did too before it shipped: each used one SQL parameter as two types, which Postgres refuses. Both are fixed, a message over 255 characters no longer overflows the alert title, and farmers get the whole message. The SQL check run in E2E now fails on this kind of error | `alertReview.ts`, `threadStatus.ts`, `check-sql-against-schema.ts` |
 
 Earlier in pull request #207 (stage → master):
 
