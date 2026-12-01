@@ -10,6 +10,12 @@ import { farmerAlertsEnabled } from './farmerAlertDelivery';
 
 export const REVIEW_TYPES = ['crop_stress', 'outbreak'] as const;
 export const MESSAGE_MAX = 300;
+/** The alerts title column holds 255 characters; the description keeps the whole message. */
+const TITLE_MAX = 255;
+
+function alertTitle(message: string): string {
+    return message.length <= TITLE_MAX ? message : `${message.slice(0, TITLE_MAX - 1).trimEnd()}…`;
+}
 
 export interface Reviewer { userId: string; role: string }
 
@@ -69,14 +75,17 @@ export async function sendReviewedAlert(alertId: string, reviewer: Reviewer, mes
     );
     const { rows: [created] } = await query<{ id: string }>(
         // Staff already know (they are reviewing it), so alert_notification_sent starts TRUE.
+        // Title and description are separate parameters: one parameter for both columns
+        // (varchar and text) is refused by Postgres as two types for one parameter.
         `INSERT INTO alerts (type, severity, title, description, location, affected_farmers, tenant_id, is_active, triggered_at,
                              notify_farmers, dedupe_key, expires_at, details, alert_notification_sent)
-         VALUES ($1, $2, $3, $3, $4, $5, $6, TRUE, NOW(), TRUE, $7, NOW() + INTERVAL '3 days', $8, TRUE)
+         VALUES ($1, $2, $3, $9, $4, $5, $6, TRUE, NOW(), TRUE, $7, NOW() + INTERVAL '3 days', $8, TRUE)
          ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
         [
-            alert.type, alert.severity, message, alert.location, farmers.map(f => f.id), alert.tenant_id,
+            alert.type, alert.severity, alertTitle(message), alert.location, farmers.map(f => f.id), alert.tenant_id,
             `review:${alert.id}:${reviewer.userId}`,
             JSON.stringify({ officerName: officer?.name ?? null, reviewOf: alert.id }),
+            message,
         ],
     );
     if (!created) return { status: 'already_sent' };

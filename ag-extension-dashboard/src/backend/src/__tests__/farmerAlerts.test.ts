@@ -135,4 +135,10 @@ describe('alerts to farmers', () => {
             'Alert from Daniel Banda: Fall armyworm seen in Ekwendeni. Reply here to ask about it. Reply STOP to stop notices.',
         );
     });
+
+    it('send the officer’s whole message when the title was shortened', () => {
+        const whole = 'Fall armyworm seen in Ekwendeni, check the maize funnels this week';
+        const { vars } = noticeFor(delivery({ type: 'crop_stress', title: 'Fall armyworm seen…', description: whole, details: { officerName: 'Daniel Banda' } }));
+        expect((vars as Record<string, string>).title).toBe(whole);
+    });
 });
