@@ -57,6 +57,8 @@ export interface ChatMessageMetadata {
   review?: string | null;
   /** The officer sent this from an AI draft; `edited` when they changed it first. */
   aiDraft?: { edited: boolean };
+  /** A photo check or answer shared with the message, as the server built its card. */
+  share?: SharedCard;
 }
 
 /** A photo on a chat message, visit report or progress entry; `url` needs the signed-in session. */
@@ -90,6 +92,7 @@ export interface Farmer {
 }
 
 import type { Report } from '@/api/reportService';
+import type { SharedCard } from '@ag-extension/shared/api';
 export type { Report };
 
 export interface Visit {

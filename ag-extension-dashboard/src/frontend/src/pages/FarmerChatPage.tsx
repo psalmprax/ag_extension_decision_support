@@ -17,7 +17,10 @@ import { DictationPanel } from '@/components/chat/DictationPanel';
 import { LiveUpdates } from '@/components/chat/LiveUpdates';
 import { fetchWeather } from '@/api/weatherService';
 import apiClient from '@/api/client';
-import { buildHazardDays, toPlotTelemetry, type PlotTelemetry, type WeatherForecastDay } from './farmerChatSafety';
+import { buildHazardDays, type WeatherForecastDay } from './farmerChatSafety';
+import { useFarmerPlotTelemetry } from '@/hooks/useFarmerPlotTelemetry';
+import { PendingShareCard } from '@/components/chat/PendingShareCard';
+import { PendingShareNotice } from '@/components/chat/PendingShareNotice';
 import { EarlierMessagesButton } from '@/components/chat/EarlierMessagesButton';
 import type { ThreadPageProps } from '@/components/chat/threadProps';
 
@@ -58,33 +61,8 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
   const activeConv = farmerConversations.find(c => c.id === activeFarmerConvId);
   const activeFarmer = activeConv as unknown as { ndvi?: number; ph?: number; temperature?: number; outbreakRisk?: number } | undefined;
 
-  const [plotState, setPlotTelemetry] = useState<PlotTelemetry>({ conversationId: null, ph: null, soc: null, moisture: null, temp: null, loading: false });
-  const plotTelemetry = plotState.conversationId === activeFarmerConvId
-    ? plotState : { ph: null, soc: null, moisture: null, temp: null, loading: false };
+  const plotTelemetry = useFarmerPlotTelemetry(activeFarmerConvId, activeConv?.farmerId);
   const [showVoiceComposer, setShowVoiceComposer] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setPlotTelemetry({ conversationId: activeFarmerConvId, ph: null, soc: null, moisture: null, temp: null, loading: false });
-    if (!activeFarmerConvId || !activeConv) return;
-    const farmerId = (activeConv as unknown as { farmerId?: string }).farmerId;
-    if (!farmerId) return;
-    setPlotTelemetry(prev => ({ ...prev, loading: true }));
-    import('@/api/soilService').then(async mod => {
-      try {
-        const res = await mod.fetchFarmerSoilProfile(farmerId);
-        if (cancelled) return;
-        setPlotTelemetry(toPlotTelemetry(activeFarmerConvId, res.data));
-      } catch (error) {
-        console.warn('Farmer soil profile unavailable:', error);
-        if (!cancelled) setPlotTelemetry(prev => ({ ...prev, loading: false }));
-      }
-    }).catch(error => {
-      console.warn('Farmer soil service unavailable:', error);
-      if (!cancelled) setPlotTelemetry(prev => ({ ...prev, loading: false }));
-    });
-    return () => { cancelled = true; };
-  }, [activeFarmerConvId, activeConv]);
 
   // Outbreak risk: evaluated from the live forecast via /pillars/hazard/evaluate.
   // Days with missing measured fields are skipped (never defaulted), and a failed
@@ -156,6 +134,7 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
             activeFarmerConvId ? 'hidden md:flex' : 'flex'
           }`}
         >
+          {!activeConv && <PendingShareNotice />}
           <div className="p-4 border-b border-slate-900/[0.08] dark:border-white/[0.08] flex justify-between items-center">
             <div>
               <h3 className="font-medium text-sm text-slate-900 dark:text-white">{t('chat_farmer_chats') || 'Conversations'}</h3>
@@ -373,6 +352,17 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
                 />
               )}
 
+              <PendingShareCard
+                resolveTarget={async () => {
+                  if (!activeConv.farmerId) throw new Error('This chat has no farmer to share with');
+                  return { conversationId: activeConv.id, farmerId: activeConv.farmerId };
+                }}
+                caption={farmerChatInput}
+                setCaption={setFarmerChatInput}
+                language={language}
+                onSent={id => loadFarmerMessages(id)}
+                sendLabel={t('chat_share_send_farmer', { defaultValue: 'Send to the farmer' })}
+              />
               <OfficerChatComposer
                 value={farmerChatInput}
                 onType={handleTyping}

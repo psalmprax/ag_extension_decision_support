@@ -19,6 +19,7 @@ import { authorize } from '@/middleware/authorize';
 import { checkUsageLimit } from '@/middleware/usageMiddleware';
 import { AdvisoryTimeoutError } from '@/services/knowledge/advisoryRuntime';
 import { generateAdvisoryAnswer } from '@/services/chat/advisoryAnswer';
+import { signAnswerForSharing } from '@/services/chat/shareToken';
 import { assertConversationAccess, MessageAccessError, resolvePrincipalRegion, type ConversationAccess } from '@/services/messageAccessService';
 
 const router = Router();
@@ -106,6 +107,7 @@ router.post('/completions', authorize(['admin', 'regional_manager', 'extension_o
       requester: { userId: user.userId, role: user.role, isDemo: user.isDemo },
     });
 
+    const citations = (Array.isArray(answer.citations) ? answer.citations : []) as Array<{ title?: unknown; sourceUrl?: unknown }>;
     return res.json({
       success: true,
       data: {
@@ -114,6 +116,15 @@ router.post('/completions', authorize(['admin', 'regional_manager', 'extension_o
           { role: 'assistant', content: answer.text },
         ],
         citations: answer.citations,
+        // Lets the person who asked share this answer into a farmer–officer chat (not drafts).
+        shareToken: parsed.mode === 'draft' || !answer.text.trim() ? undefined : signAnswerForSharing(user.userId, {
+          from: 'ai_agronomist',
+          question: sanitizedMessage,
+          answer: answer.text,
+          sources: citations.map(citation => ({ title: citation.title, url: citation.sourceUrl })),
+          basis: citations.length > 0 && answer.evidence.status !== 'general_guidance_only' ? 'sources' : 'general',
+          language: body.language,
+        }),
         advisoryQuality: answer.evidence,
         usedTools: answer.usedTools,
         safety: answer.safety,

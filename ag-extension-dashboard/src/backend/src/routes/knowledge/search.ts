@@ -20,6 +20,7 @@ import { getKnowledgeEvidenceStatus } from '@/services/knowledgeService';
 import { safeError } from '@/utils/safeResponse';
 import { usageService } from '@/services/usageService';
 import { requirePaidPlan } from '@/middleware/subscriptionMiddleware';
+import { signAnswerForSharing } from '@/services/chat/shareToken';
 
 const router = Router();
 
@@ -393,10 +394,20 @@ router.post('/ask', requirePaidPlan('knowledge_ai'), async (req: Request, res: R
         const maxScore = getMaxCitationScore(citations);
         const evidenceStatus = getKnowledgeEvidenceStatus(citations.length, result.contextUsed.length, maxScore);
 
+        const sourceUrls = result.contextUsed.map(item => item.metadata?.sourceUrl);
         res.json({
             success: true,
             data: {
                 answer: result.answer,
+                // Signed for this person, so they can share the answer into a farmer–officer chat.
+                shareToken: signAnswerForSharing(userId, {
+                    from: 'knowledge',
+                    question,
+                    answer: result.answer,
+                    sources: citations.map((citation, index) => ({ title: citation.title, url: sourceUrls[index] })),
+                    basis: evidenceStatus === 'verified_sources' ? 'sources' : 'general',
+                    language,
+                }),
                 answerMode: result.answerMode,
                 reasoning: result.reasoning,
                 visuals: result.visuals,

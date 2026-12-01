@@ -1,21 +1,27 @@
 import { create } from 'zustand';
+import type { ShareRef } from '@ag-extension/shared/api';
 
-/** A photo check a farmer wants their officer to see: the photo and a short summary to send with it. */
-export interface PhotoCheckHandoff {
+/**
+ * Something waiting above a chat's message box: a photo check, or a Knowledge or AI agronomist
+ * answer. Kept in memory only (a photo is not stored in the browser), and nothing is sent until
+ * the person presses Send there.
+ */
+export interface PendingShare {
+  /** The saved item the server builds the card from; null for a photo check that was not saved. */
+  ref: ShareRef | null;
+  /** What it is, already in the reader's language ("Photo check: late blight"). */
+  title: string;
+  /** Put in the message box once, for the sender to read and change. */
   text: string;
   photo: File | null;
 }
 
-/**
- * Carries a check from Disease diagnosis to My officer. Kept in memory only (a photo is not
- * stored in the browser), and nothing is sent until the farmer presses Send there.
- */
-export const usePhotoCheckHandoff = create<{
-  handoff: PhotoCheckHandoff | null;
-  setHandoff: (handoff: PhotoCheckHandoff | null) => void;
+export const useChatShare = create<{
+  pending: PendingShare | null;
+  setPending: (pending: PendingShare | null) => void;
 }>(set => ({
-  handoff: null,
-  setHandoff: handoff => set({ handoff }),
+  pending: null,
+  setPending: pending => set({ pending }),
 }));
 
 /** The photo a check was run on (a base64 data URL), as a file the chat can upload. */

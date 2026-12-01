@@ -74,4 +74,19 @@ describe('Knowledge answer availability', () => {
         expect(res.body.data.dailyRemaining).toBe(2);
         expect(usageService.recordKnowledgeSearch).not.toHaveBeenCalled();
     });
+
+    it('signs the answer for the person who asked, so they can share it into a chat', async () => {
+        jest.mocked(KnowledgeService.askQuestion).mockResolvedValueOnce({
+            answer: 'Scout maize fields weekly.', reasoning: '', cached: false, answerMode: 'generated',
+            contextUsed: [{ id: 'doc-1', content: 'Scouting guide', score: 0.9, metadata: { title: 'Scouting maize', sourceUrl: 'https://example.org/scout' } }],
+        } as unknown as Awaited<ReturnType<typeof KnowledgeService.askQuestion>>);
+
+        const res = await request(app).post('/knowledge/ask').send({ question: 'Maize advice' });
+
+        const { readSharedAnswer } = await import('@/services/chat/shareToken');
+        expect(readSharedAnswer(res.body.data.shareToken, 'farmer-1')).toMatchObject({
+            from: 'knowledge', question: 'Maize advice', answer: 'Scout maize fields weekly.',
+            sources: [{ n: 1, title: 'Scouting maize', url: 'https://example.org/scout' }],
+        });
+    });
 });

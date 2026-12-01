@@ -23,6 +23,8 @@ export interface ChatMessageItem {
   canvasLabel?: string;
   citations?: AdvisoryCitation[];
   usedTools?: string[];
+  /** Signed by the server for the person who asked, so they can share this answer into a chat. */
+  shareToken?: string;
 }
 
 function extractCitations(data: unknown): AdvisoryCitation[] {
@@ -87,6 +89,7 @@ export async function requestAdvisoryMessage(query: string): Promise<ChatMessage
     canvasLabel: label,
     citations: extractCitations(data),
     usedTools,
+    shareToken: typeof (data as { shareToken?: unknown })?.shareToken === 'string' ? (data as { shareToken: string }).shareToken : undefined,
   };
 }
 
