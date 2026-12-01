@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { ImagePlus, Loader2 } from 'lucide-react';
 import { useLanguage } from '@/lib/LanguageContext';
 import { useSendThreadPhotos } from '@/hooks/useSendThreadPhotos';
+import { MESSAGE_TOOL_BUTTON } from '@/components/ui/controlStyles';
 
 /** The thread a photo goes to, and the farmer it is about (uploads are filed under that farmer). */
 export interface PhotoTarget {
@@ -60,7 +61,7 @@ export const ChatPhotoButton: React.FC<ChatPhotoButtonProps> = ({
         disabled={disabled || sending}
         aria-label={t('chat_photo_send', { defaultValue: 'Send a photo' })}
         title={t('chat_photo_send', { defaultValue: 'Send a photo' })}
-        className="flex items-center justify-center w-10 h-10 rounded-lg border border-slate-200 dark:border-white/10 text-slate-600 dark:text-white/70 hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-50"
+        className={MESSAGE_TOOL_BUTTON}
       >
         {sending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <ImagePlus className="w-4 h-4" aria-hidden="true" />}
       </button>

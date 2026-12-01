@@ -5,7 +5,7 @@ The dashboard and browser extension use an accessibility baseline aimed at keybo
 ## Automated gates
 
 - Frontend Vitest checks page landmarks, accessible form names, and icon-only button labels.
-- Playwright release smoke tests cover the public landing page and login keyboard flow.
+- `tests-e2e/keyboard` (run with the real-backend end-to-end tests) works the landing page, sign-in, the skip link, the app's header and menu, and opening a menu item with the keyboard alone, and fails on any control that takes focus without showing it or without a name.
 - The extension CI job runs TypeScript validation and a production WXT build.
 - Frontend production builds retain route/vendor chunk budgets through Vite's configured `chunkSizeWarningLimit`.
 

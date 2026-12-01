@@ -26,7 +26,6 @@ import {
   DEFAULT_DEMO_MAP_FARMERS,
   createMarkerIcon,
   createCurrentUserMarkerIcon,
-  MAP_STYLES,
 } from './map/mapConstants';
 import { MapController } from './map/MapController';
 import { useFrameFarmers } from './map/useFrameFarmers';
@@ -35,6 +34,7 @@ import { LayerSwitcher } from './map/LayerSwitcher';
 import { MapLegend } from './map/MapLegend';
 import { ExpandedMapModal } from './map/ExpandedMapModal';
 import { useUnits } from '@/hooks/useUnits';
+import './map/farmerMap.css';
 
 const MAP_CONTROL = 'h-9 min-w-9 px-2 rounded-md bg-white/95 dark:bg-theme-bg-primary/95 text-slate-700 dark:text-theme-text-primary border border-slate-900/[0.1] dark:border-white/[0.12] shadow-sm hover:bg-white dark:hover:bg-theme-bg-secondary transition-colors flex items-center justify-center gap-1.5 text-sm';
 
@@ -207,7 +207,6 @@ export function FarmerMap({
       dragging={typeof window === 'undefined' || !L.Browser.mobile || isExpanded}
       touchZoom={true}
     >
-      <style>{MAP_STYLES}</style>
       <MapController center={mapCenter} zoom={mapZoom} bounds={mapBounds} />
       <ZoomControl position="bottomright" />
 

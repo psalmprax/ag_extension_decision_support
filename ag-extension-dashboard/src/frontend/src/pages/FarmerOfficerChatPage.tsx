@@ -3,14 +3,16 @@ import { scrollListToEnd } from '@/lib/scrollListToEnd';
 import { Loader2, Send, UserCheck } from 'lucide-react';
 import { createConversation, sendThreadMessage } from '@/api/chatbotService';
 import { FarmerAskAi } from '@/components/chat/FarmerAskAi';
-import { PhotoCheckHandoffCard } from '@/components/chat/PhotoCheckHandoffCard';
+import { PendingShareCard } from '@/components/chat/PendingShareCard';
 import { ChatPhotoButton, type PhotoTarget } from '@/components/chat/ChatPhotoButton';
+import { LocationShareButton } from '@/components/chat/LocationShareButton';
 import { DictationButton } from '@/components/voice/DictationButton';
 import { useDictationAppend } from '@/hooks/useDictationAppend';
 import { FarmerChatMessage } from '@/components/chat/FarmerChatMessage';
 import { useConversationRealtime } from '@/hooks/useConversationRealtime';
 import { useLanguage } from '@/lib/LanguageContext';
 import { useAppStore } from '@/store/useAppStore';
+import { useChatShare } from '@/store/chatShare';
 import type { ThreadPageProps } from '@/components/chat/threadProps';
 import { useQuery } from '@tanstack/react-query';
 import { fetchFarmerStats } from '@/api/farmerService';
@@ -35,6 +37,7 @@ export const FarmerOfficerChatPage: React.FC<ThreadPageProps> = ({
 }) => {
   const { t } = useLanguage();
   const { language } = useLanguage();
+  const pendingShare = useChatShare(state => state.pending);
   const myId = useAppStore(state => state.user?.id);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +89,7 @@ export const FarmerOfficerChatPage: React.FC<ThreadPageProps> = ({
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (pendingShare) return;
     const text = farmerChatInput.trim();
     if (!text) return;
     setError(null);
@@ -150,12 +154,13 @@ export const FarmerOfficerChatPage: React.FC<ThreadPageProps> = ({
         </div>
 
         <div className="border-t border-slate-200 dark:border-white/10">
-          <PhotoCheckHandoffCard
+          <PendingShareCard
             resolveTarget={resolvePhotoTarget}
             caption={farmerChatInput}
             setCaption={setFarmerChatInput}
             language={language}
             onSent={id => loadFarmerMessages(id)}
+            sendLabel={t('chat_check_send', { defaultValue: 'Send to my officer' })}
           />
           <FarmerAskAi
             ensureConversation={ensureConversation}
@@ -173,6 +178,7 @@ export const FarmerOfficerChatPage: React.FC<ThreadPageProps> = ({
               onSent={id => loadFarmerMessages(id)}
               disabled={sending}
             />
+            <LocationShareButton disabled={sending} />
             <DictationButton
               language={language}
               disabled={sending}
@@ -197,7 +203,7 @@ export const FarmerOfficerChatPage: React.FC<ThreadPageProps> = ({
             />
             <button
               type="submit"
-              disabled={sending || !farmerChatInput.trim()}
+              disabled={sending || Boolean(pendingShare) || !farmerChatInput.trim()}
               aria-label={t('chat_send_message', { defaultValue: 'Send message' })}
               className="flex items-center justify-center w-10 h-10 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50"
             >

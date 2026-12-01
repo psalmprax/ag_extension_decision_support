@@ -27,6 +27,10 @@ export function base32Encode(buffer: Buffer): string {
 }
 
 export function base32Decode(input: string): Buffer {
+  // Checked before upper-casing: some characters upper-case into Base32 letters ('ﬀ' to 'FF',
+  // 'ß' to 'SS'), which would turn a malformed secret into a valid one (found by totpFuzz.test.ts).
+  const stray = /[^A-Za-z2-7=\s]/.exec(input);
+  if (stray) throw new Error(`Invalid Base32 secret: unexpected character at position ${stray.index}`);
   const cleanInput = input.toUpperCase().replace(/=+$/, '').replace(/\s+/g, '');
   if (cleanInput.length === 0) throw new Error('Invalid Base32 secret: empty input');
   let bits = 0;

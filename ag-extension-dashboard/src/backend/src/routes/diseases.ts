@@ -293,6 +293,32 @@ async function saveDiagnosisReport(req: AuthRequest, analysis: PlantImageAnalysi
     return reportId;
 }
 
+/** A symptom check, saved in the shape of a photo check's report so a shared card reads both. */
+async function saveSymptomReport(req: AuthRequest, diagnosis: DiseaseDiagnosis[]): Promise<string | null> {
+    const cropType = typeof req.body.cropType === 'string' && req.body.cropType.trim() ? req.body.cropType.trim() : undefined;
+    const causes = diagnosis.toSorted((a, b) => b.confidence - a.confidence);
+    try {
+        const { rows } = await query<{ id: string }>(
+            `INSERT INTO reports (type, title, generated_by, content, status, created_at, updated_at)
+             VALUES ('symptom_diagnosis', $1, $2, $3, 'completed', NOW(), NOW()) RETURNING id`,
+            [
+                `Symptom check - ${cropType || 'Unspecified Crop'}`,
+                req.user?.userId || null,
+                JSON.stringify({
+                    overallHealth: causes.length > 0 ? 'diseased' : 'unknown',
+                    diseases: causes.map(cause => ({ disease: cause.disease, confidence: cause.confidence })),
+                    stepKeys: plantDiseaseService.symptomStepKeys(causes.map(cause => cause.disease)),
+                    metadata: { cropType, generatedAt: new Date().toISOString() },
+                }),
+            ],
+        );
+        return rows[0]?.id ?? null;
+    } catch (error) {
+        logger.error('Failed to save the symptom check for sharing:', error);
+        return null;
+    }
+}
+
 function parseDiagnosisConfidence(confidence: unknown): number | null {
     const parsed = typeof confidence === 'string' && confidence.trim() !== ''
         ? Number(confidence)
@@ -336,8 +362,10 @@ router.post('/diagnose', allowedRoles, checkUsageLimit('ai_vision'), async (req:
         }
 
         recordSymptomOutbreakEvents(req, diagnosis);
+        // Saved so it can be shared into a chat; the result itself is returned as before.
+        const reportId = await saveSymptomReport(req, diagnosis);
 
-        res.json({ success: true, data: diagnosis });
+        res.json({ success: true, data: diagnosis, reportId });
     } catch (error) {
         logger.error('Failed to diagnose disease:', error);
         safeError(res, 500, 'Failed to diagnose disease');

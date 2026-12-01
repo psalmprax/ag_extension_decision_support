@@ -556,6 +556,16 @@ IMPORTANT: Return ONLY the JSON object, surrounded by \`\`\`json and \`\`\`. Do 
     return isDiseaseName(name, PlantDiseaseService.referenceIdFor(name), PlantDiseaseService.NOT_DISEASES);
   }
 
+  /** The steps for a symptom check's causes (likeliest first): a named disease leads with hygiene. */
+  symptomStepKeys(causes: string[]): DiagnosisStepKey[] {
+    return chooseStepKeys({
+      healthy: false,
+      cause: causes.length > 0,
+      namedDisease: causes.length > 0 && PlantDiseaseService.isDisease(causes[0]),
+      stressed: false,
+    });
+  }
+
   /**
    * The hand-written entry a photo result names, for officers: its known signs and its steps
    * that use no product. A name with no entry gets none.

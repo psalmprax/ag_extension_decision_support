@@ -23,6 +23,8 @@ export interface ChatMessageItem {
   canvasLabel?: string;
   citations?: AdvisoryCitation[];
   usedTools?: string[];
+  /** Signed by the server for the person who asked, so they can share this answer into a chat. */
+  shareToken?: string;
 }
 
 function extractCitations(data: unknown): AdvisoryCitation[] {
@@ -66,8 +68,8 @@ export function stashQueryOffline(query: string, setMessages: SetChatMessages): 
 }
 
 /** Fetch the advisory for a query and build the assistant chat item (throws when empty). */
-export async function requestAdvisoryMessage(query: string): Promise<ChatMessageItem> {
-  const res = await apiClient.post('/chatbot/completions', { message: query });
+export async function requestAdvisoryMessage(query: string, language: string): Promise<ChatMessageItem> {
+  const res = await apiClient.post('/chatbot/completions', { message: query, language });
   const data = res.data?.data || res.data;
   const responseText = extractResponseText(data);
   if (typeof responseText !== 'string' || responseText.trim().length === 0) {
@@ -87,6 +89,7 @@ export async function requestAdvisoryMessage(query: string): Promise<ChatMessage
     canvasLabel: label,
     citations: extractCitations(data),
     usedTools,
+    shareToken: typeof (data as { shareToken?: unknown })?.shareToken === 'string' ? (data as { shareToken: string }).shareToken : undefined,
   };
 }
 

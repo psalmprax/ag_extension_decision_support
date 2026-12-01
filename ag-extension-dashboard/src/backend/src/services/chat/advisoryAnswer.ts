@@ -23,6 +23,7 @@ import { agronomicSafetyGuard } from '@/services/security/agronomicSafetyGuard';
 import { getRealtimeServer } from '@/services/realtimeHub';
 import { linkAttachments, listAttachments, type AttachmentDto } from '@/services/uploadAttachments';
 import { recordContentGap } from '@/services/content/contentGaps';
+import { reopenOnFarmerMessage } from '@/services/chat/threadStatus';
 
 /**
  * Load the last turns of a conversation as a context block (empty when
@@ -110,6 +111,7 @@ export async function persistTurnMessage(
      extra.metadata ? JSON.stringify(extra.metadata) : null]
   );
   if (!rows[0]) return null;
+  if (role === 'user') await reopenOnFarmerMessage(conversationId);
   let attachments: AttachmentDto[] | undefined;
   if (extra.attachmentIds?.length) {
     // Photos, videos or voice notes sent with the message (already stored for this farmer).

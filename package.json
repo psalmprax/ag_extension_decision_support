@@ -56,7 +56,8 @@
     },
     "fallow-type-aware": {
       "typescript": "~5.3.3"
-    }
+    },
+    "ws": "^8.23.1"
   },
   "dependencies": {
     "playwright": "^1.59.1"

@@ -5,6 +5,7 @@ import { uploadFile } from '@/api/uploadService';
 import { getApiErrorMessage } from '@/lib/apiError';
 import { useLanguage } from '@/lib/LanguageContext';
 import type { PhotoTarget } from '@/components/chat/ChatPhotoButton';
+import type { ShareRef } from '@ag-extension/shared/api';
 
 export const MAX_THREAD_PHOTOS = 4;
 
@@ -20,7 +21,8 @@ export function useSendThreadPhotos(
   const { t } = useLanguage();
   const [sending, setSending] = useState(false);
 
-  const sendPhotos = async (files: File[], caption: string): Promise<boolean> => {
+  /** `share`: a photo check or answer that goes with the photos as a card. */
+  const sendPhotos = async (files: File[], caption: string, share?: ShareRef | null): Promise<boolean> => {
     if (files.length === 0) return false;
     if (files.length > MAX_THREAD_PHOTOS) {
       toast.error(t('chat_photo_too_many', { defaultValue: 'Send at most {max} photos at a time', max: MAX_THREAD_PHOTOS }));
@@ -31,7 +33,7 @@ export function useSendThreadPhotos(
       const target = await resolveTarget();
       const uploads = await Promise.all(files.map(file => uploadFile(file, target.farmerId)));
       const ids = uploads.map(upload => upload.id).filter((id): id is string => Boolean(id));
-      await sendThreadMessage(target.conversationId, caption.trim(), language, ids);
+      await sendThreadMessage(target.conversationId, caption.trim(), language, ids, undefined, undefined, share);
       await onSent(target.conversationId);
       return true;
     } catch (error) {

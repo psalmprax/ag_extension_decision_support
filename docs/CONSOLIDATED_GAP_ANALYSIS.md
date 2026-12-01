@@ -1,6 +1,6 @@
 # GPExts gap analysis
 
-Updated 1 December 2026. What is still missing, what waits on a decision, and what was closed recently. Each open item was checked against the code on that date. Earlier versions of this file (April to November 2026) are in its git history.
+Updated 1 December 2026 (evening). What is still missing, what waits on a decision, and what was closed recently. Each open item was checked against the code on that date. Earlier versions of this file (April to November 2026) are in its git history.
 
 ## Open gaps
 
@@ -11,7 +11,7 @@ These matter most to a partner or investor: whether the service works, and how i
 | Gap | Where it stands |
 |---|---|
 | No on-device disease model is installed | `models/manifest.json` lists no model, so every photo diagnosis goes to the cloud model. The low-cost on-device tier in front of the cloud model is not built. The latest retrain (run 46336114506) scored below the 24 November model (top-1 79.3% against 80.0%), and compressing a model to int8 for phones drops its top-3 accuracy from 94.3% to 82.5%. |
-| Photo accuracy is not measured on labelled photos | The test set, per-crop runs and the "tested" gate exist, so only crop and problem pairs that pass reach farmers as tested. The labelled-photo evaluation itself has not been run (it is paid). |
+| Photo accuracy is not measured on labelled photos | Approved on 1 December. The evaluation runs inside the app on production's test set (Disease diagnosis → Testing → Run the test, by an administrator or regional manager), so it needs labelled photos added there first. Each photo is one paid AI request, up to 400 a run. Not started yet. |
 | No field evidence yet | Randomised pilots, harvest reports by SMS, advice follow-ups and an evaluator export exist ([GROWTH_AND_EVIDENCE_PLAN.md](GROWTH_AND_EVIDENCE_PLAN.md)). No pilot has run; the production dashboard showed one tracked outcome on 30 November. |
 | No revenue path is live | Billing is switched off until a price is set; administrators open paid features per account meanwhile. The split between an on-device tier and a cloud tier is not built. |
 | The app does not message farmers on its own | Daily weather texts (`ADVISORY_ENGINE_ENABLED`) and severe-weather alerts (`FARMER_ALERTS_ENABLED`) are off. They need district thresholds from an agronomist, and each SMS is paid for. |
@@ -20,39 +20,50 @@ These matter most to a partner or investor: whether the service works, and how i
 
 | Gap | Where it stands |
 |---|---|
-| "Resolution rate" cannot move | The dashboard counts farmer conversations marked resolved, but nothing in the app marks one resolved, so it stays at 0%. |
-| Demo visits show `172.18.0.x`, not a place | The backend now looks past every proxy on a private network (7eff9805). If Traefik itself receives Docker's gateway address (`172.18.0.1`), no visitor address reaches the app and the fix is on the server. Administration → Users → History → Last IP tells which. While the address is wrong, every signed-out visitor shares one rate limit. |
-| 11 languages are machine-translated | am, ha, ig, lg, ny, om, rw, so, ug, yo and zu need a native-speaker check, as do the French and Portuguese SMS and USSD texts. |
-| SMS carries text only | Photos, audio and video need WhatsApp, Telegram or the voice line. |
-| Market prices in four countries | Price collection runs only in Kenya, Uganda, Tanzania and Rwanda. |
-| No manual accessibility pass | Automated checks pass (Lighthouse accessibility 100 on the landing page). The keyboard and screen-reader pass in [ACCESSIBILITY.md](ACCESSIBILITY.md) has not been recorded. |
+| 11 languages are machine-translated | am, ha, ig, lg, ny, om, rw, so, ug, yo and zu need a native-speaker check, as do the French and Portuguese SMS and USSD texts and the Kiswahili, French and Portuguese text that shared items are sent as by SMS, WhatsApp and Telegram (`services/chat/sharedCardText.ts`). |
+| SMS carries text only | Photos, audio and video need WhatsApp, Telegram or the voice line. Items shared into a farmer's chat reach SMS farmers as text (a check, an alert, field conditions, a visit, a guide, a map link). |
+| Market prices in four countries | Price collection runs only in Kenya, Uganda, Tanzania and Rwanda. More countries need a real price source for each. |
+| No screen-reader pass | Automated checks pass (Lighthouse accessibility 100 on the landing page), and `tests-e2e/keyboard` checks the landing page, sign-in, the skip link, the menu and opening a menu item with the keyboard alone. The screen-reader pass in [ACCESSIBILITY.md](ACCESSIBILITY.md) still needs a person. |
 
 ### Engineering
 
 | Gap | Where it stands |
 |---|---|
 | One server | Everything runs on one host; `k8s/` (a deployment and a namespace) is a starting point, not a deployment. Encrypted off-site backups and a restore drill exist ([SCALING_AND_RESILIENCE.md](SCALING_AND_RESILIENCE.md)). |
-| Some write routes are only covered by their own tests | The cross-region access test reads every GET route, and changes every write route on farmers, fields, soil tests, visits and chat threads. Write routes on reports, alerts, farm plans, diagnosis-test images and consents by id rely on their own tests. |
-| Inline styles are still allowed | The page policy allows no inline script (`script-src`, `script-src-elem`, `script-src-attr`), but `style-src` keeps `'unsafe-inline'`. |
-| The landing page still loads unused code | After the split of the signed-in app, about 420 KB of the 800 KB of script on the landing page goes unused, mostly the shared vendor chunks. |
-| TOTP fuzzing not run | [ADR-001](ADR-001-totp-single-implementation.md) records the fuzz harness as not yet run. |
+| Alerts can be resolved by any of the organisation's staff | The cross-region write test now covers every write route on a farmer's own records (farmer, fields, soil tests, crop cycles and farm plans, visits, chat threads, consents). Alerts, reports and labelled test photos belong to the organisation, so its staff in any region may act on them, and their own tests cover who may. Whether resolving an alert should be limited to the officers of the farmers it names is a decision (below). |
+| The landing page still loads unused code | Script on the landing page is down from 801 KB to 680 KB, with 343 KB of it unused (was 418 KB). What is left is mostly React DOM, the animation library the landing sections use, and the HTTP client the sign-in check loads. |
 | Backend tests need the Prisma engine | Suites that open a database cannot run where the engine cannot be downloaded; CI runs them all. |
 
 ## Decisions waiting
 
-- Add a "Mark resolved" action to farmer chat, or remove the resolution rate.
 - Turn on farmer messaging, once an agronomist has set the district thresholds.
 - Set a price, so billing can be switched on.
 - Whether to train with the `kaggle_crops20k` photos (legal sign-off needed; models trained with them are marked unverified and need `--allow-unverified-data` to install), and whether to install a retrained model.
-- Run the paid labelled-photo evaluation.
-- Read the Last IP check above, and if it shows `172.18.0.1`, change the server's network setup.
+- Whether only the officers of the farmers an alert names may resolve it.
 
 ## Closed recently
 
-In pull request #207 (stage → master), open on 1 December 2026:
+On 1 December 2026, in pull request #207:
+
+| Change | Where |
+|---|---|
+| Shared items reach farmers who chat by SMS, WhatsApp or Telegram as text in their language (English, Kiswahili, French or Portuguese), instead of only the message words | `services/chat/sharedCardText.ts` |
+| Knowledge guides can be shared into a chat and by SMS from the guides an answer used | `CitationList`, `sharedGuideCard.ts` |
+| Officers can share where they are into a farmer's chat | `OfficerChatComposer` |
+| "Resolution rate" can move: officers mark a farmer chat resolved or reopen it, and the farmer writing again reopens it. Resolving records when, for the time to resolution | `PUT /chatbot/conversations/:id/status`, `ConversationActions` |
+| Demo visits show real places: the owner confirmed Last IP shows real, shortened addresses | checked in production |
+| The cross-region write test covers crop cycles, farm plans and consents as well | `no-cross-region-writes.spec.ts` |
+| No inline styles: an inline style element applies only with the page load's nonce (toasts and theme colours carry it), and style attributes in markup are refused. Map pins get their colour through the element, and the map's styles are a stylesheet. Checked in Chromium against a production build behind this nginx config: no style violations on the landing, sign-in, sign-up, privacy and demo pages. Inline styles inside the email previews of email workflow approvals are no longer applied | `security-headers.conf`, `lib/cspNonce.ts` |
+| The landing page no longer loads the API schemas (zod) with its first script: 120 KB less | `@ag-extension/shared/ErrorBoundary` |
+| Login-code checks fuzzed (about 416,000 inputs over four seeds). It found that a secret with characters that upper-case into Base32 letters ('ﬀ', 'ß') was accepted; such secrets are now refused | `totpFuzz.test.ts`, [ADR-001](ADR-001-totp-single-implementation.md) |
+| Keyboard checks of the main flows | `tests-e2e/keyboard` |
+| Sending a reviewed alert to farmers answered 500 on every try (on master since 28 November), and Mark resolved did too before it shipped: each used one SQL parameter as two types, which Postgres refuses. Both are fixed, a message over 255 characters no longer overflows the alert title, and farmers get the whole message. The SQL check run in E2E now fails on this kind of error | `alertReview.ts`, `threadStatus.ts`, `check-sql-against-schema.ts` |
+
+Earlier in pull request #207 (stage → master):
 
 | Change | Commit |
 |---|---|
+| Share to chat and SMS: photo and symptom checks, Knowledge and AI agronomist answers, alerts, field conditions, visits and a farmer's location | 78d5b928, d96f3542 |
 | Farmers can rate and rename their own chat threads (the routes compared the farmer record with the account id); rating someone else's thread answers 404, not success | review fixes on #207 |
 | Session errors surface: a failed device list or sign-out shows an error instead of "no other devices" or success; devices show when they signed in | review fixes on #207 |
 | Public pages no longer download or run the signed-in app: entry script 454 KB → 241 KB, and the landing page no longer asks for the visitor's location | 6aadb1df |

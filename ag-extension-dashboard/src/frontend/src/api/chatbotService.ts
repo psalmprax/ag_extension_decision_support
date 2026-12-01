@@ -1,4 +1,5 @@
 import apiClient from './client';
+import type { ShareRef } from '@ag-extension/shared/api';
 
 /** farmer_thread: farmer, officer and AI; officer_ai: an officer's private AI chat. */
 export type ConversationKind = 'farmer_thread' | 'officer_ai';
@@ -57,7 +58,9 @@ export const sendThreadMessage = async (
   /** The copilot draft an officer's reply started from: the server marks the reply as AI-drafted. */
   aiDraft?: string,
   /** Officers: also send it to the farmer as a spoken voice message (WhatsApp). */
-  speak?: boolean
+  speak?: boolean,
+  /** A photo check or answer shared with the message: the server builds its card. */
+  share?: ShareRef | null
 ) => {
   const { data } = await apiClient.post('/chatbot/messages', {
     conversationId,
@@ -66,6 +69,7 @@ export const sendThreadMessage = async (
     ...(attachmentIds?.length ? { attachmentIds } : {}),
     ...(aiDraft ? { aiDraft: { text: aiDraft } } : {}),
     ...(speak ? { speak: true } : {}),
+    ...(share ? { share } : {}),
   });
   return data;
 };
@@ -109,4 +113,12 @@ export const fetchUnreadSummary = async (): Promise<UnreadSummary> => {
 /** The caller has read this thread up to now. */
 export const markThreadRead = async (conversationId: string): Promise<void> => {
   await apiClient.post(`/chatbot/conversations/${conversationId}/read`);
+};
+
+export type ThreadStatus = 'active' | 'resolved';
+
+/** Mark a farmer thread resolved, or open it again; returns the status the server saved. */
+export const setThreadStatus = async (conversationId: string, status: ThreadStatus): Promise<ThreadStatus> => {
+  const { data } = await apiClient.put<{ data: { status: ThreadStatus } }>(`/chatbot/conversations/${conversationId}/status`, { status });
+  return data.data.status;
 };

@@ -42,6 +42,16 @@ export interface PlotTelemetry {
   located?: boolean;
 }
 
+/** The conversations on one channel ("all": every one); a conversation with no channel shows on all. */
+export function conversationsOnChannel<C extends object>(conversations: C[], channel: 'all' | 'sms' | 'whatsapp' | 'telegram'): C[] {
+  if (channel === 'all') return conversations;
+  return conversations.filter(conversation => {
+    const { channel: own, lastChannel } = conversation as { channel?: string; lastChannel?: string };
+    const used = own || lastChannel || '';
+    return !used || used.toLowerCase() === channel;
+  });
+}
+
 export function toPlotTelemetry(conversationId: string, profile: FarmerSoilProfile): PlotTelemetry {
   const moisture = profile.moisture?.soilMoisture.avgTop9cm;
   return {

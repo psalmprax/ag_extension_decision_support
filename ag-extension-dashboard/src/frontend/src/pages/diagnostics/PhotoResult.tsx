@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle, CloudOff, ImageOff, Leaf, MessageSquare, ShieldAlert, Sprout } from 'lucide-react';
+import { CheckCircle, CloudOff, ImageOff, Leaf, ShieldAlert, Sprout } from 'lucide-react';
 import type { DiagnosisStepKey } from '@ag-extension/shared/api';
 import type { DiagnosticProvenance, DiseaseDiagnosis, DiagnosticReviewStatus } from '../../api/diseaseService';
 import { DiseaseSaliencyCanvas } from '@/components/canvas-ui/DiseaseSaliencyCanvas';
@@ -14,9 +14,7 @@ import { TranslationNotice } from '@/components/diagnosis/TranslationNotice';
 import { useHowSure } from '@/hooks/useHowSure';
 import { useTranslatedTexts } from '@/hooks/useTranslatedTexts';
 import { useAppStore } from '@/store/useAppStore';
-import { photoFile, usePhotoCheckHandoff } from '@/store/photoCheckHandoff';
-import { cleanDiagnosisLabel, labelInSentence } from '@ag-extension/shared/api';
-import { PRIMARY_BUTTON } from '@/components/ui/controlStyles';
+import { CheckShareActions } from './CheckShareActions';
 import { PANEL_HEADING } from './panelHeading';
 
 export interface ImageAnalysisData {
@@ -30,6 +28,8 @@ export interface ImageAnalysisData {
   reviewStatus: DiagnosticReviewStatus;
   provenance: DiagnosticProvenance;
   validation?: DiagnosisValidation | null;
+  /** The saved report of a fresh check, for sharing it. */
+  reportId?: string;
 }
 
 const PANEL = 'p-5 rounded-lg bg-slate-50 dark:bg-white/[0.04] border border-slate-900/[0.08] dark:border-white/[0.08] space-y-4';
@@ -112,33 +112,6 @@ function measuredFrom(validation?: DiagnosisValidation | null): { samples: numbe
     : undefined;
 }
 
-/** Takes the photo and a short summary to My officer, where the farmer reads, changes and sends it. */
-const AskOfficerButton: React.FC<{ crop: string; likeliest?: DiseaseDiagnosis; health: string; imagePreview: string | null }> = ({ crop, likeliest, health, imagePreview }) => {
-  const { t } = useLanguage();
-  const setActiveTab = useAppStore(s => s.setActiveTab);
-  const setHandoff = usePhotoCheckHandoff(s => s.setHandoff);
-  const handOver = async () => {
-    const cropName = crop || t('diag_my_crop', { defaultValue: 'crop' });
-    const text = likeliest
-      ? t('diag_officer_message', {
-          defaultValue: 'I checked a photo of my {crop}. The check says it may be {disease} ({percent}% sure). Can you confirm what it is?',
-          crop: cropName, disease: labelInSentence(cleanDiagnosisLabel(likeliest.disease)), percent: Math.round(likeliest.confidence * 100),
-        })
-      : t('diag_officer_message_no_cause', {
-          defaultValue: 'I checked a photo of my {crop}. The check found no clear cause (plant health: {health}). Can you take a look?',
-          crop: cropName, health,
-        });
-    setHandoff({ text, photo: await photoFile(imagePreview) });
-    setActiveTab('officerchat');
-  };
-  return (
-    <button type="button" className={`${PRIMARY_BUTTON} w-full justify-center`} onClick={() => void handOver()}>
-      <MessageSquare className="w-4 h-4" aria-hidden="true" />
-      {t('diag_ask_my_officer', { defaultValue: 'Ask my officer about this' })}
-    </button>
-  );
-};
-
 /** What a photo check found, worded for a farmer (short, what to do today) or an officer (everything). */
 export const AnalysisResultsHUD: React.FC<{
   imageAnalysis: ImageAnalysisData | null;
@@ -147,7 +120,9 @@ export const AnalysisResultsHUD: React.FC<{
   getSeverityColor: (s: string) => string;
   /** The crop the person typed, if any. */
   cropType?: string;
-}> = ({ imageAnalysis, imagePreview, offlineQueued, cropType }) => {
+  /** A saved check's history id (a fresh check carries its report id). */
+  shareId?: string;
+}> = ({ imageAnalysis, imagePreview, offlineQueued, cropType, shareId }) => {
   const { t } = useLanguage();
   const howSure = useHowSure();
   const audience: ResultAudience = useAppStore(s => s.user?.role) === 'farmer' ? 'farmer' : 'officer';
@@ -255,8 +230,11 @@ export const AnalysisResultsHUD: React.FC<{
         fallback={shownSteps}
       />
 
-      {!unavailable && isFarmer && (
-        <AskOfficerButton crop={cropType?.trim() || crop} likeliest={likeliest} health={shownHealth} imagePreview={imagePreview} />
+      {!unavailable && (
+        <CheckShareActions
+          source="photo" isFarmer={isFarmer} crop={cropType?.trim() || crop} likeliest={likeliest} health={shownHealth}
+          imagePreview={imagePreview} shareId={shareId ?? imageAnalysis.reportId}
+        />
       )}
     </div>
   );

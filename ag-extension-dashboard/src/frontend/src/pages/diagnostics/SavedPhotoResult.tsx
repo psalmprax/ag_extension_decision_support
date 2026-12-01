@@ -67,6 +67,7 @@ export const SavedPhotoResult: React.FC<{
           offlineQueued={false}
           getSeverityColor={getSeverityColor}
           cropType={result.data.cropType ?? undefined}
+          shareId={result.data.id}
         />
       )}
     </div>

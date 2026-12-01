@@ -11,6 +11,10 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts"
     },
+    "./ErrorBoundary": {
+      "types": "./src/ErrorBoundary.tsx",
+      "import": "./src/ErrorBoundary.tsx"
+    },
     "./api": {
       "types": "./src/api/index.ts",
       "import": "./src/api/index.ts"

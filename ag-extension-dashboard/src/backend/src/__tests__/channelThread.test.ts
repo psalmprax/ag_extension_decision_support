@@ -93,6 +93,18 @@ describe('replies go out on the channel the farmer used', () => {
         }));
     });
 
+    it('sends a shared card as text in the farmer’s language, in place of the stand-in words', async () => {
+        thread('sms');
+        mockQuery.mockImplementation((sql: string) => {
+            if (sql.includes('SELECT channel, is_voice, language FROM chat_messages')) return Promise.resolve({ rows: [{ channel: 'sms', is_voice: false, language: null }] });
+            if (sql.includes('f.phone, f.notes')) return Promise.resolve({ rows: [{ ...farmer, language_preference: 'sw', country: 'Kenya' }] });
+            return Promise.resolve({ rows: [] });
+        });
+        const visit = { kind: 'visit' as const, scheduledAt: null, visitType: 'routine', status: 'scheduled', completedAt: null, followUpDate: null };
+        await deliverToFarmerChannel('conv-1', 'msg-1', 'Shared a visit', { share: visit });
+        expect(smsService.sendSMS).toHaveBeenCalledWith(expect.objectContaining({ message: 'Ziara ya shamba: siku itakayokubaliwa.' }));
+    });
+
     it('sends nothing for a farmer who uses the app', async () => {
         thread(null);
         await expect(deliverToFarmerChannel('conv-1', 'msg-1', 'Officer reply')).resolves.toBeNull();

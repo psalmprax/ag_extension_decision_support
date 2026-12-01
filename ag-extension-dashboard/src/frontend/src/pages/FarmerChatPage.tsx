@@ -15,9 +15,14 @@ import { useConversationRealtime } from '@/hooks/useConversationRealtime';
 import { PlotTelemetryDrawer, type DetectedHazard, type HazardEvaluation } from '@/components/chat/PlotTelemetryDrawer';
 import { DictationPanel } from '@/components/chat/DictationPanel';
 import { LiveUpdates } from '@/components/chat/LiveUpdates';
+import { ConversationActions } from '@/components/chat/ConversationActions';
 import { fetchWeather } from '@/api/weatherService';
 import apiClient from '@/api/client';
-import { buildHazardDays, toPlotTelemetry, type PlotTelemetry, type WeatherForecastDay } from './farmerChatSafety';
+import { buildHazardDays, conversationsOnChannel, type WeatherForecastDay } from './farmerChatSafety';
+import { useFarmerPlotTelemetry } from '@/hooks/useFarmerPlotTelemetry';
+import { PendingShareCard } from '@/components/chat/PendingShareCard';
+import { PendingShareNotice } from '@/components/chat/PendingShareNotice';
+import { useOpenSharedFarmerChat, type StartFarmerChat } from '@/hooks/useOpenSharedFarmerChat';
 import { EarlierMessagesButton } from '@/components/chat/EarlierMessagesButton';
 import type { ThreadPageProps } from '@/components/chat/threadProps';
 
@@ -25,8 +30,9 @@ interface FarmerChatPageProps extends ThreadPageProps {
   loadFarmers: () => void;
   setShowFarmerModal: (show: boolean) => void;
   onDeleteConversation?: (id: string) => void;
+  /** Opens or starts a farmer's chat (for a share about one farmer). */
+  onStartChat?: StartFarmerChat;
 }
-
 
 const CHANNEL_LABELS = { all: 'All', sms: 'SMS', whatsapp: 'WhatsApp', telegram: 'Telegram' } as const;
 
@@ -43,48 +49,21 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
   loadFarmers,
   setShowFarmerModal,
   onDeleteConversation,
+  onStartChat,
 }) => {
   const { t, language } = useLanguage();
   const isFarmerUser = useAppStore(state => state.user?.role) === 'farmer';
   const { isLowEndDevice } = useDeviceThermalMemoryBudget();
   const { isDemo } = useDemoMode();
   const [selectedChannel, setSelectedChannel] = useState<'all' | 'sms' | 'whatsapp' | 'telegram'>('all');
-
-  const filteredConversations = selectedChannel === 'all' ? farmerConversations : farmerConversations.filter(c => {
-    const ch = (c as unknown as { channel?: string; lastChannel?: string }).channel || (c as unknown as { lastChannel?: string }).lastChannel || '';
-    return !ch || ch.toLowerCase() === selectedChannel;
-  });
+  const filteredConversations = conversationsOnChannel(farmerConversations, selectedChannel);
 
   const activeConv = farmerConversations.find(c => c.id === activeFarmerConvId);
   const activeFarmer = activeConv as unknown as { ndvi?: number; ph?: number; temperature?: number; outbreakRisk?: number } | undefined;
 
-  const [plotState, setPlotTelemetry] = useState<PlotTelemetry>({ conversationId: null, ph: null, soc: null, moisture: null, temp: null, loading: false });
-  const plotTelemetry = plotState.conversationId === activeFarmerConvId
-    ? plotState : { ph: null, soc: null, moisture: null, temp: null, loading: false };
+  const plotTelemetry = useFarmerPlotTelemetry(activeFarmerConvId, activeConv?.farmerId);
+  useOpenSharedFarmerChat(activeConv?.farmerId ?? undefined, onStartChat);
   const [showVoiceComposer, setShowVoiceComposer] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setPlotTelemetry({ conversationId: activeFarmerConvId, ph: null, soc: null, moisture: null, temp: null, loading: false });
-    if (!activeFarmerConvId || !activeConv) return;
-    const farmerId = (activeConv as unknown as { farmerId?: string }).farmerId;
-    if (!farmerId) return;
-    setPlotTelemetry(prev => ({ ...prev, loading: true }));
-    import('@/api/soilService').then(async mod => {
-      try {
-        const res = await mod.fetchFarmerSoilProfile(farmerId);
-        if (cancelled) return;
-        setPlotTelemetry(toPlotTelemetry(activeFarmerConvId, res.data));
-      } catch (error) {
-        console.warn('Farmer soil profile unavailable:', error);
-        if (!cancelled) setPlotTelemetry(prev => ({ ...prev, loading: false }));
-      }
-    }).catch(error => {
-      console.warn('Farmer soil service unavailable:', error);
-      if (!cancelled) setPlotTelemetry(prev => ({ ...prev, loading: false }));
-    });
-    return () => { cancelled = true; };
-  }, [activeFarmerConvId, activeConv]);
 
   // Outbreak risk: evaluated from the live forecast via /pillars/hazard/evaluate.
   // Days with missing measured fields are skipped (never defaulted), and a failed
@@ -156,6 +135,7 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
             activeFarmerConvId ? 'hidden md:flex' : 'flex'
           }`}
         >
+          {!activeConv && <PendingShareNotice />}
           <div className="p-4 border-b border-slate-900/[0.08] dark:border-white/[0.08] flex justify-between items-center">
             <div>
               <h3 className="font-medium text-sm text-slate-900 dark:text-white">{t('chat_farmer_chats') || 'Conversations'}</h3>
@@ -316,26 +296,7 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  {onDeleteConversation && (
-                    <button
-                      onClick={() => {
-                        const name = activeConv.farmerName || activeConv.title;
-                        const question = name
-                          ? t('chat_delete_confirm_named', { name, defaultValue: 'Delete the conversation with {name}?' })
-                          : t('chat_delete_confirm', { defaultValue: 'Delete this conversation?' });
-                        if (window.confirm(question)) {
-                          onDeleteConversation(activeConv.id);
-                        }
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg text-slate-600 dark:text-theme-text-secondary hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300 transition-colors border border-slate-900/[0.08] dark:border-white/[0.08] flex items-center gap-1.5 text-xs"
-                      title={t('chat_delete_conversation', { defaultValue: 'Delete conversation' })}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">{t('common_delete')}</span>
-                    </button>
-                  )}
-                </div>
+                <ConversationActions conversation={activeConv} onDelete={onDeleteConversation} />
               </div>
 
               {/* Messages Scroll Area */}
@@ -373,6 +334,17 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
                 />
               )}
 
+              <PendingShareCard
+                resolveTarget={async () => {
+                  if (!activeConv.farmerId) throw new Error('This chat has no farmer to share with');
+                  return { conversationId: activeConv.id, farmerId: activeConv.farmerId };
+                }}
+                caption={farmerChatInput}
+                setCaption={setFarmerChatInput}
+                language={language}
+                onSent={id => loadFarmerMessages(id)}
+                sendLabel={t('chat_share_send_farmer', { defaultValue: 'Send to the farmer' })}
+              />
               <OfficerChatComposer
                 value={farmerChatInput}
                 onType={handleTyping}

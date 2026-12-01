@@ -10,7 +10,7 @@ import { outbreakService } from '@/services/outbreakService';
 import { checkCropStress, stressDescription } from '@/services/alerts/cropStressAlerts';
 import { checkHarvestRain } from '@/services/alerts/harvestRainAlerts';
 import { checkOutbreakSpread, isoWeek } from '@/services/alerts/outbreakAlerts';
-import { sendReviewedAlert } from '@/services/alerts/alertReview';
+import { sendReviewedAlert, MESSAGE_MAX } from '@/services/alerts/alertReview';
 
 const mockQuery = query as jest.Mock;
 const field = { field_id: 'fl1', field_name: 'River plot', crop_name: 'Maize', farmer_id: 'f1', tenant_id: 't1', region: 'Northern Region', lat: '-11.46', lng: '34.02' };
@@ -87,6 +87,7 @@ describe('officer review', () => {
         expect(mockQuery.mock.calls[1][0]).toMatch(/assigned_officer_id = \$1/);
         const params = mockQuery.mock.calls[3][1];
         expect(params[2]).toBe('Mulch the maize rows this week.');
+        expect(params[8]).toBe('Mulch the maize rows this week.');
         expect(params[6]).toBe('review:a1:o1');
         expect(JSON.parse(params[7])).toEqual({ officerName: 'Daniel Banda', reviewOf: 'a1' });
 
@@ -96,6 +97,22 @@ describe('officer review', () => {
             .mockResolvedValueOnce({ rows: [{ name: 'Daniel Banda' }] })
             .mockResolvedValueOnce({ rows: [] });
         await expect(sendReviewedAlert('a1', { userId: 'o1', role: 'extension_officer' }, 'Again')).resolves.toEqual({ status: 'already_sent' });
+    });
+
+    it('keeps a message longer than the title column whole in the description', async () => {
+        const message = `${'Mulch the maize rows and check for fall armyworm. '.repeat(5)}Call me if unsure.`.slice(0, MESSAGE_MAX);
+        mockQuery
+            .mockResolvedValueOnce({ rows: [{ id: 'a1', type: 'crop_stress', severity: 'medium', location: null, tenant_id: 't1' }] })
+            .mockResolvedValueOnce({ rows: [{ id: 'f1' }] })
+            .mockResolvedValueOnce({ rows: [{ name: 'Daniel Banda' }] })
+            .mockResolvedValueOnce({ rows: [{ id: 'm1' }] });
+        await sendReviewedAlert('a1', { userId: 'o1', role: 'extension_officer' }, message);
+        const [sql, params] = mockQuery.mock.calls[3];
+        expect(sql).toMatch(/VALUES \(\$1, \$2, \$3, \$9,/);
+        expect(message.length).toBeGreaterThan(255);
+        expect(params[2].length).toBeLessThanOrEqual(255);
+        expect(params[2].endsWith('…')).toBe(true);
+        expect(params[8]).toBe(message);
     });
 
     it('refuses an officer none of whose farmers are named', async () => {

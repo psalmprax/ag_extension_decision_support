@@ -76,6 +76,20 @@ describe('nginx security headers', () => {
     expect(page.match(/\son[a-z]+\s*=\s*["']/g) ?? []).toEqual([]);
   });
 
+  it('applies no inline style except the toast styles carrying the page load’s nonce', () => {
+    const csp = snippet.match(/Content-Security-Policy "([^"]+)"/)![1];
+    const directive = (name: string) => csp.split(';').map(part => part.trim()).find(part => part.startsWith(`${name} `));
+    for (const name of ['style-src', 'style-src-elem']) expect(directive(name), name).not.toContain("'unsafe-inline'");
+    expect(directive('style-src-elem')).toContain("'nonce-$request_id'");
+    expect(directive('style-src-attr')).toBe("style-src-attr 'none'");
+    // The page gets the same nonce as the header, through sub_filter on the page's own location.
+    const page = locationBlocks(conf).find(block => block.head === '/')!;
+    expect(page.body).toContain("sub_filter '__CSP_NONCE__' $request_id;");
+    const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf8');
+    expect(html).toContain('<meta name="csp-nonce" content="__CSP_NONCE__" />');
+    expect(html).not.toMatch(/<style[\s>]|\sstyle=/);
+  });
+
   it('lets spoken answers and voice notes play', () => {
     const csp = snippet.match(/Content-Security-Policy "([^"]+)"/)![1];
     const media = csp.split(';').map(part => part.trim()).find(part => part.startsWith('media-src '))!.split(/\s+/);

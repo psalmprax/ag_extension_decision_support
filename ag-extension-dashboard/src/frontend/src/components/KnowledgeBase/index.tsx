@@ -6,7 +6,6 @@ import {
   Activity,
   ShieldCheck,
   Download,
-  Send,
   RefreshCw,
   Compass,
   ChevronRight,
@@ -66,6 +65,8 @@ interface Result {
   citations?: Citation[];
   evidenceStatus?: KnowledgeEvidenceStatus;
   dailyRemaining?: number;
+  /** Lets the person who asked share the answer into a chat. */
+  shareToken?: string;
   /** Set when the request itself failed — the panel renders an honest error state. */
   failed?: boolean;
 }
@@ -73,6 +74,7 @@ import { CANVAS_MODES, RESEARCH_SCENARIOS, type ResearchScenario, type SpatialCa
 import { QuotaChip } from './QuotaChip';
 import { useLanguage } from '@/lib/LanguageContext';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { ShareActions } from '@/components/share/ShareActions';
 import { TAB_ROW, tabButtonClass } from '@/components/ui/controlStyles';
 import { PartnerLibraryPanel } from '@/components/partners/PartnerLibraryPanel';
 import { GuidesPanel } from './guides/GuidesPanel';
@@ -756,26 +758,18 @@ export const KnowledgeBase: React.FC = () => {
                   <span>{t('ui_index_export_factsheet_pdf')}</span>
                 </button>
 
-                <button
-                  onClick={async () => {
-                    if (!lastResult?.answer) {
-                      toast.error('Run a search first to broadcast');
-                      return;
-                    }
-                    try {
-                      toast('Opening SMS bulk composer with last answer…');
-                      const { useAppStore } = await import('@/store/useAppStore');
-                      useAppStore.getState().setPendingSMS({ phone: '', message: lastResult.answer.replace(/\*\*/g, '').slice(0, 300) });
-                      setActiveTab('sms' as never);
-                    } catch {
-                      toast.error('Broadcast requires SMS cohort — open SMS page');
-                    }
-                  }}
-                  className="flex-1 sm:flex-none px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs transition-colors flex items-center justify-center gap-1.5"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{t('ui_index_broadcast_advisory_sms')}</span>
-                </button>
+                <ShareActions
+                  disabled={!lastResult?.shareToken}
+                  smsText={lastResult?.answer ?? ''}
+                  prepare={() => ({
+                    ref: lastResult?.shareToken ? { kind: 'answer', token: lastResult.shareToken } : null,
+                    title: t('share_title_knowledge', { defaultValue: 'Knowledge answer' }),
+                    text: user?.role === 'farmer'
+                      ? t('share_answer_to_officer', { defaultValue: 'I got this answer. Can you check it for my farm?' })
+                      : t('share_answer_to_farmer', { defaultValue: 'Here is some advice for you. Ask me if anything is unclear.' }),
+                    photo: null,
+                  })}
+                />
               </div>
             </div>
           </div>

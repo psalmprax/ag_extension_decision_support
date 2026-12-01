@@ -60,6 +60,8 @@ export interface AskResponse {
   error?: string;
   data: {
     answer: string;
+    /** Signed by the server for the person who asked, so they can share the answer into a chat. */
+    shareToken?: string;
     /** The language the answer was asked for (set by askAI, not by the server). */
     language?: string;
     answerMode?: 'generated' | 'extractive' | 'unavailable';

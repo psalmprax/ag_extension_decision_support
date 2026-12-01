@@ -7,6 +7,7 @@ import { visitTypeLabel } from '@/lib/visitType';
 import { VisitReportSummary } from './VisitReportSummary';
 import { useLanguage } from '@/lib/LanguageContext';
 import { formatLabel } from '@/lib/formatLabel';
+import { ShareActions } from '@/components/share/ShareActions';
 
 /** Status shown as a quiet tinted label; the word carries the meaning, not the colour alone. */
 const STATUS_TONE: Record<string, string> = {
@@ -61,6 +62,10 @@ export const VisitCard: React.FC<VisitCardProps> = ({
   const parsedDate = rawDate && !isNaN(new Date(rawDate).getTime()) ? new Date(rawDate) : null;
   const isOpen = visit.status !== 'completed' && visit.status !== 'cancelled';
   const isUrgent = isOpen && visitTypeDisplay.toLowerCase().includes('urgent');
+  const whenText = parsedDate ? formatWhen(parsedDate) : t('ui_visit_card_flexible_as_needed');
+  const visitSms = isOpen
+    ? t('share_visit_sms_upcoming', { defaultValue: 'Your farm visit is on {when}.', when: whenText })
+    : t('share_visit_sms_done', { defaultValue: 'Thank you for the farm visit on {when}.', when: whenText });
 
   return (
     <motion.div
@@ -121,6 +126,20 @@ export const VisitCard: React.FC<VisitCardProps> = ({
               {t('common_cancel')}
             </button>
           </>
+        )}
+        {farmerId && visit.status !== 'cancelled' && (
+          <ShareActions
+            compact
+            smsTo={{ phone: farmerData?.phone, name: farmerDisplayName }}
+            smsText={visitSms}
+            prepare={() => ({
+              ref: { kind: 'visit', id: visit.id },
+              title: t('share_title_visit', { defaultValue: 'Farm visit, {when}', when: whenText }),
+              text: t('share_visit_message', { defaultValue: 'Here are the details of our visit.' }),
+              photo: null,
+              farmer: { id: farmerId, name: farmerDisplayName },
+            })}
+          />
         )}
         {farmerData && (
           <button

@@ -25,6 +25,8 @@ export interface PendingDelivery {
     alert_id: string;
     type: string;
     title: string;
+    /** The whole text when the title had to be shortened (an officer's reviewed message). */
+    description?: string | null;
     details: Record<string, unknown> | null;
     farmer_id: string;
     country: string | null;
@@ -84,13 +86,13 @@ export function noticeFor(delivery: PendingDelivery): { key: NoticeKey; vars: No
     }
     return {
         key: 'officer_alert',
-        vars: { officer: text(details, 'officerName') ?? 'Your extension officer', title: delivery.title },
+        vars: { officer: text(details, 'officerName') ?? 'Your extension officer', title: delivery.description?.trim() || delivery.title },
     };
 }
 
 async function pendingDeliveries(cap: number): Promise<PendingDelivery[]> {
     const { rows } = await query<PendingDelivery>(
-        `SELECT a.id AS alert_id, a.type, a.title, a.details, f.id AS farmer_id, f.country,
+        `SELECT a.id AS alert_id, a.type, a.title, a.description, a.details, f.id AS farmer_id, f.country,
                 (SELECT COUNT(*) FROM alert_deliveries d2
                   WHERE d2.farmer_id = f.id AND d2.outcome IN ('pending', 'sent')
                     AND d2.created_at > NOW() - INTERVAL '24 hours') AS sent_today

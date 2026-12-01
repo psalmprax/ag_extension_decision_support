@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { usePhotoCheckHandoff } from '@/store/photoCheckHandoff';
+import { useChatShare } from '@/store/chatShare';
 import { useAppStore } from '@/store/useAppStore';
 import { AnalysisResultsHUD, type ImageAnalysisData } from '../pages/diagnostics/PhotoResult';
 import type { DiseaseDiagnosis } from '../api/diseaseService';
@@ -31,8 +31,8 @@ const show = (cropType = 'cassava') => render(
 );
 
 afterEach(() => {
-  useAppStore.setState({ user: null });
-  usePhotoCheckHandoff.setState({ handoff: null });
+  useAppStore.setState({ user: null, pendingSMS: null });
+  useChatShare.setState({ pending: null });
 });
 
 describe('a photo result, for the person reading it', () => {
@@ -54,9 +54,31 @@ describe('a photo result, for the person reading it', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ask my officer about this' }));
     await waitFor(() => expect(useAppStore.getState().activeTab).toBe('officerchat'));
     // The farmer sends it from My officer, with the photo; nothing has been sent yet.
-    const handoff = usePhotoCheckHandoff.getState().handoff;
-    expect(handoff?.text).toBe('I checked a photo of my cassava. The check says it may be cassava mosaic disease (30% sure). Can you confirm what it is?');
-    expect(handoff?.photo).toBeInstanceOf(File);
+    const pending = useChatShare.getState().pending;
+    expect(pending?.text).toBe('I checked a photo of my cassava. The check says it may be cassava mosaic disease (30% sure). Can you confirm what it is?');
+    expect(pending?.photo).toBeInstanceOf(File);
+    // Not saved (no report id): the photo and message still go, without a card.
+    expect(pending?.ref).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send as SMS' })).not.toBeInTheDocument();
+  });
+
+  it('lets an officer share a saved check to a farmer\'s chat, or start an SMS from it', async () => {
+    asRole('extension_officer');
+    render(
+      <AnalysisResultsHUD imageAnalysis={{ ...analysis, reportId: 'report-1' }} imagePreview="data:image/png;base64,AA" offlineQueued={false} getSeverityColor={() => ''} cropType="cassava" />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Send as SMS' }));
+    expect(useAppStore.getState().activeTab).toBe('sms');
+    expect(useAppStore.getState().pendingSMS?.message).toBe(
+      'Photo check on your cassava: it may be cassava mosaic disease (30% sure), not confirmed yet. Please do not buy or use any spray or fertilizer until we have talked.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Share to chat' }));
+    await waitFor(() => expect(useAppStore.getState().activeTab).toBe('farmerchat'));
+    expect(useChatShare.getState().pending).toMatchObject({
+      ref: { kind: 'diagnosis', id: 'report-1' },
+      title: 'Photo check: cassava mosaic disease',
+      text: expect.stringMatching(/^Here is what the photo check found on your cassava: it may be cassava mosaic disease \(30% sure\)/),
+    });
   });
 
   it('gives an officer every possibility, the signs, the source and all the steps', () => {

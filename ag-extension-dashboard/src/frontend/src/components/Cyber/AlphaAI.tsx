@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { appLocale } from '@/lib/appLocale';
 import { scrollListToEnd } from '@/lib/scrollListToEnd';
-import { Send, Mic, MicOff, Image as ImageIcon, ShieldCheck, Download, Share2 } from 'lucide-react';
+import { Send, Mic, MicOff, Image as ImageIcon, ShieldCheck, Download } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useQuery } from '@tanstack/react-query';
 import apiClient from '@/api/client';
@@ -18,6 +18,7 @@ import { useLanguage } from '@/lib/LanguageContext';
 import { useAppStore } from '@/store/useAppStore';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SECONDARY_BUTTON } from '@/components/ui/controlStyles';
+import { ShareActions } from '@/components/share/ShareActions';
 
 const COMPOSER_ICON =
   'h-10 w-10 shrink-0 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-white/60 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]';
@@ -94,7 +95,7 @@ async function transcribeVoiceBlob(blob: Blob, mimeType: string): Promise<string
 }
 
 export const AlphaAI: React.FC = () => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [inputPrompt, setInputPrompt] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
@@ -176,7 +177,7 @@ export const AlphaAI: React.FC = () => {
     setActiveReasoningStep(t('ai_agronomist_thinking', { defaultValue: 'Looking through the guides…' }));
 
     try {
-      const assistantMsg = await requestAdvisoryMessage(query);
+      const assistantMsg = await requestAdvisoryMessage(query, language);
       setMessages(prev => [...prev, assistantMsg]);
     } catch (err) {
       handleSendFailure(err, query, opts);
@@ -265,30 +266,8 @@ export const AlphaAI: React.FC = () => {
   };
 
 
-  const handleDispatchSms = async () => {
-    const lastAnswer = latestAdvisoryText(messages);
-    if (!lastAnswer) {
-      toast.error('Ask a question first');
-      return;
-    }
-    try {
-      const { useAppStore } = await import('@/store/useAppStore');
-      // SMS body limit: 160 GSM-7 chars per segment; keep to ~2 segments and mark truncation.
-      const body = lastAnswer.replace(/\*\*/g, '').trim();
-      const truncated = body.length > 300 ? `${body.slice(0, 297)}…` : body;
-      useAppStore.getState().setPendingSMS({ phone: '', message: truncated });
-      const storeTab = (useAppStore.getState() as { setActiveTab?: (t: string) => void })
-        .setActiveTab;
-      storeTab?.('sms');
-      toast(
-        truncated.length < body.length
-          ? 'Opening the SMS page (the answer was shortened to 300 characters)'
-          : 'Opening the SMS page with the last answer'
-      );
-    } catch {
-      toast.error('SMS dispatch requires SMS page');
-    }
-  };
+  // The latest answer the server signed for sharing (offline and failure notices have no token).
+  const shareable = messages.findLast(m => m.sender === 'assistant' && m.shareToken);
 
   const handleExportPdf = () => exportAdvisoryPdf(messages);
 
@@ -402,12 +381,18 @@ export const AlphaAI: React.FC = () => {
               <Download className="w-4 h-4" aria-hidden="true" />
               {t('ai_agronomist_export', { defaultValue: 'Save as PDF' })}
             </button>
-            {isStaff && (
-              <button type="button" onClick={handleDispatchSms} disabled={!hasAnswer} className={SECONDARY_BUTTON}>
-                <Share2 className="w-4 h-4" aria-hidden="true" />
-                {t('ai_agronomist_send_sms', { defaultValue: 'Send by SMS' })}
-              </button>
-            )}
+            <ShareActions
+              disabled={!shareable}
+              smsText={shareable?.text ?? ''}
+              prepare={() => ({
+                ref: shareable?.shareToken ? { kind: 'answer', token: shareable.shareToken } : null,
+                title: t('share_title_ai', { defaultValue: 'AI agronomist answer' }),
+                text: isStaff
+                  ? t('share_answer_to_farmer', { defaultValue: 'Here is some advice for you. Ask me if anything is unclear.' })
+                  : t('share_answer_to_officer', { defaultValue: 'I got this answer. Can you check it for my farm?' }),
+                photo: null,
+              })}
+            />
           </div>
           <p className="flex gap-2 text-xs text-slate-500 dark:text-white/60">
             <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />

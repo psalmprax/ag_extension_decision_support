@@ -25,6 +25,7 @@ import {
   type TextSteps,
 } from './tokens';
 import { safeStorage } from '@/lib/safeStorage';
+import { nonceStyleElement } from '@/lib/cspNonce';
 
 export { themes, errorScale, semanticTokens, surfaceTokens, SURFACE_TOKEN_NAMES, colorToRgb };
 export { COLOR_STEPS, designTokens, kebabCase } from './tokens';
@@ -189,8 +190,7 @@ export function applyTheme(themeName: ThemeName): void {
 
   let styleElement = document.getElementById('theme-css-vars');
   if (!styleElement) {
-    styleElement = document.createElement('style');
-    styleElement.id = 'theme-css-vars';
+    styleElement = nonceStyleElement('theme-css-vars');
     document.head.appendChild(styleElement);
   }
 

@@ -402,6 +402,7 @@
   "PUT /api/v1/account/sms-pin",
   "PUT /api/v1/advisories/preferences",
   "PUT /api/v1/chatbot/conversations/:id",
+  "PUT /api/v1/chatbot/conversations/:id/status",
   "PUT /api/v1/chatbot/turn-taking",
   "PUT /api/v1/content-partners/:id/grants/:tenantId",
   "PUT /api/v1/email/templates/:id",
