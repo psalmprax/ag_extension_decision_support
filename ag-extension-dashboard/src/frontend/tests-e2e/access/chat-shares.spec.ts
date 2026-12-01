@@ -1,6 +1,6 @@
 import { test, expect, type APIResponse } from '@playwright/test';
 import { SEEDED, loginThroughUi } from '../helpers/auth';
-import { JOURNEY, apiAs, openMenu, pngPhoto } from '../helpers/journey';
+import { JOURNEY, MY_OFFICER_MENU, apiAs, openMenu, pngPhoto } from '../helpers/journey';
 
 /**
  * Sharing into a farmer–officer chat. Mary Njeri's officer checks a leaf photo and shares the
@@ -50,7 +50,8 @@ test('an officer shares a photo check into a farmer’s chat, and no one else ca
   expect(sent.metadata.share?.stepKeys.length).toBeGreaterThan(0);
 
   await loginThroughUi(page, JOURNEY.farmer.email);
-  await openMenu(page, 'My officer');
+  // The menu shows the officer's new message as unread.
+  await openMenu(page, MY_OFFICER_MENU);
   await expect(page.getByText('Here is what the photo check found on your maize.').last()).toBeVisible({ timeout: 30_000 });
   const card = page.locator('[data-shared="diagnosis"]').last();
   await expect(card).toBeVisible();
