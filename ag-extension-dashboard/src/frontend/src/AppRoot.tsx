@@ -35,7 +35,7 @@ const PageLoading: React.FC = () => (
 export const AppRoot: React.FC = () => {
   const { themeName, darkMode, user: storeUser, setUser } = useAppStore();
   useAppTheme(themeName, darkMode);
-  const { user, isOfficer } = useAppAuth(storeUser, setUser as (user: unknown) => void);
+  const { user, isOfficer } = useAppAuth(storeUser, setUser);
 
   if (user || storeUser) {
     return (
