@@ -315,3 +315,32 @@ describe('Chatbot Route — PUT /conversations/:id rename', () => {
         expect(response.status).toBe(401);
     });
 });
+
+describe('Chatbot Route — rating a conversation', () => {
+    const officerToken = makeOfficerToken();
+
+    beforeEach(() => {
+        mockQuery.mockReset();
+    });
+
+    it('saves the rating on a conversation the caller takes part in', async () => {
+        mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 1 });
+        const response = await request(app)
+            .post('/api/v1/chatbot/conversations/conv-1/rate')
+            .set('Authorization', `Bearer ${officerToken}`)
+            .send({ rating: 4 });
+        expect(response.status).toBe(200);
+        expect(String(mockQuery.mock.calls[0][0])).toContain('UPDATE chat_conversations');
+    });
+
+    it('answers 404, not success, when the caller takes no part in the conversation', async () => {
+        // Found by the cross-region write test: the update changed nothing, yet it said success.
+        mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+        const response = await request(app)
+            .post('/api/v1/chatbot/conversations/conv-9/rate')
+            .set('Authorization', `Bearer ${officerToken}`)
+            .send({ rating: 1 });
+        expect(response.status).toBe(404);
+        expect(response.body.success).toBe(false);
+    });
+});

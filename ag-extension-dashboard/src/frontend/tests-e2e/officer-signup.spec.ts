@@ -46,6 +46,8 @@ test.describe('officer signup and manager assignment', () => {
 
   test('the form offers no administrator role', async ({ page }) => {
     await page.goto('/register');
+    // The sign-up page loads on demand: wait for the role list before reading it.
+    await expect(page.locator('#reg-role option').first()).toBeAttached();
 
     const roleLabels = await page.locator('#reg-role option').allTextContents();
     const roleValues = await page.locator('#reg-role option').evaluateAll(options =>

@@ -69,7 +69,9 @@ test.describe('an extension officer works through every menu page', () => {
   test('Crops & fields: a field added for a farmer is saved and counted', async ({ request }) => {
     const name = `Riverside plot ${Date.now() % 100000}`;
     await openMenu(page, 'Crops & fields');
-    await page.getByLabel('Farmer').selectOption({ label: `${JOURNEY.farmer.name} (Rift Valley)` });
+    // Exactly "Farmer": a plain label match also finds the Visits page's "View details for farmer …"
+    // buttons while that page is still on screen, as soon as the farmer has a visit.
+    await page.getByLabel('Farmer', { exact: true }).selectOption({ label: `${JOURNEY.farmer.name} (Rift Valley)` });
     const fieldsPath = `/api/fields?farmerId=${JOURNEY.farmer.id}`;
     const before = (await apiData<unknown[]>(request, officer, fieldsPath)).length;
     await expect(statTile(page, 'Fields')).toContainText(String(before));
@@ -88,7 +90,7 @@ test.describe('an extension officer works through every menu page', () => {
     expect(Number(saved?.areaHectares ?? saved?.area_hectares)).toBeCloseTo(0.81, 2);
     await page.reload();
     await openMenu(page, 'Crops & fields');
-    await page.getByLabel('Farmer').selectOption({ label: `${JOURNEY.farmer.name} (Rift Valley)` });
+    await page.getByLabel('Farmer', { exact: true }).selectOption({ label: `${JOURNEY.farmer.name} (Rift Valley)` });
     await expect(page.getByText(name)).toBeVisible();
   });
 

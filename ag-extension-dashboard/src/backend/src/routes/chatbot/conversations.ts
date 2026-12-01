@@ -413,12 +413,16 @@ router.post('/conversations/:id/rate', authorize(['admin', 'regional_manager', '
       return res.status(400).json({ success: false, error: 'rating must be a number 1-5' });
     }
 
-    await query(
+    const { rowCount } = await query(
       `UPDATE chat_conversations
           SET satisfaction_score = $1
         WHERE id = $2 AND (farmer_id = $3 OR officer_id = $3)`,
       [rating, conversationId, user.userId]
     );
+    // Nothing saved means not the caller's conversation: say so rather than claim success.
+    if (!rowCount) {
+      return res.status(404).json({ success: false, error: 'Conversation not found or not permitted' });
+    }
 
     return res.json({ success: true });
   } catch (error) {
