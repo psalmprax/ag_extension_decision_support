@@ -121,6 +121,33 @@ export const fetchLoginHistory = async (params?: {
   return response.data.data;
 };
 
+/** A device signed in to the caller's own account (GET /auth/sessions). */
+export interface SignedInDevice {
+  id: string;
+  ipAddress: string | null;
+  device: string | null;
+  location: string | null;
+  /** When this device signed in. */
+  createdAt: string;
+  isCurrent?: boolean;
+}
+
+export const fetchSignedInDevices = async (): Promise<SignedInDevice[]> => {
+  const response = await apiClient.get<{ success: boolean; data: SignedInDevice[] }>('/auth/sessions');
+  return response.data.data ?? [];
+};
+
+/** Signs one of the caller's other devices out. */
+export const signOutDevice = async (id: string): Promise<void> => {
+  await apiClient.delete(`/auth/sessions/${encodeURIComponent(id)}`);
+};
+
+/** Signs out every device but this one; returns how many were signed out. */
+export const signOutOtherDevices = async (): Promise<number> => {
+  const response = await apiClient.post<{ success: boolean; count: number }>('/auth/sessions/revoke-others');
+  return response.data.count;
+};
+
 export const fetchLoginStats = async (userId?: string): Promise<LoginStats> => {
   const response = await apiClient.get<{ success: boolean; data: LoginStats }>('/auth/login-stats', {
     params: userId ? { userId } : undefined,

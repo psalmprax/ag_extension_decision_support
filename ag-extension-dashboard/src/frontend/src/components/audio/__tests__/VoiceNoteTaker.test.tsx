@@ -97,13 +97,15 @@ describe('VoiceNoteTaker', () => {
 
     expect(screen.getByText('Audio note taker')).toBeInTheDocument();
     expect(screen.getByText('Kiswahili')).toBeInTheDocument();
-    expect(screen.getByLabelText(/Start speaking voice note/i)).toBeInTheDocument();
+    // Prompts come from the locale files, not English written into the component.
+    expect(screen.getByText('Describe what you see in the field, or ask your question.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Start recording')).toBeInTheDocument();
   });
 
   it('allows switching spoken language in dropdown', () => {
     render(<VoiceNoteTaker />);
 
-    const langBtn = screen.getByLabelText(/Current language: Kiswahili/i);
+    const langBtn = screen.getByLabelText(/Spoken language: Kiswahili/i);
     fireEvent.click(langBtn);
 
     expect(screen.getByText('Select spoken language')).toBeInTheDocument();
@@ -112,14 +114,14 @@ describe('VoiceNoteTaker', () => {
     fireEvent.click(hausaOption);
 
     expect(useAppStore.getState().preferredAudioLanguage).toBe('ha');
-    expect(screen.getByText('Tap mic to speak in Hausa')).toBeInTheDocument();
+    expect(screen.getByText('Tap the mic to speak in Hausa')).toBeInTheDocument();
   });
 
   it('triggers recording and captures transcript on speech input', () => {
     const onSaveNote = vi.fn();
     render(<VoiceNoteTaker onSaveNote={onSaveNote} />);
 
-    const micBtn = screen.getByLabelText(/Start speaking voice note/i);
+    const micBtn = screen.getByLabelText('Start recording');
     fireEvent.click(micBtn);
 
     expect(mockToggleRecording).toHaveBeenCalledTimes(1);

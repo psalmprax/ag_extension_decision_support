@@ -211,6 +211,16 @@ function kindForNewConversation(user: AuthenticatedRequestUser, body: Conversati
   return parseConversationKind(body.kind) ?? (targetFarmerId ? 'farmer_thread' : 'officer_ai');
 }
 
+/**
+ * The ids a caller appears under in chat_conversations: a farmer account is stored by its
+ * farmer record (farmer_id), staff by their account (officer_id). Matching farmer_id against the
+ * account id never finds a farmer's own thread.
+ */
+const participantIdsOf = async (user: AuthenticatedRequestUser) => ({
+  farmerId: user.role === 'farmer' ? (await resolveFarmerId(user.userId)) ?? user.userId : user.userId,
+  accountId: user.userId,
+});
+
 const resolveFarmerParticipants = async (user: AuthenticatedRequestUser) => {
   const targetFarmerId = (await resolveFarmerId(user.userId)) ?? user.userId;
   const { rows } = await query<{ assigned_officer_id: string }>(
@@ -413,12 +423,17 @@ router.post('/conversations/:id/rate', authorize(['admin', 'regional_manager', '
       return res.status(400).json({ success: false, error: 'rating must be a number 1-5' });
     }
 
-    await query(
+    const { farmerId, accountId } = await participantIdsOf(user);
+    const { rowCount } = await query(
       `UPDATE chat_conversations
           SET satisfaction_score = $1
-        WHERE id = $2 AND (farmer_id = $3 OR officer_id = $3)`,
-      [rating, conversationId, user.userId]
+        WHERE id = $2 AND (farmer_id = $3 OR officer_id = $4)`,
+      [rating, conversationId, farmerId, accountId]
     );
+    // Nothing saved means not the caller's conversation: say so rather than claim success.
+    if (!rowCount) {
+      return res.status(404).json({ success: false, error: 'Conversation not found or not permitted' });
+    }
 
     return res.json({ success: true });
   } catch (error) {
@@ -481,12 +496,13 @@ router.put('/conversations/:id', authorize(['admin', 'regional_manager', 'extens
       return res.status(400).json({ success: false, error: 'title must be 1-120 characters' });
     }
 
+    const { farmerId, accountId } = await participantIdsOf(user);
     const { rows } = await query<ChatConversationRow>(
       `UPDATE chat_conversations
           SET title = $1
-        WHERE id = $2 AND (farmer_id = $3 OR officer_id = $3)
+        WHERE id = $2 AND (farmer_id = $3 OR officer_id = $4)
         RETURNING *`,
-      [title, conversationId, user.userId]
+      [title, conversationId, farmerId, accountId]
     );
     if (!rows[0]) {
       return res.status(404).json({ success: false, error: 'Conversation not found' });

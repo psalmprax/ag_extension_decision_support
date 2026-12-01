@@ -1,5 +1,5 @@
 {
-  "App.tsx": 594,
+  "App.tsx": 524,
   "components/AgronomicIntakeCard.tsx": 366,
   "components/AntiFraudVerificationBadge.tsx": 408,
   "components/AppModals.tsx": 488,
@@ -29,7 +29,7 @@
   "pages/AdvisoryStudioPage.tsx": 347,
   "pages/DashboardPage.tsx": 559,
   "pages/DemoPage.tsx": 384,
-  "pages/FarmerChatPage.tsx": 420,
+  "pages/FarmerChatPage.tsx": 411,
   "pages/Memory.tsx": 484,
   "pages/PortfolioPage.tsx": 343,
   "pages/SystemHealth.tsx": 704,

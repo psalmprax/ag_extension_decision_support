@@ -3,13 +3,26 @@ import { useQuery } from '@tanstack/react-query';
 import { fetchUserProfile, ProfileResponse } from '@/api/authService';
 import { getCsrfToken } from '@/api/client';
 import { safeStorage } from '@/lib/safeStorage';
+import type { User as StoreUser } from '@/store/useAppStore';
+import type { User as ApiUser } from '@ag-extension/shared/api';
 
 /** True when the backend has issued a session (readable ag_csrf cookie present). */
 export const hasAuthSession = (): boolean => !!getCsrfToken();
 
+/**
+ * The profile from GET /auth/me in the store's shape. The API sends null for an empty region or
+ * phone, where the store leaves the field out; every other field, including ones the server adds
+ * beyond the schema (profile settings, time zone), is kept as sent.
+ */
+export const toStoreUser = (user: ApiUser): StoreUser => ({
+  ...user,
+  region: user.region ?? undefined,
+  phone: user.phone ?? undefined,
+});
+
 export const useAppAuth = (
   storeUser: unknown,
-  setUser: (user: Record<string, unknown> | null) => void
+  setUser: (user: StoreUser | null) => void
 ) => {
   const hasSession = hasAuthSession();
   const cachedUserId = storeUser && typeof storeUser === 'object' && 'id' in storeUser
@@ -22,7 +35,7 @@ export const useAppAuth = (
   });
 
   useEffect(() => {
-    if (userResponse?.data) setUser(userResponse.data);
+    if (userResponse?.data) setUser(toStoreUser(userResponse.data));
   }, [userResponse?.data, setUser]);
 
   // Clear invalid user session only on 401 errors

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { usePhotoCheckHandoff } from '@/store/photoCheckHandoff';
 import { useAppStore } from '@/store/useAppStore';
 import { AnalysisResultsHUD, type ImageAnalysisData } from '../pages/diagnostics/PhotoResult';
@@ -69,6 +69,48 @@ describe('a photo result, for the person reading it', () => {
     expect(screen.getByText(/Record the crop, growth stage/)).toBeInTheDocument();
     expect(screen.getByRole('note')).toHaveTextContent('Next step: check the plant on the farm before advising treatment');
     expect(screen.queryByRole('button', { name: 'Ask my officer about this' })).not.toBeInTheDocument();
+  });
+
+  it('leads a farmer with steps that stop a disease spreading, and one line about products', () => {
+    asRole('farmer');
+    render(
+      <AnalysisResultsHUD
+        imageAnalysis={{ ...analysis, stepKeys: ['remove_infected', 'clean_tools', 'do_not_move', 'check_moisture', 'monitor', 'record', 'test_before_fertiliser', 'no_product_from_photo'] }}
+        imagePreview={null} offlineQueued={false} getSeverityColor={() => ''}
+      />,
+    );
+    const stepList = screen.getByRole('heading', { name: 'What to do today' }).nextElementSibling as HTMLElement;
+    const steps = within(stepList).getAllByRole('listitem').map(item => item.textContent);
+    expect(steps[0]).toMatch(/^Pick off the worst-affected leaves/);
+    expect(steps[1]).toMatch(/^Clean your tools, hands and boots/);
+    expect(steps.at(-1)).toBe('Ask your extension officer before you buy or use any spray or fertilizer.');
+    expect(screen.queryByText(/Do not choose a pesticide/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/leaf-tissue test/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Look for these in the field')).not.toBeInTheDocument();
+  });
+
+  it('gives an officer the signs to look for and the steps without products, for a cause in the disease list', () => {
+    asRole('extension_officer');
+    const [mosaic, streak] = analysis.diseases;
+    render(
+      <AnalysisResultsHUD
+        imageAnalysis={{
+          ...analysis,
+          diseases: [{ ...mosaic, reference: { name: 'Mosaic virus', signs: ['Mottled yellow-green pattern on leaves'], nonChemicalSteps: ['Remove and destroy infected plants'] } }, streak],
+        }}
+        imagePreview={null} offlineQueued={false} getSeverityColor={() => ''}
+      />,
+    );
+    expect(screen.getByRole('heading', { name: 'Look for these in the field' })).toBeInTheDocument();
+    expect(screen.getByText('Seen in the photo')).toBeInTheDocument();
+    expect(screen.getByText('Known signs of mosaic virus')).toBeInTheDocument();
+    expect(screen.getByText('Mottled yellow-green pattern on leaves')).toBeInTheDocument();
+    expect(screen.getByText('Steps without products for mosaic virus')).toBeInTheDocument();
+    expect(screen.getByText('Remove and destroy infected plants')).toBeInTheDocument();
+    expect(screen.getByText('General practice: check it fits this area and crop before you advise it.')).toBeInTheDocument();
+    // The seen signs move into the field check; the cause without an entry keeps its own line.
+    expect(screen.getAllByText('Signs: Yellow and green patterns')).toHaveLength(1);
+    expect(screen.getByText(/Do not choose a pesticide/)).toBeInTheDocument();
   });
 
   it('shows how often the check was right on labelled photos, once it passed that test, instead of the model’s guess', () => {

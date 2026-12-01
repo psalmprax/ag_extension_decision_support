@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { formatDate } from '@/lib/appLocale';
+import { formatDayMonth } from '@/lib/appLocale';
 import { Users, Plus, Lock, MessageSquare, ArrowLeft, Trash2 } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useLanguage } from '@/lib/LanguageContext';
@@ -14,6 +14,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { useConversationRealtime } from '@/hooks/useConversationRealtime';
 import { PlotTelemetryDrawer, type DetectedHazard, type HazardEvaluation } from '@/components/chat/PlotTelemetryDrawer';
 import { DictationPanel } from '@/components/chat/DictationPanel';
+import { LiveUpdates } from '@/components/chat/LiveUpdates';
 import { fetchWeather } from '@/api/weatherService';
 import apiClient from '@/api/client';
 import { buildHazardDays, toPlotTelemetry, type PlotTelemetry, type WeatherForecastDay } from './farmerChatSafety';
@@ -145,18 +146,7 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
       <PageHeader photo="farmerWithPhone" className={activeFarmerConvId ? 'max-md:hidden [@media(max-height:50rem)]:hidden' : undefined}
         title={t('ui_farmer_chat_page_farmer_chat')}
         description={t('chat_subtitle') || 'Messages with your farmers by SMS, WhatsApp and Telegram.'}
-        actions={
-          /* Live updates need the socket; without it the thread refreshes when opened. */
-          <span
-            className="inline-flex items-center gap-2 text-sm text-slate-500 dark:text-white/50"
-            title={socketConnected ? undefined : t('chat_live_updates_off_hint', { defaultValue: 'New messages appear when you reopen a conversation.' })}
-          >
-            <span className={`w-2 h-2 rounded-full ${socketConnected ? 'bg-emerald-600' : 'bg-amber-500'}`} aria-hidden="true" />
-            {socketConnected
-              ? t('chat_live_updates_on', { defaultValue: 'Live updates on' })
-              : t('chat_live_updates_off', { defaultValue: 'Live updates off' })}
-          </span>
-        }
+        actions={<LiveUpdates connected={socketConnected} />}
       />
 
       <div className="flex flex-1 gap-4 md:gap-6 overflow-hidden relative">
@@ -228,7 +218,7 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
             }
             renderItem={conv => {
               const isSelected = activeFarmerConvId === conv.id;
-              const displayName = conv.farmerName || conv.title || (conv.farmerId ? `Farmer #${conv.farmerId.slice(0, 8)}` : 'Smallholder Client');
+              const displayName = conv.farmerName || conv.title || (conv.farmerId ? `${t('users_role_farmer')} #${conv.farmerId.slice(0, 8)}` : t('users_role_farmer'));
               const initial = displayName.trim().charAt(0).toUpperCase() || 'F';
               const regionText = conv.farmerRegion;
               return (
@@ -257,7 +247,7 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
                         </span>
                         <UnreadCount conversationId={conv.id} className="ms-auto me-2" />
                         <span className="text-xs text-slate-500 dark:text-white/40">
-                          {conv.startedAt || conv.updatedAt ? formatDate((conv.startedAt || conv.updatedAt) as string, { dateStyle: 'short' }) : '—'}
+                          {conv.startedAt || conv.updatedAt ? formatDayMonth((conv.startedAt || conv.updatedAt) as string) : '—'}
                         </span>
                       </div>
                       {regionText && (
@@ -306,7 +296,7 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
                   <button
                     onClick={() => setActiveFarmerConvId(null)}
                     className="md:hidden p-2 rounded-lg bg-slate-200 dark:bg-white/5 hover:bg-slate-300 dark:hover:bg-white/10 text-slate-700 dark:text-white transition-colors me-1"
-                    aria-label="Back to conversations"
+                    aria-label={t('chat_back_to_conversations', 'Back to conversations')}
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
@@ -315,12 +305,13 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
                   </div>
                   <div className="min-w-0">
                     <h4 className="font-medium text-xs sm:text-sm text-slate-900 dark:text-white truncate">
-                      {activeConv.farmerName || activeConv.title || 'Smallholder Client'}
+                      {activeConv.farmerName || activeConv.title || t('users_role_farmer')}
                     </h4>
                     <div className="flex items-center gap-2 text-xxs text-slate-500 dark:text-white/40">
                       <span>{t('ui_farmer_chat_page_1_to_1_advisory')}</span>
-                      <span>•</span>
-                      <span className="truncate">{activeConv?.farmerRegion || 'ACTIVE REGION'}</span>
+                      {activeConv?.farmerRegion && <><span>•</span><span className="truncate">{activeConv.farmerRegion}</span></>}
+                      {/* The banner, which shows it otherwise, is hidden here on phones and short windows. */}
+                      <LiveUpdates connected={socketConnected} className="hidden max-md:inline-flex [@media(max-height:50rem)]:inline-flex ms-1 text-xxs" />
                     </div>
                   </div>
                 </div>

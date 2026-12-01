@@ -94,6 +94,10 @@ describe('Farmer chat layout', () => {
     expect(thread.className).toContain('min-h-[7rem]');
     expect(thread.className).not.toContain('min-h-0');
     expect(container.querySelector('[class*="max-md:hidden"]')).not.toBeNull();
+    // The live-updates state moves into the conversation header while the banner is hidden.
+    const live = Array.from(container.querySelectorAll('span.w-2.h-2.rounded-full'), dot => dot.parentElement);
+    expect(live).toHaveLength(2);
+    expect(live[1]?.className).toContain('max-md:inline-flex');
     await waitFor(() => expect(getChatCompletion).toHaveBeenCalled());
   });
 

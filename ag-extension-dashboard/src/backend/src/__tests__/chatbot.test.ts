@@ -23,12 +23,14 @@ jest.mock('../utils/logger', () => ({
 
 // Use extension_officer role (the mock authorize injects this role)
 jest.mock('../middleware/authorize', () => ({
-    authorize: () => (req: { user?: unknown; headers?: { authorization?: string } }, res: { status: (code: number) => { json: (body: unknown) => void } }, next: () => void) => {
+    authorize: () => (req: { user?: unknown; headers?: { authorization?: string; 'x-test-role'?: string } }, res: { status: (code: number) => { json: (body: unknown) => void } }, next: () => void) => {
         if (!req.headers?.authorization) {
             res.status(401).json({ success: false, error: 'Authentication required' });
             return;
         }
-        req.user = { userId: 'off-1', role: 'extension_officer', email: 'officer@example.com' };
+        req.user = req.headers?.['x-test-role'] === 'farmer'
+            ? { userId: 'farmer-account-1', role: 'farmer', email: 'farmer@example.com' }
+            : { userId: 'off-1', role: 'extension_officer', email: 'officer@example.com' };
         next();
     },
     optionalAuth: (_req: unknown, _res: unknown, next: () => void) => next(),
@@ -313,5 +315,57 @@ describe('Chatbot Route — PUT /conversations/:id rename', () => {
             .put('/api/v1/chatbot/conversations/conv-1')
             .send({ title: 'Maize visit' });
         expect(response.status).toBe(401);
+    });
+});
+
+describe('Chatbot Route — rating a conversation', () => {
+    const officerToken = makeOfficerToken();
+
+    beforeEach(() => {
+        mockQuery.mockReset();
+    });
+
+    it('saves the rating on a conversation the caller takes part in', async () => {
+        mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 1 });
+        const response = await request(app)
+            .post('/api/v1/chatbot/conversations/conv-1/rate')
+            .set('Authorization', `Bearer ${officerToken}`)
+            .send({ rating: 4 });
+        expect(response.status).toBe(200);
+        expect(String(mockQuery.mock.calls[0][0])).toContain('UPDATE chat_conversations');
+    });
+
+    it('resolves a farmer account to its farmer record when rating its own conversation', async () => {
+        mockQuery
+            .mockResolvedValueOnce({ rows: [{ id: 'farmer-record-1' }], rowCount: 1 })
+            .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+        const response = await request(app)
+            .post('/api/v1/chatbot/conversations/conv-1/rate')
+            .set('Authorization', 'test-token')
+            .set('X-Test-Role', 'farmer')
+            .send({ rating: 4 });
+
+        expect(response.status).toBe(200);
+        expect(mockQuery).toHaveBeenNthCalledWith(
+            1,
+            expect.stringContaining('SELECT id FROM farmers WHERE user_id = $1 OR id = $1'),
+            ['farmer-account-1']
+        );
+        expect(mockQuery).toHaveBeenNthCalledWith(
+            2,
+            expect.stringContaining('(farmer_id = $3 OR officer_id = $4)'),
+            [4, 'conv-1', 'farmer-record-1', 'farmer-account-1']
+        );
+    });
+
+    it('answers 404, not success, when the caller takes no part in the conversation', async () => {
+        // Found by the cross-region write test: the update changed nothing, yet it said success.
+        mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+        const response = await request(app)
+            .post('/api/v1/chatbot/conversations/conv-9/rate')
+            .set('Authorization', `Bearer ${officerToken}`)
+            .send({ rating: 1 });
+        expect(response.status).toBe(404);
+        expect(response.body.success).toBe(false);
     });
 });

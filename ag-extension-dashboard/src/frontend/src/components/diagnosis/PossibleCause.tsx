@@ -28,6 +28,8 @@ export interface PossibleCauseProps {
    */
   measured?: { samples: number; right: number };
   onMore?: () => void;
+  /** More about this cause, inside its card (an officer's field check). */
+  children?: React.ReactNode;
 }
 
 const SERIOUSNESS: Record<string, { key: string; english: string; tone: string }> = {
@@ -51,6 +53,7 @@ export const PossibleCause: React.FC<PossibleCauseProps> = ({
   confirmedBySource,
   measured,
   onMore,
+  children,
 }) => {
   const { t } = useLanguage();
   const howSure = useHowSure();
@@ -102,6 +105,7 @@ export const PossibleCause: React.FC<PossibleCauseProps> = ({
         </p>
       )}
       <TranslationNotice translation={translation} />
+      {children}
       {onMore && (
         <div className="pt-2 border-t border-slate-900/[0.08] dark:border-white/[0.08] flex justify-end">
           <button

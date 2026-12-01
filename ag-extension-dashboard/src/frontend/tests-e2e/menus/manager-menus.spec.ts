@@ -41,7 +41,7 @@ test.describe('a regional manager works through every menu page', () => {
 
   test('Crops & fields: the farmer picker offers the region\'s farmers only', async () => {
     await openMenu(page, 'Crops & fields');
-    const picker = page.getByLabel('Farmer');
+    const picker = page.getByLabel('Farmer', { exact: true });
     await expect(picker.locator('option')).toHaveCount(farmers.length);
     const options = await picker.locator('option').allInnerTexts();
     for (const name of SEEDED.mzuzuFarmers) expect(options.join('|')).not.toContain(name);
