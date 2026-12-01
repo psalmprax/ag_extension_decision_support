@@ -114,3 +114,11 @@ export const fetchUnreadSummary = async (): Promise<UnreadSummary> => {
 export const markThreadRead = async (conversationId: string): Promise<void> => {
   await apiClient.post(`/chatbot/conversations/${conversationId}/read`);
 };
+
+export type ThreadStatus = 'active' | 'resolved';
+
+/** Mark a farmer thread resolved, or open it again; returns the status the server saved. */
+export const setThreadStatus = async (conversationId: string, status: ThreadStatus): Promise<ThreadStatus> => {
+  const { data } = await apiClient.put<{ data: { status: ThreadStatus } }>(`/chatbot/conversations/${conversationId}/status`, { status });
+  return data.data.status;
+};

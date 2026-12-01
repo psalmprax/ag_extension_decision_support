@@ -20,6 +20,8 @@ export interface Conversation {
   /** The farmer's assigned officer (as the API sends it). */
   officerName?: string | null;
   lastMessage?: string;
+  /** A farmer thread is active until an officer marks it resolved; the farmer writing again reopens it. */
+  status?: string;
   updatedAt: string;
   startedAt: string;
 }

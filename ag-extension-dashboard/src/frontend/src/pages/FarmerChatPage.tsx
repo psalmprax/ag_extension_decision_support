@@ -15,6 +15,7 @@ import { useConversationRealtime } from '@/hooks/useConversationRealtime';
 import { PlotTelemetryDrawer, type DetectedHazard, type HazardEvaluation } from '@/components/chat/PlotTelemetryDrawer';
 import { DictationPanel } from '@/components/chat/DictationPanel';
 import { LiveUpdates } from '@/components/chat/LiveUpdates';
+import { ConversationActions } from '@/components/chat/ConversationActions';
 import { fetchWeather } from '@/api/weatherService';
 import apiClient from '@/api/client';
 import { buildHazardDays, conversationsOnChannel, type WeatherForecastDay } from './farmerChatSafety';
@@ -295,26 +296,7 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  {onDeleteConversation && (
-                    <button
-                      onClick={() => {
-                        const name = activeConv.farmerName || activeConv.title;
-                        const question = name
-                          ? t('chat_delete_confirm_named', { name, defaultValue: 'Delete the conversation with {name}?' })
-                          : t('chat_delete_confirm', { defaultValue: 'Delete this conversation?' });
-                        if (window.confirm(question)) {
-                          onDeleteConversation(activeConv.id);
-                        }
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg text-slate-600 dark:text-theme-text-secondary hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300 transition-colors border border-slate-900/[0.08] dark:border-white/[0.08] flex items-center gap-1.5 text-xs"
-                      title={t('chat_delete_conversation', { defaultValue: 'Delete conversation' })}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">{t('common_delete')}</span>
-                    </button>
-                  )}
-                </div>
+                <ConversationActions conversation={activeConv} onDelete={onDeleteConversation} />
               </div>
 
               {/* Messages Scroll Area */}

@@ -148,6 +148,7 @@ describe('sharing into a farmer–officer chat', () => {
         expect(inserts()[0][1][2]).toBe('Shared a visit');
         expect(res.body.data.metadata.share).toMatchObject({ kind: 'visit', visitType: 'routine', status: 'scheduled' });
         expect(sqlCalls().find(([sql]) => sql.includes('FROM visits'))?.[1]).toEqual([VISIT_ID, FARMER_RECORD_ID]);
+        expect(sqlCalls().some(([sql]) => sql.includes("SET status = 'active'"))).toBe(false);
 
         mockQuery.mockClear();
         expect((await post(OFFICER_ID, 'extension_officer', { content: 'Our visit', share: { kind: 'visit', id: OTHER_VISIT_ID } })).status).toBe(404);
@@ -160,6 +161,8 @@ describe('sharing into a farmer–officer chat', () => {
         expect(res.status).toBe(201);
         expect(inserts()[0][1][2]).toBe('The yellow patch is here');
         expect(res.body.data.metadata.share).toMatchObject({ kind: 'location', lat: -0.30312, lng: 36.08099, accuracyM: 9 });
+        // The farmer writing again reopens the chat if it was marked resolved.
+        expect(sqlCalls().some(([sql]) => sql.includes("SET status = 'active', ended_at = NULL"))).toBe(true);
     });
 
     it("refuses a photo check that is someone else's, and stores nothing", async () => {

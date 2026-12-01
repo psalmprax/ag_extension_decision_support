@@ -21,6 +21,7 @@ import { requirePaidPlan } from '@/middleware/subscriptionMiddleware';
 import { listAttachments } from '@/services/uploadAttachments';
 import { markThreadRead, unreadSummary } from '@/services/chat/readState';
 import { isUuid } from '@/utils/uuid';
+import { isThreadStatus, setThreadStatus } from '@/services/chat/threadStatus';
 
 // Farmer chat, the farmer's "My officer" thread and the officer's AI chats are paid features;
 // admins and the demo are exempt (see requirePaidPlan).
@@ -472,6 +473,27 @@ router.post('/conversations/:id/read', authorize(['admin', 'regional_manager', '
     if (e instanceof MessageAccessError) return safeError(res, e.statusCode, e.message);
     logger.error('Read receipt failed:', e);
     return safeError(res, 500, 'Read failed');
+  }
+});
+
+/**
+ * PUT /api/chatbot/conversations/:id/status — staff who may open a farmer thread mark it
+ * resolved, or open it again. A farmer writing again reopens it on its own.
+ */
+router.put('/conversations/:id/status', authorize(['admin', 'regional_manager', 'extension_officer']), requireChatPlan, async (req: AuthedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    const status = (req.body as { status?: unknown }).status;
+    if (!isThreadStatus(status)) return res.status(400).json({ success: false, error: 'status must be active or resolved' });
+    const access = await assertConversationAccess(user, req.params.id);
+    if (access.kind !== 'farmer_thread') return res.status(400).json({ success: false, error: 'Only a farmer chat can be marked resolved' });
+    const saved = await setThreadStatus(req.params.id, status);
+    if (!saved) return res.status(404).json({ success: false, error: 'Conversation not found' });
+    return res.json({ success: true, data: { id: req.params.id, status: saved } });
+  } catch (error) {
+    if (error instanceof MessageAccessError) return safeError(res, error.statusCode, error.message);
+    logger.error('Failed to change the conversation status:', error);
+    return safeError(res, 500, 'Failed to change the conversation status');
   }
 });
 

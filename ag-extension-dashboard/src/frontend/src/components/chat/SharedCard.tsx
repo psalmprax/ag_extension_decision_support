@@ -16,6 +16,7 @@ import { TranslationNotice } from '@/components/diagnosis/TranslationNotice';
 import { ChatMarkdown } from './ChatMarkdown';
 import { SourceList, UnverifiedNote } from './AnswerSources';
 import { AlertCard, CARD, CARD_TITLE, ConditionsCard, LocationCard, VisitShareCard } from './SharedFarmCards';
+import { GuideShareCard } from './SharedGuideCard';
 
 type Viewer = 'officer' | 'farmer';
 
@@ -92,6 +93,7 @@ export const SharedCard: React.FC<{ card: SharedCardData; viewer: Viewer }> = ({
   switch (card.kind) {
     case 'diagnosis': return <DiagnosisCard card={card} viewer={viewer} />;
     case 'answer': return <AnswerCard card={card} viewer={viewer} />;
+    case 'guide': return <GuideShareCard card={card} />;
     case 'alert': return <AlertCard card={card} />;
     case 'conditions': return <ConditionsCard card={card} />;
     case 'visit': return <VisitShareCard card={card} />;

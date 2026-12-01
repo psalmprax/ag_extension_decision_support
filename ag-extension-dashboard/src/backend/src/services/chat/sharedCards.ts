@@ -6,18 +6,21 @@ import { cleanDiagnosisLabel, DIAGNOSIS_STEPS, type DiagnosisStepKey } from '@/s
 import type { ShareRef, SharedCard, SharedDiagnosisCard } from '@/shared-api/chatShare';
 import { sharedAlert, sharedConditions, sharedLocation, sharedVisit } from '@/services/chat/sharedFarmCards';
 import { ShareError } from '@/services/chat/shareError';
+import { sharedGuide } from '@/services/chat/sharedGuideCard';
 import type { AuthenticatedRequestUser } from '@/types/rowTypes';
 
 /**
  * Builds the card a share puts into a chat, from the server's own record: the sender's saved
- * photo or symptom check, an answer the server signed for them, or an alert, a visit or the
- * field conditions of the chat's own farmer. Nothing the browser sends ends up on the card
+ * photo or symptom check, an answer the server signed for them, a Knowledge guide, or an
+ * alert, a visit or the field conditions of the chat's own farmer. Nothing the browser sends ends up on the card
  * except which item it is (and, for a marked place, its checked coordinates).
  */
 
 export { ShareError };
 
 const isId = (value: unknown): value is string => typeof value === 'string' && UUID_REGEX.test(value);
+/** A guide's id, or one of its passages' ids (which are not always UUIDs). */
+const isGuideId = (value: unknown): value is string => typeof value === 'string' && /^[\w:.-]{1,200}$/.test(value);
 const inRange = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 
@@ -32,6 +35,8 @@ export function parseShareRef(value: unknown): ShareRef | null | 'invalid' {
       return isId(share.id) ? { kind: share.kind, id: share.id } : 'invalid';
     case 'answer':
       return typeof share.token === 'string' && share.token ? { kind: 'answer', token: share.token } : 'invalid';
+    case 'guide':
+      return isGuideId(share.id) ? { kind: 'guide', id: share.id } : 'invalid';
     case 'conditions':
       return { kind: 'conditions' };
     case 'location':
@@ -124,6 +129,7 @@ export async function buildSharedCard(user: AuthenticatedRequestUser, share: Sha
   switch (share.kind) {
     case 'diagnosis': return sharedDiagnosis(user, share.id);
     case 'answer': return sharedAnswer(user, share.token);
+    case 'guide': return sharedGuide(share.id);
     case 'alert': return sharedAlert(share.id, farmerId);
     case 'visit': return sharedVisit(share.id, farmerId);
     case 'conditions': return sharedConditions(farmerId);
@@ -142,6 +148,7 @@ function sharedAnswer(user: AuthenticatedRequestUser, token: string): SharedCard
 
 const FALLBACK_CONTENT: Record<Exclude<SharedCard['kind'], 'diagnosis'>, string> = {
   answer: 'Shared an answer',
+  guide: 'Shared a guide',
   alert: 'Shared an alert',
   conditions: 'Shared field conditions',
   visit: 'Shared a visit',

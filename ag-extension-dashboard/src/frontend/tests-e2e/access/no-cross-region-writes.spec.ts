@@ -5,8 +5,8 @@ import { JOURNEY, apiAs, daysFromNow } from '../helpers/journey';
 
 /**
  * The write half of the access check (no-cross-region-data.spec.ts reads). Records that belong
- * to Mary Njeri, a Rift Valley (Nakuru) farmer, are created first: a field with a soil test, a
- * visit and a chat thread. Then people who must not touch them (the Northern Region officer,
+ * to Mary Njeri, a Rift Valley (Nakuru) farmer, are created first: a field with a soil test and a
+ * crop cycle with its farm plan, a visit, a chat thread and a consent record. Then people who must not touch them (the Northern Region officer,
  * manager and farmer, and Samuel Kipchumba, another Rift Valley farmer on the same Pro plan as
  * Mary) call every create, update and delete route that takes one of those records' ids. Each must
  * be refused (403, or 404 where the server hides that the record exists), and the records must read
@@ -14,9 +14,12 @@ import { JOURNEY, apiAs, daysFromNow } from '../helpers/journey';
  * means a hidden record, not a route that never works. The route list is generated from the API
  * (npm run routes:inventory), so a new write route on these records is checked from the day it is
  * added.
+ *
+ * Alerts, reports and labelled test photos are not Mary's records: they belong to the
+ * organisation, so any of its staff may act on them, and their own tests cover who may.
  */
 
-const RECORD_KINDS = ['farmer', 'field', 'soilTest', 'visit', 'conversation'] as const;
+const RECORD_KINDS = ['farmer', 'field', 'soilTest', 'cropCycle', 'milestone', 'visit', 'conversation', 'consent'] as const;
 type RecordKind = (typeof RECORD_KINDS)[number];
 const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
 type Method = (typeof WRITE_METHODS)[number];
@@ -28,6 +31,9 @@ const isRecordKind = (kind: RecordKind | null): kind is RecordKind => kind !== n
 function kindOf(previousSegment: string, param: string): RecordKind | null {
   if (previousSegment === 'farmers' || param === 'farmerId') return 'farmer';
   if (previousSegment === 'soil-tests' || param === 'testId') return 'soilTest';
+  if (previousSegment === 'cycles' || param === 'cropCycleId') return 'cropCycle';
+  if (previousSegment === 'milestones') return 'milestone';
+  if (previousSegment === 'consents') return 'consent';
   if (previousSegment === 'fields' || param === 'fieldId') return 'field';
   if (previousSegment === 'visits') return 'visit';
   if (previousSegment === 'conversations') return 'conversation';
@@ -47,22 +53,29 @@ const WRITE_ROUTES: WriteRoute[] = (JSON.parse(readFileSync(new URL('./all-route
     return known.length === kinds.length ? [{ method, template, kinds: known }] : [];
   });
 
+/** Bodies by route, first match wins: what the owner's own request would send. */
+const BODIES: Array<[(route: WriteRoute) => boolean, (today: string) => unknown]> = [
+  [r => r.template.endsWith('/progress'), today => ({ kind: 'observation', title: 'Should not be recorded', occurredOn: today })],
+  [r => r.template.endsWith('/soil-tests'), () => ({ testedAt: '2024-03-12', labName: 'Should not be recorded', ph: 6.1 })],
+  [r => r.template.endsWith('/cycles'), today => ({ cropName: 'maize', plantedOn: today })],
+  [r => r.template.endsWith('/consents'), () => ({ purpose: 'access_check', version: '1', metadata: {} })],
+  [r => r.template.endsWith('/rate'), () => ({ rating: 1 })],
+  [r => r.template.endsWith('/status') && r.template.includes('/conversations/'), () => ({ status: 'resolved' })],
+  [r => r.template.includes('/milestones/'), () => ({ status: 'done', notes: 'Should not be recorded' })],
+  [r => r.method === 'PATCH' && r.template.includes('/cycles/'), () => ({ status: 'harvested' })],
+  [r => r.method === 'PUT' && r.template.includes('/fields/'), () => ({ name: 'Should not change', areaHectares: 9.9 })],
+  [r => r.method === 'PUT' && r.template.includes('/conversations/'), () => ({ title: 'Should not change' })],
+  [r => r.method === 'PATCH' && r.template.includes('/farmers/'), () => ({ notes: 'Should not change' })],
+  [r => r.method === 'PATCH' && r.template.includes('/visits/'), () => ({ status: 'cancelled', notes: 'Should not change' })],
+];
+
 /**
  * A body the owner's own request would pass validation with, so a route that validates before
  * it checks access still reaches the access check.
  */
 function bodyFor(route: WriteRoute): unknown {
-  const today = daysFromNow(0).date;
-  const path = route.template;
-  if (path.endsWith('/progress')) return { kind: 'observation', title: 'Should not be recorded', occurredOn: today };
-  if (path.endsWith('/soil-tests')) return { testedAt: '2024-03-12', labName: 'Should not be recorded', ph: 6.1 };
-  if (path.endsWith('/cycles')) return { cropName: 'maize', plantedOn: today };
-  if (path.endsWith('/consents')) return { purpose: 'access_check', version: '1', metadata: {} };
-  if (path.endsWith('/rate')) return { rating: 1 };
-  if (route.method === 'PUT' && path.includes('/fields/')) return { name: 'Should not change', areaHectares: 9.9 };
-  if (route.method === 'PUT' && path.includes('/conversations/')) return { title: 'Should not change' };
-  if (route.method === 'PATCH' && path.includes('/farmers/')) return { notes: 'Should not change' };
-  if (route.method === 'PATCH' && path.includes('/visits/')) return { status: 'cancelled', notes: 'Should not change' };
+  const match = BODIES.find(([applies]) => applies(route));
+  if (match) return match[1](daysFromNow(0).date);
   return route.method === 'DELETE' ? undefined : {};
 }
 
@@ -96,12 +109,16 @@ test.describe('no one changes another region’s or another farmer’s records',
     const threads = await dataOf<Array<Record<string, unknown>>>(await mary.get('/api/v1/chatbot/conversations'));
     const thread = threads.find(row => row.id === recordIds.conversation);
     expect(thread, 'Mary still has her chat thread').toBeDefined();
+    const plan = await dataOf<Array<Record<string, unknown>>>(await officer.get(`/api/v1/field-intel/farm-plans/${recordIds.cropCycle}`));
+    const consents = await dataOf<Array<Record<string, unknown>>>(await officer.get(`/api/v1/data-rights/farmers/${recordIds.farmer}/consents`));
     return {
       farmer: pick(farmer, ['firstName', 'lastName', 'phone', 'region', 'notes', 'crops', 'farmSize']),
       field: pick(field, ['name', 'areaHectares', 'farmerId']),
       soilTests: soilTests.map(row => pick(row, ['id', 'labName', 'ph', 'testedAt'])),
       visit: pick(visit, ['status', 'notes', 'scheduledAt', 'farmerId']),
       thread: pick(thread ?? {}, ['title', 'status', 'satisfactionScore']),
+      plan: plan.map(row => pick(row, ['id', 'title', 'status', 'dueDate'])),
+      consents: consents.map(row => pick(row, ['id', 'purpose', 'status', 'withdrawnAt', 'withdrawn_at'])),
     };
   }
 
@@ -117,15 +134,25 @@ test.describe('no one changes another region’s or another farmer’s records',
       scheduledAt: new Date(`${daysFromNow(5).date}T09:00:00Z`).toISOString(),
     }));
     const thread = await dataOf<{ id: string }>(await mary.post('/api/v1/chatbot/conversations', { kind: 'farmer_thread', language: 'en' }));
+    const cycle = await dataOf<{ id: string }>(await mary.post(`/api/v1/fields/${field.id}/cycles`, { cropName: 'maize', plantingDate: daysFromNow(-20).date }));
+    await dataOf(await officer.post(`/api/v1/field-intel/farm-plans/${cycle.id}/generate`, {}));
+    const [milestone] = await dataOf<Array<{ id: string }>>(await officer.get(`/api/v1/field-intel/farm-plans/${cycle.id}`));
+    expect(milestone, 'the farm plan has a first step').toBeDefined();
+    const consent = await dataOf<{ id: string }>(await officer.post(`/api/v1/data-rights/farmers/${JOURNEY.farmer.id}/consents`, {
+      purpose: `access_check_${Date.now()}`, version: '1', metadata: {},
+    }));
 
-    ids = { farmer: JOURNEY.farmer.id, field: field.id, soilTest: soilTest.id, visit: visit.id, conversation: thread.id };
+    ids = {
+      farmer: JOURNEY.farmer.id, field: field.id, soilTest: soilTest.id, cropCycle: cycle.id, milestone: milestone.id,
+      visit: visit.id, conversation: thread.id, consent: consent.id,
+    };
     before = await snapshot(request, ids);
   });
 
-  test('the sweep covers Mary’s farmer record, field, soil test, visit and chat thread', () => {
+  test('the sweep covers every kind of Mary’s records', () => {
     const covered = new Set(WRITE_ROUTES.flatMap(route => route.kinds));
     expect([...covered].sort()).toEqual([...RECORD_KINDS].sort());
-    expect(WRITE_ROUTES.length).toBeGreaterThanOrEqual(15);
+    expect(WRITE_ROUTES.length).toBeGreaterThanOrEqual(23);
   });
 
   for (const [who, email] of [
@@ -163,6 +190,9 @@ test.describe('no one changes another region’s or another farmer’s records',
       [mary, 'PUT', '/api/v1/chatbot/conversations/:id'],
       [mary, 'POST', '/api/v1/chatbot/conversations/:id/rate'],
       [officer, 'PATCH', '/api/v1/visits/:id'],
+      [officer, 'PUT', '/api/v1/chatbot/conversations/:id/status'],
+      [officer, 'PATCH', '/api/v1/field-intel/farm-plans/milestones/:milestoneId'],
+      [officer, 'DELETE', '/api/v1/data-rights/farmers/:farmerId/consents/:consentId'],
     ];
     const failed: string[] = [];
     for (const [owner, method, template] of owned) {

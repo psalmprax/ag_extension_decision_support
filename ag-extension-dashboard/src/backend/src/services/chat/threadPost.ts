@@ -9,6 +9,7 @@ import { deliverToFarmerChannel } from '@/services/chat/channelThread';
 import { queueAdviceFollowUp } from '@/services/pilots/followups';
 import type { ChatMessageRow } from '@/types/rowTypes';
 import { mapChatMessageRow } from '@/types/dtos';
+import type { SharedCard } from '@/shared-api/chatShare';
 
 /** Push a new message to everyone watching the thread (best effort). */
 export function fanoutNewMessage(conversationId: string, message: ChatMessageRow): void {
@@ -23,12 +24,14 @@ export function fanoutNewMessage(conversationId: string, message: ChatMessageRow
 export interface OfficerReplyOptions {
     /** Also send it as a spoken voice message where the channel can carry one (WhatsApp). */
     speak?: boolean;
+    /** A card the reply carries; a channel farmer gets it as text, since cards do not show there. */
+    share?: SharedCard;
 }
 
 /** An officer's reply goes out on the channel the farmer last wrote from (SMS, WhatsApp, Telegram). */
 export function scheduleChannelDelivery(conversationId: string, messageId: string, content: string, options: OfficerReplyOptions = {}): void {
     setImmediate(() => {
-        deliverToFarmerChannel(conversationId, messageId, content, { askAiButton: true, speak: options.speak })
+        deliverToFarmerChannel(conversationId, messageId, content, { askAiButton: true, speak: options.speak, share: options.share })
             .catch(error => logger.warn('Channel delivery failed:', error));
     });
 }
@@ -40,7 +43,8 @@ export function scheduleChannelDelivery(conversationId: string, messageId: strin
  */
 export function afterOfficerReply(conversationId: string, created: ChatMessageRow, options: OfficerReplyOptions = {}): void {
     fanoutNewMessage(conversationId, created);
-    scheduleChannelDelivery(conversationId, created.id, created.content, options);
+    const share = (created.metadata as { share?: SharedCard } | null)?.share;
+    scheduleChannelDelivery(conversationId, created.id, created.content, { ...options, share: options.share ?? share });
     setImmediate(() => {
         queueAdviceFollowUp(conversationId, created.id).catch(error => logger.warn('Could not queue a pilot follow-up:', error));
     });

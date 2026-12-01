@@ -1,4 +1,4 @@
-import ErrorBoundary, { type ErrorBoundaryProps, type ErrorBoundaryLabels } from '@ag-extension/shared';
+import ErrorBoundary, { type Props as ErrorBoundaryProps, type ErrorBoundaryLabels } from '@ag-extension/shared/ErrorBoundary';
 import { useLanguage } from '@/lib/LanguageContext';
 
 /** The shared error screen in the app's language. Use inside LanguageProvider. */

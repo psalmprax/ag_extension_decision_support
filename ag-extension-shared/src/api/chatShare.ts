@@ -7,12 +7,14 @@ import type { DiagnosisStepKey } from './diagnosisWording';
 
 /**
  * What is being shared: a saved photo or symptom check, an answer the server signed when it gave
- * it, an alert or a visit about the chat's farmer, that farmer's field conditions (built when
- * shared), or a place the sender marked.
+ * it, a Knowledge guide (by the guide or by one of its passages, as answers cite them), an alert
+ * or a visit about the chat's farmer, that farmer's field conditions (built when shared), or a
+ * place the sender marked.
  */
 export type ShareRef =
   | { kind: 'diagnosis'; id: string }
   | { kind: 'answer'; token: string }
+  | { kind: 'guide'; id: string }
   | { kind: 'alert'; id: string }
   | { kind: 'conditions' }
   | { kind: 'visit'; id: string }
@@ -99,6 +101,22 @@ export interface SharedVisitCard {
   followUpDate: string | null;
 }
 
+/** A Knowledge guide: what it is and where it comes from, not the whole text. */
+export interface SharedGuideCard {
+  kind: 'guide';
+  title: string;
+  /** The guide's own summary, or its opening, as plain text. */
+  summary: string;
+  category: string | null;
+  crops: string[];
+  /** Where the guide was written for. */
+  regions: string[];
+  /** Who published it. */
+  source: string | null;
+  /** The publisher's page, when it is a web address. */
+  sourceUrl: string | null;
+}
+
 /** A place the sender marked, such as where in the field a problem is. */
 export interface SharedLocationCard {
   kind: 'location';
@@ -112,6 +130,7 @@ export interface SharedLocationCard {
 export type SharedCard =
   | SharedDiagnosisCard
   | SharedAnswerCard
+  | SharedGuideCard
   | SharedAlertCard
   | SharedConditionsCard
   | SharedVisitCard
@@ -120,5 +139,7 @@ export type SharedCard =
 /** The longest question and answer a shared card carries. */
 export const SHARED_QUESTION_MAX = 300;
 export const SHARED_ANSWER_MAX = 2000;
+/** The longest guide summary a shared card carries. */
+export const SHARED_GUIDE_SUMMARY_MAX = 600;
 /** The most sources a shared card lists. */
 export const SHARED_SOURCES_MAX = 6;

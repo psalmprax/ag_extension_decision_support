@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import type { SharedAlertCard, SharedConditionsCard, SharedDiagnosisCard, SharedLocationCard, SharedVisitCard } from '@ag-extension/shared/api';
+import type { SharedAlertCard, SharedConditionsCard, SharedDiagnosisCard, SharedGuideCard, SharedLocationCard, SharedVisitCard } from '@ag-extension/shared/api';
 import { SharedCard } from '../SharedCard';
 import { tilePixel } from '@/lib/mapTiles';
 
@@ -103,6 +103,29 @@ describe('a shared symptom check', () => {
     expect(screen.getByText(/^Symptom check of maize, /)).toBeInTheDocument();
     expect(screen.getByText('From the signs described only, not confirmed by an expert.')).toBeInTheDocument();
     expect(screen.queryByText(/From a photo only/)).not.toBeInTheDocument();
+  });
+});
+
+describe('a shared guide', () => {
+  const guide: SharedGuideCard = {
+    kind: 'guide', title: 'Managing fall armyworm in maize', summary: 'Walk the field twice a week.', category: 'Pest management',
+    crops: ['maize'], regions: ['Kenya'], source: 'KALRO', sourceUrl: 'https://www.kalro.org/fall-armyworm',
+  };
+
+  it('shows what it covers, where it was written for, and links its publisher', () => {
+    render(<SharedCard card={guide} viewer="farmer" />);
+    expect(screen.getByText('Guide')).toBeInTheDocument();
+    expect(screen.getByText('Managing fall armyworm in maize')).toBeInTheDocument();
+    expect(screen.getByText('Walk the field twice a week.')).toBeInTheDocument();
+    expect(screen.getByText('For maize, Kenya')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'From KALRO' })).toHaveAttribute('href', 'https://www.kalro.org/fall-armyworm');
+  });
+
+  it('names a publisher without a page, and shows no empty summary', () => {
+    const { container } = render(<SharedCard card={{ ...guide, summary: '', sourceUrl: null, crops: [], regions: [] }} viewer="officer" />);
+    expect(screen.getByText('From KALRO')).not.toHaveAttribute('href');
+    expect(screen.queryByText(/^For /)).not.toBeInTheDocument();
+    expect(container.querySelectorAll('p.text-sm')).toHaveLength(1);
   });
 });
 

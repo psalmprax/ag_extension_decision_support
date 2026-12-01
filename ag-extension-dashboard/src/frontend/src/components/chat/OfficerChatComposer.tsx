@@ -3,6 +3,7 @@ import { CloudSun, Mic, Send, Volume2 } from 'lucide-react';
 import { useLanguage } from '@/lib/LanguageContext';
 import { useThemeClasses } from '@/hooks/useThemeClasses';
 import { ChatPhotoButton, type PhotoTarget } from './ChatPhotoButton';
+import { LocationShareButton } from './LocationShareButton';
 import type { ReplySendOptions } from './threadProps';
 import { useChatShare } from '@/store/chatShare';
 
@@ -77,6 +78,7 @@ export const OfficerChatComposer: React.FC<OfficerChatComposerProps> = ({
           onSent={onPhotoSent}
           disabled={!photoTarget}
         />
+        <LocationShareButton disabled={!photoTarget} />
         <input
           type="text"
           value={value}

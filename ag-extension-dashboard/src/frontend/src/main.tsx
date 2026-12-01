@@ -1,3 +1,5 @@
+// First, so toast styles get the page's style nonce (see lib/cspNonceSetup.ts).
+import './lib/cspNonceSetup';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
@@ -13,7 +15,9 @@ import './index.css';
 import { initializeTheme } from './theme';
 import { LanguageProvider } from './lib/LanguageContext';
 import { ThemeProvider } from './lib/ThemeProvider';
-import ErrorBoundary from '@ag-extension/shared';
+// The subpath, not the package root: the root also exports the API schemas (zod), which the
+// first page does not need.
+import ErrorBoundary from '@ag-extension/shared/ErrorBoundary';
 import { AppToaster } from './components/AppToaster';
 import { queryClient } from './lib/queryClient';
 import { startErrorReporting } from './lib/errorReporting';

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, cleanup } from '@testing-library/react';
 import { OfficerChatComposer } from '../OfficerChatComposer';
 import { useChatShare } from '@/store/chatShare';
 import type { PhotoTarget } from '../ChatPhotoButton';
@@ -79,5 +79,13 @@ describe('the officer message box', () => {
       ref: { kind: 'conditions' }, title: 'Field conditions', text: 'Here are the conditions on your farm now.', photo: null,
     });
     useChatShare.setState({ pending: null });
+  });
+
+  it("lets the officer share where they are, but only once a farmer's chat is open", () => {
+    renderComposer();
+    expect(screen.getByRole('button', { name: 'Share my location' })).toBeDisabled();
+    cleanup();
+    renderComposer(vi.fn(), { conversationId: 'c1', farmerId: 'f1' });
+    expect(screen.getByRole('button', { name: 'Share my location' })).toBeEnabled();
   });
 });

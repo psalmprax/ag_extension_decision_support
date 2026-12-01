@@ -16,6 +16,8 @@ import { persistTurnMessage } from '@/services/chat/advisoryAnswer';
 import { toPlainText } from '@/services/chat/plainText';
 import { synthesizeVoiceReply } from '@/services/chat/voiceReply';
 import { storeFarmerMedia, type InboundMedia } from './inboundMedia';
+import { withSharedCard } from './sharedCardText';
+import type { SharedCard } from '@/shared-api/chatShare';
 
 export type FarmerChannel = 'sms' | 'whatsapp' | 'telegram';
 
@@ -115,11 +117,12 @@ interface FarmerAddress {
     notes: string | null;
     tenant_id: string | null;
     language_preference: string | null;
+    country: string | null;
 }
 
 async function farmerAddress(conversationId: string): Promise<FarmerAddress | null> {
     const { rows } = await query<FarmerAddress>(
-        `SELECT f.id AS farmer_id, f.phone, f.notes, f.tenant_id, f.language_preference
+        `SELECT f.id AS farmer_id, f.phone, f.notes, f.tenant_id, f.language_preference, f.country
            FROM chat_conversations cv JOIN farmers f ON f.id = cv.farmer_id
           WHERE cv.id = $1 LIMIT 1`,
         [conversationId],
@@ -173,7 +176,7 @@ export async function deliverToFarmerChannel(
     conversationId: string,
     messageId: string | null,
     text: string,
-    options: { askAiButton?: boolean; speak?: boolean } = {},
+    options: { askAiButton?: boolean; speak?: boolean; share?: SharedCard } = {},
 ): Promise<FarmerChannel | null> {
     try {
         const route = await replyRouteFor(conversationId);
@@ -182,8 +185,11 @@ export async function deliverToFarmerChannel(
         const address = await farmerAddress(conversationId);
         if (!address) return null;
         // Spoken when the farmer sent a voice note, or when the officer chose to send it spoken.
-        const voice = route.isVoice || options.speak ? { language: route.language ?? address.language_preference } : undefined;
-        const sent = await sendOnChannel(channel, address, text, { askAiButton: options.askAiButton, voice });
+        const language = route.language ?? address.language_preference;
+        const voice = route.isVoice || options.speak ? { language } : undefined;
+        // Cards do not show on these channels, so the farmer gets the card's facts as text.
+        const message = options.share ? withSharedCard(text, options.share, { language, country: address.country }) : text;
+        const sent = await sendOnChannel(channel, address, message, { askAiButton: options.askAiButton, voice });
         if (!sent) {
             logger.warn(`Could not deliver a reply in thread ${conversationId} by ${channel}`);
             return null;

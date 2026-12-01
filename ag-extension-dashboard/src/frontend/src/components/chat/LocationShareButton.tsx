@@ -9,8 +9,9 @@ import { MESSAGE_TOOL_BUTTON } from '@/components/ui/controlStyles';
 const POSITION_OPTIONS: PositionOptions = { enableHighAccuracy: true, timeout: 20_000, maximumAge: 60_000 };
 
 /**
- * For a farmer in My officer: share where they are standing, such as where in the field the
- * problem is. The place waits above the message box like any share; nothing goes until Send.
+ * Share where the sender is standing: a farmer showing where in the field the problem is, or an
+ * officer showing where to meet. The place waits above the message box like any share; nothing
+ * goes until Send.
  */
 export const LocationShareButton: React.FC<{ disabled?: boolean }> = ({ disabled }) => {
   const { t } = useLanguage();

@@ -23,6 +23,7 @@ import {
   parseAttachmentIds,
 } from '@/services/uploadAttachments';
 import { buildSharedCard, parseShareRef, shareFallbackContent, ShareError } from '@/services/chat/sharedCards';
+import { reopenOnFarmerMessage } from '@/services/chat/threadStatus';
 import type { ShareRef, SharedCard } from '@/shared-api/chatShare';
 
 // Farmer chat, the farmer's "My officer" thread and the officer's AI chats are paid features;
@@ -192,6 +193,7 @@ async function insertThreadMessage(params: {
        ...(params.share ? { share: params.share } : {}),
      })]
   );
+  if (senderRole === 'user' && conversationId) await reopenOnFarmerMessage(conversationId);
   if (fromDraft?.edited && conversationId && senderId) {
     scheduleDraftCorrectionReview({ conversationId, officerId: senderId, draft: fromDraft.draft, sent: content });
   }
