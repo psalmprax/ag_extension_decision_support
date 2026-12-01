@@ -57,7 +57,8 @@
     "fallow-type-aware": {
       "typescript": "~5.3.3"
     },
-    "ws": "^8.23.1"
+    "ws": "^8.23.1",
+    "tar": "^8.0.4"
   },
   "dependencies": {
     "playwright": "^1.59.1"
