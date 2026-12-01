@@ -95,7 +95,7 @@ async function transcribeVoiceBlob(blob: Blob, mimeType: string): Promise<string
 }
 
 export const AlphaAI: React.FC = () => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [inputPrompt, setInputPrompt] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
@@ -177,7 +177,7 @@ export const AlphaAI: React.FC = () => {
     setActiveReasoningStep(t('ai_agronomist_thinking', { defaultValue: 'Looking through the guides…' }));
 
     try {
-      const assistantMsg = await requestAdvisoryMessage(query);
+      const assistantMsg = await requestAdvisoryMessage(query, language);
       setMessages(prev => [...prev, assistantMsg]);
     } catch (err) {
       handleSendFailure(err, query, opts);

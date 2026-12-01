@@ -21,9 +21,11 @@ export interface PendingShare {
 export const useChatShare = create<{
   pending: PendingShare | null;
   setPending: (pending: PendingShare | null) => void;
+  clearPending: (expected: PendingShare) => void;
 }>(set => ({
   pending: null,
   setPending: pending => set({ pending }),
+  clearPending: expected => set(state => state.pending === expected ? { pending: null } : {}),
 }));
 
 /** The photo a check was run on (a base64 data URL), as a file the chat can upload. */

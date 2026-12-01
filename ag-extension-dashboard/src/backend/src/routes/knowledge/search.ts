@@ -405,7 +405,7 @@ router.post('/ask', requirePaidPlan('knowledge_ai'), async (req: Request, res: R
                     question,
                     answer: result.answer,
                     sources: citations.map((citation, index) => ({ title: citation.title, url: sourceUrls[index] })),
-                    basis: evidenceStatus === 'verified_sources' ? 'sources' : 'general',
+                    basis: evidenceStatus === 'verified_sources' && !result.advisoryQuality?.invalidReferences ? 'sources' : 'general',
                     language,
                 }),
                 answerMode: result.answerMode,

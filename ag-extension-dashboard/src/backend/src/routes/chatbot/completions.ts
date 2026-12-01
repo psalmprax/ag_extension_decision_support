@@ -122,7 +122,7 @@ router.post('/completions', authorize(['admin', 'regional_manager', 'extension_o
           question: sanitizedMessage,
           answer: answer.text,
           sources: citations.map(citation => ({ title: citation.title, url: citation.sourceUrl })),
-          basis: citations.length > 0 && answer.evidence.status !== 'general_guidance_only' ? 'sources' : 'general',
+          basis: citations.length > 0 && answer.evidence.status !== 'general_guidance_only' && !answer.evidence.invalidReferences ? 'sources' : 'general',
           language: body.language,
         }),
         advisoryQuality: answer.evidence,

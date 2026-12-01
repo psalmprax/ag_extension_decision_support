@@ -36,12 +36,19 @@ export const OfficerChatComposer: React.FC<OfficerChatComposerProps> = ({
   // Kept on until turned off, for officers whose farmers listen rather than read.
   const [speak, setSpeak] = useState(false);
   const setPending = useChatShare(s => s.setPending);
+  const hasPendingShare = useChatShare(s => s.pending !== null);
   const messageLabel = t('ui_officer_chat_message_label', 'Message to the farmer');
   const dictateTooltip = t('voice_dictate_field', { defaultValue: 'Speak instead of typing: {field}', field: messageLabel });
 
   return (
     <form
-      onSubmit={e => onSubmit(e, { speak })}
+      onSubmit={e => {
+        if (hasPendingShare) {
+          e.preventDefault();
+          return;
+        }
+        onSubmit(e, { speak });
+      }}
       className="p-4 bg-slate-50/80 dark:bg-theme-bg-primary/80 border-t border-slate-200/80 dark:border-white/[0.08]"
     >
       <div className="relative flex items-center gap-3">
@@ -81,7 +88,7 @@ export const OfficerChatComposer: React.FC<OfficerChatComposerProps> = ({
         <button
           type="submit"
           aria-label="Send message"
-          disabled={!value.trim()}
+          disabled={!value.trim() || hasPendingShare}
           className={`p-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-lg transition-colors disabled:opacity-40 ${btnClass}`}
         >
           <Send className="w-4 h-4" />

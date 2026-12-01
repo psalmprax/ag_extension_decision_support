@@ -64,6 +64,24 @@ describe('something shared, waiting above the message box', () => {
     await waitFor(() => expect(useChatShare.getState().pending).toBeNull());
   });
 
+  it('does not clear a newer share or its caption when an older send completes', async () => {
+    let finishSend!: () => void;
+    vi.mocked(sendThreadMessage).mockImplementationOnce(() => new Promise<void>(resolve => { finishSend = resolve; }));
+    const first = { ref: { kind: 'answer' as const, token: 'first' }, title: 'First answer', text: 'First caption', photo: null };
+    const second = { ref: { kind: 'conditions' as const }, title: 'Field conditions', text: 'Second caption', photo: null };
+    useChatShare.setState({ pending: first });
+    render(<Harness onSent={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Send to my officer' }));
+    await waitFor(() => expect(sendThreadMessage).toHaveBeenCalled());
+
+    useChatShare.getState().setPending(second);
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue('Second caption'));
+    finishSend();
+
+    await waitFor(() => expect(useChatShare.getState().pending).toBe(second));
+    expect(screen.getByLabelText('Message')).toHaveValue('Second caption');
+  });
+
   it('can be dropped without sending anything', () => {
     useChatShare.setState({ pending: { ref: null, title: 'Photo check', text: 'Summary', photo: photo() } });
     render(<Harness onSent={vi.fn()} />);

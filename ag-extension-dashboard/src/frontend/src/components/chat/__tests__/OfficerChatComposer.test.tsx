@@ -49,6 +49,18 @@ describe('the officer message box', () => {
     expect(screen.getByRole('button', { name: 'Your reply is also sent as a voice message on WhatsApp' }).getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('prevents plain composer submission while a share is pending', () => {
+    useChatShare.setState({ pending: { ref: { kind: 'conditions' }, title: 'Field conditions', text: 'Conditions', photo: null } });
+    const submitted = renderComposer();
+    const form = screen.getByRole('textbox').closest('form')!;
+
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+    fireEvent.submit(form);
+
+    expect(submitted).not.toHaveBeenCalled();
+    useChatShare.setState({ pending: null });
+  });
+
   it('keeps the message box as the only thing named after it', () => {
     renderComposer();
     expect(screen.getByRole('button', { name: 'Speak instead of typing' }).getAttribute('title')).toBe('Speak instead of typing: Message to the farmer');

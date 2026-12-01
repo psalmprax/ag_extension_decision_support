@@ -68,8 +68,8 @@ export function stashQueryOffline(query: string, setMessages: SetChatMessages): 
 }
 
 /** Fetch the advisory for a query and build the assistant chat item (throws when empty). */
-export async function requestAdvisoryMessage(query: string): Promise<ChatMessageItem> {
-  const res = await apiClient.post('/chatbot/completions', { message: query });
+export async function requestAdvisoryMessage(query: string, language: string): Promise<ChatMessageItem> {
+  const res = await apiClient.post('/chatbot/completions', { message: query, language });
   const data = res.data?.data || res.data;
   const responseText = extractResponseText(data);
   if (typeof responseText !== 'string' || responseText.trim().length === 0) {

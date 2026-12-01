@@ -172,6 +172,27 @@ describe('chat completions conversation ownership (IDOR)', () => {
         expect(insert![1]).toEqual([CONVERSATION_ID, FARMER_USER_ID, expect.any(String), 'no_sources']);
     });
 
+    it('does not label answers with invalid references as source-backed when shared', async () => {
+        const token = tokenFor(FARMER_USER_ID, 'farmer');
+        mockFarmerCompletionsDb({ ownershipParam: FARMER_RECORD_ID });
+        const routeCall = (await import('../services/aiProvider/aiProvider')).AIRouter
+            .routeRequest as jest.Mock;
+        routeCall.mockResolvedValueOnce({ text: 'The guide says [1].', providerUsed: 'mock', modelUsed: 'mock' });
+
+        const res = await request(app)
+            .post('/api/chatbot/completions')
+            .set('Authorization', 'Bearer ' + token)
+            .send({ message: 'Tell me the source', language: 'sw', conversation_id: CONVERSATION_ID });
+
+        expect(res.status).toBe(200);
+        expect(res.body.data.advisoryQuality.invalidReferences).toBe(true);
+        const { readSharedAnswer } = await import('../services/chat/shareToken');
+        expect(readSharedAnswer(res.body.data.shareToken, FARMER_USER_ID)).toMatchObject({
+            basis: 'general',
+            language: 'sw',
+        });
+    });
+
     it('rejects a foreign conversation before writing or generating a completion', async () => {
         const token = tokenFor(FARMER_USER_ID, 'farmer');
         // The join's ownership param is the caller's OWN record; the foreign

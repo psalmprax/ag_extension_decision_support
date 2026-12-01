@@ -1,7 +1,7 @@
 import express from 'express';
 import request from 'supertest';
 import router from '@/routes/knowledge/search';
-import { KnowledgeService } from '@/services/knowledgeService';
+import { getKnowledgeEvidenceStatus, KnowledgeService } from '@/services/knowledgeService';
 import { usageService } from '@/services/usageService';
 
 jest.mock('@/services/knowledgeService', () => ({
@@ -88,5 +88,19 @@ describe('Knowledge answer availability', () => {
             from: 'knowledge', question: 'Maize advice', answer: 'Scout maize fields weekly.',
             sources: [{ n: 1, title: 'Scouting maize', url: 'https://example.org/scout' }],
         });
+    });
+
+    it('marks a shared answer as general guidance when its references are invalid', async () => {
+        jest.mocked(getKnowledgeEvidenceStatus).mockReturnValueOnce('verified_sources');
+        jest.mocked(KnowledgeService.askQuestion).mockResolvedValueOnce({
+            answer: 'Scout maize fields weekly.', reasoning: '', cached: false, answerMode: 'generated',
+            contextUsed: [{ id: 'doc-1', content: 'Scouting guide', score: 0.9, metadata: { title: 'Scouting maize', sourceUrl: 'https://example.org/scout' } }],
+            advisoryQuality: { invalidReferences: true },
+        } as unknown as Awaited<ReturnType<typeof KnowledgeService.askQuestion>>);
+
+        const res = await request(app).post('/knowledge/ask').send({ question: 'Maize advice' });
+
+        const { readSharedAnswer } = await import('@/services/chat/shareToken');
+        expect(readSharedAnswer(res.body.data.shareToken, 'farmer-1')?.basis).toBe('general');
     });
 });

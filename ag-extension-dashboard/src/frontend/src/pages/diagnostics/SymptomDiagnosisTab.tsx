@@ -35,6 +35,7 @@ export function SymptomDiagnosisTab({
   const [isDiagnosing, setIsDiagnosing] = useState(false);
   const [diagnosis, setDiagnosis] = useState<DiseaseDiagnosis[]>([]);
   const [reportId, setReportId] = useState<string | undefined>();
+  const [diagnosedCrop, setDiagnosedCrop] = useState('');
   const isFarmer = useAppStore(s => s.user?.role) === 'farmer';
 
   const handleAddSymptom = (sym: string) => {
@@ -54,11 +55,14 @@ export function SymptomDiagnosisTab({
     setIsDiagnosing(true);
     setDiagnosis([]);
     setReportId(undefined);
+    setDiagnosedCrop('');
     try {
-      const res = await diagnoseFromSymptoms(symptoms, cropType || undefined);
+      const cropForDiagnosis = cropType.trim();
+      const res = await diagnoseFromSymptoms(symptoms, cropForDiagnosis || undefined);
       if (res.success) {
         setDiagnosis(res.data);
         setReportId(res.reportId ?? undefined);
+        setDiagnosedCrop(cropForDiagnosis);
       } else {
         addNotification({ type: 'error', message: unavailable });
       }
@@ -108,7 +112,7 @@ export function SymptomDiagnosisTab({
                 />
               ))}
               <CheckShareActions
-                source="symptoms" isFarmer={isFarmer} crop={cropType.trim()} likeliest={diagnosis.toSorted((a, b) => b.confidence - a.confidence)[0]}
+                source="symptoms" isFarmer={isFarmer} crop={diagnosedCrop} likeliest={diagnosis.toSorted((a, b) => b.confidence - a.confidence)[0]}
                 health="" imagePreview={null} shareId={reportId}
               />
             </div>

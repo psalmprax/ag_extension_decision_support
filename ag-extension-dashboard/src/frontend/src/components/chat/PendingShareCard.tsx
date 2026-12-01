@@ -27,7 +27,7 @@ interface PendingShareCardProps {
  */
 export const PendingShareCard: React.FC<PendingShareCardProps> = ({ resolveTarget, caption, setCaption, language, onSent, sendLabel }) => {
   const { t } = useLanguage();
-  const { pending, setPending } = useChatShare();
+  const { pending, clearPending } = useChatShare();
   const { sendPhotos, sending: sendingPhoto } = useSendThreadPhotos(resolveTarget, language, onSent);
   const [sendingText, setSendingText] = useState(false);
   const preview = useMemo(() => (pending?.photo ? URL.createObjectURL(pending.photo) : null), [pending?.photo]);
@@ -43,17 +43,20 @@ export const PendingShareCard: React.FC<PendingShareCardProps> = ({ resolveTarge
   if (!pending || (!pending.photo && !pending.ref)) return null;
   const sending = sendingPhoto || sendingText;
 
-  const done = () => {
+  const done = (share: NonNullable<typeof pending>) => {
+    if (useChatShare.getState().pending !== share) return;
     setCaption('');
-    setPending(null);
+    clearPending(share);
   };
   const sendWithoutPhoto = async () => {
+    const share = pending;
+    if (!share) return;
     setSendingText(true);
     try {
       const target = await resolveTarget();
-      await sendThreadMessage(target.conversationId, caption.trim(), language, undefined, undefined, undefined, pending.ref);
+      await sendThreadMessage(target.conversationId, caption.trim(), language, undefined, undefined, undefined, share.ref);
       await onSent(target.conversationId);
-      done();
+      done(share);
     } catch (error) {
       console.error('Sharing into the chat failed:', error);
       toast.error(getApiErrorMessage(error, t('chat_share_failed', { defaultValue: 'It could not be shared. Try again.' })));
@@ -62,8 +65,10 @@ export const PendingShareCard: React.FC<PendingShareCardProps> = ({ resolveTarge
     }
   };
   const send = async () => {
-    if (!pending.photo) return sendWithoutPhoto();
-    if (await sendPhotos([pending.photo], caption, pending.ref)) done();
+    const share = pending;
+    if (!share) return;
+    if (!share.photo) return sendWithoutPhoto();
+    if (await sendPhotos([share.photo], caption, share.ref)) done(share);
   };
 
   const Icon = pending.photo ? Leaf : Share2;
@@ -86,7 +91,7 @@ export const PendingShareCard: React.FC<PendingShareCardProps> = ({ resolveTarge
       <button
         type="button"
         className={SECONDARY_BUTTON}
-        onClick={done}
+        onClick={() => done(pending)}
         disabled={sending}
         aria-label={t('chat_share_discard', { defaultValue: 'Do not send this' })}
       >
