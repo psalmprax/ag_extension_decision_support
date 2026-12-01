@@ -199,8 +199,8 @@ describe('PlantDiseaseService — Crop Isolation & Symptom Diagnostics', () => {
       const result = await plantDiseaseService.analyzeImage('image');
       expect(result.nutrientDeficiencies).toEqual([]);
       expect(result.provenance.model).toBe('gemini-3.1-flash-lite');
-      expect(result.recommendations.join(' ')).toContain('Record the crop, growth stage');
-      expect(result.recommendations.join(' ')).not.toContain('soil or leaf-tissue test');
+      // A healthy plant needs only another check, not the steps for a problem.
+      expect(result.recommendations).toEqual(['Keep checking your crop every week. If you see a change, take a new photo and check again.']);
     } finally {
       spy.mockRestore();
     }

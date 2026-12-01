@@ -1,5 +1,5 @@
 import apiClient from './client';
-import type { DiagnosisStepKey } from '@ag-extension/shared/api';
+import type { DiagnosisStepKey, DiseaseReference } from '@ag-extension/shared/api';
 import { shrinkForVision } from '@/lib/visionPhoto';
 
 export const MAX_DIAGNOSIS_VIDEO_BYTES = 30 * 1024 * 1024;
@@ -40,6 +40,8 @@ export interface DiseaseDiagnosis {
   symptoms: string[];
   treatment: string[];
   prevention: string[];
+  /** Photo results: the disease list's entry for this name, for officers to check it in the field. */
+  reference?: DiseaseReference;
 }
 
 export interface DiseaseInfo {

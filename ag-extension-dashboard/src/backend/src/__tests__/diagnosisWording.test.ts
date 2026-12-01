@@ -39,10 +39,12 @@ describe('the photo check', () => {
     expect(prompt).not.toContain('label possible causes as unconfirmed');
     expect(result.detectedCrop).toBe('cassava');
     expect(result.diseases[0].disease).toBe('Cassava mosaic disease');
-    expect(result.stepKeys).toEqual(['monitor', 'do_not_move', 'record', 'no_product_from_photo', 'check_moisture', 'test_before_fertiliser']);
+    expect(result.stepKeys).toEqual([
+      'remove_infected', 'clean_tools', 'do_not_move', 'check_moisture', 'monitor', 'record', 'test_before_fertiliser', 'no_product_from_photo',
+    ]);
   });
 
-  it('drops a crop the model was unsure of, and keeps the four standard steps for a diseased plant', async () => {
+  it('drops a crop the model was unsure of, and leads a named disease with the steps that stop it spreading', async () => {
     (AIRouter.routeRequest as jest.Mock).mockResolvedValueOnce(answer({
       detectedCrop: 'unknown', overallHealth: 'diseased',
       diseases: [{ disease: 'Suspected Leaf Rust', confidence: 60, severity: 'mild', description: 'Spots', symptoms: [] }],
@@ -50,7 +52,45 @@ describe('the photo check', () => {
     const result = await plantDiseaseService.analyzeImage('image', 'maize');
     expect(result.detectedCrop).toBeNull();
     expect(result.diseases[0].disease).toBe('Leaf rust');
-    expect(result.stepKeys).toEqual(['monitor', 'do_not_move', 'record', 'no_product_from_photo']);
+    expect(result.stepKeys).toEqual(['remove_infected', 'clean_tools', 'do_not_move', 'monitor', 'record', 'no_product_from_photo']);
+    expect(result.recommendations[0]).toMatch(/^Pick off the worst-affected leaves/);
+  });
+
+  it('gives a pest no hygiene steps, and a healthy plant only another check', async () => {
+    (AIRouter.routeRequest as jest.Mock)
+      .mockResolvedValueOnce(answer({ overallHealth: 'diseased', diseases: [{ disease: 'Fall armyworm', confidence: 70, severity: 'moderate', description: 'Caterpillars', symptoms: [] }] }))
+      .mockResolvedValueOnce(answer({ overallHealth: 'healthy', diseases: [] }));
+    expect((await plantDiseaseService.analyzeImage('image', 'maize')).stepKeys)
+      .toEqual(['do_not_move', 'monitor', 'record', 'no_product_from_photo']);
+    expect((await plantDiseaseService.analyzeImage('image', 'maize')).stepKeys).toEqual(['keep_checking']);
+  });
+
+  it('gives a cause with an entry its known signs and non-chemical steps, and leaves products out', async () => {
+    (AIRouter.routeRequest as jest.Mock).mockResolvedValueOnce(answer({
+      overallHealth: 'diseased',
+      diseases: [
+        { disease: 'Late blight', confidence: 60, severity: 'severe', description: 'Lesions', symptoms: ['Dark patches'] },
+        { disease: 'Sunscald', confidence: 20, severity: 'mild', description: 'Pale patches', symptoms: [] },
+      ],
+    }));
+    const [blight, sunscald] = (await plantDiseaseService.analyzeImage('image', 'tomato')).diseases;
+    expect(blight.reference?.name).toBe('Late blight');
+    expect(blight.reference?.signs).toContain('White fungal growth on leaf undersides');
+    expect(blight.reference?.nonChemicalSteps).toEqual([
+      'Remove and destroy infected plant parts', 'Ensure proper spacing for air circulation',
+      'Use resistant varieties', 'Avoid overhead irrigation', 'Rotate away from tomato and potato',
+    ]);
+    expect(blight.treatment).toEqual([expect.stringMatching(/^We do not suggest a treatment/)]);
+    expect(sunscald.reference).toBeUndefined();
+  });
+
+  it('ignores a reference the model wrote itself', async () => {
+    (AIRouter.routeRequest as jest.Mock).mockResolvedValueOnce(answer({
+      overallHealth: 'diseased',
+      diseases: [{ disease: 'Sunscald', confidence: 50, severity: 'mild', description: 'Pale patches', symptoms: [],
+        reference: { name: 'Sunscald', signs: [], nonChemicalSteps: ['Spray 2 ml/L of a product'] } }],
+    }));
+    expect((await plantDiseaseService.analyzeImage('image', 'tomato')).diseases[0].reference).toBeUndefined();
   });
 
 });

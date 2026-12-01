@@ -70,10 +70,23 @@ export const DIAGNOSIS_STEPS = {
   no_product_from_photo: 'Do not choose a pesticide or fertilizer from a photo alone. First find the cause, and which products are allowed where you farm.',
   check_moisture: 'Check soil moisture and drainage before changing irrigation; discoloration can have several causes.',
   test_before_fertiliser: 'A photograph cannot confirm a nutrient deficiency. Use an appropriate soil or leaf-tissue test before choosing fertilizer.',
+  remove_infected: 'Pick off the worst-affected leaves and take them out of the field in a bag. Bury them away from your crops; do not compost them or leave them on the ground. Ask your extension officer before you pull out whole plants.',
+  clean_tools: 'Clean your tools, hands and boots after working among affected plants, before you go to healthy ones.',
+  keep_checking: 'Keep checking your crop every week. If you see a change, take a new photo and check again.',
+  /** The farmer's wording of no_product_from_photo: a farmer asks an officer rather than weighing products. */
+  ask_before_spray: 'Ask your extension officer before you buy or use any spray or fertilizer.',
 } as const;
 
 export type DiagnosisStepKey = keyof typeof DIAGNOSIS_STEPS;
 
-/** Steps for any photo check, and the extra two when the plant looks stressed or short of nutrients. */
-export const IMAGE_STEP_KEYS: DiagnosisStepKey[] = ['monitor', 'do_not_move', 'record', 'no_product_from_photo'];
-export const STRESS_STEP_KEYS: DiagnosisStepKey[] = ['check_moisture', 'test_before_fertiliser'];
+/**
+ * The hand-written entry for a cause a photo check named, for officers to check it in the
+ * field: its known signs, and its steps that use no product.
+ */
+export interface DiseaseReference {
+  /** The entry's name, in sentence case ("Late blight"). */
+  name: string;
+  signs: string[];
+  /** General practice, never products or doses: the officer checks it fits the area. */
+  nonChemicalSteps: string[];
+}

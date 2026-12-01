@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { logger } from '@/utils/logger';
-import { cleanDiagnosisLabel, DIAGNOSIS_STEPS, IMAGE_STEP_KEYS, STRESS_STEP_KEYS, type DiagnosisStepKey } from '@/shared-api/diagnosisWording';
+import { cleanDiagnosisLabel, DIAGNOSIS_STEPS, type DiagnosisStepKey, type DiseaseReference } from '@/shared-api/diagnosisWording';
+import { chooseStepKeys, isDiseaseName, matchReferenceId, nonChemicalSteps } from '@/services/diagnosisGuidance';
 import { AIRouter } from '@/services/aiProvider/aiProvider';
 import { agronomicSafetyGuard } from '@/services/security/agronomicSafetyGuard';
 
@@ -36,6 +37,8 @@ export interface DiseaseDiagnosis {
   treatment: string[];
   prevention: string[];
   imageUrl?: string;
+  /** For photo results: the hand-written entry this name refers to, for officers to check it in the field. */
+  reference?: DiseaseReference;
 }
 
 export interface PlantImageAnalysis {
@@ -501,10 +504,34 @@ IMPORTANT: Return ONLY the JSON object, surrounded by \`\`\`json and \`\`\`. Do 
       .map(screenObservation)
       .filter((observation): observation is string => observation !== undefined)
       .map(cleanDiagnosisLabel);
-    const stepKeys: DiagnosisStepKey[] = [
-      ...IMAGE_STEP_KEYS,
-      ...(analysis.overallHealth === 'stressed' || nutrientDeficiencies.length ? STRESS_STEP_KEYS : []),
-    ];
+    const diseases = (analysis.diseases ?? []).map(disease => {
+      const diseaseConfidence = normalizeConfidence(disease.confidence);
+      const name = cleanDiagnosisLabel(String(disease.disease ?? ''));
+      const reference = this.fieldReference(name);
+      return {
+        ...disease,
+        disease: name,
+        description: screenObservation(disease.description) ?? '',
+        symptoms: (Array.isArray(disease.symptoms) ? disease.symptoms : [])
+          .map(screenObservation)
+          .filter((observation): observation is string => observation !== undefined),
+        confidence: diseaseConfidence,
+        reviewStatus: getReviewStatus(diseaseConfidence, provenance.evidenceStatus),
+        provenance,
+        safetyNotice: DIAGNOSTIC_SAFETY_NOTICE,
+        treatment: [WITHHELD_TREATMENT],
+        prevention: [...GENERAL_PREVENTION],
+        // Always ours: a reference the model wrote itself never reaches an officer.
+        reference,
+      };
+    });
+    const likeliest = diseases.toSorted((a, b) => b.confidence - a.confidence)[0];
+    const stepKeys: DiagnosisStepKey[] = chooseStepKeys({
+      healthy: analysis.overallHealth === 'healthy',
+      cause: diseases.length > 0 || analysis.overallHealth === 'diseased',
+      namedDisease: likeliest !== undefined && PlantDiseaseService.isDisease(likeliest.disease),
+      stressed: analysis.overallHealth === 'stressed' || nutrientDeficiencies.length > 0,
+    });
     return {
       ...analysis,
       detectedCrop: cleanDetectedCrop(analysis.detectedCrop),
@@ -514,23 +541,34 @@ IMPORTANT: Return ONLY the JSON object, surrounded by \`\`\`json and \`\`\`. Do 
       nutrientDeficiencies,
       stepKeys,
       recommendations: stepKeys.map(key => DIAGNOSIS_STEPS[key]),
-      diseases: (analysis.diseases ?? []).map(disease => {
-        const diseaseConfidence = normalizeConfidence(disease.confidence);
-        return {
-          ...disease,
-          disease: cleanDiagnosisLabel(String(disease.disease ?? '')),
-          description: screenObservation(disease.description) ?? '',
-          symptoms: (Array.isArray(disease.symptoms) ? disease.symptoms : [])
-            .map(screenObservation)
-            .filter((observation): observation is string => observation !== undefined),
-          confidence: diseaseConfidence,
-          reviewStatus: getReviewStatus(diseaseConfidence, provenance.evidenceStatus),
-          provenance,
-          safetyNotice: DIAGNOSTIC_SAFETY_NOTICE,
-          treatment: [WITHHELD_TREATMENT],
-          prevention: [...GENERAL_PREVENTION],
-        };
-      }),
+      diseases,
+    };
+  }
+
+  /** Entries for pests and weeds: their own steps are not a disease's hygiene steps. */
+  private static readonly NOT_DISEASES: ReadonlySet<string> = new Set(['fall_armyworm', 'desert_locust', 'striga_weed']);
+
+  private static referenceIdFor(name: string): string | undefined {
+    return matchReferenceId(name, Object.keys(PlantDiseaseService.DISEASE_DATABASE));
+  }
+
+  private static isDisease(name: string): boolean {
+    return isDiseaseName(name, PlantDiseaseService.referenceIdFor(name), PlantDiseaseService.NOT_DISEASES);
+  }
+
+  /**
+   * The hand-written entry a photo result names, for officers: its known signs and its steps
+   * that use no product. A name with no entry gets none.
+   */
+  fieldReference(name: string): DiseaseReference | undefined {
+    const id = PlantDiseaseService.referenceIdFor(name);
+    if (!id) return undefined;
+    const entry = PlantDiseaseService.DISEASE_DATABASE[id];
+    return {
+      // Strain codes keep their capitals: "Fusarium TR4".
+      name: cleanDiagnosisLabel(PlantDiseaseService.prettifyDiseaseId(id)).replace(/\b[a-z]+\d+\b/g, code => code.toUpperCase()),
+      signs: [...entry.symptoms],
+      nonChemicalSteps: nonChemicalSteps(entry.treatment, entry.prevention),
     };
   }
 

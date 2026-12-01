@@ -8,14 +8,15 @@ import type { DiagnosisValidation } from '@/components/diagnosisTests/DiagnosisV
 import { PossibleCause } from '@/components/diagnosis/PossibleCause';
 import { ResultWarning, type ResultAudience } from '@/components/diagnosis/ResultWarning';
 import { ResultSteps } from '@/components/diagnosis/ResultSteps';
-import { FARMER_STEP_KEYS } from '@/components/diagnosis/farmerSteps';
+import { farmerSteps } from '@/components/diagnosis/farmerSteps';
+import { FieldCheck } from '@/components/diagnosis/FieldCheck';
 import { TranslationNotice } from '@/components/diagnosis/TranslationNotice';
 import { useHowSure } from '@/hooks/useHowSure';
 import { useTranslatedTexts } from '@/hooks/useTranslatedTexts';
 import { useAppStore } from '@/store/useAppStore';
 import { photoFile, usePhotoCheckHandoff } from '@/store/photoCheckHandoff';
 import { cleanDiagnosisLabel, labelInSentence } from '@ag-extension/shared/api';
-import { SECONDARY_BUTTON } from '@/components/ui/controlStyles';
+import { PRIMARY_BUTTON } from '@/components/ui/controlStyles';
 import { PANEL_HEADING } from './panelHeading';
 
 export interface ImageAnalysisData {
@@ -131,7 +132,7 @@ const AskOfficerButton: React.FC<{ crop: string; likeliest?: DiseaseDiagnosis; h
     setActiveTab('officerchat');
   };
   return (
-    <button type="button" className={`${SECONDARY_BUTTON} w-full justify-center`} onClick={() => void handOver()}>
+    <button type="button" className={`${PRIMARY_BUTTON} w-full justify-center`} onClick={() => void handOver()}>
       <MessageSquare className="w-4 h-4" aria-hidden="true" />
       {t('diag_ask_my_officer', { defaultValue: 'Ask my officer about this' })}
     </button>
@@ -168,19 +169,26 @@ export const AnalysisResultsHUD: React.FC<{
   // Surest first: the photo test result (validation) is about the top answer.
   const [likeliest, ...others] = imageAnalysis.diseases.toSorted((a, b) => b.confidence - a.confidence);
   const measured = measuredFrom(imageAnalysis.validation);
-  const stepKeys = isFarmer ? imageAnalysis.stepKeys?.filter(key => FARMER_STEP_KEYS.includes(key)) : imageAnalysis.stepKeys;
-  const cause = (disease: DiseaseDiagnosis) => (
-    <PossibleCause
-      key={disease.disease}
-      disease={disease.disease}
-      confidence={disease.confidence}
-      severity={disease.severity}
-      description={disease.description}
-      symptoms={!isFarmer && Array.isArray(disease.symptoms) ? disease.symptoms : undefined}
-      confirmedBySource={disease.reviewStatus !== 'needs_expert_review' && disease.provenance.evidenceStatus === 'verified_source'}
-      measured={disease === likeliest ? measured : undefined}
-    />
-  );
+  const stepKeys = isFarmer ? farmerSteps(imageAnalysis.stepKeys) : imageAnalysis.stepKeys;
+  const signsOf = (disease: DiseaseDiagnosis) => (Array.isArray(disease.symptoms) ? disease.symptoms : []);
+  const cause = (disease: DiseaseDiagnosis) => {
+    // Officers check a cause with an entry in the disease list against its known signs, in the cause's card.
+    const reference = isFarmer ? undefined : disease.reference;
+    return (
+      <PossibleCause
+        key={disease.disease}
+        disease={disease.disease}
+        confidence={disease.confidence}
+        severity={disease.severity}
+        description={disease.description}
+        symptoms={!isFarmer && !reference ? signsOf(disease) : undefined}
+        confirmedBySource={disease.reviewStatus !== 'needs_expert_review' && disease.provenance.evidenceStatus === 'verified_source'}
+        measured={disease === likeliest ? measured : undefined}
+      >
+        {reference && <FieldCheck seen={signsOf(disease)} reference={reference} />}
+      </PossibleCause>
+    );
+  };
   const nutrientList = nutrients.length > 0 && (
     <div className="space-y-2">
       <h4 className="text-sm font-medium text-slate-900 dark:text-theme-text-primary">{t('ui_image_analysis_tab_possible_nutrient_issues_unconfirmed')}</h4>
