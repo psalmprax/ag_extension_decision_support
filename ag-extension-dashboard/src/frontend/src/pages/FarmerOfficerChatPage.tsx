@@ -5,6 +5,7 @@ import { createConversation, sendThreadMessage } from '@/api/chatbotService';
 import { FarmerAskAi } from '@/components/chat/FarmerAskAi';
 import { PendingShareCard } from '@/components/chat/PendingShareCard';
 import { ChatPhotoButton, type PhotoTarget } from '@/components/chat/ChatPhotoButton';
+import { LocationShareButton } from '@/components/chat/LocationShareButton';
 import { DictationButton } from '@/components/voice/DictationButton';
 import { useDictationAppend } from '@/hooks/useDictationAppend';
 import { FarmerChatMessage } from '@/components/chat/FarmerChatMessage';
@@ -174,6 +175,7 @@ export const FarmerOfficerChatPage: React.FC<ThreadPageProps> = ({
               onSent={id => loadFarmerMessages(id)}
               disabled={sending}
             />
+            <LocationShareButton disabled={sending} />
             <DictationButton
               language={language}
               disabled={sending}

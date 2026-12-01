@@ -58,7 +58,7 @@ export interface DiseaseInfo {
 export const diagnoseFromSymptoms = async (
   symptoms: string[],
   cropType?: string
-): Promise<{ success: boolean; data: DiseaseDiagnosis[] }> => {
+): Promise<{ success: boolean; data: DiseaseDiagnosis[]; /** The saved check, for sharing it. */ reportId?: string | null }> => {
   const response = await apiClient.post('/ai/diseases/diagnose', { symptoms, cropType });
   return response.data;
 };

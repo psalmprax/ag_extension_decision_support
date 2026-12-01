@@ -124,6 +124,18 @@ describe('Diseases Route — Outbreak Intelligence Event Recording', () => {
 
         expect(response.status).toBe(200);
         expect(response.body.success).toBe(true);
+        // The check is saved so it can be shared into a chat, likeliest cause first.
+        expect(response.body.reportId).toBe('rep-1');
+        const { query } = jest.requireMock('../services/databaseService') as { query: jest.Mock };
+        const saved = query.mock.calls.find(([sql]) => typeof sql === 'string' && sql.includes("VALUES ('symptom_diagnosis'"));
+        expect(saved?.[1][0]).toBe('Symptom check - Maize');
+        expect(saved?.[1][1]).toBe('off-1');
+        expect(JSON.parse(String(saved?.[1][2]))).toMatchObject({
+            overallHealth: 'diseased',
+            diseases: [{ disease: 'Maize Lethal Necrosis', confidence: 0.85 }, { disease: 'Low confidence match', confidence: 0.49 }],
+            stepKeys: expect.any(Array),
+            metadata: { cropType: 'Maize' },
+        });
         await new Promise(resolve => setImmediate(resolve));
         expect(outbreakService.recordDiagnosisEvent).toHaveBeenCalledWith(
             expect.objectContaining({

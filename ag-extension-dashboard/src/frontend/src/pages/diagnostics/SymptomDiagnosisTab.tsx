@@ -4,6 +4,8 @@ import { diagnoseFromSymptoms, type DiseaseDiagnosis } from '../../api/diseaseSe
 import { useLanguage } from '@/lib/LanguageContext';
 import { PossibleCause } from '@/components/diagnosis/PossibleCause';
 import { SymptomInputPanel } from './SymptomInputPanel';
+import { CheckShareActions } from './CheckShareActions';
+import { useAppStore } from '@/store/useAppStore';
 
 interface Props {
   cropType: string;
@@ -32,6 +34,8 @@ export function SymptomDiagnosisTab({
   const [currentSymptom, setCurrentSymptom] = useState('');
   const [isDiagnosing, setIsDiagnosing] = useState(false);
   const [diagnosis, setDiagnosis] = useState<DiseaseDiagnosis[]>([]);
+  const [reportId, setReportId] = useState<string | undefined>();
+  const isFarmer = useAppStore(s => s.user?.role) === 'farmer';
 
   const handleAddSymptom = (sym: string) => {
     if (sym && !symptoms.includes(sym)) {
@@ -49,10 +53,12 @@ export function SymptomDiagnosisTab({
 
     setIsDiagnosing(true);
     setDiagnosis([]);
+    setReportId(undefined);
     try {
       const res = await diagnoseFromSymptoms(symptoms, cropType || undefined);
       if (res.success) {
         setDiagnosis(res.data);
+        setReportId(res.reportId ?? undefined);
       } else {
         addNotification({ type: 'error', message: unavailable });
       }
@@ -101,6 +107,10 @@ export function SymptomDiagnosisTab({
                   onMore={() => onViewDiseaseInfo(result.disease)}
                 />
               ))}
+              <CheckShareActions
+                source="symptoms" isFarmer={isFarmer} crop={cropType.trim()} likeliest={diagnosis.toSorted((a, b) => b.confidence - a.confidence)[0]}
+                health="" imagePreview={null} shareId={reportId}
+              />
             </div>
           ) : (
             <div className="py-12 text-center space-y-2">

@@ -10,14 +10,21 @@ export function smsDraft(text: string): { body: string; shortened: boolean } {
   return { body: `${plain.slice(0, SMS_DRAFT_MAX - 1).trimEnd()}…`, shortened: true };
 }
 
+/** Who an SMS is for, when the item is about one farmer. */
+export interface SmsRecipient {
+  phone?: string | null;
+  name?: string;
+}
+
 /**
- * Opens the SMS page with this text in its message box. Nothing is sent: the person picks
- * who gets it and presses Send there. Returns whether the text was shortened.
+ * Opens the SMS page with this text in its message box (and the farmer's number, when the item
+ * is about one farmer). Nothing is sent: the person checks it and presses Send there. Returns
+ * whether the text was shortened.
  */
-export function openSmsComposer(text: string): boolean {
+export function openSmsComposer(text: string, recipient?: SmsRecipient): boolean {
   const { body, shortened } = smsDraft(text);
   const store = useAppStore.getState();
-  store.setPendingSMS({ phone: '', message: body });
+  store.setPendingSMS({ phone: recipient?.phone ?? '', ...(recipient?.name ? { name: recipient.name } : {}), message: body });
   store.setActiveTab('sms');
   return shortened;
 }

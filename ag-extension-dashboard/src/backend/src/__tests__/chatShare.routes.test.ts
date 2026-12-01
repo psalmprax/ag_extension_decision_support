@@ -76,6 +76,8 @@ const sqlCalls = () => mockQuery.mock.calls.filter(c => typeof c[0] === 'string'
 const inserts = () => sqlCalls().filter(([sql]) => sql.includes('INSERT INTO chat_messages'));
 
 const REPORT_ID = '11111111-1111-4111-8111-111111111111';
+const VISIT_ID = '66666666-6666-4666-8666-666666666666';
+const OTHER_VISIT_ID = '77777777-7777-4777-8777-777777777777';
 const savedCheck = JSON.stringify({
     overallHealth: 'diseased', diseases: [{ disease: 'Late blight', confidence: 0.6 }],
     stepKeys: ['remove_infected', 'clean_tools', 'do_not_move', 'monitor', 'record', 'no_product_from_photo'],
@@ -98,7 +100,11 @@ function world(kind: 'farmer_thread' | 'officer_ai', checkOwner = OFFICER_ID) {
         if (sql.includes('SELECT farmer_id FROM chat_conversations')) {
             return Promise.resolve({ rows: [{ farmer_id: FARMER_RECORD_ID }], rowCount: 1 });
         }
-        if (sql.includes("r.type = 'disease_diagnosis'")) {
+        if (sql.includes('FROM visits WHERE id = $1 AND farmer_id = $2')) {
+            const theirs = params?.[0] === VISIT_ID && params?.[1] === FARMER_RECORD_ID;
+            return Promise.resolve({ rows: theirs ? [{ visit_type: 'routine', status: 'scheduled', scheduled_at: '2026-12-03T08:00:00Z', completed_at: null, follow_up_date: null }] : [], rowCount: theirs ? 1 : 0 });
+        }
+        if (sql.includes("r.type IN ('disease_diagnosis', 'symptom_diagnosis')")) {
             return Promise.resolve({ rows: [{ generated_by: checkOwner, created_at: '2026-12-01T10:00:00Z', content: savedCheck }], rowCount: 1 });
         }
         if (sql.includes('INSERT INTO chat_messages')) {
@@ -133,6 +139,27 @@ describe('sharing into a farmer–officer chat', () => {
             kind: 'diagnosis', crop: 'tomato', cause: 'Late blight', confidence: 0.6, stepKeys: expect.arrayContaining(['remove_infected']),
         });
         expect(res.body.data.metadata.share.kind).toBe('diagnosis');
+    });
+
+    it("puts a visit with this chat's farmer on the message, and refuses any other visit", async () => {
+        world('farmer_thread');
+        const res = await post(OFFICER_ID, 'extension_officer', { share: { kind: 'visit', id: VISIT_ID, farmerId: 'someone-else' } });
+        expect(res.status).toBe(201);
+        expect(inserts()[0][1][2]).toBe('Shared a visit');
+        expect(res.body.data.metadata.share).toMatchObject({ kind: 'visit', visitType: 'routine', status: 'scheduled' });
+        expect(sqlCalls().find(([sql]) => sql.includes('FROM visits'))?.[1]).toEqual([VISIT_ID, FARMER_RECORD_ID]);
+
+        mockQuery.mockClear();
+        expect((await post(OFFICER_ID, 'extension_officer', { content: 'Our visit', share: { kind: 'visit', id: OTHER_VISIT_ID } })).status).toBe(404);
+        expect(inserts()).toHaveLength(0);
+    });
+
+    it("lets a farmer share where they are, and keeps the officer's words when there are any", async () => {
+        world('farmer_thread');
+        const res = await post(FARMER_USER_ID, 'farmer', { content: 'The yellow patch is here', share: { kind: 'location', lat: -0.303123, lng: 36.080987, accuracy: 9 } });
+        expect(res.status).toBe(201);
+        expect(inserts()[0][1][2]).toBe('The yellow patch is here');
+        expect(res.body.data.metadata.share).toMatchObject({ kind: 'location', lat: -0.30312, lng: 36.08099, accuracyM: 9 });
     });
 
     it("refuses a photo check that is someone else's, and stores nothing", async () => {

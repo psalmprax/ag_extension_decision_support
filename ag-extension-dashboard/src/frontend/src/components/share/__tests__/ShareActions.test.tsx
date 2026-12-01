@@ -30,4 +30,18 @@ describe('share buttons', () => {
     expect(screen.getByRole('button', { name: 'Share to chat' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Send as SMS' })).toBeDisabled();
   });
+
+  it("are icons with names in a tight row, and an item about one farmer goes to that farmer's chat and number", async () => {
+    asRole('extension_officer');
+    const visit = { ...share, ref: { kind: 'visit' as const, id: 'v1' }, farmer: { id: 'f1', name: 'Amina Yusuf' } };
+    render(<ShareActions compact prepare={() => visit} smsText="Your farm visit is on Thu 3 Dec." smsTo={{ phone: '+254700000001', name: 'Amina Yusuf' }} />);
+    expect(screen.getByRole('button', { name: 'Share to chat' })).not.toHaveTextContent('Share to chat');
+    fireEvent.click(screen.getByRole('button', { name: 'Send as SMS' }));
+    expect(useAppStore.getState().pendingSMS).toEqual({ phone: '+254700000001', name: 'Amina Yusuf', message: 'Your farm visit is on Thu 3 Dec.' });
+    fireEvent.click(screen.getByRole('button', { name: 'Share to chat' }));
+    await waitFor(() => expect(useChatShare.getState().pending).toEqual(visit));
+    expect(useAppStore.getState().activeTab).toBe('farmerchat');
+    const toast = (await import('react-hot-toast')).default as unknown as ReturnType<typeof vi.fn>;
+    expect(toast).not.toHaveBeenCalled();
+  });
 });

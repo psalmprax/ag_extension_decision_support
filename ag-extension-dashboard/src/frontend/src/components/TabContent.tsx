@@ -226,6 +226,7 @@ export function TabContent(props: TabContentProps) {
             loadFarmers={props.loadFarmers}
             setShowFarmerModal={props.setShowFarmerModal}
             onDeleteConversation={props.handleDeleteConversation}
+            onStartChat={farmer => props.handleStartConversation(farmer, 'farmer')}
           />
         </PlanUpgradeGuard>
       );

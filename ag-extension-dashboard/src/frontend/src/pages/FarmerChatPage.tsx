@@ -17,10 +17,11 @@ import { DictationPanel } from '@/components/chat/DictationPanel';
 import { LiveUpdates } from '@/components/chat/LiveUpdates';
 import { fetchWeather } from '@/api/weatherService';
 import apiClient from '@/api/client';
-import { buildHazardDays, type WeatherForecastDay } from './farmerChatSafety';
+import { buildHazardDays, conversationsOnChannel, type WeatherForecastDay } from './farmerChatSafety';
 import { useFarmerPlotTelemetry } from '@/hooks/useFarmerPlotTelemetry';
 import { PendingShareCard } from '@/components/chat/PendingShareCard';
 import { PendingShareNotice } from '@/components/chat/PendingShareNotice';
+import { useOpenSharedFarmerChat, type StartFarmerChat } from '@/hooks/useOpenSharedFarmerChat';
 import { EarlierMessagesButton } from '@/components/chat/EarlierMessagesButton';
 import type { ThreadPageProps } from '@/components/chat/threadProps';
 
@@ -28,8 +29,9 @@ interface FarmerChatPageProps extends ThreadPageProps {
   loadFarmers: () => void;
   setShowFarmerModal: (show: boolean) => void;
   onDeleteConversation?: (id: string) => void;
+  /** Opens or starts a farmer's chat (for a share about one farmer). */
+  onStartChat?: StartFarmerChat;
 }
-
 
 const CHANNEL_LABELS = { all: 'All', sms: 'SMS', whatsapp: 'WhatsApp', telegram: 'Telegram' } as const;
 
@@ -46,22 +48,20 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
   loadFarmers,
   setShowFarmerModal,
   onDeleteConversation,
+  onStartChat,
 }) => {
   const { t, language } = useLanguage();
   const isFarmerUser = useAppStore(state => state.user?.role) === 'farmer';
   const { isLowEndDevice } = useDeviceThermalMemoryBudget();
   const { isDemo } = useDemoMode();
   const [selectedChannel, setSelectedChannel] = useState<'all' | 'sms' | 'whatsapp' | 'telegram'>('all');
-
-  const filteredConversations = selectedChannel === 'all' ? farmerConversations : farmerConversations.filter(c => {
-    const ch = (c as unknown as { channel?: string; lastChannel?: string }).channel || (c as unknown as { lastChannel?: string }).lastChannel || '';
-    return !ch || ch.toLowerCase() === selectedChannel;
-  });
+  const filteredConversations = conversationsOnChannel(farmerConversations, selectedChannel);
 
   const activeConv = farmerConversations.find(c => c.id === activeFarmerConvId);
   const activeFarmer = activeConv as unknown as { ndvi?: number; ph?: number; temperature?: number; outbreakRisk?: number } | undefined;
 
   const plotTelemetry = useFarmerPlotTelemetry(activeFarmerConvId, activeConv?.farmerId);
+  useOpenSharedFarmerChat(activeConv?.farmerId ?? undefined, onStartChat);
   const [showVoiceComposer, setShowVoiceComposer] = useState(false);
 
   // Outbreak risk: evaluated from the live forecast via /pillars/hazard/evaluate.

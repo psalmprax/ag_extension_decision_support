@@ -1,16 +1,18 @@
 import { test, expect, type APIResponse } from '@playwright/test';
 import { SEEDED, loginThroughUi } from '../helpers/auth';
-import { JOURNEY, MY_OFFICER_MENU, apiAs, openMenu, pngPhoto } from '../helpers/journey';
+import { JOURNEY, MY_OFFICER_MENU, apiAs, daysFromNow, openMenu, pngPhoto } from '../helpers/journey';
 
 /**
  * Sharing into a farmer–officer chat. Mary Njeri's officer checks a leaf photo and shares the
  * result into her chat, and Mary sees its card with the farmer's steps. Nobody else can share
  * that check: not Samuel, another Rift Valley farmer, into his own chat, and not the Northern
  * Region officer into Mary's. The card is built by the server from the saved check, so what
- * Mary sees is what was checked.
+ * Mary sees is what was checked. A visit, an alert or field conditions go only into the chat
+ * of the farmer they are about, and Mary can share where she is.
  */
 
 const SAMUEL = 'farmer.nakuru.02@real.agriext.test';
+const SAMUEL_ID = 'e4000000-0000-4000-8000-000000000002';
 const SHARE_PATH = '/api/v1/chatbot/messages';
 
 const dataOf = async <T>(res: APIResponse): Promise<T> => {
@@ -58,4 +60,40 @@ test('an officer shares a photo check into a farmer’s chat, and no one else ca
   await expect(card).toContainText('From a photo only, not confirmed by an expert.');
   // Mary reads the farmer's version of the steps: the officer's record-keeping step is not there.
   await expect(card).not.toContainText('Record the crop, growth stage');
+});
+
+test('a visit is shared only into the chat of the farmer it is with, and a farmer can share where they are', async ({ page }) => {
+  test.setTimeout(120_000);
+  const officer = await apiAs(page.request, SEEDED.officerNakuru);
+  const mary = await apiAs(page.request, JOURNEY.farmer.email);
+  const marysThread = await dataOf<{ id: string }>(await mary.post('/api/v1/chatbot/conversations', { kind: 'farmer_thread', language: 'en' }));
+
+  // Booked as cancelled, so no farmer is told and no other test's visit lists change.
+  const book = async (farmerId: string) => dataOf<{ id: string }>(await officer.post('/api/v1/visits', {
+    farmerId, visitType: 'follow_up', status: 'cancelled', scheduledAt: new Date(`${daysFromNow(5).date}T09:00:00Z`).toISOString(),
+  }));
+  const marysVisit = await book(JOURNEY.farmer.id);
+  const samuelsVisit = await book(SAMUEL_ID);
+
+  const wrongFarmer = await officer.post(SHARE_PATH, { conversationId: marysThread.id, content: 'Our visit', share: { kind: 'visit', id: samuelsVisit.id } });
+  expect(wrongFarmer.status(), 'Samuel’s visit cannot go into Mary’s chat').toBe(404);
+
+  const visitCard = await dataOf<{ metadata: { share?: { kind: string; visitType: string } } }>(
+    await officer.post(SHARE_PATH, { conversationId: marysThread.id, content: '', share: { kind: 'visit', id: marysVisit.id } }),
+  );
+  expect(visitCard.metadata.share).toMatchObject({ kind: 'visit', visitType: 'follow_up' });
+
+  // Field conditions are always Mary's own, whatever the request names.
+  const conditions = await dataOf<{ metadata: { share?: { kind: string; place: string | null } } }>(
+    await officer.post(SHARE_PATH, { conversationId: marysThread.id, content: 'Here are the conditions on your farm now.', share: { kind: 'conditions', farmerId: SAMUEL_ID } }),
+  );
+  expect(conditions.metadata.share?.kind).toBe('conditions');
+
+  const place = await dataOf<{ content: string; metadata: { share?: { kind: string; lat: number; accuracyM: number | null } } }>(
+    await mary.post(SHARE_PATH, { conversationId: marysThread.id, content: '', share: { kind: 'location', lat: -0.3031234, lng: 36.0809876, accuracy: 12 } }),
+  );
+  expect(place.content).toBe('Shared a place');
+  expect(place.metadata.share).toMatchObject({ kind: 'location', lat: -0.30312, accuracyM: 12 });
+  const offTheMap = await mary.post(SHARE_PATH, { conversationId: marysThread.id, content: 'Here', share: { kind: 'location', lat: 120, lng: 36 } });
+  expect(offTheMap.status()).toBe(400);
 });

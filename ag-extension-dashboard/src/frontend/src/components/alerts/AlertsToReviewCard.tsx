@@ -8,6 +8,7 @@ import { useLanguage } from '@/lib/LanguageContext';
 import { getApiErrorMessage } from '@/lib/apiError';
 import { CardHeading } from '@/components/ui/CardHeading';
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/components/ui/controlStyles';
+import { ShareActions } from '@/components/share/ShareActions';
 
 const QUERY_KEY = ['alerts-to-review'];
 
@@ -63,6 +64,13 @@ function ReviewItem({ alert }: { alert: AlertToReview }) {
         <button type="button" className={SECONDARY_BUTTON} disabled={busy} onClick={() => dismiss.mutate()}>
           {t('review_dismiss', { defaultValue: 'Dismiss' })}
         </button>
+        {/* One farmer at a time: into the chat of a farmer this alert names, or as an SMS of the message. */}
+        <ShareActions
+          compact
+          disabled={busy}
+          smsText={message}
+          prepare={() => ({ ref: { kind: 'alert', id: alert.id }, title: alert.title, text: message.trim(), photo: null })}
+        />
       </div>
     </li>
   );

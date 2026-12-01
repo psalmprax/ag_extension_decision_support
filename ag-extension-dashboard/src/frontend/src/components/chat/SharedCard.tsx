@@ -15,26 +15,31 @@ import { farmerSteps } from '@/components/diagnosis/farmerSteps';
 import { TranslationNotice } from '@/components/diagnosis/TranslationNotice';
 import { ChatMarkdown } from './ChatMarkdown';
 import { SourceList, UnverifiedNote } from './AnswerSources';
+import { AlertCard, CARD, CARD_TITLE, ConditionsCard, LocationCard, VisitShareCard } from './SharedFarmCards';
 
 type Viewer = 'officer' | 'farmer';
 
-const CARD = 'mt-1 p-3 rounded-lg space-y-2 bg-white text-slate-800 border border-slate-900/[0.08] dark:bg-theme-bg-primary dark:text-theme-text-secondary dark:border-white/[0.08]';
-const CARD_TITLE = 'flex items-center gap-1.5 text-xs font-medium text-slate-900 dark:text-theme-text-primary';
-
-/** A shared photo check: the likeliest cause, how sure, and the steps in the reader's version. */
+/** A shared photo or symptom check: the likeliest cause, how sure, and the steps in the reader's version. */
 const DiagnosisCard: React.FC<{ card: SharedDiagnosisCard; viewer: Viewer }> = ({ card, viewer }) => {
   const { t } = useLanguage();
   const howSure = useHowSure();
   const translation = useTranslatedTexts([card.cause ?? '', card.crop ?? '']);
   const [cause, crop] = translation.texts;
   const stepKeys = viewer === 'farmer' ? farmerSteps(card.stepKeys) ?? [] : card.stepKeys;
+  const date = formatDayMonth(card.checkedAt);
+  const symptoms = card.source === 'symptoms';
+  const title = symptoms
+    ? crop
+      ? t('share_card_symptom_check_crop', { defaultValue: 'Symptom check of {crop}, {date}', crop, date })
+      : t('share_card_symptom_check', { defaultValue: 'Symptom check, {date}', date })
+    : crop
+      ? t('share_card_photo_check_crop', { defaultValue: 'Photo check of {crop}, {date}', crop, date })
+      : t('share_card_photo_check', { defaultValue: 'Photo check, {date}', date });
   return (
     <div className={CARD} data-shared="diagnosis">
       <p className={CARD_TITLE}>
         <Leaf className="w-3.5 h-3.5 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
-        {crop
-          ? t('share_card_photo_check_crop', { defaultValue: 'Photo check of {crop}, {date}', crop, date: formatDayMonth(card.checkedAt) })
-          : t('share_card_photo_check', { defaultValue: 'Photo check, {date}', date: formatDayMonth(card.checkedAt) })}
+        {title}
       </p>
       {card.cause ? (
         <p className="text-sm">
@@ -52,7 +57,9 @@ const DiagnosisCard: React.FC<{ card: SharedDiagnosisCard; viewer: Viewer }> = (
         </ul>
       )}
       <p className="text-xxs text-slate-600 dark:text-theme-text-muted">
-        {t('share_card_not_confirmed', { defaultValue: 'From a photo only, not confirmed by an expert.' })}
+        {symptoms
+          ? t('share_card_symptoms_not_confirmed', { defaultValue: 'From the signs described only, not confirmed by an expert.' })
+          : t('share_card_not_confirmed', { defaultValue: 'From a photo only, not confirmed by an expert.' })}
       </p>
       <TranslationNotice translation={translation} />
     </div>
@@ -82,7 +89,13 @@ const AnswerCard: React.FC<{ card: SharedAnswerCard; viewer: Viewer }> = ({ card
 
 /** The card a shared item carries in the chat, as the server built it. Unknown kinds show nothing. */
 export const SharedCard: React.FC<{ card: SharedCardData; viewer: Viewer }> = ({ card, viewer }) => {
-  if (card.kind === 'diagnosis') return <DiagnosisCard card={card} viewer={viewer} />;
-  if (card.kind === 'answer') return <AnswerCard card={card} viewer={viewer} />;
-  return null;
+  switch (card.kind) {
+    case 'diagnosis': return <DiagnosisCard card={card} viewer={viewer} />;
+    case 'answer': return <AnswerCard card={card} viewer={viewer} />;
+    case 'alert': return <AlertCard card={card} />;
+    case 'conditions': return <ConditionsCard card={card} />;
+    case 'visit': return <VisitShareCard card={card} />;
+    case 'location': return <LocationCard card={card} />;
+    default: return null;
+  }
 };

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { OfficerChatComposer } from '../OfficerChatComposer';
+import { useChatShare } from '@/store/chatShare';
+import type { PhotoTarget } from '../ChatPhotoButton';
 
 vi.mock('../ChatPhotoButton', () => ({ ChatPhotoButton: () => null }));
 vi.mock('@/hooks/useThemeClasses', () => ({ useThemeClasses: () => ({ btnClass: '' }) }));
@@ -15,7 +17,7 @@ vi.mock('@/lib/LanguageContext', () => ({
 }));
 
 /** The message box with "Scout twenty plants" typed; `submitted` receives how it was asked to be sent. */
-function renderComposer(submitted = vi.fn()) {
+function renderComposer(submitted = vi.fn(), photoTarget: PhotoTarget | null = null) {
   render(
     <OfficerChatComposer
       value="Scout twenty plants"
@@ -27,7 +29,7 @@ function renderComposer(submitted = vi.fn()) {
       }}
       voiceOpen={false}
       toggleVoice={vi.fn()}
-      photoTarget={null}
+      photoTarget={photoTarget}
       onPhotoSent={vi.fn()}
     />
   );
@@ -51,5 +53,19 @@ describe('the officer message box', () => {
     renderComposer();
     expect(screen.getByRole('button', { name: 'Speak instead of typing' }).getAttribute('title')).toBe('Speak instead of typing: Message to the farmer');
     expect(screen.getAllByLabelText('Message to the farmer')).toEqual([screen.getByRole('textbox')]);
+  });
+
+  it("offers the farmer's field conditions only in a farmer's chat", () => {
+    renderComposer();
+    expect(screen.queryByRole('button', { name: 'Share field conditions' })).not.toBeInTheDocument();
+  });
+
+  it('puts the field conditions above the message box, to send with the reply', () => {
+    renderComposer(vi.fn(), { conversationId: 'c1', farmerId: 'f1' });
+    fireEvent.click(screen.getByRole('button', { name: 'Share field conditions' }));
+    expect(useChatShare.getState().pending).toEqual({
+      ref: { kind: 'conditions' }, title: 'Field conditions', text: 'Here are the conditions on your farm now.', photo: null,
+    });
+    useChatShare.setState({ pending: null });
   });
 });

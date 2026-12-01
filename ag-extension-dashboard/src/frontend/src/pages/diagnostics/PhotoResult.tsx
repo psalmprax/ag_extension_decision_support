@@ -14,7 +14,7 @@ import { TranslationNotice } from '@/components/diagnosis/TranslationNotice';
 import { useHowSure } from '@/hooks/useHowSure';
 import { useTranslatedTexts } from '@/hooks/useTranslatedTexts';
 import { useAppStore } from '@/store/useAppStore';
-import { PhotoShareActions } from './PhotoShareActions';
+import { CheckShareActions } from './CheckShareActions';
 import { PANEL_HEADING } from './panelHeading';
 
 export interface ImageAnalysisData {
@@ -231,8 +231,8 @@ export const AnalysisResultsHUD: React.FC<{
       />
 
       {!unavailable && (
-        <PhotoShareActions
-          isFarmer={isFarmer} crop={cropType?.trim() || crop} likeliest={likeliest} health={shownHealth}
+        <CheckShareActions
+          source="photo" isFarmer={isFarmer} crop={cropType?.trim() || crop} likeliest={likeliest} health={shownHealth}
           imagePreview={imagePreview} shareId={shareId ?? imageAnalysis.reportId}
         />
       )}

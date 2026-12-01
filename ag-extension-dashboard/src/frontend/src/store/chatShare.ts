@@ -14,6 +14,8 @@ export interface PendingShare {
   /** Put in the message box once, for the sender to read and change. */
   text: string;
   photo: File | null;
+  /** Staff sharing something about one farmer: their chat opens (or starts) by itself. */
+  farmer?: { id: string; name: string };
 }
 
 export const useChatShare = create<{

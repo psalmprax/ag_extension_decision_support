@@ -9,6 +9,7 @@ import { buildSharedCard, diagnosisCard, parseShareRef, ShareError } from '../se
 const mockQuery = query as jest.Mock;
 const OFFICER = { userId: 'officer-1', role: 'extension_officer' } as Parameters<typeof buildSharedCard>[0];
 const REPORT_ID = '11111111-1111-4111-8111-111111111111';
+const FARMER = 'farmer-1';
 
 const answer = (overrides: Partial<AnswerToSign> = {}): AnswerToSign => ({
   from: 'knowledge',
@@ -66,8 +67,18 @@ describe('what a share may name', () => {
     expect(parseShareRef({ kind: 'diagnosis', id: REPORT_ID })).toEqual({ kind: 'diagnosis', id: REPORT_ID });
     expect(parseShareRef({ kind: 'answer', token: 'abc.def' })).toEqual({ kind: 'answer', token: 'abc.def' });
     expect(parseShareRef({ kind: 'diagnosis', id: "1' OR 1=1" })).toBe('invalid');
-    expect(parseShareRef({ kind: 'visit', id: REPORT_ID })).toBe('invalid');
+    expect(parseShareRef({ kind: 'meeting', id: REPORT_ID })).toBe('invalid');
     expect(parseShareRef('diagnosis')).toBe('invalid');
+  });
+
+  it('takes alerts and visits by id, field conditions by kind alone, and a place by checked coordinates', () => {
+    expect(parseShareRef({ kind: 'alert', id: REPORT_ID })).toEqual({ kind: 'alert', id: REPORT_ID });
+    expect(parseShareRef({ kind: 'visit', id: 'nope' })).toBe('invalid');
+    expect(parseShareRef({ kind: 'conditions', farmerId: 'someone-else' })).toEqual({ kind: 'conditions' });
+    expect(parseShareRef({ kind: 'location', lat: -0.3, lng: 36.07, accuracy: 12 })).toEqual({ kind: 'location', lat: -0.3, lng: 36.07, accuracy: 12 });
+    expect(parseShareRef({ kind: 'location', lat: 91, lng: 36 })).toBe('invalid');
+    expect(parseShareRef({ kind: 'location', lat: '1', lng: 36 })).toBe('invalid');
+    expect(parseShareRef({ kind: 'location', lat: 1, lng: 36, accuracy: -5 })).toBe('invalid');
   });
 });
 
@@ -81,7 +92,7 @@ describe('the card for a saved photo check', () => {
       metadata: { cropType: 'Roma tomato' },
     }, '2026-12-01T10:00:00Z');
     expect(card).toEqual({
-      kind: 'diagnosis', crop: 'Roma tomato', cause: 'Late blight', confidence: 0.6, health: 'diseased',
+      kind: 'diagnosis', source: 'photo', crop: 'Roma tomato', cause: 'Late blight', confidence: 0.6, health: 'diseased',
       stepKeys: ['remove_infected', 'no_product_from_photo'], checkedAt: '2026-12-01T10:00:00.000Z',
     });
   });
@@ -99,24 +110,24 @@ describe('building a shared card', () => {
 
   it("shares the sender's own photo check, found by its report or its history entry", async () => {
     mockQuery.mockResolvedValueOnce({ rows: [{ generated_by: 'officer-1', created_at: '2026-12-01T10:00:00Z', content: JSON.stringify({ overallHealth: 'healthy', diseases: [], stepKeys: ['keep_checking'] }) }] });
-    await expect(buildSharedCard(OFFICER, { kind: 'diagnosis', id: REPORT_ID })).resolves.toMatchObject({ kind: 'diagnosis', stepKeys: ['keep_checking'] });
+    await expect(buildSharedCard(OFFICER, { kind: 'diagnosis', id: REPORT_ID }, FARMER)).resolves.toMatchObject({ kind: 'diagnosis', stepKeys: ['keep_checking'] });
     expect(mockQuery.mock.calls[0][0]).toMatch(/r\.id = \$1 OR e\.id = \$1/);
   });
 
   it("treats someone else's photo check as not found", async () => {
     mockQuery.mockResolvedValueOnce({ rows: [{ generated_by: 'officer-2', created_at: '2026-12-01T10:00:00Z', content: '{}' }] });
-    await expect(buildSharedCard(OFFICER, { kind: 'diagnosis', id: REPORT_ID })).rejects.toMatchObject({ statusCode: 404 });
+    await expect(buildSharedCard(OFFICER, { kind: 'diagnosis', id: REPORT_ID }, FARMER)).rejects.toMatchObject({ statusCode: 404 });
     mockQuery.mockResolvedValueOnce({ rows: [] });
-    await expect(buildSharedCard(OFFICER, { kind: 'diagnosis', id: REPORT_ID })).rejects.toBeInstanceOf(ShareError);
+    await expect(buildSharedCard(OFFICER, { kind: 'diagnosis', id: REPORT_ID }, FARMER)).rejects.toBeInstanceOf(ShareError);
   });
 
   it('shares a signed answer, but not one the safety check flags', async () => {
-    const card = await buildSharedCard(OFFICER, { kind: 'answer', token: signAnswerForSharing('officer-1', answer()) });
+    const card = await buildSharedCard(OFFICER, { kind: 'answer', token: signAnswerForSharing('officer-1', answer()) }, FARMER);
     expect(card).toMatchObject({ kind: 'answer', question: 'How do I stop late blight spreading?' });
     await expect(buildSharedCard(OFFICER, {
       kind: 'answer', token: signAnswerForSharing('officer-1', answer({ answer: 'Apply 2 kg/ha of urea fertilizer.' })),
-    })).rejects.toMatchObject({ statusCode: 422 });
-    await expect(buildSharedCard(OFFICER, { kind: 'answer', token: signAnswerForSharing('officer-2', answer()) }))
+    }, FARMER)).rejects.toMatchObject({ statusCode: 422 });
+    await expect(buildSharedCard(OFFICER, { kind: 'answer', token: signAnswerForSharing('officer-2', answer()) }, FARMER))
       .rejects.toMatchObject({ statusCode: 404 });
   });
 });

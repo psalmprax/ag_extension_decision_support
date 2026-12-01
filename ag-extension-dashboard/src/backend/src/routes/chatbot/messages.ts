@@ -22,7 +22,7 @@ import {
   listAttachments,
   parseAttachmentIds,
 } from '@/services/uploadAttachments';
-import { buildSharedCard, parseShareRef, SHARE_FALLBACK_CONTENT, ShareError } from '@/services/chat/sharedCards';
+import { buildSharedCard, parseShareRef, shareFallbackContent, ShareError } from '@/services/chat/sharedCards';
 import type { ShareRef, SharedCard } from '@/shared-api/chatShare';
 
 // Farmer chat, the farmer's "My officer" thread and the officer's AI chats are paid features;
@@ -121,7 +121,7 @@ const PHOTO_ONLY_CONTENT = 'Shared a photo';
 
 /** A photo or a shared item sent without a caption still reads sensibly in previews and on SMS. */
 const messageContent = (typed: string, share: SharedCard | undefined): string =>
-  typed || (share ? SHARE_FALLBACK_CONTENT[share.kind] : PHOTO_ONLY_CONTENT);
+  typed || (share ? shareFallbackContent(share) : PHOTO_ONLY_CONTENT);
 
 async function conversationFarmerId(conversationId: string): Promise<string | null> {
   const { rows } = await query<{ farmer_id: string | null }>(
@@ -131,14 +131,16 @@ async function conversationFarmerId(conversationId: string): Promise<string | nu
   return rows[0]?.farmer_id ?? null;
 }
 
-/** A shared item goes only into a farmer–officer chat, never an officer's private AI chat. */
-async function assertShareTarget(conversationId: string | null | undefined): Promise<void> {
+/** A shared item goes only into a farmer–officer chat, never an officer's private AI chat. Returns its farmer. */
+async function shareTargetFarmer(conversationId: string | null | undefined): Promise<string> {
   const { rows } = conversationId
     ? await query<{ kind: string | null; farmer_id: string | null }>('SELECT kind, farmer_id FROM chat_conversations WHERE id = $1', [conversationId])
     : { rows: [] };
-  if (!rows[0]?.farmer_id || rows[0].kind !== 'farmer_thread') {
+  const farmerId = rows[0]?.farmer_id;
+  if (!farmerId || rows[0].kind !== 'farmer_thread') {
     throw new ShareError('Items can only be shared into a chat between a farmer and an officer');
   }
+  return farmerId;
 }
 
 /** The card for a shared item, once the chat it goes into is one it may go into. */
@@ -148,8 +150,7 @@ async function sharedCardFor(
   conversationId: string | null | undefined,
 ): Promise<SharedCard | undefined> {
   if (!shareRef || !user) return undefined;
-  await assertShareTarget(conversationId);
-  return buildSharedCard(user, shareRef);
+  return buildSharedCard(user, shareRef, await shareTargetFarmer(conversationId));
 }
 
 /** Photos may only go into a farmer conversation, and must be the sender's uploads for that farmer. */

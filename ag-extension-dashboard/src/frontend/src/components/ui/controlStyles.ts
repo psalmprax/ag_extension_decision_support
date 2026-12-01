@@ -27,3 +27,6 @@ export const AUTH_SUBMIT =
 
 /** The form card on the sign-in and registration pages (inside AuthLayout). */
 export const AUTH_CARD = 'bg-[#13241b] border border-white/[0.08] rounded-lg p-7 sm:p-8 w-full';
+
+/** A square icon button beside a message box (add a photo, share a location). */
+export const MESSAGE_TOOL_BUTTON = 'flex items-center justify-center w-10 h-10 rounded-lg border border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-theme-text-secondary hover:bg-slate-100 dark:hover:bg-white/[0.06] disabled:opacity-50';
