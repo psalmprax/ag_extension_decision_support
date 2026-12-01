@@ -40,7 +40,7 @@ describe('marking a farmer chat resolved', () => {
         expect(res.body.data).toEqual({ id: 'conv-1', status: 'resolved' });
         expect(mockAccess).toHaveBeenCalledWith(expect.objectContaining({ userId: 'officer-1' }), 'conv-1');
         const [sql, params] = mockQuery.mock.calls[0];
-        expect(sql).toContain("ended_at = CASE WHEN $2 = 'resolved' THEN NOW() ELSE NULL END");
+        expect(sql).toContain("SET status = $2::text, ended_at = CASE WHEN $2::text = 'resolved' THEN NOW() ELSE NULL END");
         expect(sql).toContain("kind = 'farmer_thread'");
         expect(params).toEqual(['conv-1', 'resolved']);
     });

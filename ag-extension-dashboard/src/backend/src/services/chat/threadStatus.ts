@@ -12,9 +12,11 @@ export const isThreadStatus = (value: unknown): value is ThreadStatus =>
  * Returns the new status, or null when there is no such farmer thread.
  */
 export async function setThreadStatus(conversationId: string, status: ThreadStatus): Promise<ThreadStatus | null> {
+  // $2 is cast once to text: used both as the varchar column's value and in a comparison,
+  // Postgres would otherwise deduce two types for it and refuse the statement.
   const { rows } = await query<{ status: ThreadStatus }>(
     `UPDATE chat_conversations
-        SET status = $2, ended_at = CASE WHEN $2 = 'resolved' THEN NOW() ELSE NULL END
+        SET status = $2::text, ended_at = CASE WHEN $2::text = 'resolved' THEN NOW() ELSE NULL END
       WHERE id = $1 AND kind = 'farmer_thread'
       RETURNING status`,
     [conversationId, status],

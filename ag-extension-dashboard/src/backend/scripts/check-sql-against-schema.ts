@@ -6,8 +6,9 @@
  * Each string or template literal that starts with a SQL verb is prepared (never run)
  * inside a transaction that is rolled back. Interpolated fragments are filled with a
  * few neutral stand-ins until one parses; a statement that never parses is skipped,
- * because its shape depends on runtime code. Only "no such column", "no such table" and
- * "no such function" answers fail the check, so it reports real mismatches only.
+ * because its shape depends on runtime code. Only "no such column", "no such table",
+ * "no such function" and "inconsistent types deduced for parameter" answers fail the check, so it
+ * reports real mismatches only (the last two only for a statement with no interpolated holes).
  *
  * Usage: DATABASE_URL=... npx ts-node --transpile-only scripts/check-sql-against-schema.ts
  */
@@ -24,7 +25,9 @@ const SHAPE: Record<string, RegExp> = {
 };
 /** A stand-in that landed where a name belongs (`cv.${column}`) is the check's doing, not the code's. */
 const STAND_IN_NAME = /column "?(?:\w+\.)?(?:null|x)"? does not exist/i;
-const MISMATCH = new Set(['42703', '42P01', '42883']);
+const MISMATCH = new Set(['42703', '42P01', '42883', '42P08']);
+/** Answers a stand-in's type could cause, so only a hole-free statement is held to them. */
+const HOLE_FREE_ONLY = new Set(['42883', '42P08']);
 const STAND_INS = ['', 'NULL', '1', "'x'"];
 
 interface Statement { file: string; line: number; parts: string[] }
@@ -71,11 +74,11 @@ async function check(client: Client, statement: Statement): Promise<Outcome> {
       return { kind: 'ok' };
     } catch (error) {
       const code = (error as { code?: string }).code ?? '';
-      // A missing function can come from a stand-in's type, so only a hole-free
-      // statement is held to it.
+      // A missing function or a parameter used as two types can come from a stand-in's
+      // type, so only a hole-free statement is held to them.
       const holeFree = statement.parts.length === 1;
       const message = (error as Error).message;
-      if (MISMATCH.has(code) && (code !== '42883' || holeFree) && !STAND_IN_NAME.test(message)) return { kind: 'mismatch', message };
+      if (MISMATCH.has(code) && (!HOLE_FREE_ONLY.has(code) || holeFree) && !STAND_IN_NAME.test(message)) return { kind: 'mismatch', message };
     } finally {
       await client.query('ROLLBACK');
       await client.query('DEALLOCATE ALL');
