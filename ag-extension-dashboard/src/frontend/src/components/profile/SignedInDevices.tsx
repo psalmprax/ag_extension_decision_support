@@ -84,11 +84,9 @@ export const SignedInDevices: React.FC = () => {
           ))}
         </ul>
       )}
-      {devices.data && others.length === 0 && (
+      {devices.data && listsThisDevice && others.length === 0 && (
         <p className="text-xs text-slate-500 dark:text-theme-text-muted">
-          {listsThisDevice
-            ? t('profile_devices_only_this', 'Only this device is signed in.')
-            : t('profile_devices_none_other', 'No other devices are signed in.')}
+          {t('profile_devices_only_this', 'Only this device is signed in.')}
         </p>
       )}
     </section>

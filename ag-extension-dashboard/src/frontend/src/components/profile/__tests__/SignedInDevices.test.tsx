@@ -49,10 +49,11 @@ describe('SignedInDevices', () => {
     expect(screen.queryByRole('button', { name: 'Revoke all other devices' })).not.toBeInTheDocument();
   });
 
-  it('does not claim this is the only device when the list does not include it', async () => {
+  it('leaves the device state unknown when the list does not include this device', async () => {
     vi.mocked(fetchSignedInDevices).mockResolvedValue([]);
     renderDevices();
-    expect(await screen.findByText('No other devices are signed in.')).toBeInTheDocument();
+    expect(await screen.findByRole('list')).toBeEmptyDOMElement();
+    expect(screen.queryByText('No other devices are signed in.')).not.toBeInTheDocument();
     expect(screen.queryByText('Only this device is signed in.')).not.toBeInTheDocument();
   });
 
