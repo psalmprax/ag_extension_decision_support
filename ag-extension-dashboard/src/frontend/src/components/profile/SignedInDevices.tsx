@@ -6,8 +6,8 @@ import { fetchSignedInDevices, signOutDevice, signOutOtherDevices } from '@/api/
 import { getApiErrorMessage } from '@/lib/apiError';
 import { appLocale } from '@/lib/appLocale';
 import { useLanguage } from '@/lib/LanguageContext';
+import { useAppStore } from '@/store/useAppStore';
 
-const DEVICES_KEY = ['auth', 'signed-in-devices'];
 const CARD = 'p-4 rounded-xl bg-slate-50 dark:bg-theme-bg-tertiary/60 border border-slate-200 dark:border-white/[0.12]';
 const TEXT_BUTTON = 'min-h-9 px-2 -mx-2 rounded-md text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-50';
 
@@ -15,14 +15,17 @@ const TEXT_BUTTON = 'min-h-9 px-2 -mx-2 rounded-md text-xs font-medium text-rose
 export const SignedInDevices: React.FC = () => {
   const { t } = useLanguage();
   const queryClient = useQueryClient();
-  const devices = useQuery({ queryKey: DEVICES_KEY, queryFn: fetchSignedInDevices });
+  // Per account, so another account signed in on this browser never sees the previous list.
+  const devicesKey = ['auth', 'signed-in-devices', useAppStore(s => s.user?.id ?? null)];
+  const devices = useQuery({ queryKey: devicesKey, queryFn: fetchSignedInDevices });
   const onSignOutError = (error: unknown) =>
     toast.error(getApiErrorMessage(error, t('profile_devices_sign_out_failed', "Couldn't sign that device out. Try again.")));
-  const refresh = () => queryClient.invalidateQueries({ queryKey: DEVICES_KEY });
-  const signOutOne = useMutation({ mutationFn: signOutDevice, onSuccess: refresh, onError: onSignOutError });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: devicesKey });
+  const signOutOne = useMutation({ mutationFn: (id: string) => signOutDevice(id), onSuccess: refresh, onError: onSignOutError });
   const signOutOthers = useMutation({ mutationFn: signOutOtherDevices, onSuccess: refresh, onError: onSignOutError });
   const busy = signOutOne.isPending || signOutOthers.isPending;
   const others = (devices.data ?? []).filter(device => !device.isCurrent);
+  const listsThisDevice = (devices.data ?? []).some(device => device.isCurrent);
 
   return (
     <section className={`${CARD} space-y-3`} aria-labelledby="signed-in-devices-heading">
@@ -66,8 +69,9 @@ export const SignedInDevices: React.FC = () => {
                 <p className="text-xs text-slate-500 dark:text-theme-text-muted">
                   {[device.location, device.ipAddress].filter(Boolean).join(' • ')}
                   {(device.location || device.ipAddress) && ' • '}
-                  {t('profile_devices_last_active', 'Last active {date}', {
-                    date: new Date(device.lastActiveAt).toLocaleString(appLocale(), { dateStyle: 'medium', timeStyle: 'short' }),
+                  {/* Sign-in time: the server does not record later activity on a session. */}
+                  {t('profile_devices_signed_in', 'Signed in {date}', {
+                    date: new Date(device.createdAt).toLocaleString(appLocale(), { dateStyle: 'medium', timeStyle: 'short' }),
                   })}
                 </p>
               </div>
@@ -81,7 +85,11 @@ export const SignedInDevices: React.FC = () => {
         </ul>
       )}
       {devices.data && others.length === 0 && (
-        <p className="text-xs text-slate-500 dark:text-theme-text-muted">{t('profile_devices_only_this', 'Only this device is signed in.')}</p>
+        <p className="text-xs text-slate-500 dark:text-theme-text-muted">
+          {listsThisDevice
+            ? t('profile_devices_only_this', 'Only this device is signed in.')
+            : t('profile_devices_none_other', 'No other devices are signed in.')}
+        </p>
       )}
     </section>
   );

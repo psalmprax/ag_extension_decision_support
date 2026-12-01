@@ -59,4 +59,18 @@ describe('signed-in devices', () => {
         expect(others.body.count).toBe(2);
         expect(revokeAllOtherSessions).toHaveBeenCalledWith('user-1', token);
     });
+
+    it('answers 404 when there is no such session to sign out, not success', async () => {
+        jest.mocked(revokeSession).mockResolvedValue(false);
+        const res = await request(app).delete('/api/v1/auth/sessions/s9').set('Cookie', signInCookie);
+        expect(res.status).toBe(404);
+        expect(res.body.success).toBe(false);
+    });
+
+    it('reports a failed list as an error, never as "no other devices"', async () => {
+        jest.mocked(getUserSessions).mockRejectedValue(new Error('database down'));
+        const res = await request(app).get('/api/v1/auth/sessions').set('Cookie', signInCookie);
+        expect(res.status).toBe(500);
+        expect(res.body.data).toBeUndefined();
+    });
 });

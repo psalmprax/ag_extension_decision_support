@@ -70,11 +70,10 @@ router.delete('/sessions/:id', async (req: Request, res: Response) => {
         const { decoded } = session;
 
         const revoked = await revokeSession(req.params.id, decoded.userId);
-        res.json({
-            success: true,
-            revoked,
-            message: revoked ? 'Session revoked successfully' : 'Session not found or already revoked',
-        });
+        if (!revoked) {
+            return res.status(404).json({ success: false, revoked: false, error: 'Session not found or already signed out' });
+        }
+        res.json({ success: true, revoked: true, message: 'Session revoked successfully' });
     } catch (error) {
         logger.error('Failed to revoke session:', error);
         res.status(500).json({ success: false, error: 'Failed to revoke session' });

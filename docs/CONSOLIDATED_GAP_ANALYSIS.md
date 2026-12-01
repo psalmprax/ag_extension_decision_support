@@ -49,10 +49,12 @@ These matter most to a partner or investor: whether the service works, and how i
 
 ## Closed recently
 
-On stage, not yet merged to master:
+In pull request #207 (stage → master), open on 1 December 2026:
 
 | Change | Commit |
 |---|---|
+| Farmers can rate and rename their own chat threads (the routes compared the farmer record with the account id); rating someone else's thread answers 404, not success | review fixes on #207 |
+| Session errors surface: a failed device list or sign-out shows an error instead of "no other devices" or success; devices show when they signed in | review fixes on #207 |
 | Public pages no longer download or run the signed-in app: entry script 454 KB → 241 KB, and the landing page no longer asks for the visitor's location | 6aadb1df |
 | Page security policy allows no inline script; an injected script and `onclick` ran before and are blocked now | 6eb0e875 |
 | Cross-region access test covers write routes on farmers, fields, soil tests, visits and chat threads | ae9bde4e |

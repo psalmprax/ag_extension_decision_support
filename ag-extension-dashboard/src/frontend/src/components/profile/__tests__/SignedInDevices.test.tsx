@@ -7,8 +7,8 @@ import { SignedInDevices } from '../SignedInDevices';
 
 vi.mock('@/api/authService', () => ({ fetchSignedInDevices: vi.fn(), signOutDevice: vi.fn(), signOutOtherDevices: vi.fn() }));
 
-const thisDevice: SignedInDevice = { id: 's1', device: 'Chrome on Windows', ipAddress: '203.0.113.7', location: 'Kampala', lastActiveAt: '2026-11-30T20:00:00Z', isCurrent: true };
-const phone: SignedInDevice = { id: 's2', device: 'Chrome on Android', ipAddress: '198.51.100.4', location: null, lastActiveAt: '2026-11-29T08:00:00Z', isCurrent: false };
+const thisDevice: SignedInDevice = { id: 's1', device: 'Chrome on Windows', ipAddress: '203.0.113.7', location: 'Kampala', createdAt: '2026-11-30T20:00:00Z', isCurrent: true };
+const phone: SignedInDevice = { id: 's2', device: 'Chrome on Android', ipAddress: '198.51.100.4', location: null, createdAt: '2026-11-29T08:00:00Z', isCurrent: false };
 
 const renderDevices = () => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -25,12 +25,12 @@ describe('SignedInDevices', () => {
     renderDevices();
     expect(await screen.findByText('Chrome on Android')).toBeInTheDocument();
     expect(screen.getByText('Current device')).toBeInTheDocument();
-    expect(screen.getByText(/Kampala • 203\.0\.113\.7 • Last active/)).toBeInTheDocument();
+    expect(screen.getByText(/Kampala • 203\.0\.113\.7 • Signed in/)).toBeInTheDocument();
     // Only the other device can be signed out from here.
     const signOut = screen.getAllByRole('button', { name: 'Sign out' });
     expect(signOut).toHaveLength(1);
     fireEvent.click(signOut[0]);
-    await waitFor(() => expect(signOutDevice).toHaveBeenCalledWith('s2', expect.anything()));
+    await waitFor(() => expect(vi.mocked(signOutDevice).mock.calls).toEqual([['s2']]));
     await waitFor(() => expect(fetchSignedInDevices).toHaveBeenCalledTimes(2));
   });
 
@@ -47,6 +47,13 @@ describe('SignedInDevices', () => {
     renderDevices();
     expect(await screen.findByText('Only this device is signed in.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Revoke all other devices' })).not.toBeInTheDocument();
+  });
+
+  it('does not claim this is the only device when the list does not include it', async () => {
+    vi.mocked(fetchSignedInDevices).mockResolvedValue([]);
+    renderDevices();
+    expect(await screen.findByText('No other devices are signed in.')).toBeInTheDocument();
+    expect(screen.queryByText('Only this device is signed in.')).not.toBeInTheDocument();
   });
 
   it('shows a load failure with a way to try again, never an empty list', async () => {

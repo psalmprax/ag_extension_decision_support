@@ -277,8 +277,9 @@ export async function revokeSession(
 
     return false;
   } catch (error) {
+    // A database error is not "no such session": callers must be able to tell the two apart.
     logger.error("Failed to revoke session:", error);
-    return false;
+    throw error;
   }
 }
 
@@ -378,7 +379,7 @@ export async function revokeAllOtherSessions(
     return res.rowCount ?? res.rows.length ?? 0;
   } catch (error) {
     logger.error("Failed to revoke other sessions:", error);
-    return 0;
+    throw error;
   }
 }
 
@@ -425,7 +426,8 @@ export async function getUserSessions(
       isCurrent: currentTokenHash ? row.tokenHash === currentTokenHash : false,
     }));
   } catch (error) {
+    // An empty list would read as "no other devices": let the caller report the failure.
     logger.error("Failed to fetch user sessions:", error);
-    return [];
+    throw error;
   }
 }

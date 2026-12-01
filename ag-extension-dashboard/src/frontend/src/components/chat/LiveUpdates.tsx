@@ -9,6 +9,7 @@ export const LiveUpdates: React.FC<{ connected: boolean; className?: string }> =
   const { t } = useLanguage();
   return (
     <span
+      role="status"
       className={`${className} items-center gap-2 text-slate-500 dark:text-white/50`}
       title={connected ? undefined : t('chat_live_updates_off_hint', { defaultValue: 'New messages appear when you reopen a conversation.' })}
     >

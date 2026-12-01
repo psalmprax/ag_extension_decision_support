@@ -127,7 +127,8 @@ export interface SignedInDevice {
   ipAddress: string | null;
   device: string | null;
   location: string | null;
-  lastActiveAt: string;
+  /** When this device signed in. */
+  createdAt: string;
   isCurrent?: boolean;
 }
 
