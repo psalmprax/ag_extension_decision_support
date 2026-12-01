@@ -137,8 +137,10 @@ describe('FarmerMap Component - Unexpanded State', () => {
     });
     expect(onFarmerClick).not.toHaveBeenCalled();
 
-    // Clicking the chat button inside the popup triggers onFarmerClick
-    const chatButton = screen.getByRole('button', { name: /Chat/i });
+    // The popup's open button triggers onFarmerClick. With no signed-in officer it opens the
+    // farmer's details (an officer gets Chat), and there is no greyed-out Chat button.
+    expect(screen.queryByRole('button', { name: 'Chat' })).toBeNull();
+    const chatButton = screen.getByRole('button', { name: 'Farmer details' });
 
     act(() => {
       fireEvent.click(chatButton);

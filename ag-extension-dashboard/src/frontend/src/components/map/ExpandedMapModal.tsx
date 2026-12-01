@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import L from 'leaflet';
 import { themes, ThemeName } from '@/theme';
-import { FarmerData } from './mapConstants';
+import { FarmerData, cropColor } from './mapConstants';
 import { FarmlistSidebar } from './FarmlistSidebar';
 
 interface ExpandedMapModalProps {
@@ -29,8 +29,6 @@ interface ExpandedMapModalProps {
   mapContent: React.ReactNode;
   stats: {
     cropCounts: Record<string, number>;
-    totalSize: number;
-    avgYield: number;
     topCrops: [string, number][];
     totalFarms: number;
   };
@@ -56,7 +54,6 @@ export const ExpandedMapModal: React.FC<ExpandedMapModalProps> = ({
   stats,
   t,
 }) => {
-  const cropColors = ['500', '600', '700'] as const;
 
   return createPortal(
     <div
@@ -152,11 +149,11 @@ export const ExpandedMapModal: React.FC<ExpandedMapModalProps> = ({
             </div>
             <div className="h-8 w-px bg-gray-200 dark:bg-white/[0.08] hidden sm:block" />
             <div className="flex flex-wrap items-center gap-3 sm:gap-6">
-              {stats.topCrops.map(([crop], idx) => (
+              {stats.topCrops.map(([crop]) => (
                 <div key={crop} className="flex items-center gap-1.5 sm:gap-2">
                   <div
                     className="w-2.5 h-2.5 rounded-full"
-                    style={{ backgroundColor: theme.primary[cropColors[idx]] }}
+                    style={{ backgroundColor: cropColor(crop) }}
                   />
                   <span className="text-xs sm:text-sm font-medium capitalize text-gray-600 dark:text-theme-text-secondary">
                     {crop}: <span className="font-normal text-gray-400">{stats.cropCounts[crop]}</span>

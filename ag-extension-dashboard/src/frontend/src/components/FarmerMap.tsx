@@ -5,8 +5,6 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
   Maximize2,
-  Phone,
-  MessageSquare,
   Crosshair,
   Search,
 } from 'lucide-react';
@@ -14,8 +12,6 @@ import { useAppStore } from '@/store/useAppStore';
 import { themes, ThemeName } from '@/theme';
 import { useLanguage } from '@/lib/LanguageContext';
 import { isMapChatAllowed, isMapCallAllowed } from '@/lib/mapChatPolicy';
-import { InfoPrompt, InfoPromptIcon } from '@/components/ui/InfoPrompt';
-import { AudioReaderButton } from '@/components/audio/AudioReaderButton';
 import toast from 'react-hot-toast';
 import {
   FarmerData,
@@ -33,7 +29,7 @@ import { useDeviceLocation } from './map/useDeviceLocation';
 import { LayerSwitcher } from './map/LayerSwitcher';
 import { MapLegend } from './map/MapLegend';
 import { ExpandedMapModal } from './map/ExpandedMapModal';
-import { useUnits } from '@/hooks/useUnits';
+import { FarmerPopupCard } from './map/FarmerPopupCard';
 import './map/farmerMap.css';
 
 const MAP_CONTROL = 'h-9 min-w-9 px-2 rounded-md bg-white/95 dark:bg-theme-bg-primary/95 text-slate-700 dark:text-theme-text-primary border border-slate-900/[0.1] dark:border-white/[0.12] shadow-sm hover:bg-white dark:hover:bg-theme-bg-secondary transition-colors flex items-center justify-center gap-1.5 text-sm';
@@ -87,7 +83,6 @@ export function FarmerMap({
   const themeName = useAppStore(state => state.themeName) as ThemeName;
   const theme = themes[themeName] || themes.forest;
   const { t } = useLanguage();
-  const units = useUnits();
 
   const canCall = isMapCallAllowed(user?.role, isDemo);
   const canChat = isMapChatAllowed(user?.role, isDemo);
@@ -111,18 +106,11 @@ export function FarmerMap({
       {} as Record<string, number>
     );
 
-    const totalSize = farmers.reduce((sum, f) => sum + (Number(f.size) || 0), 0);
-    const validYields = farmers.filter(f => f.yield && !isNaN(Number(f.yield)));
-    const avgYield =
-      validYields.length > 0
-        ? validYields.reduce((sum, f) => sum + Number(f.yield), 0) / validYields.length
-        : 0;
-
     const topCrops = Object.entries(cropCounts)
       .sort(([, a], [, b]) => b - a)
       .slice(0, 3);
 
-    return { cropCounts, totalSize, avgYield, topCrops, totalFarms: farmers.length };
+    return { cropCounts, topCrops, totalFarms: farmers.length };
   }, [farmers]);
 
   const filteredFarmers = useMemo(() => {
@@ -165,31 +153,19 @@ export function FarmerMap({
     setSelectedFarmer(farmer);
   }, []);
 
-  const handleCall = (phone?: string, farmerName?: string) => {
-    if (!canCall) {
-      toast.error('Calling farmers is restricted to Extension Officers and Administrators.');
-      return;
-    }
-    if (!phone) {
-      toast.error('No phone number registered for this farmer.');
-      return;
-    }
+  // The card offers Call only to someone allowed to call, for a farmer with a number.
+  const handleCall = (farmer: FarmerData) => {
+    if (!farmer.phone) return;
     if (isDemo) {
-      toast.success(`Demo: opening a call to ${farmerName || 'the farmer'} (${phone})`);
+      toast.success(`Demo: opening a call to ${farmer.name} (${farmer.phone})`);
     } else {
-      toast.success(`Calling ${farmerName || 'the farmer'}…`);
+      toast.success(`Calling ${farmer.name}…`);
     }
-    window.location.href = `tel:${phone}`;
+    window.location.href = `tel:${farmer.phone}`;
   };
 
-  const handleChatClick = (farmer: FarmerData) => {
-    if (!canChat) {
-      toast.error('Direct chat is restricted to Extension Officers and Administrators.');
-      onFarmerClick?.(farmer);
-      return;
-    }
-    onFarmerClick?.(farmer);
-  };
+  // The dashboard opens the farmer's chat, or their details for someone who may not chat.
+  const handleOpen = (farmer: FarmerData) => onFarmerClick?.(farmer);
 
   const handleLayerChange = useCallback((layer: MapLayer) => {
     setCurrentLayer(layer);
@@ -261,111 +237,7 @@ export function FarmerMap({
               className="glass-popup"
               closeButton={false}
             >
-              <div className="p-0 overflow-hidden">
-                <div className="p-4 bg-emerald-800 text-white relative">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs bg-white/20 px-2 py-0.5 rounded-md">
-                      {farmer.crop}
-                    </span>
-                    <span className="text-xxs font-mono opacity-80">ID: {farmer.id}</span>
-                  </div>
-                  <div className="flex items-center justify-between mt-1">
-                    <h3 className="text-base font-medium tracking-tight">{farmer.name}</h3>
-                    <AudioReaderButton
-                      text={`Mkulima ${farmer.name}, eneo la ${farmer.region}. Zao kuu: ${farmer.crop}. Ukubwa wa shamba: hekta ${farmer.size}. Mavuno yanayokadiriwa: kilo ${farmer.yield || 0}.`}
-                      size="xs"
-                      variant="ghost"
-                      className="text-white hover:text-emerald-100 hover:bg-white/20"
-                    />
-                  </div>
-                  <p className="text-xs opacity-90">{farmer.region}</p>
-                </div>
-
-                <div className="p-4 space-y-3 bg-white dark:bg-theme-bg-secondary text-slate-800 dark:text-theme-text-primary">
-                  <div className="grid grid-cols-2 gap-2 text-xxs">
-                    <div className="p-2 rounded-xl bg-slate-50 dark:bg-theme-bg-tertiary/60 border border-slate-100 dark:border-white/[0.08]">
-                      <div className="text-slate-500">{t('ui_farmer_map_farm_area')}</div>
-                      <div className="text-sm font-medium text-slate-800 dark:text-white mt-0.5">{units.area(farmer.size)}</div>
-                    </div>
-                    <div className="p-2 rounded-xl bg-slate-50 dark:bg-theme-bg-tertiary/60 border border-slate-100 dark:border-white/[0.08]">
-                      <div className="text-slate-500 flex items-center gap-1">
-                        {t('farmer_est_yield')}
-                        <InfoPromptIcon
-                          title="Estimated Yield"
-                          content="Projected seasonal harvest calculated from farm area, crop variety, and historical yield data."
-                          variant="info"
-                          ariaLabel="About estimated yield"
-                        />
-                      </div>
-                      <div className="text-sm font-medium text-slate-800 dark:text-white mt-0.5">{farmer.yield || 0} kg</div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-1">
-                    {farmer.phone && (
-                      canCall ? (
-                        <button
-                          onClick={() => handleCall(farmer.phone, farmer.name)}
-                          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 text-white rounded-xl text-xs font-medium transition-all shadow-md bg-emerald-500 hover:bg-emerald-600 active:scale-95"
-                          title={`Call ${farmer.name}`}
-                          aria-label={`Call ${farmer.name}`}
-                        >
-                          <Phone className="w-3.5 h-3.5" />
-                          {t('action_call')}
-                        </button>
-                      ) : (
-                        <InfoPrompt
-                          title="Voice Calling"
-                          content="Voice calls are available for extension officers, administrators, and active advisory sessions."
-                          variant="guidance"
-                          placement="top"
-                          className="flex-1"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleCall(farmer.phone, farmer.name)}
-                            className="w-full flex items-center justify-center gap-1.5 py-2 px-3 text-white rounded-xl text-xs font-medium transition-all bg-slate-400 dark:bg-white/[0.08] opacity-60 cursor-not-allowed"
-                            aria-label={`Call ${farmer.name}`}
-                          >
-                            <Phone className="w-3.5 h-3.5" />
-                            {t('action_call')}
-                          </button>
-                        </InfoPrompt>
-                      )
-                    )}
-
-                    {canChat ? (
-                      <button
-                        onClick={() => handleChatClick(farmer)}
-                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-medium transition-all bg-slate-100 hover:bg-slate-200 dark:bg-theme-bg-tertiary dark:hover:bg-white/[0.08] text-slate-700 dark:text-theme-text-primary active:scale-95"
-                        title={`Chat with ${farmer.name}`}
-                        aria-label={`Chat with ${farmer.name}`}
-                      >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        {t('action_chat')}
-                      </button>
-                    ) : (
-                      <InfoPrompt
-                        title="Direct Chat"
-                        content="Direct messaging is available for extension officers and administrators to protect farmer contact privacy."
-                        variant="guidance"
-                        placement="top"
-                        className="flex-1"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleChatClick(farmer)}
-                          className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-medium transition-all bg-slate-100 dark:bg-theme-bg-tertiary text-slate-400 opacity-60 cursor-not-allowed"
-                          aria-label={`Chat with ${farmer.name}`}
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                          {t('action_chat')}
-                        </button>
-                      </InfoPrompt>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <FarmerPopupCard farmer={farmer} canCall={canCall} canChat={canChat} onCall={handleCall} onOpen={handleOpen} />
             </Popup>
           </Marker>
         );

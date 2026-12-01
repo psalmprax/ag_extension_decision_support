@@ -2,8 +2,9 @@ import React from 'react';
 import { ChevronLeft, Search } from 'lucide-react';
 import L from 'leaflet';
 import { ThemeName } from '@/theme';
-import { FarmerData, CROP_COLORS } from './mapConstants';
+import { FarmerData, cropColor } from './mapConstants';
 import { useLanguage } from '@/lib/LanguageContext';
+import { useUnits } from '@/hooks/useUnits';
 
 interface FarmlistSidebarProps {
   isFarmlistCollapsed: boolean;
@@ -31,6 +32,7 @@ export const FarmlistSidebar: React.FC<FarmlistSidebarProps> = ({
   themeName,
 }) => {
   const { t } = useLanguage();
+  const units = useUnits();
   return (
     <div
       className={`transition-all duration-300 ease-in-out flex flex-col border-e shrink-0 z-20 ${
@@ -86,7 +88,7 @@ export const FarmlistSidebar: React.FC<FarmlistSidebarProps> = ({
               >
                 <span
                   className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: CROP_COLORS[farmer.crop.toLowerCase()] || CROP_COLORS.default }}
+                  style={{ backgroundColor: cropColor(farmer.crop) }}
                   aria-hidden="true"
                 />
                 <div className="min-w-0">
@@ -94,7 +96,7 @@ export const FarmlistSidebar: React.FC<FarmlistSidebarProps> = ({
                     {farmer.name}
                   </div>
                   <div className="text-xxs font-medium truncate text-gray-400">
-                    {farmer.region} • {farmer.size}ha
+                    {farmer.region} • {units.area(farmer.size)}
                   </div>
                 </div>
               </button>

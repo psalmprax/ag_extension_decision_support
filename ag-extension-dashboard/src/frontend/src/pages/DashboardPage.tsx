@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { CardSkeleton } from '@/components/Skeleton';
 import { FarmerMap } from '@/components/FarmerMap';
+import { latestHarvest } from '@/components/map/mapConstants';
 import { StatCard } from '../components/StatCard';
 import { Farmer, DashboardData } from '../types/dashboard';
 import { useLanguage } from '@/lib/LanguageContext';
@@ -303,19 +304,15 @@ const DashboardMapSection: React.FC<{
   }, [resetRetry, refetchWithRetry]);
 
   // Only farmers with a saved farm position are plottable; nothing is defaulted.
-  const mappedFarmers = useMemo(
-    () =>
-      effectiveFarmers.flatMap(f => {
-        const position = farmerCoordinates(f);
-        if (!position) return [];
-        return [{
-          id: f.id, name: `${f.firstName} ${f.lastName}`, lat: position.lat, lng: position.lng,
-          crop: f.crops?.[0] || 'Unspecified', region: f.region || 'Unknown',
-          size: Number(f.farmSize) || 0, phone: f.phone, yield: f.yield || 0,
-        }];
-      }),
-    [effectiveFarmers]
-  );
+  const mappedFarmers = useMemo(() => effectiveFarmers.flatMap(f => {
+    const position = farmerCoordinates(f);
+    if (!position) return [];
+    return [{
+      id: f.id, name: `${f.firstName} ${f.lastName}`, lat: position.lat, lng: position.lng,
+      crop: f.crops?.[0] || 'Unspecified', region: f.region || 'Unknown',
+      size: Number(f.farmSize) || 0, phone: f.phone, lastHarvest: latestHarvest(f.yieldHistory),
+    }];
+  }), [effectiveFarmers]);
 
   if (showInitialLoading) {
     return <MapSectionSkeleton cardClass={cardClass} radiusClass={radiusClass} t={t} />;

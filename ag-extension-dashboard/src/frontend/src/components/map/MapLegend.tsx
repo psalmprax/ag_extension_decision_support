@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Info, ChevronDown } from 'lucide-react';
-import { CROP_COLORS } from './mapConstants';
+import { cropColor } from './mapConstants';
 
 interface MapLegendProps {
   show: boolean;
@@ -14,7 +14,7 @@ export const MapLegend: React.FC<MapLegendProps> = ({ show, crops, t }) => {
   if (!show || crops.length === 0) return null;
   const entries = Array.from(new Set(crops.map(c => c.toLowerCase())))
     .slice(0, 8)
-    .map(crop => [crop, CROP_COLORS[crop] ?? CROP_COLORS.default] as const);
+    .map(crop => [crop, cropColor(crop)] as const);
 
   return (
     <div

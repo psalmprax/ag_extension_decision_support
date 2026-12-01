@@ -10,7 +10,8 @@ export interface FarmerData {
   region: string;
   size: number;
   phone?: string;
-  yield?: number;
+  /** The farmer's latest recorded harvest, in tonnes per hectare; absent when none is recorded. */
+  lastHarvest?: number;
   status?: string;
   notes?: string;
 }
@@ -48,12 +49,13 @@ export const TILE_LAYERS: Record<MapLayer, TileLayerConfig> = {
 };
 
 // Okabe-Ito categorical palette: distinguishable with the common forms of
-// colour blindness, so pins can be told apart by crop.
+// colour blindness, so pins can be told apart by crop. Wheat is the palette's yellow: the
+// former tan (#B8962E) sat ΔE 8 from maize, too close to tell apart even with full colour vision.
 export const CROP_COLORS: Record<string, string> = {
   maize: '#E69F00',
   beans: '#D55E00',
   potatoes: '#0072B2',
-  wheat: '#B8962E',
+  wheat: '#F0E442',
   sorghum: '#CC79A7',
   rice: '#56B4E9',
   groundnuts: '#8C6D46',
@@ -62,6 +64,21 @@ export const CROP_COLORS: Record<string, string> = {
   cotton: '#6B7A8F',
   default: '#1f8053',
 };
+
+/**
+ * The latest harvest in a farmer's recorded yield history, in tonnes per hectare (the history
+ * runs oldest to newest). Undefined when nothing usable is recorded, so the map shows no figure.
+ */
+export function latestHarvest(history?: ReadonlyArray<{ yield: number | string }> | null): number | undefined {
+  for (let i = (history?.length ?? 0) - 1; i >= 0; i -= 1) {
+    const value = Number(history?.[i]?.yield);
+    if (Number.isFinite(value) && value > 0) return value;
+  }
+  return undefined;
+}
+
+/** A crop's colour on the map: its pin, its legend entry and its count under the map. */
+export const cropColor = (crop: string): string => CROP_COLORS[crop.trim().toLowerCase()] ?? CROP_COLORS.default;
 
 /** The letter shown inside a farm pin (the pin colour carries the crop; see the legend). */
 export const cropInitial = (crop: string): string => (crop.trim()[0] || '?').toUpperCase();
@@ -78,7 +95,6 @@ export const DEFAULT_DEMO_MAP_FARMERS: FarmerData[] = DEMO_FARMERS.map(f => ({
   region: f.region || 'Unknown',
   size: f.farmSize || 0,
   phone: f.phone,
-  yield: f.yield || 0,
 }));
 
 /**
@@ -96,7 +112,7 @@ function withMarkerColor(icon: L.DivIcon, color: string): L.DivIcon {
 }
 
 export const createMarkerIcon = (crop: string, isSelected: boolean = false): L.DivIcon => {
-  const color = CROP_COLORS[crop.toLowerCase()] || CROP_COLORS.default;
+  const color = cropColor(crop);
   const icon = cropInitial(crop);
 
   return withMarkerColor(L.divIcon({
