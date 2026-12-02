@@ -3344,6 +3344,7 @@
     "map_status_online": "Mfumo uko mtandaoni",
     "map_status_degraded": "Baadhi ya huduma hazipatikani",
     "map_status_checking": "Tunakagua hali",
+    "map_status_unavailable": "Hali haipatikani",
     "map_status_offline": "Huko mtandaoni",
     "map_status_down": "Seva haijibu",
     "map_last_harvest": "Mavuno ya mwisho",

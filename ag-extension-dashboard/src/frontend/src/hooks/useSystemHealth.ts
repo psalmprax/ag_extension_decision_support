@@ -39,12 +39,21 @@ export function useSystemHealth() {
   });
 }
 
-export type SystemStatus = 'online' | 'degraded' | 'down' | 'offline' | 'checking';
+export type SystemStatus = 'online' | 'degraded' | 'down' | 'offline' | 'checking' | 'unavailable';
 
-/** One word for the system's state, as far as this browser can tell. */
-export function systemStatus(input: { browserOnline: boolean; isError: boolean; health?: SystemHealth }): SystemStatus {
+/**
+ * One word for the system's state, as far as this browser can tell. `notRunning` is a check that
+ * has no answer and is not under way (no session, so it is never sent): that is 'unavailable',
+ * never 'checking', which would wait forever.
+ */
+export function systemStatus(input: { browserOnline: boolean; isError: boolean; notRunning: boolean; health?: SystemHealth }): SystemStatus {
   if (!input.browserOnline) return 'offline';
   if (input.isError) return 'down';
-  if (!input.health?.status) return 'checking';
-  return input.health.status.startsWith('healthy') ? 'online' : 'degraded';
+  if (input.health?.status) return input.health.status.startsWith('healthy') ? 'online' : 'degraded';
+  return input.notRunning ? 'unavailable' : 'checking';
+}
+
+/** A health query with no answer that is not fetching: with React Query 5, one that is not enabled. */
+export function healthCheckNotRunning(query: { isPending: boolean; fetchStatus: string }): boolean {
+  return query.isPending && query.fetchStatus === 'idle';
 }

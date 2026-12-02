@@ -3344,6 +3344,7 @@
     "map_status_online": "Nidaamku wuu shaqaynayaa",
     "map_status_degraded": "Adeegyada qaar lama heli karo",
     "map_status_checking": "Xaaladda waa la hubinayaa",
+    "map_status_unavailable": "Xaaladda lama heli karo",
     "map_status_offline": "Internet kuma xidhnid",
     "map_status_down": "Server-ku ma jawaabayo",
     "map_last_harvest": "Goosashadii ugu dambeysay",

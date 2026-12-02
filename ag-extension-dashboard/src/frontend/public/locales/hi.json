@@ -3344,6 +3344,7 @@
     "map_status_online": "सिस्टम ऑनलाइन है",
     "map_status_degraded": "कुछ सेवाएँ उपलब्ध नहीं हैं",
     "map_status_checking": "स्थिति जाँची जा रही है",
+    "map_status_unavailable": "स्थिति उपलब्ध नहीं है",
     "map_status_offline": "आप ऑफ़लाइन हैं",
     "map_status_down": "सर्वर जवाब नहीं दे रहा है",
     "map_last_harvest": "पिछली फ़सल",

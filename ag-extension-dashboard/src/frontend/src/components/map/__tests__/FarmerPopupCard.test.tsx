@@ -4,7 +4,7 @@ import { FarmerPopupCard } from '../FarmerPopupCard';
 import type { FarmerData } from '../mapConstants';
 
 vi.mock('@/components/audio/AudioReaderButton', () => ({
-  AudioReaderButton: ({ text }: { text: string }) => <span data-testid="spoken">{text}</span>,
+  AudioReaderButton: ({ text, language }: { text: string; language?: string }) => <span data-testid="spoken" data-language={language}>{text}</span>,
 }));
 
 const alinafe: FarmerData = {
@@ -46,6 +46,11 @@ describe("a farm's card on the map", () => {
     const spoken = screen.getByTestId('spoken').textContent ?? '';
     expect(spoken).toMatch(/^Alinafe Kachale, Northern Region \(Mzuzu\)\. Main crop: maize\. Farm area: .+\.$/);
     expect(spoken).not.toMatch(/Mkulima|harvest/);
+  });
+
+  it('asks for a voice in the language the text is written in', () => {
+    renderCard(alinafe, { canCall: true, canChat: true });
+    expect(screen.getByTestId('spoken')).toHaveAttribute('data-language', 'en');
   });
 
   it('adds the harvest to what it reads aloud', () => {

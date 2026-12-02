@@ -3344,6 +3344,7 @@
     "map_status_online": "Sistem daring",
     "map_status_degraded": "Beberapa layanan tidak tersedia",
     "map_status_checking": "Memeriksa status",
+    "map_status_unavailable": "Status tidak tersedia",
     "map_status_offline": "Anda sedang luring",
     "map_status_down": "Server tidak merespons",
     "map_last_harvest": "Panen terakhir",

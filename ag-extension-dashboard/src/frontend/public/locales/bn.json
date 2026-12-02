@@ -3344,6 +3344,7 @@
     "map_status_online": "সিস্টেম অনলাইন",
     "map_status_degraded": "কিছু পরিষেবা উপলভ্য নয়",
     "map_status_checking": "অবস্থা যাচাই করা হচ্ছে",
+    "map_status_unavailable": "অবস্থা জানা যাচ্ছে না",
     "map_status_offline": "আপনি অফলাইনে আছেন",
     "map_status_down": "সার্ভার সাড়া দিচ্ছে না",
     "map_last_harvest": "শেষ ফসল",

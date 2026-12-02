@@ -25,7 +25,7 @@ const ACTION = 'flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounde
  * spills past a popup's edge, so it holds no floating info boxes.
  */
 export function FarmerPopupCard({ farmer, canCall, canChat, onCall, onOpen }: FarmerPopupCardProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const units = useUnits();
   const area = units.area(farmer.size);
   const harvest = farmer.lastHarvest != null && Number.isFinite(farmer.lastHarvest) ? formatNumber(farmer.lastHarvest, 1) : null;
@@ -40,7 +40,9 @@ export function FarmerPopupCard({ farmer, canCall, canChat, onCall, onOpen }: Fa
         <span className="text-xs capitalize bg-white/20 px-2 py-0.5 rounded-md">{farmer.crop}</span>
         <div className="flex items-center justify-between gap-2 mt-2">
           <h3 className="text-base font-medium tracking-tight">{farmer.name}</h3>
-          <AudioReaderButton text={spoken} size="xs" variant="ghost" className="text-white hover:text-emerald-100 hover:bg-white/20" />
+          {/* The text is written in the app's language, so the voice speaks that language too,
+              even when another audio language is chosen elsewhere. */}
+          <AudioReaderButton text={spoken} language={language} size="xs" variant="ghost" className="text-white hover:text-emerald-100 hover:bg-white/20" />
         </div>
         {/* Not a <p>: Leaflet gives paragraphs in a popup a wide margin. */}
         <div className="text-xs opacity-90">{farmer.region}</div>

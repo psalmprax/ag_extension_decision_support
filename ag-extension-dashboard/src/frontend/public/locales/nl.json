@@ -3344,6 +3344,7 @@
     "map_status_online": "Systeem online",
     "map_status_degraded": "Sommige diensten zijn niet beschikbaar",
     "map_status_checking": "Status wordt gecontroleerd",
+    "map_status_unavailable": "Status niet beschikbaar",
     "map_status_offline": "U bent offline",
     "map_status_down": "Server reageert niet",
     "map_last_harvest": "Laatste oogst",

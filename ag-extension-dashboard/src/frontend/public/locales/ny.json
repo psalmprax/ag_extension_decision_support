@@ -3344,6 +3344,7 @@
     "map_status_online": "Dongosolo likugwira ntchito",
     "map_status_degraded": "Ntchito zina sizikupezeka",
     "map_status_checking": "Tikuyang'ana momwe zilili",
+    "map_status_unavailable": "Momwe zilili sizikupezeka",
     "map_status_offline": "Simuli pa intaneti",
     "map_status_down": "Seva sikuyankha",
     "map_last_harvest": "Zokolola zomaliza",

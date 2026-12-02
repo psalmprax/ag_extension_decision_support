@@ -3344,6 +3344,7 @@
     "map_status_online": "Sistema online",
     "map_status_degraded": "Alcuni servizi non sono disponibili",
     "map_status_checking": "Verifica dello stato",
+    "map_status_unavailable": "Stato non disponibile",
     "map_status_offline": "Nessuna connessione a Internet",
     "map_status_down": "Il server non risponde",
     "map_last_harvest": "Ultimo raccolto",

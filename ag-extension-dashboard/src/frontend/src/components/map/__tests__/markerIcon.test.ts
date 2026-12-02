@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CROP_COLORS, createMarkerIcon, cropColor, latestHarvest } from '../mapConstants';
+import { harvestRecords } from '@ag-extension/shared/api';
 
 describe('farm pins', () => {
   it('carry the crop colour on the element, with no style attribute in their markup', () => {
@@ -28,6 +29,11 @@ describe("a farm's last harvest", () => {
   it('is the newest usable entry in the yield history', () => {
     expect(latestHarvest([{ month: 'Mar', yield: 2.1 }, { month: 'Sep', yield: '3.4' }])).toBe(3.4);
     expect(latestHarvest([{ month: 'Mar', yield: 2.1 }, { month: 'Sep', yield: Number.NaN }])).toBe(2.1);
+  });
+
+  it('reads a harvest saved in the shape the farmer API stores', () => {
+    const stored = [{ season: '2025-long-rains', crop: 'maize', yieldTonesPerHa: 2.8 }, { season: '2026-short-rains', crop: 'maize', yieldTonesPerHa: 3.1 }];
+    expect(latestHarvest(harvestRecords(stored))).toBe(3.1);
   });
 
   it('is absent when nothing is recorded, rather than zero', () => {

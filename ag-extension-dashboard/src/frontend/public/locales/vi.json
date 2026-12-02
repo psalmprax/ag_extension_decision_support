@@ -3344,6 +3344,7 @@
     "map_status_online": "Hệ thống đang hoạt động",
     "map_status_degraded": "Một số dịch vụ không khả dụng",
     "map_status_checking": "Đang kiểm tra trạng thái",
+    "map_status_unavailable": "Không có thông tin trạng thái",
     "map_status_offline": "Bạn đang ngoại tuyến",
     "map_status_down": "Máy chủ không phản hồi",
     "map_last_harvest": "Vụ thu hoạch gần nhất",

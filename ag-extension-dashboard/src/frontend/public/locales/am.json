@@ -3344,6 +3344,7 @@
     "map_status_online": "ሥርዓቱ በመስመር ላይ ነው",
     "map_status_degraded": "አንዳንድ አገልግሎቶች አይገኙም",
     "map_status_checking": "ሁኔታውን በመፈተሽ ላይ",
+    "map_status_unavailable": "ሁኔታው አይገኝም",
     "map_status_offline": "ከመስመር ውጭ ነዎት",
     "map_status_down": "አገልጋዩ ምላሽ እየሰጠ አይደለም",
     "map_last_harvest": "የመጨረሻ ምርት",

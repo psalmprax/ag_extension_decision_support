@@ -3,12 +3,12 @@ import { render, screen } from '@testing-library/react';
 import { SystemStatusBadge } from '../SystemStatusBadge';
 import type { SystemHealth } from '@/hooks/useSystemHealth';
 
-const state = vi.hoisted(() => ({ online: true, data: undefined as SystemHealth | undefined, isError: false }));
+const state = vi.hoisted(() => ({ online: true, data: undefined as SystemHealth | undefined, isError: false, fetchStatus: 'fetching' }));
 
 vi.mock('@/hooks/useOnlineStatus', () => ({ useOnlineStatus: () => state.online }));
 vi.mock('@/hooks/useSystemHealth', async importOriginal => ({
   ...(await importOriginal<typeof import('@/hooks/useSystemHealth')>()),
-  useSystemHealth: () => ({ data: state.data, isError: state.isError }),
+  useSystemHealth: () => ({ data: state.data, isError: state.isError, isPending: !state.data && !state.isError, fetchStatus: state.fetchStatus }),
 }));
 
 const badge = () => {
@@ -21,6 +21,7 @@ describe('the status badge under the expanded map', () => {
     state.online = true;
     state.data = undefined;
     state.isError = false;
+    state.fetchStatus = 'fetching';
   });
 
   it('says the system is online only when the server reports healthy', () => {
@@ -46,5 +47,10 @@ describe('the status badge under the expanded map', () => {
 
   it('says it is checking before the first answer, rather than claiming anything', () => {
     expect(badge()).toHaveTextContent('Checking status');
+  });
+
+  it('says the status is unavailable when the check never runs, instead of checking forever', () => {
+    state.fetchStatus = 'idle';
+    expect(badge()).toHaveTextContent('Status unavailable');
   });
 });

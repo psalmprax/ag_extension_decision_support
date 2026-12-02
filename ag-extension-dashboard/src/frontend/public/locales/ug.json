@@ -3344,6 +3344,7 @@
     "map_status_online": "سىستېما توردا",
     "map_status_degraded": "بەزى مۇلازىمەتلەر ئىشلىمەيدۇ",
     "map_status_checking": "ھالەت تەكشۈرۈلىۋاتىدۇ",
+    "map_status_unavailable": "ھالەت ئۇچۇرى يوق",
     "map_status_offline": "تورسىز ھالەتتە",
     "map_status_down": "مۇلازىمېتىر جاۋاب قايتۇرمايدۇ",
     "map_last_harvest": "ئاخىرقى ھوسۇل",

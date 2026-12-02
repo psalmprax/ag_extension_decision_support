@@ -3344,6 +3344,7 @@
     "map_status_online": "Sisitemu irakora",
     "map_status_degraded": "Serivisi zimwe ntiziboneka",
     "map_status_checking": "Turareba uko bihagaze",
+    "map_status_unavailable": "Uko bihagaze ntibiboneka",
     "map_status_offline": "Ntabwo uri kuri interineti",
     "map_status_down": "Seriveri ntisubiza",
     "map_last_harvest": "Umusaruro uheruka",

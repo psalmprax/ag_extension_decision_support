@@ -3344,6 +3344,7 @@
     "map_status_online": "Systemet er online",
     "map_status_degraded": "Nogle tjenester er utilgængelige",
     "map_status_checking": "Kontrollerer status",
+    "map_status_unavailable": "Status er ikke tilgængelig",
     "map_status_offline": "Du er offline",
     "map_status_down": "Serveren svarer ikke",
     "map_last_harvest": "Seneste høst",

@@ -3344,6 +3344,7 @@
     "map_status_online": "A rendszer elérhető",
     "map_status_degraded": "Egyes szolgáltatások nem érhetők el",
     "map_status_checking": "Állapot ellenőrzése",
+    "map_status_unavailable": "Az állapot nem érhető el",
     "map_status_offline": "Nincs internetkapcsolat",
     "map_status_down": "A szerver nem válaszol",
     "map_last_harvest": "Utolsó betakarítás",

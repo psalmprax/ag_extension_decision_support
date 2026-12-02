@@ -3344,6 +3344,7 @@
     "map_status_online": "النظام متصل",
     "map_status_degraded": "بعض الخدمات غير متاحة",
     "map_status_checking": "جارٍ التحقق من الحالة",
+    "map_status_unavailable": "الحالة غير متاحة",
     "map_status_offline": "أنت غير متصل بالإنترنت",
     "map_status_down": "الخادم لا يستجيب",
     "map_last_harvest": "آخر حصاد",

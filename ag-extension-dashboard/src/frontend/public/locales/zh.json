@@ -3344,6 +3344,7 @@
     "map_status_online": "系统在线",
     "map_status_degraded": "部分服务不可用",
     "map_status_checking": "正在检查状态",
+    "map_status_unavailable": "状态不可用",
     "map_status_offline": "您已离线",
     "map_status_down": "服务器无响应",
     "map_last_harvest": "上次收成",

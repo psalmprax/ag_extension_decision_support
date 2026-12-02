@@ -3344,6 +3344,7 @@
     "map_status_online": "Sistem çevrimiçi",
     "map_status_degraded": "Bazı hizmetler kullanılamıyor",
     "map_status_checking": "Durum kontrol ediliyor",
+    "map_status_unavailable": "Durum bilgisi yok",
     "map_status_offline": "Çevrimdışısınız",
     "map_status_down": "Sunucu yanıt vermiyor",
     "map_last_harvest": "Son hasat",

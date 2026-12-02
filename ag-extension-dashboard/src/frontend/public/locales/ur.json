@@ -3344,6 +3344,7 @@
     "map_status_online": "سسٹم آن لائن ہے",
     "map_status_degraded": "کچھ سروسز دستیاب نہیں ہیں",
     "map_status_checking": "حالت جانچی جا رہی ہے",
+    "map_status_unavailable": "حالت دستیاب نہیں",
     "map_status_offline": "آپ آف لائن ہیں",
     "map_status_down": "سرور جواب نہیں دے رہا",
     "map_last_harvest": "آخری فصل",

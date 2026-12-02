@@ -8,6 +8,7 @@ import { safeError } from '@/utils/safeResponse';
 import { getPrincipalTenantId } from '@/services/dataGovernanceService';
 import { formatPerformanceMetrics } from '@/services/analytics/performanceMetrics';
 import { dashboardVersion } from '@/services/analytics/dashboardFreshness';
+import { harvestRecords } from '@/shared-api/farmer';
 
 const router = Router();
 
@@ -124,7 +125,8 @@ async function fetchOverviewCounts(user: UserScope) {
         getFromDB(`SELECT AVG(c.satisfaction_score) as avg FROM chat_conversations c WHERE c.satisfaction_score IS NOT NULL ${conversationScope.whereClause}`, conversationScope.params),
         getFromDB(`SELECT COUNT(*) as count FROM chat_conversations c WHERE c.status = 'resolved' ${conversationScope.whereClause}`, conversationScope.params),
         getFromDB(`SELECT COALESCE(SUM(f.farm_size_hectares), 0) as total FROM farmers f WHERE f.is_active = true ${farmerScope.whereClause}`, farmerScope.params),
-        getFromDB(`SELECT COALESCE(AVG((f.yield_history -> -1 ->> 'yield')::numeric), 0) as avg FROM farmers f WHERE f.is_active = true AND f.yield_history IS NOT NULL ${farmerScope.whereClause}`, farmerScope.params),
+        // The latest harvest is stored as { month, yield } (seed data) or { season, crop, yieldTonesPerHa } (the farmer API).
+        getFromDB(`SELECT COALESCE(AVG(COALESCE(f.yield_history -> -1 ->> 'yield', f.yield_history -> -1 ->> 'yieldTonesPerHa')::numeric), 0) as avg FROM farmers f WHERE f.is_active = true AND f.yield_history IS NOT NULL ${farmerScope.whereClause}`, farmerScope.params),
     ]);
     return { farmersCount, officersCount, activeConversations, recentVisits, avgSatisfactionResult, resolvedQueries, totalHectaresResult, avgYieldResult };
 }
@@ -365,7 +367,7 @@ router.get('/farmer-stats', async (req: Request, res: Response) => {
                 crops: farmer.crops || [],
                 farmSize: farmer.farm_size_hectares || 0,
                 vitalScore: farmer.vital_score || 0,
-                yieldHistory: farmer.yield_history || [],
+                yieldHistory: harvestRecords(farmer.yield_history),
                 soilMoisture: farmer.soil_moisture ? `${farmer.soil_moisture}%` : 'N/A',
                 avgTemp: farmer.temperature ? `${farmer.temperature}°C` : 'N/A',
                 phLevel: farmer.ph_level ? `${farmer.ph_level}` : 'N/A',

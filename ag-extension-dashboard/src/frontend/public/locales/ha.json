@@ -3344,6 +3344,7 @@
     "map_status_online": "Tsarin yana aiki",
     "map_status_degraded": "Wasu ayyuka ba sa samuwa",
     "map_status_checking": "Ana duba yanayi",
+    "map_status_unavailable": "Ba a samu yanayi ba",
     "map_status_offline": "Ba ka da haɗin intanet",
     "map_status_down": "Sabar ba ta amsawa",
     "map_last_harvest": "Girbin ƙarshe",

@@ -3344,6 +3344,7 @@
     "map_status_online": "Sistemụ na-arụ ọrụ",
     "map_status_degraded": "Ụfọdụ ọrụ adịghị",
     "map_status_checking": "Na-enyocha ọnọdụ",
+    "map_status_unavailable": "Ọnọdụ adịghị",
     "map_status_offline": "Ị nọghị n'ịntanetị",
     "map_status_down": "Sava anaghị aza",
     "map_last_harvest": "Owuwe ihe ubi ikpeazụ",

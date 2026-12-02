@@ -3344,6 +3344,7 @@
     "map_status_online": "Sirni hojiirra jira",
     "map_status_degraded": "Tajaajilli tokko tokko hin argamu",
     "map_status_checking": "Haala mirkaneessaa jira",
+    "map_status_unavailable": "Haalli hin argamu",
     "map_status_offline": "Interneetii irra hin jirtan",
     "map_status_down": "Sarvarri deebii hin kennu",
     "map_last_harvest": "Midhaan dhumaa",

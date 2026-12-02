@@ -3344,6 +3344,7 @@
     "map_status_online": "Enkola ekola",
     "map_status_degraded": "Obuweereza obumu tebuliiwo",
     "map_status_checking": "Tukebera embeera",
+    "map_status_unavailable": "Embeera teriiwo",
     "map_status_offline": "Toli ku yintaneeti",
     "map_status_down": "Seva teddamu",
     "map_last_harvest": "Amakungula agasembyeyo",

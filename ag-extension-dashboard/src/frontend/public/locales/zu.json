@@ -3344,6 +3344,7 @@
     "map_status_online": "Isistimu iyasebenza",
     "map_status_degraded": "Ezinye izinsizakalo azitholakali",
     "map_status_checking": "Kuhlolwa isimo",
+    "map_status_unavailable": "Isimo asitholakali",
     "map_status_offline": "Awuxhunyiwe ku-inthanethi",
     "map_status_down": "Iseva ayiphenduli",
     "map_last_harvest": "Isivuno sokugcina",

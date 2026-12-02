@@ -3344,6 +3344,7 @@
     "map_status_online": "Το σύστημα λειτουργεί",
     "map_status_degraded": "Ορισμένες υπηρεσίες δεν είναι διαθέσιμες",
     "map_status_checking": "Έλεγχος κατάστασης",
+    "map_status_unavailable": "Η κατάσταση δεν είναι διαθέσιμη",
     "map_status_offline": "Είστε εκτός σύνδεσης",
     "map_status_down": "Ο διακομιστής δεν αποκρίνεται",
     "map_last_harvest": "Τελευταία συγκομιδή",

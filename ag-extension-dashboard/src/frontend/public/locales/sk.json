@@ -3344,6 +3344,7 @@
     "map_status_online": "Systém je online",
     "map_status_degraded": "Niektoré služby nie sú dostupné",
     "map_status_checking": "Kontroluje sa stav",
+    "map_status_unavailable": "Stav nie je dostupný",
     "map_status_offline": "Ste offline",
     "map_status_down": "Server neodpovedá",
     "map_last_harvest": "Posledná úroda",

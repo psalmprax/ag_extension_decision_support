@@ -3344,6 +3344,7 @@
     "map_status_online": "Sistem online",
     "map_status_degraded": "Unele servicii sunt indisponibile",
     "map_status_checking": "Se verifică starea",
+    "map_status_unavailable": "Starea nu este disponibilă",
     "map_status_offline": "Sunteți offline",
     "map_status_down": "Serverul nu răspunde",
     "map_last_harvest": "Ultima recoltă",
