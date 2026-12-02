@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { CROP_COLORS, createMarkerIcon, cropColor, latestHarvest } from '../mapConstants';
-import { harvestRecords } from '@ag-extension/shared/api';
 
 describe('farm pins', () => {
   it('carry the crop colour on the element, with no style attribute in their markup', () => {
@@ -33,12 +32,17 @@ describe("a farm's last harvest", () => {
 
   it('reads a harvest saved in the shape the farmer API stores', () => {
     const stored = [{ season: '2025-long-rains', crop: 'maize', yieldTonesPerHa: 2.8 }, { season: '2026-short-rains', crop: 'maize', yieldTonesPerHa: 3.1 }];
-    expect(latestHarvest(harvestRecords(stored))).toBe(3.1);
+    expect(latestHarvest(stored)).toBe(3.1);
   });
 
-  it('is absent when nothing is recorded, rather than zero', () => {
+  it('keeps a recorded zero as the latest harvest', () => {
+    expect(latestHarvest([{ month: 'Mar', yield: 2.1 }, { month: 'Sep', yield: 0 }])).toBe(0);
+    expect(latestHarvest([{ season: '2026-short-rains', yieldTonesPerHa: 0 }])).toBe(0);
+  });
+
+  it('is absent when nothing usable is recorded', () => {
     expect(latestHarvest(undefined)).toBeUndefined();
     expect(latestHarvest([])).toBeUndefined();
-    expect(latestHarvest([{ month: 'Mar', yield: 0 }])).toBeUndefined();
+    expect(latestHarvest([{ month: 'Mar', yield: ' ' }])).toBeUndefined();
   });
 });

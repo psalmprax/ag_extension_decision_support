@@ -69,10 +69,17 @@ export const CROP_COLORS: Record<string, string> = {
  * The latest harvest in a farmer's recorded yield history, in tonnes per hectare (the history
  * runs oldest to newest). Undefined when nothing usable is recorded, so the map shows no figure.
  */
-export function latestHarvest(history?: ReadonlyArray<{ yield: number | string }> | null): number | undefined {
+export function latestHarvest(history?: ReadonlyArray<{
+  yield?: number | string;
+  yieldTonesPerHa?: number | string;
+}> | null): number | undefined {
   for (let i = (history?.length ?? 0) - 1; i >= 0; i -= 1) {
-    const value = Number(history?.[i]?.yield);
-    if (Number.isFinite(value) && value > 0) return value;
+    const record = history?.[i];
+    for (const rawValue of [record?.yield, record?.yieldTonesPerHa]) {
+      if (typeof rawValue !== 'number' && (typeof rawValue !== 'string' || !rawValue.trim())) continue;
+      const value = Number(rawValue);
+      if (Number.isFinite(value) && value >= 0) return value;
+    }
   }
   return undefined;
 }

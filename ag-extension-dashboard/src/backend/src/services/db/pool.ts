@@ -230,7 +230,7 @@ async function syncPrismaSchema(): Promise<void> {
       // The migrations, not schema.prisma, own the schema: `db push` would drop the tables
       // that exist only in migrations (channel configs, email templates, agent telemetry…).
       logger.info('Running database schema sync: prisma migrate deploy (advisory lock held)');
-      await runCommand('npx', ['prisma', 'migrate', 'deploy']);
+      await runCommand('./node_modules/.bin/prisma', ['migrate', 'deploy']);
       logger.info('Database schema sync completed (advisory lock released)');
     } finally {
       await client.query('SELECT pg_advisory_unlock($1)', [SCHEMA_SYNC_LOCK_ID]);
