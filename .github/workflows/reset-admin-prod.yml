@@ -70,7 +70,7 @@ jobs:
               echo "============================================="
               echo "🌱 Running Prisma DB Seed on Production"
               echo "============================================="
-              docker compose $COMPOSE_FILES exec -T backend npx prisma db seed
+              docker compose $COMPOSE_FILES exec -T backend node_modules/.bin/prisma db seed
             fi
 
             echo "============================================="

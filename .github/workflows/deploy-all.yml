@@ -456,7 +456,7 @@ jobs:
               MIGRATION_DONE=0
               MIGRATE_OUTPUT=""
               for i in $(seq 1 30); do
-                MIGRATE_OUTPUT=$(npx prisma migrate deploy 2>&1) && { echo "Migrations up to date."; MIGRATION_DONE=1; break; }
+                MIGRATE_OUTPUT=$(node_modules/.bin/prisma migrate deploy 2>&1) && { echo "Migrations up to date."; MIGRATION_DONE=1; break; }
                 if echo "$MIGRATE_OUTPUT" | grep -q P1000; then
                   echo "FATAL: Database auth failed (P1000)." >&2
                   echo "----- last migrate output -----" >&2
@@ -467,9 +467,9 @@ jobs:
                 if echo "$MIGRATE_OUTPUT" | grep -q P3005; then
                   echo "P3005 detected — baselining existing DB to 0_init..."
                   mkdir -p prisma/migrations/0_init
-                  npx prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > prisma/migrations/0_init/migration.sql
-                  npx prisma migrate resolve --applied 0_init
-                  npx prisma migrate deploy
+                  node_modules/.bin/prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > prisma/migrations/0_init/migration.sql
+                  node_modules/.bin/prisma migrate resolve --applied 0_init
+                  node_modules/.bin/prisma migrate deploy
                   MIGRATION_DONE=1
                   break
                 fi
@@ -514,7 +514,7 @@ jobs:
           script: |
             cd ${HOME:?}/ag_extension_decision_support/ag-extension-dashboard
             COMPOSE_FILES="-f docker-compose.yml -f docker-compose.agents.yml"
-            docker exec ag-dashboard-backend npx prisma db seed
+            docker exec ag-dashboard-backend node_modules/.bin/prisma db seed
             echo "Purging truncated or poisoned search_cache entries..."
             docker compose $COMPOSE_FILES exec -T app-db psql -U "${DATABASE_USER:-postgres}" -d "${DATABASE_NAME:-ag_extension}" -c "DELETE FROM search_cache WHERE length(answer) < 200 OR answer LIKE '%AI assistant is currently unavailable%';" \
               || echo "::warning title=search_cache purge failed::Truncated or 'assistant unavailable' cached answers may still be served"
@@ -1040,7 +1040,7 @@ jobs:
               MIGRATION_DONE=0
               MIGRATE_OUTPUT=""
               for i in $(seq 1 30); do
-                MIGRATE_OUTPUT=$(npx prisma migrate deploy 2>&1) && { echo "Migrations up to date."; MIGRATION_DONE=1; break; }
+                MIGRATE_OUTPUT=$(node_modules/.bin/prisma migrate deploy 2>&1) && { echo "Migrations up to date."; MIGRATION_DONE=1; break; }
                 if echo "$MIGRATE_OUTPUT" | grep -q P1000; then
                   echo "FATAL: Database auth failed (P1000)." >&2
                   echo "----- last migrate output -----" >&2
@@ -1051,9 +1051,9 @@ jobs:
                 if echo "$MIGRATE_OUTPUT" | grep -q P3005; then
                   echo "P3005 detected — baselining existing DB to 0_init..."
                   mkdir -p prisma/migrations/0_init
-                  npx prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > prisma/migrations/0_init/migration.sql
-                  npx prisma migrate resolve --applied 0_init
-                  npx prisma migrate deploy
+                  node_modules/.bin/prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > prisma/migrations/0_init/migration.sql
+                  node_modules/.bin/prisma migrate resolve --applied 0_init
+                  node_modules/.bin/prisma migrate deploy
                   MIGRATION_DONE=1
                   break
                 fi
@@ -1068,7 +1068,7 @@ jobs:
                       printf "%s\n" "$MIGRATE_OUTPUT" >&2
                       echo "---------------------------------------------------------" >&2
                       echo "Resetting idempotent migration $FAILED_MIG for a safe retry..."
-                      npx prisma migrate resolve --rolled-back "$FAILED_MIG"
+                      node_modules/.bin/prisma migrate resolve --rolled-back "$FAILED_MIG"
                       continue
                     fi
                   fi
@@ -1126,7 +1126,7 @@ jobs:
             if docker compose $COMPOSE_FILES exec -T $SEED_ENV backend node prisma/seed.cjs; then
               echo "Seed completed with the compiled seed script."
             else
-              docker compose $COMPOSE_FILES exec -T $SEED_ENV backend npx prisma db seed
+              docker compose $COMPOSE_FILES exec -T $SEED_ENV backend node_modules/.bin/prisma db seed
             fi
             unset SYSTEM_ADMIN_INITIAL_PASSWORD
             echo "Purging truncated or poisoned search_cache entries..."
