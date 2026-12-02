@@ -3,11 +3,7 @@ import { OutbreakLayer } from '@/components/outbreaks/OutbreakLayer';
 import { MapContainer, TileLayer, Marker, Popup, ZoomControl } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import {
-  Maximize2,
-  Crosshair,
-  Search,
-} from 'lucide-react';
+import { Crosshair } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { themes, ThemeName } from '@/theme';
 import { useLanguage } from '@/lib/LanguageContext';
@@ -30,9 +26,9 @@ import { LayerSwitcher } from './map/LayerSwitcher';
 import { MapLegend } from './map/MapLegend';
 import { ExpandedMapModal } from './map/ExpandedMapModal';
 import { FarmerPopupCard } from './map/FarmerPopupCard';
+import { MapCornerControls } from './map/MapCornerControls';
 import './map/farmerMap.css';
 
-const MAP_CONTROL = 'h-9 min-w-9 px-2 rounded-md bg-white/95 dark:bg-theme-bg-primary/95 text-slate-700 dark:text-theme-text-primary border border-slate-900/[0.1] dark:border-white/[0.12] shadow-sm hover:bg-white dark:hover:bg-theme-bg-secondary transition-colors flex items-center justify-center gap-1.5 text-sm';
 
 export type { FarmerData };
 
@@ -73,7 +69,6 @@ export function FarmerMap({
   const [mapZoom, setMapZoom] = useState<number>(initialZoom);
   const [mapBounds, setMapBounds] = useState<L.LatLngBoundsExpression | undefined>(undefined);
   const [searchQuery, setSearchQuery] = useState('');
-  const [showMiniSearch, setShowMiniSearch] = useState(false);
   const [isFarmlistCollapsed, setIsFarmlistCollapsed] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
@@ -142,10 +137,10 @@ export function FarmerMap({
 
   const handleLocateMe = () => {
     if (!('geolocation' in navigator)) return showAreaWithoutLocation();
-    toast.loading('Detecting your location...', { id: 'gps-detect' });
+    toast.loading(t('map_locating', { defaultValue: 'Finding your location…' }), { id: 'gps-detect' });
     navigator.geolocation.getCurrentPosition(pos => {
       moveMap([pos.coords.latitude, pos.coords.longitude], 14, true);
-      toast.success('Location updated!', { id: 'gps-detect' });
+      toast.success(t('map_location_found', { defaultValue: 'Showing your location' }), { id: 'gps-detect' });
     }, showAreaWithoutLocation, { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 });
   };
 
@@ -156,11 +151,9 @@ export function FarmerMap({
   // The card offers Call only to someone allowed to call, for a farmer with a number.
   const handleCall = (farmer: FarmerData) => {
     if (!farmer.phone) return;
-    if (isDemo) {
-      toast.success(`Demo: opening a call to ${farmer.name} (${farmer.phone})`);
-    } else {
-      toast.success(`Calling ${farmer.name}…`);
-    }
+    toast.success(isDemo
+      ? t('map_call_demo', { defaultValue: 'Demo: opening a call to {name} ({phone})', name: farmer.name, phone: farmer.phone })
+      : t('map_calling', { defaultValue: 'Calling {name}…', name: farmer.name }));
     window.location.href = `tel:${farmer.phone}`;
   };
 
@@ -259,45 +252,7 @@ export function FarmerMap({
       } ${className}`}
       style={{ height }}
     >
-      <div className="absolute top-3 start-3 z-[400] flex items-center gap-1.5 sm:gap-2">
-        <button
-          onClick={handleLocateMe}
-          className={MAP_CONTROL}
-          title="Show my location" aria-label="Show my location"
-        >
-          <Crosshair className="w-4 h-4" aria-hidden="true" />
-        </button>
-        <button
-          onClick={() => setShowMiniSearch(!showMiniSearch)}
-          className={MAP_CONTROL}
-          title="Search farmers" aria-label="Search farmers"
-        >
-          <Search className="w-4 h-4" aria-hidden="true" />
-        </button>
-
-        {showMiniSearch && (
-          <div className="animate-in fade-in slide-in-from-left duration-200">
-            <input
-              type="text"
-              placeholder="Filter by crop or region"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="h-9 px-3 text-sm rounded-md bg-white dark:bg-theme-bg-primary text-slate-900 dark:text-white border border-slate-900/[0.1] dark:border-white/[0.12] shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 w-40 sm:w-56"
-            />
-          </div>
-        )}
-      </div>
-
-      <div className="absolute top-3 end-3 z-[400]">
-        <button
-          onClick={() => setIsExpanded(true)}
-          className={MAP_CONTROL}
-          title="Expand map" aria-label="Expand map"
-        >
-          <Maximize2 className="w-4 h-4" aria-hidden="true" />
-          <span className="hidden sm:inline">{t('ui_farmer_map_expand')}</span>
-        </button>
-      </div>
+      <MapCornerControls onLocate={handleLocateMe} searchQuery={searchQuery} setSearchQuery={setSearchQuery} onExpand={() => setIsExpanded(true)} />
 
       {isDemo && (
         <div className="absolute bottom-3 start-3 z-[400] rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 border border-amber-300">
@@ -325,7 +280,6 @@ export function FarmerMap({
           setIsExpanded={setIsExpanded}
           mapContent={mapContent}
           stats={stats}
-          t={t}
         />
       )}
     </div>

@@ -58,10 +58,11 @@ export const FarmlistSidebar: React.FC<FarmlistSidebarProps> = ({
         <button
           onClick={() => setIsFarmlistCollapsed(true)}
           className="p-1 rounded-lg text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-white/[0.08] transition-colors"
-          title="Collapse Farmlist"
-          aria-label="Collapse Farmlist"
+          type="button"
+          title={t('map_hide_farm_list', { defaultValue: 'Hide farm list' })}
+          aria-label={t('map_hide_farm_list', { defaultValue: 'Hide farm list' })}
         >
-          <ChevronLeft className="w-4 h-4" />
+          <ChevronLeft className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
       <div className="flex-1 overflow-y-auto p-2 space-y-1 custom-scrollbar">
