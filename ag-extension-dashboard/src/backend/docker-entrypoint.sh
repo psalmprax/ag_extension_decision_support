@@ -3,13 +3,17 @@
 # Set SKIP_MIGRATIONS=true for read-only replicas or when migrations are run by CI.
 set -e
 
+# The Prisma CLI from the app's own dependencies: the runtime image ships no npm or npx.
+# It runs from /app (the image's WORKDIR), where prisma.config.ts is.
+PRISMA_BIN="${PRISMA_BIN:-./node_modules/.bin/prisma}"
+
 if [ "${SKIP_MIGRATIONS:-false}" != "true" ]; then
   echo "[entrypoint] applying database migrations (prisma migrate deploy)…"
   # Retry: the DB container may still be starting despite the healthcheck.
   n=0
   MIGRATION_DONE=0
   until [ "$MIGRATION_DONE" -eq 1 ]; do
-    if OUTPUT=$(npx prisma migrate deploy 2>&1); then
+    if OUTPUT=$("$PRISMA_BIN" migrate deploy 2>&1); then
       echo "$OUTPUT"
       echo "[entrypoint] migrations successfully applied."
       MIGRATION_DONE=1

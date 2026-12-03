@@ -87,7 +87,7 @@ docker compose -p ${COMPOSE_PROJECT_NAME} \
 
 # 4.5 Idempotent Database Seed Check & Population
 echo "🌱 Checking Database Seed Status (Populating if Empty)..."
-if ! docker exec ag-dashboard-backend npx prisma db seed; then
+if ! docker exec ag-dashboard-backend node_modules/.bin/prisma db seed; then
     echo "❌ Database seed failed — inspect 'docker logs ag-dashboard-backend'." >&2
     exit 1
 fi

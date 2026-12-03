@@ -155,7 +155,8 @@ describe('Extended Farmers API Tests', () => {
 
         expect(response.status).toBe(200);
         expect(response.body.data.vitalScore).toBe(85);
-        expect(response.body.data.yieldHistory).toBeDefined();
+        // Stored as the API writes it ({ season, crop, yieldTonesPerHa }); returned in the read shape.
+        expect(response.body.data.yieldHistory).toEqual([{ month: '2025-long-rains', yield: 4, crop: 'maize' }]);
         expect(response.body.data.locationLat).toBe(-1.2833);
         expect(response.body.data.assignedOfficerId).toBe('off-1');
     });

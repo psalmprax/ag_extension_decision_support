@@ -1,5 +1,5 @@
-# Node 22 bundles npm 10 with vulnerable transitive dependencies. Keep npm/npx
-# available for Prisma migrations, but use a pinned, patched CLI in every stage.
+# Node 22 bundles npm 10 with vulnerable transitive dependencies. The build stages use a
+# pinned, patched npm; the production stage removes npm and npx (see there).
 FROM node:22-slim AS node-base
 # Upgrade base-image packages that have a Debian fix the image does not carry yet
 # (pcre2, perl; PAM for CVE-2025-6020, fixed in 1.5.2-6+deb12u3; zstd for CVE-2026-124851,
@@ -161,6 +161,12 @@ COPY --chown=node:node --from=build /app/prisma.config.ts ./prisma.config.ts
 ARG BACKEND_DIR=ag-extension-dashboard/src/backend
 COPY --chown=node:node ${BACKEND_DIR}/docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod +x /app/docker-entrypoint.sh
+
+# The app runs on node alone: migrations and the seed call ./node_modules/.bin/prisma.
+# npm and npx leave the runtime image, and with them npm's bundled tar (GHSA-25mm-r35j-6hgm,
+# high): every tar 7 from 7.5.22 is affected, the fix is only in tar 8, and no npm release
+# uses tar 8 yet. tar 8 is a new API, so it cannot be swapped into npm as undici is above.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 USER node
 

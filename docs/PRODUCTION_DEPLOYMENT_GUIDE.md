@@ -185,8 +185,8 @@ volumes:
 docker-compose -f docker-compose.prod.yml up -d
 
 # Run migrations
-docker-compose -f docker-compose.prod.yml exec backend npm run db:migrate
-docker-compose -f docker-compose.prod.yml exec backend npm run db:seed
+docker-compose -f docker-compose.prod.yml exec backend node_modules/.bin/prisma migrate deploy
+docker-compose -f docker-compose.prod.yml exec backend node_modules/.bin/prisma db seed
 ```
 
 #### **Option B: Railway (Simple)**

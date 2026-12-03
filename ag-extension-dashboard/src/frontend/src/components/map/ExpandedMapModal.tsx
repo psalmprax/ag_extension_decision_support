@@ -8,8 +8,10 @@ import {
 } from 'lucide-react';
 import L from 'leaflet';
 import { themes, ThemeName } from '@/theme';
-import { FarmerData } from './mapConstants';
+import { FarmerData, cropColor } from './mapConstants';
 import { FarmlistSidebar } from './FarmlistSidebar';
+import { SystemStatusBadge } from './SystemStatusBadge';
+import { useLanguage } from '@/lib/LanguageContext';
 
 interface ExpandedMapModalProps {
   theme: (typeof themes)[ThemeName];
@@ -29,12 +31,9 @@ interface ExpandedMapModalProps {
   mapContent: React.ReactNode;
   stats: {
     cropCounts: Record<string, number>;
-    totalSize: number;
-    avgYield: number;
     topCrops: [string, number][];
     totalFarms: number;
   };
-  t: (key: string) => string;
 }
 
 export const ExpandedMapModal: React.FC<ExpandedMapModalProps> = ({
@@ -54,9 +53,11 @@ export const ExpandedMapModal: React.FC<ExpandedMapModalProps> = ({
   setIsExpanded,
   mapContent,
   stats,
-  t,
 }) => {
-  const cropColors = ['500', '600', '700'] as const;
+  const { t } = useLanguage();
+  const farmListLabel = isFarmlistCollapsed
+    ? t('map_show_farm_list', { defaultValue: 'Show farm list' })
+    : t('map_hide_farm_list', { defaultValue: 'Hide farm list' });
 
   return createPortal(
     <div
@@ -86,14 +87,17 @@ export const ExpandedMapModal: React.FC<ExpandedMapModalProps> = ({
         >
           <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             <button
+              type="button"
               onClick={() => setIsFarmlistCollapsed(!isFarmlistCollapsed)}
               className="p-2 sm:p-2.5 rounded-xl border text-gray-500 hover:text-gray-900 dark:hover:text-white transition-all shrink-0"
-              title={isFarmlistCollapsed ? 'Show Farmlist' : 'Hide Farmlist'}
+              title={farmListLabel}
+              aria-label={farmListLabel}
+              aria-expanded={!isFarmlistCollapsed}
             >
               {isFarmlistCollapsed ? (
-                <PanelLeftOpen className="w-4 sm:w-5 h-4 sm:h-5" />
+                <PanelLeftOpen className="w-4 sm:w-5 h-4 sm:h-5" aria-hidden="true" />
               ) : (
-                <PanelLeftClose className="w-4 sm:w-5 h-4 sm:h-5" />
+                <PanelLeftClose className="w-4 sm:w-5 h-4 sm:h-5" aria-hidden="true" />
               )}
             </button>
             <div className="min-w-0">
@@ -101,7 +105,9 @@ export const ExpandedMapModal: React.FC<ExpandedMapModalProps> = ({
                 {t('interactive_farmer_map') || 'Interactive map'}
               </h2>
               <p className="text-xxs sm:text-xs text-gray-400 font-medium truncate">
-                {farmers.length} {t('registered_farms_overview') || 'Registered farms'}
+                {farmers.length === 1
+                  ? t('map_registered_farm_one', { defaultValue: '1 registered farm' })
+                  : t('map_registered_farms', { defaultValue: '{count} registered farms', count: farmers.length })}
               </p>
             </div>
           </div>
@@ -112,16 +118,20 @@ export const ExpandedMapModal: React.FC<ExpandedMapModalProps> = ({
               <input
                 type="text"
                 placeholder={t('search_farmer_crop') || 'Search farmers, crops...'}
+                aria-label={t('search_farmer_crop') || 'Search farmers, crops...'}
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 className="w-full ps-9 pe-4 py-2 text-xs rounded-xl bg-gray-100 dark:bg-theme-bg-tertiary text-gray-900 dark:text-white border-0 focus:ring-2 focus:ring-emerald-500"
               />
             </div>
             <button
+              type="button"
               onClick={() => setIsExpanded(false)}
+              aria-label={t('common_close', { defaultValue: 'Close' })}
+              title={t('common_close', { defaultValue: 'Close' })}
               className="p-2 sm:p-2.5 rounded-xl bg-gray-100 dark:bg-theme-bg-tertiary text-gray-500 hover:text-gray-900 dark:hover:text-white transition-colors"
             >
-              <X className="w-4 sm:w-5 h-4 sm:h-5" />
+              <X className="w-4 sm:w-5 h-4 sm:h-5" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -152,11 +162,11 @@ export const ExpandedMapModal: React.FC<ExpandedMapModalProps> = ({
             </div>
             <div className="h-8 w-px bg-gray-200 dark:bg-white/[0.08] hidden sm:block" />
             <div className="flex flex-wrap items-center gap-3 sm:gap-6">
-              {stats.topCrops.map(([crop], idx) => (
+              {stats.topCrops.map(([crop]) => (
                 <div key={crop} className="flex items-center gap-1.5 sm:gap-2">
                   <div
                     className="w-2.5 h-2.5 rounded-full"
-                    style={{ backgroundColor: theme.primary[cropColors[idx]] }}
+                    style={{ backgroundColor: cropColor(crop) }}
                   />
                   <span className="text-xs sm:text-sm font-medium capitalize text-gray-600 dark:text-theme-text-secondary">
                     {crop}: <span className="font-normal text-gray-400">{stats.cropCounts[crop]}</span>
@@ -165,20 +175,15 @@ export const ExpandedMapModal: React.FC<ExpandedMapModalProps> = ({
               ))}
             </div>
           </div>
-          <div
+          <SystemStatusBadge
             className="flex items-center gap-2 text-xs font-medium px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl border"
             style={{
               color: theme.primary[600],
               backgroundColor: themeName === 'cyber' ? 'var(--color-outline)' : `${theme.primary[50]}`,
               borderColor: themeName === 'cyber' ? 'var(--color-outline)' : `${theme.primary[100]}`,
             }}
-          >
-            <div
-              className="w-2 h-2 rounded-full"
-              style={{ backgroundColor: theme.primary[500] }}
-            />
-            <span className={themeName === 'cyber' ? 'text-primary-300' : ''}>System Online</span>
-          </div>
+            labelClassName={themeName === 'cyber' ? 'text-primary-300' : ''}
+          />
         </div>
       </div>
     </div>,

@@ -1,4 +1,3 @@
-import { hasAuthSession } from '@/hooks/useAppAuth';
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -12,6 +11,8 @@ import {
 } from 'lucide-react';
 import { CardSkeleton } from '@/components/Skeleton';
 import { FarmerMap } from '@/components/FarmerMap';
+import { useSystemHealth } from '@/hooks/useSystemHealth';
+import { latestHarvest } from '@/components/map/mapConstants';
 import { StatCard } from '../components/StatCard';
 import { Farmer, DashboardData } from '../types/dashboard';
 import { useLanguage } from '@/lib/LanguageContext';
@@ -22,7 +23,6 @@ import { fetchFarmers } from '@/api/farmerService';
 import { useOpenFarmerChat } from '@/hooks/useOpenFarmerChat';
 import { findFarmer } from '@/lib/farmerMatch';
 import { farmerCoordinates } from '@/lib/farmerLocation';
-import apiClient from '@/api/client';
 import { LiveActivityStream } from '@/components/LiveActivityStream';
 import { RecentWeatherCard } from '@/components/RecentWeatherCard';
 import { OutbreakBanner } from '@/components/outbreaks/OutbreakBanner';
@@ -121,29 +121,8 @@ const DashboardStats: React.FC<{
 };
 
 const ActivePulseCard: React.FC<{ cardClass: string; isLoading: boolean }> = ({ cardClass, isLoading }) => {
-  const { isDemo } = useDemoMode();
   const { t } = useLanguage();
-  const { data: health, isLoading: hl, isError } = useQuery({
-    queryKey: ['active-pulse-health', isDemo],
-    queryFn: async () => {
-      if (isDemo) {
-        return {
-          status: 'healthy',
-          environment: 'demo-sandbox',
-          uptime: 1234567,
-          services: {
-            database: 'connected',
-            cache: 'connected',
-          },
-        };
-      }
-      const res = await apiClient.get('/health');
-      return res.data;
-    },
-    enabled: isDemo || hasAuthSession(),
-    refetchInterval: 30_000,
-    staleTime: 15_000,
-  });
+  const { data: health, isLoading: hl, isError } = useSystemHealth();
 
   // A failed /health call must not spin forever: surface an honest degraded
   // state; refetchInterval keeps retrying automatically.
@@ -156,7 +135,7 @@ const ActivePulseCard: React.FC<{ cardClass: string; isLoading: boolean }> = ({ 
     <div className={`${cardClass} p-4 sm:p-6`}>
       <CardHeading
         className="mb-4 sm:mb-6"
-        icon={<span className={`w-2 h-2 rounded-full ${health?.status === 'healthy' ? 'bg-emerald-400' : 'bg-amber-400'}`} aria-hidden="true" />}
+        icon={<span className={`w-2 h-2 rounded-full ${health?.status?.startsWith('healthy') ? 'bg-emerald-400' : 'bg-amber-400'}`} aria-hidden="true" />}
         title={t('dashboard_active_pulse', { defaultValue: 'System health' })}
       />
       <div className="space-y-3 sm:space-y-4">
@@ -303,19 +282,15 @@ const DashboardMapSection: React.FC<{
   }, [resetRetry, refetchWithRetry]);
 
   // Only farmers with a saved farm position are plottable; nothing is defaulted.
-  const mappedFarmers = useMemo(
-    () =>
-      effectiveFarmers.flatMap(f => {
-        const position = farmerCoordinates(f);
-        if (!position) return [];
-        return [{
-          id: f.id, name: `${f.firstName} ${f.lastName}`, lat: position.lat, lng: position.lng,
-          crop: f.crops?.[0] || 'Unspecified', region: f.region || 'Unknown',
-          size: Number(f.farmSize) || 0, phone: f.phone, yield: f.yield || 0,
-        }];
-      }),
-    [effectiveFarmers]
-  );
+  const mappedFarmers = useMemo(() => effectiveFarmers.flatMap(f => {
+    const position = farmerCoordinates(f);
+    if (!position) return [];
+    return [{
+      id: f.id, name: `${f.firstName} ${f.lastName}`, lat: position.lat, lng: position.lng,
+      crop: f.crops?.[0] || 'Unspecified', region: f.region || 'Unknown',
+      size: Number(f.farmSize) || 0, phone: f.phone, lastHarvest: latestHarvest(f.yieldHistory),
+    }];
+  }), [effectiveFarmers]);
 
   if (showInitialLoading) {
     return <MapSectionSkeleton cardClass={cardClass} radiusClass={radiusClass} t={t} />;

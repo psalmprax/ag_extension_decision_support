@@ -37,15 +37,15 @@ ssh -i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o PasswordAuthentication=
     if [ -n "\$DB_STATUS" ] && [ -n "\$REDIS_STATUS" ]; then
         echo "Postgres and Redis are UP. Running migrations + deploying app services..."
         docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml run --rm backend bash -c "
-            if npx prisma migrate deploy 2>&1; then
+            if ./node_modules/.bin/prisma migrate deploy 2>&1; then
               echo 'Migrations up to date.';
-            elif npx prisma migrate deploy 2>&1 | grep -q P3005; then
+            elif ./node_modules/.bin/prisma migrate deploy 2>&1 | grep -q P3005; then
               echo 'P3005 detected — baselining existing database...';
               mkdir -p prisma/migrations/0_init;
-              npx prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > prisma/migrations/0_init/migration.sql;
-              npx prisma migrate resolve --applied 0_init;
+              ./node_modules/.bin/prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > prisma/migrations/0_init/migration.sql;
+              ./node_modules/.bin/prisma migrate resolve --applied 0_init;
               echo 'Baseline applied. Running migrate deploy...';
-              npx prisma migrate deploy;
+              ./node_modules/.bin/prisma migrate deploy;
             else
               echo 'migrate deploy failed (non-P3005). Aborting.' >&2;
               exit 1;

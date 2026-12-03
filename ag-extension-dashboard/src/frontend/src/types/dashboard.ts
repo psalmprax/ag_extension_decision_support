@@ -88,13 +88,14 @@ export interface Farmer {
   yield?: number;
   status?: string;
   district?: string;
-  yieldHistory?: { month: string; yield: number }[];
+  /** Recorded harvests in tonnes per hectare, oldest first, as the farmer API returns them (see harvestRecords). */
+  yieldHistory?: HarvestRecord[];
   vitalScore?: number;
   languagePreference?: string;
 }
 
 import type { Report } from '@/api/reportService';
-import type { SharedCard } from '@ag-extension/shared/api';
+import type { HarvestRecord, SharedCard } from '@ag-extension/shared/api';
 export type { Report };
 
 export interface Visit {

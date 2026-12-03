@@ -2,8 +2,9 @@ import React from 'react';
 import { ChevronLeft, Search } from 'lucide-react';
 import L from 'leaflet';
 import { ThemeName } from '@/theme';
-import { FarmerData, CROP_COLORS } from './mapConstants';
+import { FarmerData, cropColor } from './mapConstants';
 import { useLanguage } from '@/lib/LanguageContext';
+import { useUnits } from '@/hooks/useUnits';
 
 interface FarmlistSidebarProps {
   isFarmlistCollapsed: boolean;
@@ -31,6 +32,7 @@ export const FarmlistSidebar: React.FC<FarmlistSidebarProps> = ({
   themeName,
 }) => {
   const { t } = useLanguage();
+  const units = useUnits();
   return (
     <div
       className={`transition-all duration-300 ease-in-out flex flex-col border-e shrink-0 z-20 ${
@@ -56,10 +58,11 @@ export const FarmlistSidebar: React.FC<FarmlistSidebarProps> = ({
         <button
           onClick={() => setIsFarmlistCollapsed(true)}
           className="p-1 rounded-lg text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-white/[0.08] transition-colors"
-          title="Collapse Farmlist"
-          aria-label="Collapse Farmlist"
+          type="button"
+          title={t('map_hide_farm_list', { defaultValue: 'Hide farm list' })}
+          aria-label={t('map_hide_farm_list', { defaultValue: 'Hide farm list' })}
         >
-          <ChevronLeft className="w-4 h-4" />
+          <ChevronLeft className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
       <div className="flex-1 overflow-y-auto p-2 space-y-1 custom-scrollbar">
@@ -86,7 +89,7 @@ export const FarmlistSidebar: React.FC<FarmlistSidebarProps> = ({
               >
                 <span
                   className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: CROP_COLORS[farmer.crop.toLowerCase()] || CROP_COLORS.default }}
+                  style={{ backgroundColor: cropColor(farmer.crop) }}
                   aria-hidden="true"
                 />
                 <div className="min-w-0">
@@ -94,7 +97,7 @@ export const FarmlistSidebar: React.FC<FarmlistSidebarProps> = ({
                     {farmer.name}
                   </div>
                   <div className="text-xxs font-medium truncate text-gray-400">
-                    {farmer.region} • {farmer.size}ha
+                    {farmer.region} • {units.area(farmer.size)}
                   </div>
                 </div>
               </button>

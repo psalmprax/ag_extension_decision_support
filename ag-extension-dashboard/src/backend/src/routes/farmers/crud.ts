@@ -14,6 +14,7 @@ import { toE164 } from '@/services/country/phone';
 import { farmerCountryFor } from '@/services/country/countryContext';
 import { requestCanSeeFarmer, requireFarmerAccess } from '@/services/access/farmerScope';
 import { pageLimit, pageOffset } from '@/utils/pagination';
+import { harvestRecords } from '@/shared-api/farmer';
 
 /** The most farmers one page returns; the app reads larger lists page by page. */
 const FARMER_PAGE_MAX = 500;
@@ -202,7 +203,7 @@ const role = String(_role);
                     crops: f.crops,
                     farmSize: f.farmSizeHectares,
                     vitalScore: f.vitalScore,
-                    yieldHistory: f.yieldHistory,
+                    yieldHistory: harvestRecords(f.yieldHistory),
                     locationLat: f.locationLat,
                     locationLng: f.locationLng,
                     languagePreference: f.languagePreference,
@@ -289,7 +290,7 @@ router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
                 district: farmer.district,
                 village: farmer.village,
                 vitalScore: farmer.vitalScore,
-                yieldHistory: farmer.yieldHistory,
+                yieldHistory: harvestRecords(farmer.yieldHistory),
                 farmSize: farmer.farmSizeHectares,
                 crops: farmer.crops,
                 languagePreference: farmer.languagePreference || 'en',
@@ -409,7 +410,7 @@ router.post('/', validate(createFarmerSchema), async (req: Request, res: Respons
                 crops: farmer.crops,
                 farmSize: farmer.farmSizeHectares,
                 vitalScore: farmer.vitalScore,
-                yieldHistory: farmer.yieldHistory,
+                yieldHistory: harvestRecords(farmer.yieldHistory),
                 locationLat: farmer.locationLat,
                 locationLng: farmer.locationLng,
                 languagePreference: farmer.languagePreference,
@@ -514,7 +515,7 @@ router.patch('/:id', requireFarmerAccess('id'), validate(updateFarmerSchema), as
                 crops: farmer.crops,
                 farmSize: farmer.farmSizeHectares,
                 vitalScore: farmer.vitalScore,
-                yieldHistory: farmer.yieldHistory,
+                yieldHistory: harvestRecords(farmer.yieldHistory),
                 locationLat: farmer.locationLat,
                 locationLng: farmer.locationLng,
                 languagePreference: farmer.languagePreference,
