@@ -1,0 +1,419 @@
+{
+  "description": "Every feature: whether it works and what proves it. Checked by scripts/feature-map-check.cjs; docs/FEATURE_MAP.md is generated from this file.",
+  "features": [
+    {
+      "id": "officer-dashboard",
+      "name": "Officer and manager dashboard",
+      "menuItem": "dashboard",
+      "status": "working",
+      "evidence": "Officers and regional managers see headline figures that match what the server holds for their farmers or region.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/officer-menus.spec.ts::Dashboard: the headline figures are the ones the server holds",
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/manager-menus.spec.ts"
+      ]
+    },
+    {
+      "id": "farmer-dashboard",
+      "name": "Farmer dashboard",
+      "menuItem": "farmer_dashboard",
+      "status": "working",
+      "evidence": "A farmer sees their own crops and next visit as recorded, and the officer actually assigned to them.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/farmer-menus.spec.ts::Dashboard: my crops and next visit are the ones on record",
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/farmer-menus.spec.ts::My officer: names the officer actually assigned to me"
+      ]
+    },
+    {
+      "id": "ai-agronomist",
+      "name": "AI agronomist chat",
+      "menuItem": "aiassistant",
+      "status": "partial",
+      "evidence": "Safety checks on answers are tested in many languages, and a treatment rate in an answer is withheld. The browser tests ask through the farmer’s officer thread, not the AI agronomist page, and pass without checking anything when the AI does not answer.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/unsafe-advice.spec.ts",
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/pilot-language.spec.ts",
+        "ag-extension-dashboard/src/backend/src/__tests__/safetyCases.test.ts",
+        "ag-extension-dashboard/src/backend/src/__tests__/advisoryPolicy.test.ts"
+      ]
+    },
+    {
+      "id": "farmer-chat",
+      "name": "Farmer chat with their officer",
+      "menuItem": "farmerchat",
+      "status": "working",
+      "evidence": "A farmer writes to their officer with photos and reads the reply; on the Free plan the chat is locked unless an administrator grants it.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/officer-farmer-journey.spec.ts::the farmer starts the conversation, describes the farm and sends photos",
+        "ag-extension-dashboard/src/frontend/tests-e2e/service-access-grant.spec.ts::the farmer writes to his officer, still on the Free plan"
+      ]
+    },
+    {
+      "id": "officer-chat",
+      "name": "Officer chat with farmers",
+      "menuItem": "officerchat",
+      "status": "working",
+      "evidence": "The officer sees the farmer’s messages and photos and replies; replies drafted with AI are labelled for both sides.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/officer-farmer-journey.spec.ts::the officer sees the message and photos, replies with questions and a reference photo",
+        "ag-extension-dashboard/src/frontend/tests-e2e/officer-trust.spec.ts"
+      ]
+    },
+    {
+      "id": "knowledge",
+      "name": "Knowledge guides",
+      "menuItem": "knowledge",
+      "status": "partial",
+      "evidence": "Approved advice waits for a second person before it answers questions, driven through Reports; the Knowledge page itself is tested only against stubbed responses.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/reviewed-advice-to-knowledge.spec.ts",
+        "ag-extension-dashboard/src/frontend/tests/knowledge-base.spec.ts"
+      ]
+    },
+    {
+      "id": "farmers",
+      "name": "Farmers list and registration",
+      "menuItem": "portfolio",
+      "status": "working",
+      "evidence": "The list holds exactly the officer’s farmers, search narrows it and the CSV matches; registration outside the officer’s region is refused.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/officer-menus.spec.ts::Farmers: the list holds exactly my farmers, search narrows it, and the CSV matches",
+        "ag-extension-dashboard/src/frontend/tests-e2e/officer-registration.spec.ts::an officer registers a farmer to themselves, in their own region",
+        "ag-extension-dashboard/src/frontend/tests-e2e/farmer-records.spec.ts"
+      ]
+    },
+    {
+      "id": "visits",
+      "name": "Visits",
+      "menuItem": "visits",
+      "status": "working",
+      "evidence": "Visit counts match the record; a report filed on the farm is verified and one filed 2 km away is flagged for the manager.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/officer-menus.spec.ts::Visits: the tab counts are the visits on record",
+        "ag-extension-dashboard/src/frontend/tests-e2e/officer-trust.spec.ts::a report filed 2 km away is flagged, and the manager sees both",
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/farmer-menus.spec.ts"
+      ]
+    },
+    {
+      "id": "reports",
+      "name": "Reports and advice review",
+      "menuItem": "reports",
+      "status": "partial",
+      "evidence": "The advice review queue and the government CSV export are driven in the browser; generating, viewing and saving a written report are not.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/unsafe-advice.spec.ts",
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/officer-menus.spec.ts"
+      ]
+    },
+    {
+      "id": "sms",
+      "name": "SMS outreach",
+      "menuItem": "sms",
+      "status": "partial",
+      "evidence": "The page opens without failed requests or placeholder content. Sending is not driven by a test, because each SMS is paid for.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/every-menu-is-honest.spec.ts",
+        "ag-extension-dashboard/src/frontend/src/__tests__/smsParts.test.ts"
+      ]
+    },
+    {
+      "id": "analytics",
+      "name": "Analytics",
+      "menuItem": "analytics",
+      "status": "partial",
+      "evidence": "The page opens without failed requests or placeholder content; its figures are not checked against the record.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/every-menu-is-honest.spec.ts"
+      ]
+    },
+    {
+      "id": "billing",
+      "name": "Billing",
+      "menuItem": "billing",
+      "status": "off",
+      "switch": "ag-extension-shared/src/api/billingSwitch.ts#BILLING_ENABLED",
+      "evidence": "Nobody can pay while pricing is decided; administrators and paid accounts still see invoices, and locked features say how to ask for access.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/src/__tests__/accessWhileBillingOff.test.tsx",
+        "ag-extension-dashboard/src/frontend/src/__tests__/billingService.test.ts"
+      ]
+    },
+    {
+      "id": "telemetry",
+      "name": "Telemetry",
+      "menuItem": "telemetry",
+      "status": "partial",
+      "evidence": "The page opens without failed requests or placeholder content; its readings are not checked against devices.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/every-menu-is-honest.spec.ts",
+        "ag-extension-dashboard/src/frontend/src/__tests__/PlotTelemetryDrawer.test.tsx"
+      ]
+    },
+    {
+      "id": "agents",
+      "name": "AI agents",
+      "menuItem": "agents",
+      "status": "partial",
+      "evidence": "The administrator page opens without failed requests or placeholder content; what the agents do is not driven by a test.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/every-menu-is-honest.spec.ts"
+      ]
+    },
+    {
+      "id": "system-health",
+      "name": "System health",
+      "menuItem": "system_health",
+      "status": "working",
+      "evidence": "Every service on record is shown with its real state to the system administrator.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/admin-menus.spec.ts::System: every service on record is shown with its real state"
+      ]
+    },
+    {
+      "id": "fields",
+      "name": "Crops and fields",
+      "menuItem": "fields",
+      "status": "working",
+      "evidence": "A farmer maps a field by tapping corners or walking it with GPS, soil tests stay in the region, and a field walked with no signal syncs when the connection returns.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/field-boundaries-and-records.spec.ts::a farmer maps a field by tapping its corners and the area is measured from it",
+        "ag-extension-dashboard/src/frontend/tests-e2e/offline-field-saving.spec.ts::a field walked and tested with no signal syncs when the connection is back"
+      ]
+    },
+    {
+      "id": "photo-diagnosis",
+      "name": "Photo diagnosis",
+      "menuItem": "disease_diagnosis",
+      "status": "working",
+      "evidence": "In the browser, with a stand-in on-device model and the real backend: a photo the phone is sure about is answered on the phone; with no signal it is queued and sent, shrunk, when the connection returns; otherwise it goes to the online check.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/photo-diagnosis.spec.ts::when the phone is not sure, the photo goes to the online check, shrunk to 1,024 px",
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/photo-diagnosis.spec.ts::with no signal the photo is queued, and sent, shrunk, once the connection is back"
+      ]
+    },
+    {
+      "id": "advisory-studio",
+      "name": "Advisory studio",
+      "menuItem": "advisory_studio",
+      "status": "partial",
+      "evidence": "The page opens without failed requests or placeholder content, and its screen is unit-tested; publishing advice is not driven by a browser test.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/every-menu-is-honest.spec.ts",
+        "ag-extension-dashboard/src/frontend/src/__tests__/AdvisoryStudioPage.test.tsx"
+      ]
+    },
+    {
+      "id": "agent-memory",
+      "name": "Agent memory",
+      "menuItem": "memory",
+      "status": "partial",
+      "evidence": "The administrator page opens without failed requests or placeholder content.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/every-menu-is-honest.spec.ts"
+      ]
+    },
+    {
+      "id": "email-workflows",
+      "name": "Email workflows",
+      "menuItem": "email_workflows",
+      "status": "partial",
+      "evidence": "The page opens without failed requests or placeholder content; sending is not driven by a test.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/every-menu-is-honest.spec.ts"
+      ]
+    },
+    {
+      "id": "mcp-tools",
+      "name": "MCP tools",
+      "menuItem": "mcp_tools",
+      "status": "partial",
+      "evidence": "The administrator page opens without failed requests or placeholder content.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/every-menu-is-honest.spec.ts"
+      ]
+    },
+    {
+      "id": "user-management",
+      "name": "User management",
+      "menuItem": "user_management",
+      "status": "working",
+      "evidence": "The system administrator lists every account and grants or revokes a farmer’s access until a set date. Creating an account is not driven by a browser test.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/admin-menus.spec.ts::Staff & officers: lists every account on record",
+        "ag-extension-dashboard/src/frontend/tests-e2e/service-access-grant.spec.ts::the system administrator grants him the farmer chat until a set date"
+      ]
+    },
+    {
+      "id": "world-monitor",
+      "name": "World monitor",
+      "menuItem": "worldmonitor",
+      "status": "partial",
+      "evidence": "The page opens without failed requests or placeholder content, and who may see it is unit-tested.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/menus/every-menu-is-honest.spec.ts",
+        "ag-extension-dashboard/src/frontend/src/__tests__/subscriptionGatingAndAdmin.test.tsx"
+      ]
+    },
+    {
+      "id": "video-call",
+      "name": "Video call with a farmer",
+      "status": "partial",
+      "evidence": "Tests cover the camera check, invite links, rooms that survive closing, either side arriving first, ending and the server’s room handling. No browser test runs a call between two people yet.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/src/components/videoCall/__tests__/callWindow.test.tsx",
+        "ag-extension-dashboard/src/frontend/src/components/videoCall/__tests__/callLifecycle.test.tsx",
+        "ag-extension-dashboard/src/frontend/src/components/videoCall/__tests__/teleCallWindow.test.tsx",
+        "ag-extension-dashboard/src/frontend/src/__tests__/useWebRTC.test.ts",
+        "ag-extension-dashboard/src/backend/src/__tests__/webrtcCreateRoom.test.ts"
+      ]
+    },
+    {
+      "id": "region-boundaries",
+      "name": "Region and farmer boundaries",
+      "status": "working",
+      "evidence": "Through the API on a real backend: no list shows another region’s or another farmer’s data, no one changes another region’s records, and no route answers with a server error.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/access/no-cross-region-data.spec.ts::a farmer sees no other farmer",
+        "ag-extension-dashboard/src/frontend/tests-e2e/manager-scoping.spec.ts::a manager cannot read a farmer from another region",
+        "ag-extension-dashboard/src/frontend/tests-e2e/access/no-cross-region-writes.spec.ts",
+        "ag-extension-dashboard/src/frontend/tests-e2e/access/no-server-errors.spec.ts",
+        "ag-extension-dashboard/src/frontend/tests-e2e/officer-region-boundaries.spec.ts"
+      ]
+    },
+    {
+      "id": "pilots",
+      "name": "Randomised pilots",
+      "status": "working",
+      "evidence": "A manager sets up a pilot that only their region can see.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/running-a-pilot.spec.ts::a manager sets up a pilot that only their region can see"
+      ]
+    },
+    {
+      "id": "data-rights",
+      "name": "Data copy and erasure",
+      "status": "partial",
+      "evidence": "A farmer’s data is copied and then erased on a real backend, through the API. The profile screen that offers it is not driven by a browser test.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/data-rights.spec.ts"
+      ]
+    },
+    {
+      "id": "photo-storage",
+      "name": "Photo storage",
+      "status": "working",
+      "evidence": "Through the API on a real backend: a photo comes back exactly as uploaded, only to people who may see it, and survives a site update.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/photos-are-kept.spec.ts::a photo comes back exactly as uploaded, and only to people who may see it"
+      ]
+    },
+    {
+      "id": "staff-handover",
+      "name": "Staff handover",
+      "status": "partial",
+      "evidence": "When an officer leaves, their farmers move to a colleague with their history, through the API. The screen that starts it is not driven by a browser test.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/staff-changes.spec.ts"
+      ]
+    },
+    {
+      "id": "partner-library",
+      "name": "Partner recordings",
+      "status": "partial",
+      "evidence": "A partner recording goes from import to a farmer, credited and logged, through the API. The library screens are not driven by a browser test.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/partner-library.spec.ts"
+      ]
+    },
+    {
+      "id": "languages",
+      "name": "Languages",
+      "status": "working",
+      "evidence": "Screens show text rather than translation keys, and an officer’s language choice survives a reload.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/translated-screens.spec.ts::the landing page shows text, not translation keys",
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/pilot-language.spec.ts::an officer works in Swahili, and the choice survives a reload"
+      ]
+    },
+    {
+      "id": "market-prices",
+      "name": "Market prices",
+      "status": "partial",
+      "evidence": "The price service is tested on a real backend through the API: Kenya producer prices in USD with FAOSTAT attribution, and a country with no price feed is refused rather than shown Kenya’s. No browser test opens the price screens.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/market-prices.spec.ts"
+      ]
+    },
+    {
+      "id": "audit-log",
+      "name": "Audit log",
+      "status": "working",
+      "evidence": "The system administrator finds the audit log chain intact.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/field-boundaries-and-records.spec.ts::the system administrator finds the audit log chain intact"
+      ]
+    },
+    {
+      "id": "daily-weather-texts",
+      "name": "Daily weather texts to farmers",
+      "status": "off",
+      "switch": "ADVISORY_ENGINE_ENABLED",
+      "evidence": "Waits for an agronomist to set district thresholds; each SMS is paid for.",
+      "proof": []
+    },
+    {
+      "id": "severe-weather-alerts",
+      "name": "Severe-weather alerts to farmers",
+      "status": "off",
+      "switch": "FARMER_ALERTS_ENABLED",
+      "evidence": "Waits for district thresholds; each SMS is paid for.",
+      "proof": []
+    },
+    {
+      "id": "on-device-disease-model",
+      "name": "On-device disease model",
+      "status": "experimental",
+      "evidence": "The phone runs a model only when the model list names one that passed its test; the list names none, so every photo goes to the online check.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/src/__tests__/edgeModelManifest.test.ts",
+        "ag-extension-dashboard/src/frontend/src/__tests__/DiseaseModelStatus.test.tsx"
+      ]
+    },
+    {
+      "id": "pesticide-regulatory-check",
+      "name": "Pesticide registration check",
+      "status": "experimental",
+      "evidence": "Rules are held in memory and none are loaded, and no screen sends a country, so the check never runs for users. With no data for a country it refuses and says so.",
+      "proof": [
+        "ag-extension-dashboard/src/backend/src/__tests__/regulatoryProvenance.test.ts"
+      ]
+    },
+    {
+      "id": "diagnosis-test-gate",
+      "name": "Tested-diagnosis label",
+      "status": "partial",
+      "evidence": "A diagnosis is marked tested only when a test run with the same model got enough labelled photos of that crop and problem right; results from another model count for nothing.",
+      "proof": [
+        "ag-extension-dashboard/src/backend/src/__tests__/diagnosisTests.test.ts",
+        "ag-extension-dashboard/src/frontend/src/__tests__/DiagnosisTesting.test.tsx"
+      ]
+    },
+    {
+      "id": "upload-virus-scan",
+      "name": "Upload virus scanning",
+      "status": "partial",
+      "evidence": "Against a stand-in scanner: clean files pass, infected files are refused, and uploads are refused while the scanner is down unless CLAMD_FAIL_OPEN=true, which the deployed compose file sets by default.",
+      "proof": [
+        "ag-extension-dashboard/src/backend/src/__tests__/malwareScan.test.ts"
+      ]
+    },
+    {
+      "id": "pesticide-registration-reminder",
+      "name": "Pesticide registration reminder",
+      "status": "partial",
+      "evidence": "An AI answer that names a pesticide ends with a reminder, in the farmer’s language, to check its local registration; answers that withhold a rate already say this.",
+      "proof": [
+        "ag-extension-dashboard/src/backend/src/__tests__/advisoryPolicy.test.ts"
+      ]
+    }
+  ]
+}
