@@ -125,8 +125,8 @@ const cell = text => String(text).replace(/\|/g, '\\|').replace(/\n/g, ' ');
 /** The human-readable table, generated so it cannot drift from the map. */
 function renderMarkdown(map) {
   const counts = STATUSES.map(status => `${map.features.filter(f => f.status === status).length} ${status}`).join(', ');
-  const rows = [...map.features]
-    .sort((a, b) => STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || a.name.localeCompare(b.name))
+  const rows = map.features
+    .toSorted((a, b) => STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status) || a.name.localeCompare(b.name))
     .map(f => {
       const proof = (f.proof || []).map(splitProof)
         .map(({ file, title }) => `\`${file.replace(/^ag-extension-dashboard\//, '')}\`${title ? `: ${cell(title)}` : ''}`)
