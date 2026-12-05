@@ -64,6 +64,9 @@ describe('AD-001: Regulatory Knowledge & Rule Provenance Subsystem', () => {
       expect(decision.status).toBe('HARD_REJECTION');
       expect(decision.reasonCode).toBe('UNREGISTERED_PRODUCT');
       expect(decision.rejectionMessage).toContain('strictly rejected');
+      // Missing from the data held here is not proof the product is unregistered: say only what is known.
+      expect(decision.rejectionMessage).toContain("is not in the registration data this app holds for");
+      expect(decision.rejectionMessage).not.toMatch(/is not registered/);
     });
 
     it('3. Unregistered crop -> HARD REJECTION (UNREGISTERED_CROP)', () => {

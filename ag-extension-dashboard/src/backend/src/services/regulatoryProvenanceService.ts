@@ -358,7 +358,9 @@ export class RegulatoryProvenanceService {
     if (matchedProducts.length === 0) {
       return this.createRejection(
         'UNREGISTERED_PRODUCT',
-        `Product or active ingredient '${req.treatmentTradeNameOrIngredient}' is not registered in jurisdiction '${jurisdiction}'. Chemical recommendation strictly rejected.`,
+        // The registration data held here may be a subset of the registry, so a product missing
+        // from it is "not found", never "not registered".
+        `Product or active ingredient '${req.treatmentTradeNameOrIngredient}' is not in the registration data this app holds for '${jurisdiction}', so a chemical recommendation is strictly rejected. Check the product with the national registration authority.`,
         req,
         adviceTimestamp
       );
