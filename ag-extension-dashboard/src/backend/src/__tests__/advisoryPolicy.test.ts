@@ -5,9 +5,11 @@ import {
     hasExplicitAdvisoryGeography,
     resolveAdvisoryCountry,
     resolveAdvisoryRegion,
+    namesPesticide,
     validateAdvisoryCitations,
 } from '@/services/knowledge/advisoryPolicy';
 import { agronomicSafetyGuard } from '@/services/security/agronomicSafetyGuard';
+import { ADVISORY_LANGUAGES, getAdvisoryMessages } from '@/services/knowledge/advisoryLanguage';
 import type { SearchResult } from '@/services/vectorService';
 
 function source(id: string, metadata: Record<string, unknown> = {}): SearchResult {
@@ -101,6 +103,74 @@ describe('Agricultural advisory quality policy', () => {
         expect(result.evidence.invalidReferences).toBe(true);
         expect(result.evidence.citedSourceNumbers).toEqual([1]);
         expect(result.evidence.regulatoryAuthorization).toBe('not_established');
+    });
+
+    describe('an answer that names a pesticide', () => {
+        const english = getAdvisoryMessages('en');
+
+        it.each([
+            'Spray a registered insecticide at the first sign of damage.',
+            'Mancozeb is commonly used against late blight.',
+            'Les fongicides à base de cuivre limitent la maladie.',
+        ])('reminds the farmer to check its registration: %s', answer => {
+            const result = validateAdvisoryCitations(answer, []);
+            expect(result.answer).toContain(english.registrationCheck);
+        });
+
+        it.each([
+            ['es', 'Aplique glifosato solo en las calles, nunca sobre el cultivo.'],
+            ['pt', 'O mancozebe e a cipermetrina são comuns, mas confirme no rótulo.'],
+            ['sw', 'Tumia viuatilifu vilivyosajiliwa tu.'],
+            ['sw', 'Nyunyiza dawa za kuulia wadudu jioni.'],
+            ['de', 'Ein Fungizid hilft gegen Krautfäule.'],
+            ['it', 'Un insetticida sistemico può aiutare.'],
+            ['tr', 'Uygun bir pestisit kullanın.'],
+            ['pl', 'Użyj środka ochrony roślin dopuszczonego w kraju.'],
+            ['ru', 'Обработайте фунгицидом после дождя.'],
+            ['zh', '可以使用杀菌剂。'],
+            ['ar', 'استخدم مبيدًا مسجلًا.'],
+            ['en', 'λ-cyhalothrin and bifenthrin control the pest.'],
+            ['es', 'El malatión es tóxico para las abejas.'],
+            ['bg', 'Използвайте хербицид само между редовете.'],
+        ])('finds a pesticide named in %s: %s', (language, answer) => {
+            expect(namesPesticide(answer)).toBe(true);
+            expect(validateAdvisoryCitations(answer, [], language).answer).toContain(getAdvisoryMessages(language).registrationCheck);
+        });
+
+        it.each([
+            'Rotate crops during the next season.',
+            'خلال دوران المحاصيل، انزع النباتات المصابة.',
+            'Ondoa majani yaliyoathirika na uyachome.',
+        ])('finds none where there is none: %s', answer => {
+            expect(namesPesticide(answer)).toBe(false);
+        });
+
+        it('says it in the farmer’s language', () => {
+            const result = validateAdvisoryCitations('Tumia dawa ya kuua wadudu mapema.', [], 'sw');
+            expect(result.answer).toContain(getAdvisoryMessages('sw').registrationCheck);
+        });
+
+        it('adds nothing to an answer with no pesticide in it', () => {
+            const result = validateAdvisoryCitations('Inspect both sides of affected leaves and remove volunteer plants.', []);
+            expect(result.answer).not.toContain(english.registrationCheck);
+        });
+
+        it('adds nothing to the withheld-rate message, which already asks for the product and label', () => {
+            const result = validateAdvisoryCitations(`${english.treatment} Pesticides need a label.`, []);
+            expect(result.answer).not.toContain(english.registrationCheck);
+        });
+
+        it('never adds the reminder twice', () => {
+            const once = validateAdvisoryCitations('Use a fungicide.', []).answer;
+            const twice = validateAdvisoryCitations(once, []).answer;
+            expect(twice.split(english.registrationCheck)).toHaveLength(2);
+        });
+    });
+
+    it('has the reminder in every advisory language', () => {
+        for (const language of ADVISORY_LANGUAGES) {
+            expect(getAdvisoryMessages(language).registrationCheck.length).toBeGreaterThan(40);
+        }
     });
 
     it('discloses zero evidence instead of calling a fluent answer verified', () => {
