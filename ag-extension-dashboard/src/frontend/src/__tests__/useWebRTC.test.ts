@@ -21,13 +21,15 @@ const io = vi.hoisted(() => {
     connect,
     disconnect,
     close,
+    // socket.io's per-request deadline: the request is still sent with `emit`.
+    timeout: vi.fn(() => socket),
   };
   return { handlers, socket, factory: vi.fn(() => socket) };
 });
 
 vi.mock('socket.io-client', () => ({ io: io.factory }));
 
-import { useWebRTC } from '@/hooks/useWebRTC';
+import { SERVER_ANSWER_TIMEOUT_MS, useWebRTC } from '@/hooks/useWebRTC';
 
 class MockRTCPeerConnection {
   static instances: MockRTCPeerConnection[] = [];
@@ -139,8 +141,8 @@ async function startCall(
     await hook.current.startCall('room-1', 'user-1', 'Officer Amina');
   });
   const emitCall = lastEmit('create-room');
-  const respond = emitCall[2] as (response: unknown) => void;
-  act(() => respond({ roomId: 'room-1', ...ack }));
+  const respond = emitCall[2] as (timedOut: Error | null, response?: unknown) => void;
+  act(() => respond(null, { roomId: 'room-1', ...ack }));
 }
 
 describe('useWebRTC call setup', () => {
@@ -203,9 +205,9 @@ describe('useWebRTC call setup', () => {
     await act(async () => {
       await result.current.joinCall('room-1', 'user-1', 'Officer');
     });
-    const respond = lastEmit('join-room')[2] as (response: unknown) => void;
+    const respond = lastEmit('join-room')[2] as (timedOut: Error | null, response?: unknown) => void;
     act(() =>
-      respond({
+      respond(null, {
         success: true,
         participants: [{ id: 'p1', socketId: 's1', name: 'Grace' }],
       })
@@ -221,8 +223,8 @@ describe('useWebRTC call setup', () => {
     await act(async () => {
       await result.current.joinCall('room-1', 'user-1', 'Officer');
     });
-    const respond = lastEmit('join-room')[2] as (response: unknown) => void;
-    act(() => respond({ success: false, error: 'Room not found or inactive' }));
+    const respond = lastEmit('join-room')[2] as (timedOut: Error | null, response?: unknown) => void;
+    act(() => respond(null, { success: false, error: 'Room not found or inactive' }));
 
     expect(result.current.error).toMatch(/not active yet/);
     expect(result.current.isInCall).toBe(false);
@@ -288,6 +290,84 @@ describe('useWebRTC controls', () => {
 
     expect(result.current.isInCall).toBe(false);
     expect(trackStop).toHaveBeenCalled();
+  });
+
+  it('learns who joins and leaves, so the host can name their tile', async () => {
+    const { result } = renderHook(() => useWebRTC());
+    await startCall(result);
+
+    await act(async () => {
+      await io.handlers.get('user-joined')?.({ userId: 'farmer-1', userName: 'Alinafe Kachale' });
+    });
+    expect(result.current.participants).toEqual([{ id: 'farmer-1', socketId: '', name: 'Alinafe Kachale' }]);
+
+    await act(async () => {
+      await io.handlers.get('user-left')?.({ userId: 'farmer-1' });
+    });
+    expect(result.current.participants).toEqual([]);
+  });
+
+  it('names a farmer who opened the link before the officer started', async () => {
+    const { result } = renderHook(() => useWebRTC());
+    await act(async () => {
+      await result.current.startCall('room-1', 'user-1', 'Officer Amina');
+    });
+    const respond = lastEmit('create-room')[2] as (timedOut: Error | null, response?: unknown) => void;
+    act(() => respond(null, { roomId: 'room-1', success: true, participants: [{ id: 'farmer-1', socketId: 's1', name: 'Alinafe Kachale' }] }));
+
+    expect(result.current.participants).toEqual([{ id: 'farmer-1', socketId: 's1', name: 'Alinafe Kachale' }]);
+  });
+
+  it('releases the first camera stream when a second start replaces it', async () => {
+    const firstStop = vi.fn();
+    const first = { getTracks: () => [{ kind: 'video', enabled: true, stop: firstStop }] };
+    const streams = [first, mockStream];
+    useMediaStreams(async () => streams.shift());
+    const { result } = renderHook(() => useWebRTC());
+
+    await act(async () => {
+      await result.current.startCall('room-1', 'user-1', 'Officer Amina');
+    });
+    expect(firstStop).not.toHaveBeenCalled();
+    await act(async () => {
+      await result.current.startCall('room-1', 'user-1', 'Officer Amina');
+    });
+
+    expect(firstStop).toHaveBeenCalled();
+    expect(result.current.localStream).toBe(mockStream);
+  });
+
+  it('gives up on a start the call server never answers, releasing the camera', async () => {
+    const { result } = renderHook(() => useWebRTC());
+    await act(async () => {
+      await result.current.startCall('room-1', 'user-1', 'Officer Amina');
+    });
+    expect(io.socket.timeout).toHaveBeenCalledWith(SERVER_ANSWER_TIMEOUT_MS);
+
+    // socket.io reports the deadline passing, and has dropped the request if it was still queued.
+    const respond = lastEmit('create-room')[2] as (timedOut: Error | null, response?: unknown) => void;
+    act(() => respond(new Error('operation has timed out')));
+
+    expect(result.current.error).toMatch(/did not answer/);
+    expect(trackStop).toHaveBeenCalled();
+    expect(io.socket.disconnect).toHaveBeenCalled();
+    expect(result.current.localStream).toBeNull();
+    expect(result.current.isInCall).toBe(false);
+  });
+
+  it('ignores the deadline of an earlier attempt once the person has tried again', async () => {
+    const { result } = renderHook(() => useWebRTC());
+    await act(async () => {
+      await result.current.startCall('room-1', 'user-1', 'Officer Amina');
+    });
+    const first = lastEmit('create-room')[2] as (timedOut: Error | null, response?: unknown) => void;
+    await startCall(result);
+    expect(result.current.isInCall).toBe(true);
+
+    act(() => first(new Error('operation has timed out')));
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.isInCall).toBe(true);
   });
 
   it('releases the camera and microphone on unmount without pressing End', async () => {

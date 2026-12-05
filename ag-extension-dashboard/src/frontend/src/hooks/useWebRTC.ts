@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { io, Socket } from 'socket.io-client';
 
-interface Participant {
+export interface Participant {
   id: string;
   socketId: string;
   name: string;
@@ -72,6 +72,10 @@ function applySenderBitrate(sender: RTCRtpSender, target: number): void {
   } catch { /* sender parameter negotiation unsupported on this browser */ }
 }
 
+/** How long a start or join waits for the call server before giving up. */
+export const SERVER_ANSWER_TIMEOUT_MS = 15_000;
+const NO_ANSWER = 'The call server did not answer. Check your connection, then try again.';
+
 export function useWebRTC(): UseWebRTCReturn {
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStreams, setRemoteStreams] = useState<Map<string, MediaStream>>(new Map());
@@ -101,9 +105,39 @@ export function useWebRTC(): UseWebRTCReturn {
    */
   const localStreamRef = useRef<MediaStream | null>(null);
   const setStream = (stream: MediaStream | null) => {
+    // A second start replaces the stream: release the old one, or its camera stays on.
+    const previous = localStreamRef.current;
+    if (previous && previous !== stream) previous.getTracks().forEach(track => track.stop());
     localStreamRef.current = stream;
     setLocalStream(stream);
   };
+
+  // Each start or join is one attempt; leaving or starting again makes older answers stale.
+  const attemptRef = useRef(0);
+
+  /**
+   * Ask the call server to start or join a room. An answer that never comes gives up after
+   * SERVER_ANSWER_TIMEOUT_MS: the camera is released and the person is told, rather than
+   * "Starting…" staying on screen for ever. socket.io's own timeout also drops the request if it
+   * is still queued, so a retry never sends it twice; disconnecting takes us out of the room on
+   * the server, so a late answer leaves no one behind.
+   */
+  const askServer = useCallback(<T,>(event: string, payload: Record<string, unknown>, onAnswer: (response: T) => void) => {
+    const socket = socketRef.current;
+    if (!socket) return;
+    attemptRef.current += 1;
+    const attempt = attemptRef.current;
+    socket.timeout(SERVER_ANSWER_TIMEOUT_MS).emit(event, payload, (timedOut: Error | null, response: T) => {
+      if (attempt !== attemptRef.current) return;
+      if (timedOut) {
+        setStream(null);
+        socket.disconnect();
+        setError(NO_ANSWER);
+        return;
+      }
+      onAnswer(response);
+    });
+  }, []);
 
   const buildIceServers = () => {
     const turnUrl = import.meta.env.VITE_TURN_URL as string | undefined;
@@ -207,10 +241,18 @@ export function useWebRTC(): UseWebRTCReturn {
         console.warn('Socket connection error:', err.message);
       }
     });
-    socket.on('user-joined', async (data: { userId: string }) => {
+    socket.on('user-joined', async (data: { userId: string; userName?: string }) => {
+      // The host only hears of joiners here, so record who they are: their tile shows the name.
+      setParticipants(prev => [
+        ...prev.filter(p => p.id !== data.userId),
+        { id: data.userId, socketId: '', name: data.userName?.trim() || '' },
+      ]);
       await createPeerConnection(data.userId, true);
     });
-    socket.on('user-left', (data: { userId: string }) => removePeer(data.userId));
+    socket.on('user-left', (data: { userId: string }) => {
+      setParticipants(prev => prev.filter(p => p.id !== data.userId));
+      removePeer(data.userId);
+    });
     socket.on('call-ended', () => leaveCall());
     socket.on('offer', (data: { offer: RTCSessionDescriptionInit; from: string }) => handleRemoteOffer(socket, data));
     socket.on('answer', (data: { answer: RTCSessionDescriptionInit; from: string }) => handleRemoteAnswer(data));
@@ -320,11 +362,13 @@ export function useWebRTC(): UseWebRTCReturn {
 
         socketRef.current?.emit('register', userId);
 
-        socketRef.current?.emit(
+        askServer<{ roomId: string; success: boolean; participants?: Participant[]; error?: string }>(
           'create-room',
           { userId, userName, roomId },
-          (response: { roomId: string; success: boolean; error?: string }) => {
+          response => {
             if (response.success) {
+              // Anyone already waiting (a farmer who opened the link first) is named on their tile.
+              setParticipants(response.participants || []);
               setIsInCall(true);
             } else {
               setError(response.error || 'Could not start the call. Please try again.');
@@ -340,7 +384,7 @@ export function useWebRTC(): UseWebRTCReturn {
         setError((err as Error).message);
       }
     },
-    []
+    [askServer]
   );
 
   const joinCall = useCallback(async (roomId: string, userId: string, userName: string) => {
@@ -370,10 +414,10 @@ export function useWebRTC(): UseWebRTCReturn {
 
       socketRef.current?.emit('register', userId);
 
-      socketRef.current?.emit(
+      askServer<{ success: boolean; participants?: Participant[]; error?: string }>(
         'join-room',
         { roomId, userId, userName },
-        (response: { success: boolean; participants?: Participant[]; error?: string }) => {
+        response => {
           if (response.success) {
             setParticipants(response.participants || []);
             setIsInCall(true);
@@ -394,9 +438,10 @@ export function useWebRTC(): UseWebRTCReturn {
       }
       setError((err as Error).message);
     }
-  }, []);
+  }, [askServer]);
 
   const leaveCall = useCallback(() => {
+    attemptRef.current += 1;
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       try { mediaRecorderRef.current.stop(); } catch { /* recorder already stopping */ }
     }

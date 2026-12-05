@@ -182,17 +182,23 @@ class WebRTCService {
                 return;
             }
             const room = resolved.room;
+            const waiting = Array.from(room.participants.values()).filter(p => p.id !== participantId);
 
             socket.join(roomId);
             void this.cacheRoom(room);
             void this.syncConsultationStatus(roomId, 'active');
             logger.info(`WebRTC room ${roomId} ready in memory (host: ${participantId})`);
+            // A farmer who opened the link before the officer started is already in the room:
+            // tell them the officer is here, so their side sends the offer and the call connects.
+            if (waiting.length > 0) {
+                socket.to(roomId).emit('user-joined', { userId: participantId, userName: participantName });
+            }
 
             // Safe DB persistence (if valid UUID and user exists in DB)
             await this.persistRoomToDb(roomId, participantId, participant);
 
             if (typeof callback === 'function') {
-                callback({ roomId, success: true });
+                callback({ roomId, success: true, participants: waiting });
             }
         });
 

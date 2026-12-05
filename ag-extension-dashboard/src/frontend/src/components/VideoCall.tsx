@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Mic, MicOff, Video, VideoOff, PhoneOff, Phone, Users, Circle, Square, Download } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
 import { useLanguage } from '../lib/LanguageContext';
 import { useWebRTC } from '../hooks/useWebRTC';
 import { useAppStore } from '../store/useAppStore';
@@ -8,6 +7,12 @@ import { useFrameCheck } from './videoCall/useFrameCheck';
 import { FrameCheckNote, FrameCheckPanel } from './videoCall/FrameCheckPanel';
 import { FrameCapturedNotice } from './videoCall/FrameCapturedNotice';
 import { WaitingForPeer } from './videoCall/WaitingForPeer';
+import { PreCallView } from './videoCall/PreCallView';
+import { LocalVideo } from './videoCall/LocalVideo';
+import { CallControls } from './videoCall/CallControls';
+import { RecordingBar } from './videoCall/RecordingBar';
+import { CallError } from './videoCall/CallError';
+import { CallEnded } from './videoCall/CallEnded';
 
 interface VideoCallProps {
   roomId: string;
@@ -17,385 +22,107 @@ interface VideoCallProps {
   onEnd?: () => void;
   /** The farmer this call is with, when known: frame checks are recorded against them. */
   farmerId?: string;
+  /** For the host: the invite panel, shown beside the camera before the call. */
+  invite?: React.ReactNode;
+  /** Told when the call goes live and when it stops, so the window can guard a live call. */
+  onInCallChange?: (inCall: boolean) => void;
+  /** For the host: closing ends the call for everyone rather than only leaving it. */
+  endOnUnmount?: boolean;
 }
 
-const ErrorState = ({
-  error,
-  t,
-  isHost,
-  handleStartCall,
-  handleJoinCall,
-}: {
-  error: string;
-  t: (k: string) => string;
-  isHost: boolean;
-  handleStartCall: () => void;
-  handleJoinCall: () => void;
-}) => (
-  <div className="bg-error-50 border border-error-200 rounded-lg p-4 text-error-700">
-    <p className="font-medium">
-      {t('common_error')}: {error}
-    </p>
-    <button
-      onClick={isHost ? handleStartCall : handleJoinCall}
-      className="mt-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700"
-    >
-      {t('video_try_again') || 'Try again'}
-    </button>
-  </div>
-);
-
-const PreCallView = ({
-  t,
-  participants,
-  localStream,
-  isHost,
-  isJoining,
-  handleStartCall,
-  handleJoinCall,
-}: {
-  t: (k: string) => string;
-  participants: Record<string, unknown>[];
-  localStream: MediaStream | null;
-  isHost: boolean;
-  isJoining: boolean;
-  handleStartCall: () => void;
-  handleJoinCall: () => void;
-}) => {
-  const previewRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    if (previewRef.current && localStream) {
-      if (previewRef.current.srcObject !== localStream) {
-        previewRef.current.srcObject = localStream;
-      }
-      previewRef.current.play().catch(() => {});
-    }
-  }, [localStream]);
-
-  return (
-    <div className="bg-white rounded-lg shadow-lg p-6 max-w-md mx-auto">
-      <h2 className="text-xl font-medium text-gray-900 mb-4">
-        {t('video_consultation_title') || 'Video consultation'}
-      </h2>
-
-      <div className="space-y-4">
-        <div className="flex items-center gap-3 text-gray-600">
-          <Users className="w-5 h-5" />
-          <span>
-            {t('video_participants_count')?.replace(
-              '{count}',
-              (participants.length + 1).toString()
-            ) || `${participants.length + 1} participant(s)`}
-          </span>
-        </div>
-
-        {!localStream ? (
-          <div className="aspect-video bg-gray-100 rounded-lg flex items-center justify-center">
-            <div className="text-center text-gray-500">
-              <Video className="w-12 h-12 mx-auto mb-2" />
-              <p>{t('video_camera_preview_hint') || 'Camera will be enabled when you join'}</p>
-            </div>
-          </div>
-        ) : (
-          <video
-            ref={el => {
-              previewRef.current = el;
-              if (el && localStream && el.srcObject !== localStream) {
-                el.srcObject = localStream;
-                el.play().catch(() => {});
-              }
-            }}
-            autoPlay
-            muted
-            playsInline
-            className="aspect-video bg-gray-100 rounded-lg object-cover w-full -scale-x-100"
-          />
-        )}
-
-        <div className="flex gap-3">
-          {isHost ? (
-            <button
-              onClick={handleStartCall}
-              disabled={isJoining}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50"
-            >
-              <Phone className="w-5 h-5" />
-              {isJoining
-                ? t('video_starting') || 'Starting...'
-                : t('video_start_call') || 'Start Call'}
-            </button>
-          ) : (
-            <button
-              onClick={handleJoinCall}
-              disabled={isJoining}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50"
-            >
-              <Video className="w-5 h-5" />
-              {isJoining ? t('video_joining') || 'Joining...' : t('video_join_call') || 'Join call'}
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const LocalVideo = ({
-  localStream,
-  isVideoEnabled,
-  userName,
-  t,
-  isHost,
-}: {
-  localStream: MediaStream | null;
-  isVideoEnabled: boolean;
-  userName: string;
-  t: (k: string) => string;
-  isHost: boolean;
-}) => {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    if (videoRef.current && localStream) {
-      if (videoRef.current.srcObject !== localStream) {
-        videoRef.current.srcObject = localStream;
-      }
-      videoRef.current.play().catch(() => {});
-    }
-  }, [localStream, isVideoEnabled]);
-
-  return (
-    <div className="relative bg-gray-800 rounded-lg overflow-hidden aspect-video w-full flex items-center justify-center border border-gray-700/50 shadow-md">
-      {localStream && isVideoEnabled ? (
-        <video
-          ref={el => {
-            videoRef.current = el;
-            if (el && localStream && el.srcObject !== localStream) {
-              el.srcObject = localStream;
-              el.play().catch(() => {});
-            }
-          }}
-          autoPlay
-          muted
-          playsInline
-          className="w-full h-full object-cover -scale-x-100"
-        />
-      ) : (
-        <div className="w-full h-full flex flex-col items-center justify-center bg-gray-800">
-          <div className="w-20 h-20 bg-primary-600 rounded-full flex items-center justify-center text-white text-2xl font-medium shadow-md mb-2">
-            {userName.charAt(0).toUpperCase()}
-          </div>
-          <span className="text-xs text-gray-400">Camera is off</span>
-        </div>
-      )}
-      <div className="absolute bottom-2 start-2 bg-black/60 backdrop-blur-sm text-white px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 shadow">
-        <span className={`w-2 h-2 rounded-full ${isVideoEnabled ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-        <span>{t('video_you') || 'You'}</span>
-        {isHost && <span className="text-emerald-400 font-medium">({t('video_host') || 'Host'})</span>}
-      </div>
-    </div>
-  );
-};
-
-const CallControlButton: React.FC<{
-  onClick: () => void;
-  title: string;
-  active: boolean;
-  danger?: boolean;
-  pulsing?: boolean;
-  children: React.ReactNode;
-}> = ({ onClick, title, active, danger = false, pulsing = false, children }) => (
-  <button
-    onClick={onClick}
-    title={title}
-    className={`p-3 rounded-full ${
-      danger || pulsing
-        ? 'bg-error-600 hover:bg-error-700 text-white'
-        : active
-          ? 'bg-gray-700 hover:bg-gray-600 text-white'
-          : 'bg-error-600 hover:bg-error-700 text-white'
-    } ${pulsing ? 'animate-pulse' : ''}`}
-  >
-    {children}
-  </button>
-);
-
-const RecordingBar: React.FC<{ recordedUrl: string; roomId: string; t: (k: string) => string }> = ({
-  recordedUrl,
-  roomId,
-  t,
-}) => (
-  <div className="bg-gray-800 px-4 py-2 flex items-center justify-between border-t border-gray-700">
-    <span className="text-gray-400 text-xs">{t('video_recording_ready') || 'Recording ready'}</span>
-    <a
-      href={recordedUrl}
-      download={`consultation-${roomId}-${Date.now()}.webm`}
-      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-medium"
-    >
-      <Download className="w-3.5 h-3.5" /> {t('video_download_recording') || 'Download'}
-    </a>
-  </div>
-);
-
-export function VideoCall({ roomId, userId, userName, isHost = false, onEnd, farmerId }: VideoCallProps) {
-  const {
-    localStream,
-    remoteStreams,
-    isInCall,
-    isAudioEnabled,
-    isVideoEnabled,
-    participants,
-    startCall,
-    joinCall,
-    leaveCall,
-    toggleAudio,
-    toggleVideo,
-    endCall,
-    error,
-    isRecording,
-    recordedUrl,
-    startRecording,
-    stopRecording,
-    frameNotice,
-    clearFrameNotice,
-    announceFrameCapture,
-  } = useWebRTC();
+/** A video call: the camera check and start or join, then the call itself. */
+export function VideoCall({ roomId, userId, userName, isHost = false, onEnd, farmerId, invite, onInCallChange, endOnUnmount = false }: VideoCallProps) {
+  const call = useWebRTC();
   const { t } = useLanguage();
   // Officers and administrators may check crops; farmers are the ones showing them.
   const canCheck = ['extension_officer', 'admin'].includes(useAppStore(s => s.user?.role) ?? '');
   const frameCheck = useFrameCheck(farmerId);
-
   const [isJoining, setIsJoining] = useState(false);
-
-  const handleStartCall = async () => {
-    setIsJoining(true);
-    await startCall(roomId, userId, userName);
-    setIsJoining(false);
-  };
-
-  const handleJoinCall = async () => {
-    setIsJoining(true);
-    await joinCall(roomId, userId, userName);
-    setIsJoining(false);
-  };
-
-  const handleLeave = () => {
-    leaveCall();
-    onEnd?.();
-  };
-
-  const handleEnd = () => {
-    endCall();
-    onEnd?.();
-  };
-
-  // Unmount teardown: dismissing the modal without pressing End must still release the
-  // camera/microphone and close the peer connections and signalling socket.
-  useEffect(() => () => { leaveCall(); }, [leaveCall]);
-
-  if (error) {
-    return (
-      <ErrorState
-        error={error}
-        t={t}
-        isHost={isHost}
-        handleStartCall={handleStartCall}
-        handleJoinCall={handleJoinCall}
-      />
-    );
+  const { leaveCall, endCall, isInCall } = call;
+  // Starting lasts until the server answers: the call's camera is already on by then.
+  const starting = isJoining && !isInCall && !call.error;
+  // When the call stops, Start or Join is offered again; a farmer whose officer ended it is told so.
+  const [wasInCall, setWasInCall] = useState(isInCall);
+  const [leftByMe, setLeftByMe] = useState(false);
+  const [endedByOfficer, setEndedByOfficer] = useState(false);
+  if (wasInCall !== isInCall) {
+    setWasInCall(isInCall);
+    if (!isInCall) {
+      setIsJoining(false);
+      if (!isHost && !leftByMe) setEndedByOfficer(true);
+    }
   }
+
+  const begin = () => {
+    setLeftByMe(false);
+    setEndedByOfficer(false);
+    setIsJoining(true);
+    void (isHost ? call.startCall(roomId, userId, userName) : call.joinCall(roomId, userId, userName));
+  };
+
+  const finish = () => {
+    setLeftByMe(true);
+    setIsJoining(false);
+    if (isHost) call.endCall();
+    else call.leaveCall();
+    onEnd?.();
+  };
+
+  // Unmount teardown: dismissing the window without pressing End must still release the
+  // camera/microphone and close the peer connections and signalling socket.
+  const endsOnUnmount = isHost && endOnUnmount;
+  useEffect(() => () => { if (endsOnUnmount) endCall(); else leaveCall(); }, [endsOnUnmount, endCall, leaveCall]);
+
+  useEffect(() => { onInCallChange?.(isInCall); }, [isInCall, onInCallChange]);
+
+  if (call.error) return <CallError error={call.error} onRetry={begin} />;
+
+  if (endedByOfficer) return <CallEnded />;
 
   if (!isInCall) {
-    return (
-      <PreCallView
-        t={t}
-        participants={participants as unknown as Record<string, unknown>[]}
-        localStream={localStream}
-        isHost={isHost}
-        isJoining={isJoining}
-        handleStartCall={handleStartCall}
-        handleJoinCall={handleJoinCall}
-      />
-    );
+    return <PreCallView isHost={isHost} isJoining={starting} onStart={begin} liveStream={call.localStream} invite={isHost ? invite : undefined} />;
   }
 
-  return (
-    <div className="bg-gray-900 rounded-lg overflow-hidden border border-gray-800 shadow-2xl">
-      <FrameCapturedNotice notice={frameNotice} onClose={clearFrameNotice} />
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 min-h-[400px] items-center">
-        <LocalVideo
-          localStream={localStream}
-          isVideoEnabled={isVideoEnabled}
-          userName={userName}
-          t={t}
-          isHost={isHost}
-        />
-        {Array.from(remoteStreams.entries()).map(([peerId, stream]) => (
-          <RemoteVideo
-            key={peerId}
-            stream={stream}
-            peerId={peerId}
-            onCheckFrame={canCheck ? frame => {
-              announceFrameCapture();
-              void frameCheck.check(frame);
-            } : undefined}
-            checking={frameCheck.state.status === 'checking'}
-          />
-        ))}
-        {remoteStreams.size === 0 && <WaitingForPeer isHost={isHost} roomId={roomId} />}
-      </div>
+  const nameOf = (peerId: string) =>
+    call.participants.find(p => p.id === peerId)?.name || t('call_participant', { defaultValue: 'Participant' });
 
-      <div className="bg-gray-800 px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="text-gray-400 text-sm">
-            {t('video_in_call_count')?.replace('{count}', (participants.length + 1).toString()) ||
-              `${participants.length + 1} in call`}
-          </span>
+  return (
+    <div>
+      <div className="bg-slate-950">
+        <FrameCapturedNotice notice={call.frameNotice} onClose={call.clearFrameNotice} />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-4">
+          <LocalVideo stream={call.localStream} cameraOn={call.isVideoEnabled} userName={userName} isRecording={call.isRecording} />
+          {Array.from(call.remoteStreams.entries()).map(([peerId, stream]) => (
+            <RemoteVideo
+              key={peerId}
+              stream={stream}
+              name={nameOf(peerId)}
+              onCheckFrame={canCheck ? frame => {
+                call.announceFrameCapture();
+                void frameCheck.check(frame);
+              } : undefined}
+              checking={frameCheck.state.status === 'checking'}
+            />
+          ))}
+          {call.remoteStreams.size === 0 && <WaitingForPeer isHost={isHost} />}
         </div>
-        <div className="flex items-center gap-3">
-          <CallControlButton
-            onClick={toggleAudio}
-            title={isAudioEnabled ? t('video_mute') || 'Mute' : t('video_unmute') || 'Unmute'}
-            active={isAudioEnabled}
-          >
-            {isAudioEnabled ? <Mic className="w-5 h-5" /> : <MicOff className="w-5 h-5" />}
-          </CallControlButton>
-          <CallControlButton
-            onClick={toggleVideo}
-            title={
-              isVideoEnabled
-                ? t('video_camera_off') || 'Turn off camera'
-                : t('video_camera_on') || 'Turn on camera'
-            }
-            active={isVideoEnabled}
-          >
-            {isVideoEnabled ? <Video className="w-5 h-5" /> : <VideoOff className="w-5 h-5" />}
-          </CallControlButton>
-          <CallControlButton
-            onClick={isRecording ? stopRecording : startRecording}
-            title={isRecording ? t('video_stop_recording') || 'Stop recording' : t('video_start_recording') || 'Start recording'}
-            active={!isRecording}
-            pulsing={isRecording}
-          >
-            {isRecording ? <Square className="w-5 h-5" /> : <Circle className="w-5 h-5" />}
-          </CallControlButton>
-          <CallControlButton onClick={handleEnd} title={t('video_end_call') || 'End call'} active={false} danger>
-            <PhoneOff className="w-5 h-5" />
-          </CallControlButton>
-          {!isHost && (
-            <button
-              onClick={handleLeave}
-              className="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-lg"
-            >
-              {t('video_leave') || 'Leave'}
-            </button>
-          )}
-        </div>
+        <CallControls
+          isHost={isHost}
+          inCallCount={call.remoteStreams.size + 1}
+          micOn={call.isAudioEnabled}
+          cameraOn={call.isVideoEnabled}
+          isRecording={call.isRecording}
+          onToggleMic={call.toggleAudio}
+          onToggleCamera={call.toggleVideo}
+          onToggleRecording={call.isRecording ? call.stopRecording : call.startRecording}
+          onFinish={finish}
+        />
+        {canCheck && call.remoteStreams.size > 0 && <FrameCheckNote />}
+        <FrameCheckPanel state={frameCheck.state} onClose={frameCheck.close} />
+        {call.recordedUrl && <RecordingBar recordedUrl={call.recordedUrl} roomId={roomId} />}
       </div>
-      {canCheck && remoteStreams.size > 0 && <FrameCheckNote />}
-      <FrameCheckPanel state={frameCheck.state} onClose={frameCheck.close} />
-      {recordedUrl && <RecordingBar recordedUrl={recordedUrl} roomId={roomId} t={t} />}
+      {/* Until someone joins, the host keeps the link to send at hand. */}
+      {isHost && invite && call.remoteStreams.size === 0 && <div className="p-3 sm:p-4">{invite}</div>}
     </div>
   );
 }

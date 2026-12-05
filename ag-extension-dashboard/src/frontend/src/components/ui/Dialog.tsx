@@ -6,7 +6,7 @@ interface DialogProps {
   open: boolean;
   onClose: () => void;
   children: React.ReactNode;
-  size?: 'sm' | 'md' | 'lg' | 'xl' | '3xl';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | '3xl' | '4xl';
 }
 
 const sizeClasses = {
@@ -15,6 +15,7 @@ const sizeClasses = {
   lg: 'max-w-lg',
   xl: 'max-w-xl',
   '3xl': 'max-w-3xl',
+  '4xl': 'max-w-4xl',
 };
 
 export function Dialog({ open, onClose, children, size = 'md' }: DialogProps) {

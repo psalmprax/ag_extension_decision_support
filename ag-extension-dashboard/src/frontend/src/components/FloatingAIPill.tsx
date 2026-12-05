@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { appLocale } from '@/lib/appLocale';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bot, X, Camera, Mic, Send, MessageSquare, Smartphone, UploadCloud, Volume2, Leaf, ArrowRight, Video, Loader2, Square, Link2, RotateCcw } from 'lucide-react';
+import { Bot, X, Camera, Mic, Send, MessageSquare, Smartphone, UploadCloud, Volume2, Leaf, ArrowRight, Video, Loader2, Square, RotateCcw } from 'lucide-react';
 import { useLanguage } from '@/lib/LanguageContext';
 import { getChatCompletion, analyzeImage } from '@/api/aiService';
 import { useFieldVoiceRecorder } from '@/hooks/useFieldVoiceRecorder';
@@ -12,12 +12,15 @@ import { SCREENS_WITH_COMPOSER } from '@/lib/composerScreens';
 import toast from 'react-hot-toast';
 import { AudioReaderButton } from './audio/AudioReaderButton';
 import { VoiceNoteTaker } from './audio/VoiceNoteTaker';
-import { copyWithToast } from '@/lib/copyText';
 import { safeStorage } from '@/lib/safeStorage';
 
-// Lazy: WebRTC stack (~200KB with deps) must not sit in the entry chunk for a
-// call modal that only mounts on explicit user action.
-const VideoCall = React.lazy(() => import('./VideoCall').then(m => ({ default: m.VideoCall })));
+// The call window lazy-loads the WebRTC stack itself, so it stays out of the entry chunk.
+import { TeleCallWindow } from './videoCall/TeleCallWindow';
+import { TeleCallTab } from './videoCall/TeleCallTab';
+import { useCallRooms } from './videoCall/useCallRooms';
+
+/** The AI panel's calls are not tied to one farmer: each opening is a new call with a new link. */
+const AI_PANEL_CALL = 'ai-panel';
 
 interface FloatingAIPillProps {
   onOpenUSSDSandbox?: () => void;
@@ -292,31 +295,6 @@ const AIAgronomistVoiceTab: React.FC<VoiceTabProps> = ({
   </div>
 );
 
-interface TelecallTabProps {
-  onStartCall: () => void;
-}
-
-const AIAgronomistTelecallTab: React.FC<TelecallTabProps> = ({ onStartCall }) => (
-  <div className="space-y-4 text-center p-2">
-    <div className="p-5 rounded bg-slate-900 border border-white/[0.08] space-y-3">
-      <div className="w-10 h-10 rounded-md bg-slate-800 border border-white/[0.08] flex items-center justify-center text-slate-300 mx-auto">
-        <Video className="w-5 h-5" />
-      </div>
-      <h4 className="text-xs font-medium text-white">Video call with an agronomist</h4>
-      <p className="text-[11px] text-slate-400">
-        Start a secure WebRTC video call, then copy the invite link and share it with the farmer to join from their phone.
-      </p>
-      <button
-        onClick={onStartCall}
-        className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs rounded transition-colors shadow-sm flex items-center justify-center gap-1.5"
-      >
-        <Video className="w-3.5 h-3.5" />
-        <span>Start a call</span>
-      </button>
-    </div>
-  </div>
-);
-
 /**
  * Shown when no answer came back. The assistant never substitutes canned crop
  * advice for a failed answer: a dose or a planting window it did not retrieve
@@ -344,7 +322,6 @@ export const FloatingAIPill: React.FC<FloatingAIPillProps> = ({
   // On phones the button would sit over these screens' own message box.
   const hideOnPhone = SCREENS_WITH_COMPOSER.has(useAppStore(state => state.activeTab));
   const { t, language } = useLanguage();
-  const storeUser = useAppStore(s => s.user);
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>('chat');
   const [chatInput, setChatInput] = useState('');
@@ -391,9 +368,8 @@ export const FloatingAIPill: React.FC<FloatingAIPillProps> = ({
   const [isScanning, setIsScanning] = useState(false);
   const [scanAnalysis, setScanAnalysis] = useState<string | null>(null);
 
-  // Tele-Call state
-  const [showVideoCall, setShowVideoCall] = useState(false);
-  const [callSessionId] = useState(() => `tele-${Date.now().toString(36)}`);
+  // Video call: closing the window ends it, so one farmer's link never reaches the next call.
+  const calls = useCallRooms();
 
   // Real Voice dictation integration with offline/test fallback
   const [capturedVoiceNote, setCapturedVoiceNote] = useState('');
@@ -482,7 +458,7 @@ export const FloatingAIPill: React.FC<FloatingAIPillProps> = ({
     }
   };
 
-  const handleStartCall = () => setShowVideoCall(true);
+  const handleStartCall = () => calls.open(AI_PANEL_CALL);
 
   const handleInsertVoiceToChat = () => {
     if (!capturedVoiceNote.trim()) return;
@@ -622,7 +598,7 @@ export const FloatingAIPill: React.FC<FloatingAIPillProps> = ({
                 }`}
               >
                 <Video className="w-3.5 h-3.5" />
-                {t('ui_floating_aipill_tele_call')}
+                {t('call_window_title', { defaultValue: 'Video call' })}
               </button>
             </div>
 
@@ -726,7 +702,7 @@ export const FloatingAIPill: React.FC<FloatingAIPillProps> = ({
               )}
 
               {activeTab === 'telecall' && (
-                <AIAgronomistTelecallTab onStartCall={handleStartCall} />
+                <TeleCallTab onStartCall={handleStartCall} />
               )}
             </div>
 
@@ -760,51 +736,7 @@ export const FloatingAIPill: React.FC<FloatingAIPillProps> = ({
         )}
       </AnimatePresence>
 
-      {showVideoCall && (
-        <div className="fixed inset-0 z-[1400] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="w-full max-w-4xl max-h-[90vh] overflow-hidden bg-slate-950 border border-slate-800 rounded-xl shadow-2xl">
-            <div className="flex justify-between items-center px-5 py-3 border-b border-slate-800">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-md bg-slate-800 border border-white/[0.08] flex items-center justify-center text-slate-300">
-                  <Video className="w-4 h-4" />
-                </div>
-                <h4 className="font-medium text-sm text-white">{t('ui_floating_aipill_tele_agronomy_video_consultation')}</h4>
-              </div>
-              <button
-                onClick={() => {
-                  const inviteLink = `${window.location.origin}/tele-call/${callSessionId}`;
-                  void copyWithToast(inviteLink, 'Invite link copied — share it with the farmer to join this call.');
-                }}
-                aria-label="Copy invite link"
-                title="Copy invite link to share with the farmer"
-                className="p-1 rounded-lg hover:bg-slate-800 text-emerald-400 hover:text-emerald-300 transition-colors"
-              >
-                <Link2 className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => setShowVideoCall(false)}
-                aria-label="Close tele-call"
-                className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="overflow-y-auto max-h-[80vh]">
-              <React.Suspense fallback={
-                <div className="p-8 text-center text-xs font-mono text-slate-400">{t('ui_floating_aipill_loading_video_consultation')}</div>
-              }>
-                <VideoCall
-                roomId={callSessionId}
-                userId={storeUser?.id || 'host-user'}
-                userName={`${storeUser?.firstName || ''} ${storeUser?.lastName || ''}`.trim() || 'Extension Officer'}
-                isHost={true}
-                onEnd={() => setShowVideoCall(false)}
-              />
-              </React.Suspense>
-            </div>
-          </div>
-        </div>
-      )}
+      {calls.roomId && <TeleCallWindow roomId={calls.roomId} onClose={() => calls.end(AI_PANEL_CALL)} onEnded={() => calls.end(AI_PANEL_CALL)} endsOnClose />}
     </>
   );
 };

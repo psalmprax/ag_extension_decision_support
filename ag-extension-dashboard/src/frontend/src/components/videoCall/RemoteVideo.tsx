@@ -1,29 +1,43 @@
-import React, { useEffect, useRef } from 'react';
-import { ScanSearch } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ScanSearch, Volume2 } from 'lucide-react';
 import { useLanguage } from '@/lib/LanguageContext';
 import { captureFrame } from './captureFrame';
+import { CALL_STAGE } from './callStyles';
+import { NameTag } from './NameTag';
 
 interface RemoteVideoProps {
   stream: MediaStream;
-  peerId: string;
+  /** The person's name, as they gave it when they joined. */
+  name: string;
   /** Officers and administrators can check what the other person's camera shows. */
   onCheckFrame?: (frame: string) => void;
   checking?: boolean;
 }
 
 /** The other person's camera in a call, with "Check this frame" for those who may check crops. */
-export function RemoteVideo({ stream, peerId, onCheckFrame, checking = false }: RemoteVideoProps) {
+export function RemoteVideo({ stream, name, onCheckFrame, checking = false }: RemoteVideoProps) {
   const { t } = useLanguage();
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  // Phones often refuse to start a video with sound until the person taps the page.
+  const [needsTap, setNeedsTap] = useState(false);
+
+  const play = useCallback((video: HTMLVideoElement) => {
+    video.play().then(
+      () => setNeedsTap(false),
+      (error: unknown) => {
+        if (error instanceof DOMException && error.name === 'NotAllowedError') setNeedsTap(true);
+        // AbortError only means a newer stream replaced this one; that one plays instead.
+        else if (!(error instanceof DOMException && error.name === 'AbortError')) console.warn('The call video could not start:', error);
+      },
+    );
+  }, []);
 
   useEffect(() => {
-    if (videoRef.current && stream) {
-      if (videoRef.current.srcObject !== stream) {
-        videoRef.current.srcObject = stream;
-      }
-      videoRef.current.play().catch(() => {});
-    }
-  }, [stream]);
+    const video = videoRef.current;
+    if (!video || !stream) return;
+    if (video.srcObject !== stream) video.srcObject = stream;
+    play(video);
+  }, [stream, play]);
 
   const checkFrame = () => {
     const frame = videoRef.current ? captureFrame(videoRef.current) : null;
@@ -31,29 +45,30 @@ export function RemoteVideo({ stream, peerId, onCheckFrame, checking = false }: 
   };
 
   return (
-    <div className="relative bg-gray-800 rounded-lg overflow-hidden aspect-video w-full flex items-center justify-center border border-gray-700/50 shadow-md">
+    <div className={CALL_STAGE}>
       <video
-        ref={el => {
-          videoRef.current = el;
-          if (el && stream && el.srcObject !== stream) {
-            el.srcObject = stream;
-            el.play().catch(() => {});
-          }
-        }}
+        ref={videoRef}
         autoPlay
         playsInline
         className="w-full h-full object-cover"
       />
-      <div className="absolute bottom-2 start-2 bg-black/60 backdrop-blur-sm text-white px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 shadow">
-        <span className="w-2 h-2 rounded-full bg-emerald-400" />
-        <span>{peerId.slice(0, 8)}</span>
-      </div>
+      <NameTag name={name} />
+      {needsTap && (
+        <button
+          type="button"
+          onClick={() => { if (videoRef.current) play(videoRef.current); }}
+          className="absolute inset-0 m-auto h-11 w-fit inline-flex items-center gap-2 px-4 rounded-lg bg-white text-slate-900 text-sm font-medium hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+        >
+          <Volume2 className="w-4 h-4" aria-hidden="true" />
+          {t('call_tap_for_sound', { defaultValue: 'Tap to hear the call' })}
+        </button>
+      )}
       {onCheckFrame && (
         <button
           type="button"
           onClick={checkFrame}
           disabled={checking}
-          className="absolute top-2 end-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-medium shadow"
+          className="absolute top-3 end-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
         >
           <ScanSearch className="w-4 h-4" aria-hidden="true" />
           {checking ? t('frame_check_checking', { defaultValue: 'Checking…' }) : t('frame_check_button', { defaultValue: 'Check this frame' })}
