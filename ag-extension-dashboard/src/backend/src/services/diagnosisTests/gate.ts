@@ -1,12 +1,13 @@
 /**
  * What a farmer is told about a photo diagnosis depends on how it did on labelled photos
- * of that crop and problem. A diagnosis is "tested" only when the latest run had enough
- * photos of that class and got enough of them right; otherwise it is marked for the
- * officer to confirm, however sure the AI says it is.
+ * of that crop and problem. A diagnosis is "tested" only when the latest run, made with the
+ * same model that gave this diagnosis, had enough photos of that class and got enough of them
+ * right; otherwise it is marked for the officer to confirm, however sure the AI says it is.
+ * A result earned by one model never vouches for another.
  */
 import { query } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
-import type { PlantImageAnalysis } from '@/services/plantDiseaseService';
+import type { DiagnosticProvenance, PlantImageAnalysis } from '@/services/plantDiseaseService';
 import { labelWords, matchesLabel, normaliseLabel } from './matching';
 
 export const MIN_SAMPLES = Number(process.env.DIAGNOSIS_MIN_SAMPLES || 20);
@@ -22,6 +23,16 @@ export interface DiagnosisValidation {
 }
 
 interface ClassStatusRow { label: string; samples: number; correct: number }
+
+/**
+ * Which model gave an analysis, as test runs record it ("provider/model"), or null when the
+ * analysis does not say: an unknown model has no test results to be judged on.
+ */
+export function modelIdentity(provenance: Pick<DiagnosticProvenance, 'provider' | 'model'> | null | undefined): string | null {
+    const model = provenance?.model?.trim();
+    if (!model) return null;
+    return `${provenance?.provider?.trim() || 'unknown provider'}/${model}`.slice(0, 200);
+}
 
 /** How specifically a label names a problem: its distinct words, with same-problem names made one. */
 function specificity(label: string): number {
@@ -49,11 +60,14 @@ export function validationFor(disease: string, classes: ClassStatusRow[]): Diagn
 /** The analysis with each diagnosis's test result; untested ones need the officer's confirmation. */
 export async function withValidation<T extends PlantImageAnalysis>(analysis: T, crop?: string | null): Promise<T & { validation: DiagnosisValidation | null }> {
     let classes: ClassStatusRow[] = [];
-    if (crop?.trim()) {
+    const model = modelIdentity(analysis.provenance);
+    if (crop?.trim() && model) {
         try {
             const { rows } = await query<ClassStatusRow>(
-                'SELECT label, samples, correct FROM diagnosis_class_status WHERE crop = $1',
-                [normaliseLabel(crop)],
+                `SELECT s.label, s.samples, s.correct
+                   FROM diagnosis_class_status s JOIN diagnosis_eval_runs r ON r.id = s.run_id
+                  WHERE s.crop = $1 AND r.model = $2`,
+                [normaliseLabel(crop), model],
             );
             classes = rows;
         } catch (error) {
