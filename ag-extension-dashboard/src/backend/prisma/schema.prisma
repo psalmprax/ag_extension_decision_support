@@ -49,6 +49,7 @@ model User {
   updatedAt     DateTime?          @default(now()) @map("updated_at") @db.Timestamp(6)
   farmers       Farmer[]
   openedDecisionCases DecisionCase[] @relation("DecisionCaseOpener")
+  reviewedDataSourcePolicies DataSourcePolicy[] @relation("DataSourcePolicyReviewer")
   assignedFarmers Farmer[]          @relation("FarmerOfficer")
   visits        Visit[]
   conversations ChatConversation[]
@@ -1952,4 +1953,34 @@ model DecisionCaseDeletion {
   @@index([caseId])
   @@index([transactionId])
   @@map("decision_case_deletions")
+}
+
+
+/// Immutable, administrator-reviewed publisher/product licence record used by runtime gates.
+model DataSourcePolicy {
+  id                         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourceId                   String   @map("source_id") @db.VarChar(80)
+  sourceName                 String   @map("source_name") @db.VarChar(200)
+  productVersion             String   @map("product_version") @db.VarChar(120)
+  licence                    String   @db.VarChar(160)
+  licenceUrl                 String   @map("licence_url")
+  sourceUrl                  String   @map("source_url")
+  publisherPermissionReference String @map("publisher_permission_reference")
+  rightsVerified             Boolean  @default(false) @map("rights_verified")
+  permittedUses              Json     @default("[]") @map("permitted_uses")
+  attribution                String
+  restrictions               Json     @default("[]")
+  maximumDecisionScale       String   @default("research_only") @map("maximum_decision_scale") @db.VarChar(20)
+  reviewNotes                String   @map("review_notes") @db.VarChar(2000)
+  reviewedBy                 String   @map("reviewed_by") @db.Uuid
+  reviewedAt                 DateTime @default(now()) @map("reviewed_at") @db.Timestamp(6)
+  expiresAt                  DateTime? @map("expires_at") @db.Timestamp(6)
+  status                     String   @default("active") @db.VarChar(20)
+  createdAt                  DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  reviewer                   User     @relation("DataSourcePolicyReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([sourceId, productVersion], map: "data_source_policies_version_unique")
+  @@index([sourceId, reviewedAt(sort: Desc)], map: "data_source_policies_active_lookup_idx")
+  @@index([reviewedBy, reviewedAt(sort: Desc)], map: "data_source_policies_reviewed_by_idx")
+  @@map("data_source_policies")
 }
