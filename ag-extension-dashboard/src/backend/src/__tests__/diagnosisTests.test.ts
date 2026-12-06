@@ -191,6 +191,9 @@ describe('a test run', () => {
         expect(finished?.[1]).toEqual(['run-1', 'AIMixHub/gemini-3.5-flash']);
         // The class results and the model they were measured on are written together.
         expect(withTransaction).toHaveBeenCalledTimes(1);
+        const classInsert = mockQuery.mock.calls.find(call => String(call[0]).includes('INSERT INTO diagnosis_class_status'));
+        expect(String(classInsert?.[0])).toContain('COUNT(DISTINCT u.farmer_id)');
+        expect(String(classInsert?.[0])).toContain('distinct_farmers');
     });
 
     it('keeps the earlier results when a fallback answered part of the run', async () => {
@@ -243,6 +246,6 @@ describe('the test set as the administrator sees it', () => {
         const sql = String(mockQuery.mock.calls[0][0]);
         expect(sql).toMatch(/JOIN diagnosis_class_status s/);
         expect(sql).toMatch(/r\.id = s\.run_id AND r\.model LIKE '%\/%'/);
-        expect(rows).toEqual([{ crop: 'maize', label: 'common rust', photos: 24, fieldConfirmed: 3, tested: 24, correct: 22 }]);
+        expect(rows).toEqual([{ crop: 'maize', label: 'common rust', photos: 24, fieldConfirmed: 3, tested: 24, correct: 22, independentFarms: 6 }]);
     });
 });
