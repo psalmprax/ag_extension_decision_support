@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { authorize } from '@/middleware/authorize';
-import { query } from '@/services/databaseService';
+import { query, withTransaction } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
 import { safeError } from '@/utils/safeResponse';
 import { auditDataAction, getFarmerForPrincipal, principalFromRequest } from '@/services/dataGovernanceService';
@@ -75,12 +75,26 @@ router.delete('/farmers/:farmerId/consents/:consentId', async (req: Request, res
     if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
     if (!(await getFarmerForPrincipal(farmerId, user))) return res.status(403).json({ success: false, error: 'Access denied' });
 
-    const result = await query(
-      `UPDATE data_consents SET status = 'withdrawn', withdrawn_at = COALESCE(withdrawn_at, NOW())
-       WHERE id = $1 AND farmer_id = $2 AND status = 'granted'
-       RETURNING id, purpose, status, withdrawn_at`,
-      [consentId, farmerId]
-    );
+    const result = await withTransaction(async client => {
+      const withdrawn = await client.query(
+        `UPDATE data_consents SET status = 'withdrawn', withdrawn_at = COALESCE(withdrawn_at, NOW())
+         WHERE id = $1 AND farmer_id = $2 AND status = 'granted'
+         RETURNING id, purpose, status, withdrawn_at`,
+        [consentId, farmerId]
+      );
+      if (withdrawn.rows[0]) {
+        await client.query(
+          `UPDATE diagnosis_dataset_assets
+              SET consent_status = 'withdrawn',
+                  review_status = CASE WHEN review_status = 'approved' THEN 'rejected' ELSE review_status END,
+                  review_note = COALESCE(review_note || E'\\n', '') || 'Consent withdrawn by data subject',
+                  updated_at = NOW()
+            WHERE consent_reference = $1`,
+          [consentId]
+        );
+      }
+      return withdrawn;
+    });
     if (!result.rows[0]) return res.status(404).json({ success: false, error: 'Active consent not found' });
     await auditDataAction(user, 'data_consent_withdrawn', { farmerId, consentId });
     return res.json({ success: true, data: result.rows[0] });
@@ -98,7 +112,7 @@ router.get('/farmers/:farmerId/export', async (req: Request, res: Response) => {
     const farmer = await getFarmerForPrincipal(farmerId, user);
     if (!farmer) return res.status(403).json({ success: false, error: 'Access denied' });
 
-    const [farmerResult, visits, consents, uploads] = await Promise.all([
+    const [farmerResult, visits, consents, uploads, decisionCases, decisionEvents] = await Promise.all([
       query(`SELECT id, first_name, last_name, phone, location, village, district, region,
                     country, farm_size_hectares, crops, language_preference, is_active,
                     created_at, updated_at
@@ -110,6 +124,9 @@ router.get('/farmers/:farmerId/export', async (req: Request, res: Response) => {
              FROM data_consents WHERE farmer_id = $1 ORDER BY consented_at ASC`, [farmerId]),
       query(`SELECT id, original_name, mime_type, size_bytes, sha256, status, created_at, deleted_at
              FROM upload_records WHERE farmer_id = $1 ORDER BY created_at ASC`, [farmerId]),
+      query(`SELECT * FROM decision_cases WHERE farmer_id = $1 ORDER BY opened_at ASC`, [farmerId]),
+      query(`SELECT e.* FROM decision_events e JOIN decision_cases c ON c.id = e.case_id
+             WHERE c.farmer_id = $1 ORDER BY c.opened_at, e.seq`, [farmerId]),
     ]);
 
     const exportResult = await query<{ id: string }>(
@@ -128,6 +145,8 @@ router.get('/farmers/:farmerId/export', async (req: Request, res: Response) => {
         visits: visits.rows,
         consents: consents.rows,
         uploads: uploads.rows,
+        decisionCases: decisionCases.rows,
+        decisionEvents: decisionEvents.rows,
       },
     });
   } catch (error) {
@@ -147,15 +166,19 @@ router.delete('/farmers/:farmerId', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Deletion requires confirm: true' });
     }
 
-    const result = await query<{ id: string; is_active: boolean | null }>(
-      `UPDATE farmers
-       SET is_active = false, first_name = 'Deleted', last_name = 'Farmer', phone = NULL,
-           location = NULL, village = NULL, district = NULL, yield_history = NULL,
-           location_lat = NULL, location_lng = NULL, updated_at = NOW()
-       WHERE id = $1
-       RETURNING id, is_active`,
-      [farmerId]
-    );
+    const result = await withTransaction(async client => {
+      await client.query("SELECT set_config('app.case_deletion_reason', 'farmer_erasure', true)");
+      await client.query('DELETE FROM decision_cases WHERE farmer_id = $1', [farmerId]);
+      return client.query<{ id: string; is_active: boolean | null }>(
+        `UPDATE farmers
+         SET is_active = false, first_name = 'Deleted', last_name = 'Farmer', phone = NULL,
+             location = NULL, village = NULL, district = NULL, yield_history = NULL,
+             location_lat = NULL, location_lng = NULL, updated_at = NOW()
+         WHERE id = $1
+         RETURNING id, is_active`,
+        [farmerId]
+      );
+    });
     if (!result.rows[0]) return res.status(404).json({ success: false, error: 'Farmer not found' });
 
     await query(`UPDATE visits SET notes = NULL, outcomes = NULL, updated_at = NOW() WHERE farmer_id = $1`, [farmerId]);

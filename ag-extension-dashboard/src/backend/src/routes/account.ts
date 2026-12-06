@@ -152,6 +152,23 @@ router.get('/export', anyUser, auditMiddleware('account.export'), async (req: Au
       const r = await query(`SELECT * FROM ${table} WHERE ${col} = $1 ORDER BY 1 LIMIT 5000`, [userId]);
       if (r.rows.length) tables[table] = r.rows.map(row => stripSensitive(row as Record<string, unknown>));
     }
+    const [decisionCases, decisionEvents] = await Promise.all([
+      query(
+        `SELECT c.* FROM decision_cases c
+          JOIN farmers f ON f.id = c.farmer_id
+         WHERE f.user_id = $1 ORDER BY c.opened_at ASC`,
+        [userId]
+      ),
+      query(
+        `SELECT e.* FROM decision_events e
+          JOIN decision_cases c ON c.id = e.case_id
+          JOIN farmers f ON f.id = c.farmer_id
+         WHERE f.user_id = $1 ORDER BY c.opened_at, e.seq`,
+        [userId]
+      ),
+    ]);
+    if (decisionCases.rows.length) tables.decision_cases = decisionCases.rows;
+    if (decisionEvents.rows.length) tables.decision_events = decisionEvents.rows;
     bundle.records = tables;
 
     res.setHeader('Content-Disposition', `attachment; filename="gpexts-data-export-${userId}.json"`);
@@ -205,6 +222,14 @@ router.delete('/', anyUser, validate(deleteSchema), auditMiddleware('account.del
       for (const [table, col] of ERASE_DELETE) {
         if (await tableExists(table)) await client.query(`DELETE FROM ${table} WHERE ${col} = $1`, [userId]);
       }
+
+      // Delete decision-case narratives before anonymising farmers. The DB trigger records a
+      // minimal deletion receipt while the case events cascade away.
+      await client.query("SELECT set_config('app.case_deletion_reason', 'account_erasure', true)");
+      await client.query(
+        `DELETE FROM decision_cases WHERE farmer_id IN (SELECT id FROM farmers WHERE user_id = $1)`,
+        [userId]
+      );
 
       // Anonymise farmer profiles owned by this user (kept for visit/assignment history integrity)
       await client.query(
