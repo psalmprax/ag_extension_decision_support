@@ -76,14 +76,16 @@ export interface ClassRow {
     /** From the latest finished run; null before any run covered the class. */
     tested: number | null;
     correct: number | null;
+    /** Number of distinct farm records represented in the latest evaluation run. */
+    independentFarms: number;
 }
 
 /** Each crop and label in the test set, with its latest result. */
 export async function listClasses(): Promise<ClassRow[]> {
-    const { rows } = await query<{ crop: string; label: string; photos: string; field_confirmed: string; samples: number | null; correct: number | null }>(
+    const { rows } = await query<{ crop: string; label: string; photos: string; field_confirmed: string; samples: number | null; correct: number | null; distinct_farmers: number | null }>(
         `SELECT t.crop, t.label, COUNT(*) AS photos,
                 COUNT(*) FILTER (WHERE t.source = 'officer_confirmation') AS field_confirmed,
-                s.samples, s.correct
+                s.samples, s.correct, s.distinct_farmers
            FROM diagnosis_test_images t
            -- Only results measured on a named model count, as for farmers (gate.ts).
            LEFT JOIN diagnosis_class_status s ON s.crop = t.crop AND s.label = t.label
@@ -93,6 +95,6 @@ export async function listClasses(): Promise<ClassRow[]> {
     );
     return rows.map(row => ({
         crop: row.crop, label: row.label, photos: Number(row.photos), fieldConfirmed: Number(row.field_confirmed),
-        tested: row.samples, correct: row.correct,
+        tested: row.samples, correct: row.correct, independentFarms: Number(row.distinct_farmers || 0),
     }));
 }
