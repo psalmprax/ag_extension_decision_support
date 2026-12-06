@@ -1,0 +1,183 @@
+import { Router, Request, Response } from 'express';
+import { authorize } from '@/middleware/authorize';
+import { withTransaction } from '@/services/databaseService';
+import { appendChainedAuditEntry } from '@/services/audit/auditChain';
+import { listRegisteredSourcePolicies } from '@/services/dataSourceRegistryService';
+import { safeError } from '@/utils/safeResponse';
+import { logger } from '@/utils/logger';
+import type { SourceUse, SourcePolicy } from '@/services/agroDecisionIntelligence';
+
+const router = Router();
+router.use(authorize(['admin']));
+
+const ALLOWED_USES = new Set<SourceUse>([
+  'commercial_service', 'advisory_context', 'local_farm_decision',
+  'model_training', 'persistent_storage', 'redistribution',
+]);
+const SCALES = new Set<SourcePolicy['maximumDecisionScale']>([
+  'farm', 'regional', 'national', 'research_only',
+]);
+
+function boundedText(value: unknown, max: number, min = 1): value is string {
+  return typeof value === 'string' && value.trim().length >= min && value.length <= max;
+}
+
+function httpsUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 2048) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+function userOf(req: Request): { id: string; role: string; isDemo: boolean } | null {
+  const user = req.user;
+  if (!user?.userId || !user.role) return null;
+  return { id: user.userId, role: user.role, isDemo: user.isDemo === true };
+}
+
+/**
+ * GET /data-source-policies/policies
+ * Shows immutable licence decisions and their review provenance to administrators.
+ */
+router.get('/policies', async (req: Request, res: Response) => {
+  try {
+    const user = userOf(req);
+    if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
+    if (user.isDemo) return res.status(403).json({ success: false, error: 'Demo accounts cannot review data-source rights' });
+    const data = await listRegisteredSourcePolicies();
+    return res.json({ success: true, data });
+  } catch (error) {
+    logger.error('List data-source policies failed:', error);
+    return safeError(res, 500, 'Failed to load data-source policies');
+  }
+});
+
+/**
+ * POST /data-source-policies/policies
+ * Records one new, versioned publisher/product rights decision. The API does not
+ * determine legal permission itself: the administrator must supply the publisher's
+ * licence/permission reference and a substantive review note. Existing versions are
+ * retained and marked superseded for auditability.
+ */
+router.post('/policies', async (req: Request, res: Response) => {
+  try {
+    const user = userOf(req);
+    if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
+    if (user.isDemo) return res.status(403).json({ success: false, error: 'Demo accounts cannot approve data-source rights' });
+
+    const body = req.body as Record<string, unknown>;
+    const {
+      sourceId, sourceName, productVersion, licence, licenceUrl, sourceUrl,
+      publisherPermissionReference, rightsVerified, permittedUses, attribution,
+      restrictions, maximumDecisionScale, reviewNotes, expiresAt,
+    } = body;
+
+    const canonicalSourceId = typeof sourceId === 'string' ? sourceId.trim().toLowerCase() : '';
+    if (!/^[a-z0-9][a-z0-9._-]{1,79}$/.test(canonicalSourceId) ||
+        !boundedText(sourceName, 200) || !boundedText(productVersion, 120) ||
+        !boundedText(licence, 160) || !httpsUrl(licenceUrl) || !httpsUrl(sourceUrl) ||
+        !httpsUrl(publisherPermissionReference) || typeof rightsVerified !== 'boolean' ||
+        !Array.isArray(permittedUses) || permittedUses.some(value => typeof value !== 'string' || !ALLOWED_USES.has(value as SourceUse)) ||
+        !boundedText(attribution, 1000) || !Array.isArray(restrictions) ||
+        restrictions.length > 30 || restrictions.some(value => !boundedText(value, 500)) ||
+        typeof maximumDecisionScale !== 'string' || !SCALES.has(maximumDecisionScale as SourcePolicy['maximumDecisionScale']) ||
+        !boundedText(reviewNotes, 2000, 20)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Provide a canonical source ID, exact product/version, HTTPS licence/source/permission URLs, permitted uses, attribution, restrictions, scale and a review note of at least 20 characters.',
+      });
+    }
+
+    let expiry: Date | null = null;
+    if (expiresAt !== undefined && expiresAt !== null) {
+      if (typeof expiresAt !== 'string' || !Number.isFinite(Date.parse(expiresAt))) {
+        return res.status(400).json({ success: false, error: 'expiresAt must be a valid ISO date or null' });
+      }
+      expiry = new Date(expiresAt);
+      if (expiry.getTime() <= Date.now()) {
+        return res.status(400).json({ success: false, error: 'expiresAt must be in the future' });
+      }
+    }
+
+    const record = await withTransaction(async client => {
+      await client.query(
+        `UPDATE data_source_policies SET status = 'superseded'
+          WHERE source_id = $1 AND status = 'active'`,
+        [canonicalSourceId],
+      );
+      const inserted = await client.query(
+        `INSERT INTO data_source_policies (
+           source_id, source_name, product_version, licence, licence_url, source_url,
+           publisher_permission_reference, rights_verified, permitted_uses, attribution,
+           restrictions, maximum_decision_scale, review_notes, reviewed_by, reviewed_at, expires_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10,
+           $11::jsonb, $12, $13, $14, NOW(), $15
+         )
+         RETURNING id, source_id, source_name, product_version, licence, licence_url, source_url,
+                   publisher_permission_reference, rights_verified, permitted_uses, attribution,
+                   restrictions, maximum_decision_scale, review_notes, reviewed_by, reviewed_at,
+                   expires_at, status`,
+        [
+          canonicalSourceId, sourceName.trim(), productVersion.trim(), licence.trim(),
+          licenceUrl, sourceUrl, publisherPermissionReference, rightsVerified,
+          JSON.stringify(rightsVerified ? permittedUses : []), attribution.trim(),
+          JSON.stringify(restrictions.map(value => String(value).trim())),
+          maximumDecisionScale, reviewNotes.trim(), user.id, expiry,
+        ],
+      );
+      const row = inserted.rows[0];
+      if (!row) throw new Error('Data-source policy insert returned no row');
+      await appendChainedAuditEntry([
+        user.id, user.role, 'data_source_policy.created', 'POST', req.path,
+        'data_source_policy', row.id, 201, req.ip || null, req.get('user-agent') || null, null,
+      ], client);
+      return row;
+    });
+    return res.status(201).json({ success: true, data: record });
+  } catch (error) {
+    const pgCode = (error as { code?: string }).code;
+    if (pgCode === '23505') {
+      return res.status(409).json({ success: false, error: 'That exact source/product version is already recorded; use a new version string.' });
+    }
+    logger.error('Create data-source policy failed:', error);
+    return safeError(res, 500, 'Failed to record data-source policy');
+  }
+});
+
+/** POST /data-source-policies/policies/:sourceId/revoke — deny new uses without deleting history. */
+router.post('/policies/:sourceId/revoke', async (req: Request, res: Response) => {
+  try {
+    const user = userOf(req);
+    if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
+    if (user.isDemo) return res.status(403).json({ success: false, error: 'Demo accounts cannot revoke data-source rights' });
+    const sourceId = req.params.sourceId.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9._-]{1,79}$/.test(sourceId)) {
+      return res.status(400).json({ success: false, error: 'Invalid source ID' });
+    }
+    const result = await withTransaction(async client => {
+      const updated = await client.query(
+        `UPDATE data_source_policies SET status = 'revoked'
+          WHERE source_id = $1 AND status = 'active'
+          RETURNING id`,
+        [sourceId],
+      );
+      if (!updated.rows.length) return null;
+      await appendChainedAuditEntry([
+        user.id, user.role, 'data_source_policy.revoked', 'POST', req.path,
+        'data_source_policy', sourceId, 200, req.ip || null, req.get('user-agent') || null, null,
+      ], client);
+      return { sourceId, revokedVersions: updated.rows.length };
+    });
+    if (!result) return res.status(404).json({ success: false, error: 'No active policy found' });
+    return res.json({ success: true, data: result });
+  } catch (error) {
+    logger.error('Revoke data-source policy failed:', error);
+    return safeError(res, 500, 'Failed to revoke data-source policy');
+  }
+});
+
+export default router;
