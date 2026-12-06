@@ -11,7 +11,7 @@ import { query, withTransaction } from '@/services/databaseService';
 import { plantDiseaseService, type DiagnosticProvenance, type PlantImageAnalysis } from '@/services/plantDiseaseService';
 import { canSeeFarmer } from '@/services/access/farmerScope';
 import { matchesLabel, normaliseLabel, topPrediction } from '@/services/diagnosisTests/matching';
-import { modelIdentity, validationFor, wilsonLowerBound, withValidation, MIN_SAMPLES, MIN_DISTINCT_FARMS, MIN_WILSON_LOWER_BOUND } from '@/services/diagnosisTests/gate';
+import { modelIdentity, validationFor, wilsonLowerBound, withValidation, MIN_SAMPLES, MIN_ACCURACY, MIN_DISTINCT_FARMS, MIN_WILSON_LOWER_BOUND } from '@/services/diagnosisTests/gate';
 import { measuredModel, runEvaluation } from '@/services/diagnosisTests/evaluate';
 import { addTestImage, listClasses, TestSetError } from '@/services/diagnosisTests/testSet';
 
@@ -70,8 +70,8 @@ describe('what a farmer is told', () => {
     });
 
     it('judges a diagnosis on the most specific matching class, whatever order the rows come in', () => {
-        const loose = { label: 'rust', samples: MIN_SAMPLES, correct: MIN_SAMPLES };
-        const exact = { label: 'leaf rust', samples: 5, correct: 2 };
+        const loose = { label: 'rust', samples: MIN_SAMPLES, correct: MIN_SAMPLES, distinct_farmers: MIN_DISTINCT_FARMS };
+        const exact = { label: 'leaf rust', samples: 5, correct: 2, distinct_farmers: MIN_DISTINCT_FARMS };
         for (const rows of [[loose, exact], [exact, loose]]) {
             expect(validationFor('Leaf Rust', rows)).toMatchObject({
                 status: 'below_threshold', samples: 5, accuracy: 0.4, distinctFarms: MIN_DISTINCT_FARMS,
