@@ -196,7 +196,8 @@ function sourceIdForResult(result: SearchResult): string | null {
         const exact = resolveSourcePolicy(candidate);
         if (exact) return exact.id;
         const normalized = candidate.toLowerCase();
-        if (normalized.includes('faostat') || normalized.includes('giews') || normalized.includes('fpma')) return 'faostat';
+        if (normalized.includes('giews') || normalized.includes('fpma')) return 'giews-fpma';
+        if (normalized.includes('faostat')) return 'faostat';
         if (normalized.includes('plantwise') || normalized.includes('cabi')) return 'cabi-plantwise';
         if (normalized.includes('iita') || normalized.includes('cgiar') || normalized.includes('africarice')) return 'cgiar-iita';
         if (normalized.includes('fews')) return 'fews-net';
