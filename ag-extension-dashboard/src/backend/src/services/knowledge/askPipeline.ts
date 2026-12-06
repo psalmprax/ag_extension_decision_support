@@ -79,7 +79,7 @@ async function resolveAggregatedContext(
     const { groundable, withheld } = splitQuarantined(contextResults);
     contextResults = groundable;
 
-    const evidence = buildAdvisoryEvidence(contextResults, userContext);
+    const evidence = await buildAdvisoryEvidence(contextResults, userContext);
     contextResults = evidence.documents;
     const contextText = evidence.context + quarantineDisclosure(withheld);
 
@@ -190,7 +190,7 @@ async function finalizeAnswer(
     attachments: KnowledgeAttachment[] | undefined,
     options?: ReasonOptions
 ): Promise<FinalAnswer> {
-    const evidence = buildAdvisoryEvidence(contextResults, options);
+    const evidence = await buildAdvisoryEvidence(contextResults, options);
     if (typeof reasoningResult?.answer !== 'string' || !reasoningResult.answer.trim()) {
         throw new Error('Knowledge advisory provider returned no answer');
     }
@@ -400,17 +400,18 @@ async function fetchInitialContext(
     return { queryCategories, results };
 }
 
-function buildFallbackResponse(
+async function buildFallbackResponse(
     userId: string,
     queryText: string,
     queryCategories: string[],
     fallback: FinalAnswer,
     reasonOptions: ReasonOptions
-): FinalAnswer {
+): Promise<FinalAnswer> {
     const guarded = agronomicSafetyGuard.guardAndEnrichAdvice(fallback.answer, reasonOptions.language);
+    const fallbackEvidence = await buildAdvisoryEvidence(fallback.contextUsed, reasonOptions);
     const validated = validateAdvisoryCitations(
         guarded.text,
-        buildAdvisoryEvidence(fallback.contextUsed, reasonOptions).citations,
+        fallbackEvidence.citations,
         reasonOptions.language
     );
     const reasoningUnsafe = agronomicSafetyGuard.scanGeneratedAdvice(fallback.reasoning || '').violations.length > 0;
@@ -494,6 +495,6 @@ export async function runAskQuestion(
         return await finalizeAnswer(userId, cleanQueryText, { redisKey, sharedKey, sourcesRevision }, queryCategories, contextResults, reasoningResult, attachments, reasonOptions);
     } catch (error) {
         const fallback = handleAskQuestionFallback(cleanQueryText, contextResults, error);
-        return buildFallbackResponse(userId, cleanQueryText, queryCategories, fallback, reasonOptions);
+        return await buildFallbackResponse(userId, cleanQueryText, queryCategories, fallback, reasonOptions);
     }
 }
