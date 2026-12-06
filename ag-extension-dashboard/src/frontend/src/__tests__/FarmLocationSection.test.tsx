@@ -25,12 +25,13 @@ const farmer = {
 function renderSection(subject: Farmer = farmer) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const invalidate = vi.spyOn(client, 'invalidateQueries');
-  render(
+  const view = (next: Farmer) => (
     <QueryClientProvider client={client}>
-      <FarmLocationSection farmer={subject} radiusClass="rounded-lg" />
+      <FarmLocationSection farmer={next} radiusClass="rounded-lg" />
     </QueryClientProvider>
   );
-  return { invalidate };
+  const { rerender } = render(view(subject));
+  return { invalidate, rerender: (next: Farmer) => rerender(view(next)) };
 }
 
 describe("saving a farm's location from the farmer record", () => {
@@ -130,6 +131,27 @@ describe("saving a farm's location from the farmer record", () => {
       screen.getByText('No saved location, so this farm is not on the farm map.')
     ).toBeInTheDocument();
     expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it('shows the location of a newer record for the same farmer, as after a refetch', () => {
+    const { rerender } = renderSection();
+    expect(
+      screen.getByText('No saved location, so this farm is not on the farm map.')
+    ).toBeInTheDocument();
+
+    rerender({ ...farmer, locationLat: '-0.2833', locationLng: '36.0667' });
+
+    expect(screen.getByText('-0.28330, 36.06670')).toBeInTheDocument();
+  });
+
+  it('keeps what the officer is typing when an unrelated field of the farmer changes', () => {
+    const { rerender } = renderSection();
+    fireEvent.click(screen.getByRole('button', { name: 'Enter coordinates' }));
+    fireEvent.change(screen.getByLabelText('Latitude'), { target: { value: '-0.28' } });
+
+    rerender({ ...farmer, crops: ['maize', 'beans'] });
+
+    expect(screen.getByLabelText('Latitude')).toHaveValue('-0.28');
   });
 
   it('shows a saved location', () => {

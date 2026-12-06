@@ -1,10 +1,15 @@
 import { z } from 'zod';
 import { passwordSchema } from './passwordPolicy';
+import { LATITUDE_LIMIT, LONGITUDE_LIMIT } from '@/utils/coordinates';
 import {
   createVisitSchema as sharedCreateVisitSchema,
   visitTypeSchema as sharedVisitTypeSchema,
   visitStatusSchema as sharedVisitStatusSchema,
 } from '@/shared-api/visits';
+
+/** A farm or visit position (utils/coordinates): out-of-range values are refused, not stored. */
+const latitudeSchema = z.number().min(-LATITUDE_LIMIT).max(LATITUDE_LIMIT);
+const longitudeSchema = z.number().min(-LONGITUDE_LIMIT).max(LONGITUDE_LIMIT);
 
 /**
  * @swagger
@@ -176,8 +181,8 @@ export const createFarmerSchema = z.object({
       crop: z.string().min(2),
       yieldTonesPerHa: z.number().min(0).max(50),
     })).max(20).optional(),
-    locationLat: z.number().optional(),
-    locationLng: z.number().optional(),
+    locationLat: latitudeSchema.optional(),
+    locationLng: longitudeSchema.optional(),
     languagePreference: z.string().optional(),
     assignedOfficerId: z.string().uuid().optional(),
   }),
@@ -227,8 +232,8 @@ export const createVisitSchema = z.object({
         scheduledAt: z.string().datetime({ offset: true, message: 'scheduledAt must be an ISO-8601 datetime' }),
         status: sharedVisitStatusSchema,
         notes: z.string().optional(),
-        locationLat: z.number().min(-90).max(90).nullable().optional(),
-        locationLng: z.number().min(-180).max(180).nullable().optional(),
+        locationLat: latitudeSchema.nullable().optional(),
+        locationLng: longitudeSchema.nullable().optional(),
         locationAccuracy: z.number().min(0).nullable().optional(),
         attachmentIds: z.array(z.string().uuid()).optional(),
         attachmentRefs: z.array(z.string()).optional(),
@@ -258,8 +263,8 @@ export const updateFarmerSchema = z.object({
       crop: z.string().min(2),
       yieldTonesPerHa: z.number().min(0).max(50),
     })).max(20).optional(),
-    locationLat: z.number().optional(),
-    locationLng: z.number().optional(),
+    locationLat: latitudeSchema.optional(),
+    locationLng: longitudeSchema.optional(),
   }).strict(),
 });
 
@@ -278,8 +283,8 @@ export const updateVisitSchema = z.object({
     attachmentIds: z.array(z.string().uuid()).max(4).optional(),
     // Where the officer's device was when they completed the report (null: not shared).
     location: z.object({
-      latitude: z.number().min(-90).max(90),
-      longitude: z.number().min(-180).max(180),
+      latitude: latitudeSchema,
+      longitude: longitudeSchema,
       accuracy: z.number().nonnegative().max(1_000_000),
     }).nullable().optional(),
   }).strict(),
@@ -325,8 +330,8 @@ export const updateEmailTemplateSchema = z.object({
 
 export const soilDataQuerySchema = z.object({
   query: z.object({
-    lat: z.coerce.number().min(-90).max(90),
-    lng: z.coerce.number().min(-180).max(180),
+    lat: z.coerce.number().min(-LATITUDE_LIMIT).max(LATITUDE_LIMIT),
+    lng: z.coerce.number().min(-LONGITUDE_LIMIT).max(LONGITUDE_LIMIT),
   }),
 });
 

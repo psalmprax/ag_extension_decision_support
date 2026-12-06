@@ -35,11 +35,13 @@ export async function farmerScopeSql(
         params.push(value);
         return `$${firstParam + params.length - 1}`;
     };
-    // The organisation of the account whose id is in `accountParam`, for staff on real accounts.
-    // (Demo sessions see demo records only, which belong to no organisation.)
-    const ownOrganisation = (accountParam: string) => {
+    // The organisation of the account whose placeholder `accountParam` gives, for staff on real
+    // accounts. (Demo sessions see demo records only, which belong to no organisation.) The
+    // placeholder is asked for only when the condition is written, so a demo session binds no
+    // parameter that its SQL never uses.
+    const ownOrganisation = (accountParam: () => string) => {
         if (viewerIsDemo(principal)) return;
-        conditions.push(`${alias}.tenant_id = (SELECT org_u.tenant_id FROM users org_u WHERE org_u.id = ${accountParam} AND org_u.is_active = true)`);
+        conditions.push(`${alias}.tenant_id = (SELECT org_u.tenant_id FROM users org_u WHERE org_u.id = ${accountParam()} AND org_u.is_active = true)`);
     };
     switch (principal.role) {
         case 'admin':
@@ -47,12 +49,12 @@ export async function farmerScopeSql(
         case 'regional_manager':
             // A manager with no region on record sees no farmers (NULL matches nothing).
             conditions.push(`${alias}.region = ${next(await resolvePrincipalRegion(principal.userId))}`);
-            ownOrganisation(next(principal.userId));
+            ownOrganisation(() => next(principal.userId));
             break;
         case 'extension_officer': {
             const officer = next(principal.userId);
             conditions.push(`${alias}.assigned_officer_id = ${officer}`);
-            ownOrganisation(officer);
+            ownOrganisation(() => officer);
             break;
         }
         case 'farmer':

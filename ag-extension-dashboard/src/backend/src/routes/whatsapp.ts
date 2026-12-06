@@ -222,10 +222,11 @@ async function messageScopeCondition(alias: string, user: AuthenticatedRequestUs
     const visible = `SELECT sf.id FROM farmers sf WHERE ${scope.sql}`;
     // Only real numbers match: an empty phone on a message must not match every farmer without one.
     const phones = `SELECT sf.phone FROM farmers sf WHERE sf.phone <> '' AND ${scope.sql}`;
+    // Only the farmer's side of each message: the other side is the business number.
     return {
         sql: `((${alias}.farmer_id IS NOT NULL AND ${alias}.farmer_id IN (${visible}))
-                OR ${alias}.to_phone IN (${phones})
-                OR ${alias}.from_phone IN (${phones}))`,
+                OR (${alias}.direction = 'inbound' AND ${alias}.from_phone IN (${phones}))
+                OR (${alias}.direction = 'outbound' AND ${alias}.to_phone IN (${phones})))`,
         params: scope.params,
     };
 }

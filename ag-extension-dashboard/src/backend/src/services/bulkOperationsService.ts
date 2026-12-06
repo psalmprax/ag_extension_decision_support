@@ -8,6 +8,7 @@ import { farmerCountryFor } from '@/services/country/countryContext';
 import { resolveCreationOfficer } from '@/services/farmerOfficerAssignment';
 import { farmerListWhere } from '@/services/access/farmerListScope';
 import { REAL_WORLD_TENANT_ID } from '@/seed/realWorldSeed';
+import { isPosition, LATITUDE_LIMIT, LONGITUDE_LIMIT } from '@/utils/coordinates';
 
 type Tx = Prisma.TransactionClient;
 type BatchStats = { current: number; processed: number; failed: number; errors: string[] };
@@ -69,6 +70,39 @@ export interface ProgressUpdate {
     current: number;
     message: string;
     status: 'running' | 'completed' | 'failed';
+}
+
+/**
+ * The fields a bulk update may set: those the bulk update form offers (an administrator may set
+ * any), with a farm position kept to the same limits as on a single farmer (utils/coordinates).
+ */
+function assertBulkFarmerFields(updates: Record<string, unknown>, userRole: string): void {
+    const refused = userRole === 'admin' ? [] : Object.keys(updates).filter(key => !BULK_FARMER_FIELDS.has(key));
+    if (refused.length > 0) throw new Error(`These fields cannot be changed in bulk: ${refused.join(', ')}`);
+    for (const [field, limit] of [['locationLat', LATITUDE_LIMIT], ['locationLng', LONGITUDE_LIMIT]] as const) {
+        const value = updates[field];
+        if (field in updates && value !== null && !(typeof value === 'number' && Math.abs(value) <= limit)) {
+            throw new Error(`${field} must be a number from -${limit} to ${limit}, or empty`);
+        }
+    }
+}
+
+/**
+ * The organisation a farmer will be in after a bulk update: one an administrator asks for (an id,
+ * or empty), else their current one. Every fixture reset deletes the farmers in the live checks'
+ * organisation, so no other farmer joins it.
+ */
+function requestedOrganisation(updates: Record<string, unknown>, current: string | null): string | null {
+    let tenantId = current;
+    if ('tenantId' in updates) {
+        const requested = updates.tenantId;
+        if (requested !== null && typeof requested !== 'string') throw new Error('The organisation must be an organisation id, or empty');
+        tenantId = requested;
+    }
+    if (tenantId === REAL_WORLD_TENANT_ID && current !== REAL_WORLD_TENANT_ID) {
+        throw new Error('A real farmer cannot be moved into the test organisation');
+    }
+    return tenantId;
 }
 
 class BulkOperationsService {
@@ -246,23 +280,10 @@ class BulkOperationsService {
         const prev = await tx.farmer.findUnique({ where: { id: farmerId }, select: { assignedOfficerId: true, userId: true, region: true, tenantId: true } });
         if (!prev) throw new Error('Not found');
         await this.assertFarmerUpdateAllowed(prev, userId, userRole, tx);
-        // Only the fields the bulk update form sets, plus the officer; an administrator may set any.
-        const refused = userRole === 'admin' ? [] : Object.keys(updates).filter(key => !BULK_FARMER_FIELDS.has(key));
-        if (refused.length > 0) throw new Error(`These fields cannot be changed in bulk: ${refused.join(', ')}`);
+        assertBulkFarmerFields(updates, userRole);
+        let tenantId = requestedOrganisation(updates, prev.tenantId);
         const nextOfficerId = updates.assignedOfficerId as string | null | undefined;
-        // An administrator may move a farmer to another organisation in the same update.
-        let tenantId = 'tenantId' in updates ? (updates.tenantId as string | null) : prev.tenantId;
-        // Every fixture reset deletes the farmers in the live checks' organisation: no other farmer joins it.
-        if (tenantId === REAL_WORLD_TENANT_ID && prev.tenantId !== REAL_WORLD_TENANT_ID) {
-            throw new Error('A real farmer cannot be moved into the test organisation');
-        }
-        const officerChanges = nextOfficerId !== undefined && nextOfficerId !== prev.assignedOfficerId;
-        if (!officerChanges && tenantId !== prev.tenantId && prev.assignedOfficerId) {
-            // A farmer moved to another organisation keeps an officer only from that organisation.
-            const officer = await tx.user.findUnique({ where: { id: prev.assignedOfficerId }, select: { tenantId: true } });
-            if (officer?.tenantId !== tenantId) throw new Error('The farmer\'s extension officer works for another organisation: choose an officer there too');
-        }
-        if (officerChanges) {
+        if (nextOfficerId !== undefined && nextOfficerId !== prev.assignedOfficerId) {
             const farmerRegion = typeof updates.region === 'string' ? updates.region : prev.region;
             tenantId = await this.assertReassignmentAllowed(nextOfficerId, { region: farmerRegion, tenantId }, userId, userRole, tx);
             // Record assignment history whenever the officer assignment changes.
@@ -274,9 +295,19 @@ class BulkOperationsService {
                     reason: `bulk reassignment from ${prev.assignedOfficerId ?? 'none'} to ${nextOfficerId ?? 'none'}`,
                 },
             });
+        } else if (tenantId !== prev.tenantId && prev.assignedOfficerId) {
+            // A farmer moved to another organisation keeps an officer only from that organisation.
+            const officer = await tx.user.findUnique({ where: { id: prev.assignedOfficerId }, select: { tenantId: true } });
+            if (officer?.tenantId !== tenantId) throw new Error('The farmer\'s extension officer works for another organisation: choose an officer there too');
         }
-        const merged = { ...updates, tenantId };
-        await tx.farmer.update({ where: { id: farmerId }, data: { ...merged as object, updatedAt: new Date() } });
+        // Written only if the farmer still has the organisation and officer read above: a change made
+        // meanwhile (another update moving or reassigning them, or removing them) is reported, not
+        // overwritten, and this item's assignment history is rolled back with it.
+        const { count } = await tx.farmer.updateMany({
+            where: { id: farmerId, tenantId: prev.tenantId, assignedOfficerId: prev.assignedOfficerId },
+            data: { ...updates, tenantId, updatedAt: new Date() },
+        });
+        if (count === 0) throw new Error('The farmer was changed or removed during this update: reload and try again');
     }
 
     async bulkUpdateFarmers(request: BulkUpdateRequest, userId: string, userRole: string): Promise<BulkOperationResult> {
@@ -428,6 +459,13 @@ class BulkOperationsService {
         if (!firstName || !lastName) {
             throw new Error(`Missing required fields (firstName, lastName)`);
         }
+        // A position is both values within range, or neither (utils/coordinates).
+        const { locationLat, locationLng } = farmerData;
+        if ((locationLat !== null && locationLat !== undefined) || (locationLng !== null && locationLng !== undefined)) {
+            if (!isPosition(locationLat, locationLng)) {
+                throw new Error(`Latitude must be from -${LATITUDE_LIMIT} to ${LATITUDE_LIMIT} and longitude from -${LONGITUDE_LIMIT} to ${LONGITUDE_LIMIT}, both given`);
+            }
+        }
 
         // Apply regional restrictions for regional managers
         if (userRole === 'regional_manager') {
@@ -492,6 +530,8 @@ class BulkOperationsService {
 
             const importer = await this.prisma.user.findUnique({ where: { id: userId }, select: { tenantId: true } });
             const tenantId = importer?.tenantId ?? null;
+            // A manager with no organisation would import farmers no one but an administrator could see.
+            if (!tenantId && userRole !== 'admin') throw new Error('Tenant membership required');
 
             const lines = csvData.split('\n').filter(line => line.trim());
             if (lines.length < 2) {

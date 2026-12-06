@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { MapPin } from 'lucide-react';
 import { updateFarmer } from '@/api/farmerService';
@@ -33,8 +33,18 @@ export function FarmLocationSection({
   const [lngText, setLngText] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; failed: boolean } | null>(null);
+  const saving = useRef(false);
+
+  // A newer record for this farmer (a refetch, an edit elsewhere) shows its saved location, unless
+  // a save from here is under way. Only the position fields count, so other edits keep this state.
+  const { latitude, longitude, locationLat, locationLng } = farmer;
+  useEffect(() => {
+    if (!saving.current)
+      setPlace(farmerCoordinates({ latitude, longitude, locationLat, locationLng }));
+  }, [latitude, longitude, locationLat, locationLng]);
 
   const save = async (next: Place) => {
+    saving.current = true;
     try {
       const result = await updateFarmer(farmer.id, {
         locationLat: next.lat,
@@ -58,6 +68,8 @@ export function FarmLocationSection({
         }),
         failed: true,
       });
+    } finally {
+      saving.current = false;
     }
   };
 

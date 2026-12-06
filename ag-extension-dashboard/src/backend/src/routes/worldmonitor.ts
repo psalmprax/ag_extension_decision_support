@@ -5,6 +5,7 @@ import { authorize, AuthRequest } from '@/middleware/authorize';
 import { requirePaidPlan } from '@/middleware/subscriptionMiddleware';
 import { validate } from '@/middleware/validate';
 import { query } from '@/services/databaseService';
+import { hasPositionSql } from '@/utils/coordinates';
 import { safeError } from '@/utils/safeResponse';
 import { logger } from '@/utils/logger';
 import { SoilGridsService } from '@/services/soilGridsService';
@@ -47,7 +48,7 @@ router.get('/layers', validate({ query: layersQuery }), async (req: AuthRequest,
     nextIdx += scope.params.length;
 
     // 1. Farmer points (for NDVI/soil anchors) — live from farmers table with lat/lon
-    const farmerConditions = ['COALESCE(f.is_active, true)', 'f.location_lat IS NOT NULL', 'f.location_lng IS NOT NULL', ...clauses];
+    const farmerConditions = ['COALESCE(f.is_active, true)', hasPositionSql('f'), ...clauses];
     let farmerPoints: Array<{
       id: string; lat: string | null; lng: string | null; region: string | null; district: string | null; crops: string[] | null;
     }> = [];
@@ -143,8 +144,8 @@ function buildFarmerFilters(region: string | undefined, crop: string | undefined
 export async function fetchCoverage(clauses: string[], params: unknown[]): Promise<{ mapped: number; unmapped: number } | null> {
   try {
     const { rows } = await query<{ mapped: string | number; unmapped: string | number }>(
-      `SELECT COUNT(*) FILTER (WHERE f.location_lat IS NOT NULL AND f.location_lng IS NOT NULL) AS mapped,
-              COUNT(*) FILTER (WHERE f.location_lat IS NULL OR f.location_lng IS NULL) AS unmapped
+      `SELECT COUNT(*) FILTER (WHERE ${hasPositionSql('f')}) AS mapped,
+              COUNT(*) FILTER (WHERE NOT COALESCE(${hasPositionSql('f')}, false)) AS unmapped
          FROM farmers f
         WHERE COALESCE(f.is_active, true) AND ${clauses.join(' AND ')}`,
       params,
@@ -180,7 +181,9 @@ async function fetchSoilHorizon(farmerPoints: Array<{ lat: string | null; lng: s
 async function fetchNdviPoints(clauses: string[], params: unknown[], nextIdx: number, limit: number): Promise<unknown[]> {
   const ndviConditions = [`d.created_at > NOW() - INTERVAL '30 days'`, `d.confidence >= ${OUTBREAK_MIN_CONFIDENCE}`, ...clauses];
   const ndviSql = `
-      SELECT d.crop, d.disease_label, d.confidence, d.district, d.created_at, f.location_lat as lat, f.location_lng as lng
+      SELECT d.crop, d.disease_label, d.confidence, d.district, d.created_at,
+             CASE WHEN ${hasPositionSql('f')} THEN f.location_lat END as lat,
+             CASE WHEN ${hasPositionSql('f')} THEN f.location_lng END as lng
         FROM diagnosis_events d
         LEFT JOIN farmers f ON f.id = d.farmer_id
        WHERE ${ndviConditions.join(' AND ')}
@@ -234,7 +237,7 @@ async function fetchPestSwarm(clauses: string[], params: unknown[], nextIdx: num
           LEFT JOIN users u ON u.id = d.user_id
          WHERE d.created_at > NOW() - INTERVAL '14 days'
            AND d.confidence >= ${OUTBREAK_MIN_CONFIDENCE}
-           AND f.location_lat IS NOT NULL AND f.location_lng IS NOT NULL
+           AND ${hasPositionSql('f')}
            AND d.disease_label ~* '(armyworm|locust|quelea)'
            ${clauses.length ? `AND ${clauses.join(' AND ')}` : ''}
          LIMIT $${nextIdx}`, [...params, 500]);

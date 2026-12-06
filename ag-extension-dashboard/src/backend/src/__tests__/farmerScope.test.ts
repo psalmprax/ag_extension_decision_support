@@ -41,6 +41,20 @@ describe('one rule for whose farmers a person sees', () => {
         expect((await farmerScopeSql({ userId: 'd', role: 'admin', isDemo: true })).sql).toBe('COALESCE(f.is_demo, false) = true');
         expect((await farmerScopeSql({ userId: 'd', role: 'extension_officer', isDemo: true })).sql)
             .toBe('COALESCE(f.is_demo, false) = true AND f.assigned_officer_id = $1');
+        expect(await farmerScopeSql({ userId: 'd', role: 'regional_manager', isDemo: true }))
+            .toEqual({ sql: 'COALESCE(f.is_demo, false) = true AND f.region = $1', params: ['Rift Valley'] });
+    });
+
+    it.each([
+        ['admin', false], ['admin', true],
+        ['regional_manager', false], ['regional_manager', true],
+        ['extension_officer', false], ['extension_officer', true],
+        ['farmer', false], ['farmer', true],
+    ])('binds exactly the parameters its SQL uses, for a %s (demo session: %s)', async (role, isDemo) => {
+        // Postgres refuses a query that binds a parameter its SQL never uses.
+        const scope = await farmerScopeSql({ userId: 'u', role, isDemo }, 'f', 3);
+        const used = new Set([...scope.sql.matchAll(/\$(\d+)/g)].map(match => Number(match[1])));
+        expect([...used].sort((a, b) => a - b)).toEqual(scope.params.map((_, index) => index + 3));
     });
 
     it('applies to rows that point at a farmer', async () => {

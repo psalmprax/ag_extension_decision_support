@@ -36,11 +36,11 @@ import { linkedDemoSql } from '@/services/demoScope';
     const id = {
         managerA: randomUUID(), officerA: randomUUID(), managerB: randomUUID(), demoOfficer: randomUUID(), admin: randomUUID(),
         mappedA: randomUUID(), unmappedA: randomUUID(), farmB: randomUUID(), demoLinked: randomUUID(), erased: randomUUID(),
-        flagless: randomUUID(),
+        flagless: randomUUID(), offMap: randomUUID(),
     };
     const names: Record<string, string> = {
         [id.mappedA]: 'mappedA', [id.unmappedA]: 'unmappedA', [id.farmB]: 'farmB', [id.demoLinked]: 'demoLinked', [id.erased]: 'erased',
-        [id.flagless]: 'flagless',
+        [id.flagless]: 'flagless', [id.offMap]: 'offMap',
     };
 
     /** The Farmers list's own query, run through Prisma, narrowed to this test's farmers. */
@@ -90,6 +90,8 @@ import { linkedDemoSql } from '@/services/demoScope';
         await farmer(id.erased, tenantA, null, null, false);
         // An older row whose active flag was never set: it is not erased.
         await farmer(id.flagless, tenantA, null, null, null);
+        // A latitude out of range (a typo stored before positions were checked): not a position.
+        await farmer(id.offMap, tenantA, null, 95);
     });
 
     afterAll(async () => {
@@ -103,8 +105,13 @@ import { linkedDemoSql } from '@/services/demoScope';
     });
 
     it('shows a manager their region in their own organisation only, though another has a region of the same name', async () => {
-        expect(await visible({ userId: id.managerA, role: 'regional_manager' })).toEqual(['erased', 'flagless', 'mappedA', 'unmappedA']);
+        expect(await visible({ userId: id.managerA, role: 'regional_manager' })).toEqual(['erased', 'flagless', 'mappedA', 'offMap', 'unmappedA']);
         expect(await visible({ userId: id.managerB, role: 'regional_manager' })).toEqual(['farmB']);
+    });
+
+    it('runs for a demo session too, which sees demo records only and binds no organisation', async () => {
+        // A real farmer linked to a demo officer is not a demo record either.
+        expect(await visible({ userId: id.managerA, role: 'regional_manager', isDemo: true })).toEqual([]);
     });
 
     it('shows an officer their own farmers only', async () => {
@@ -112,12 +119,13 @@ import { linkedDemoSql } from '@/services/demoScope';
     });
 
     it('hides from real accounts a real farmer whose officer is a demo account, as the Farmers list does', async () => {
-        expect(await visible({ userId: id.admin, role: 'admin' })).toEqual(['erased', 'farmB', 'flagless', 'mappedA', 'unmappedA']);
+        expect(await visible({ userId: id.admin, role: 'admin' })).toEqual(['erased', 'farmB', 'flagless', 'mappedA', 'offMap', 'unmappedA']);
     });
 
     it('counts for the map the mapped and unmapped farmers in view, leaving erased farmers out', async () => {
         const scope = await farmerScopeSql({ userId: id.managerA, role: 'regional_manager' }, 'f', 1);
-        expect(await fetchCoverage([scope.sql], scope.params)).toEqual({ mapped: 1, unmapped: 2 });
+        // offMap's latitude is out of range: it counts as no saved location, not as mapped.
+        expect(await fetchCoverage([scope.sql], scope.params)).toEqual({ mapped: 1, unmapped: 3 });
     });
 
     it('hides from real accounts the visits and messages of a farmer linked to a demo account, as it hides the farmer', async () => {
@@ -129,7 +137,7 @@ import { linkedDemoSql } from '@/services/demoScope';
     });
 
     it('lists on the Farmers page the farmers the map counts: not erased, an empty flag included', async () => {
-        expect(await listed(id.managerA, 'regional_manager')).toEqual(['flagless', 'mappedA', 'unmappedA']);
+        expect(await listed(id.managerA, 'regional_manager')).toEqual(['flagless', 'mappedA', 'offMap', 'unmappedA']);
         expect(await listed(id.managerB, 'regional_manager')).toEqual(['farmB']);
         expect(await listed(id.officerA, 'extension_officer')).toEqual(['mappedA']);
     });

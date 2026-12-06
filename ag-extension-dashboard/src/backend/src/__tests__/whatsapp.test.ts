@@ -210,6 +210,10 @@ describe('WhatsApp Route — Mapper-before-response: mapWhatsAppMessageRows + ma
         expect(sql).not.toContain('sf.assigned_officer_id = ');
         // manager region, the manager (for their organisation), then LIMIT $3 and OFFSET $4
         expect(params).toEqual(['Central', 'mgr-1', 10, 0]);
+        // A message without a farmer matches on the farmer's side only: the other side is the business number.
+        expect(sql).toContain("(wm.direction = 'inbound' AND wm.from_phone IN (SELECT sf.phone");
+        expect(sql).toContain("(wm.direction = 'outbound' AND wm.to_phone IN (SELECT sf.phone");
+        expect(sql).not.toMatch(/OR wm\.(to|from)_phone IN/);
     });
 
     it('GET /stats scopes regional managers to farmers in their region and organisation', async () => {

@@ -19,6 +19,10 @@ const users: Record<string, Account> = {
 };
 /** f1 is organisation t1's; f-legacy predates organisations and has none. */
 const farmerTenant = (id: string) => (id === 'f-legacy' ? null : 't1');
+/** The organisation a farmer is in by the time the update is written, when another change moved them meanwhile. */
+const movedMeanwhile: Record<string, string> = {};
+/** The officer a farmer has by the time the update is written, when another change reassigned them meanwhile. */
+const reassignedMeanwhile: Record<string, string> = {};
 const updated: Array<{ id: string; data: Record<string, unknown> }> = [];
 const history: Array<Record<string, unknown>> = [];
 const deleted: string[] = [];
@@ -35,7 +39,16 @@ jest.mock('../services/prismaService', () => ({
                     findUnique: async ({ where }: { where: { id: string } }) => ({
                         id: where.id, assignedOfficerId: 'officer-left', userId: null, region: 'Rift Valley', tenantId: farmerTenant(where.id),
                     }),
-                    update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => { pendingUpdates.push({ id: where.id, data }); },
+                    // Like Postgres: only rows that still match the condition are written.
+                    updateMany: async ({ where, data }: { where: { id: string; tenantId?: string | null; assignedOfficerId?: string | null }; data: Record<string, unknown> }) => {
+                        const current = movedMeanwhile[where.id] ?? farmerTenant(where.id);
+                        const officer = reassignedMeanwhile[where.id] ?? 'officer-left';
+                        // A condition left out matches any value, as in Prisma.
+                        if ('tenantId' in where && current !== where.tenantId) return { count: 0 };
+                        if ('assignedOfficerId' in where && officer !== where.assignedOfficerId) return { count: 0 };
+                        pendingUpdates.push({ id: where.id, data });
+                        return { count: 1 };
+                    },
                     delete: async ({ where }: { where: { id: string } }) => { pendingDeletes.push(where.id); },
                 },
                 farmerAssignmentHistory: { create: async ({ data }: { data: Record<string, unknown> }) => { pendingHistory.push(data); } },
@@ -90,6 +103,42 @@ describe('bulkUpdateFarmers: moving farmers to another officer', () => {
         const result = await bulkOperationsService.bulkUpdateFarmers({ ids: ['f1'], updates: { tenantId: 't2', assignedOfficerId: 'officer-other-org' } }, 'admin-1', 'admin');
         expect(result).toMatchObject({ success: true });
         expect(updated[0]!.data).toMatchObject({ tenantId: 't2', assignedOfficerId: 'officer-other-org' });
+    });
+
+    it('reports, rather than overwrites, a farmer moved to another organisation while the update ran', async () => {
+        movedMeanwhile.f1 = 't2';
+        try {
+            const result = await bulkOperationsService.bulkUpdateFarmers({ ids: ['f1'], updates: { crops: ['maize'] } }, 'manager-nakuru', 'regional_manager');
+            expect(result.errors[0]).toContain('changed or removed during this update');
+            expect(updated).toHaveLength(0);
+        } finally {
+            delete movedMeanwhile.f1;
+        }
+    });
+
+    it('reports, rather than overwrites, a farmer given another officer while the update ran', async () => {
+        reassignedMeanwhile.f1 = 'officer-mzuzu';
+        try {
+            const result = await bulkOperationsService.bulkUpdateFarmers({ ids: ['f1'], updates: { assignedOfficerId: 'officer-nakuru' } }, 'manager-nakuru', 'regional_manager');
+            expect(result.errors[0]).toContain('changed or removed during this update');
+            expect(updated).toHaveLength(0);
+            // The assignment history of the refused item is rolled back with it.
+            expect(history).toHaveLength(0);
+        } finally {
+            delete reassignedMeanwhile.f1;
+        }
+    });
+
+    it('refuses a farm position out of range set in bulk, as on a single farmer', async () => {
+        const result = await bulkOperationsService.bulkUpdateFarmers({ ids: ['f1'], updates: { locationLat: 95 } }, 'admin-1', 'admin');
+        expect(result.errors[0]).toContain('locationLat must be a number from -90 to 90');
+        expect(updated).toHaveLength(0);
+    });
+
+    it('refuses an organisation that is not an id', async () => {
+        const result = await bulkOperationsService.bulkUpdateFarmers({ ids: ['f1'], updates: { tenantId: 42 } }, 'admin-1', 'admin');
+        expect(result.errors[0]).toContain('must be an organisation id');
+        expect(updated).toHaveLength(0);
     });
 
     it('refuses an administrator moving a farmer to another organisation while keeping their officer there', async () => {
