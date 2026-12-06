@@ -236,7 +236,7 @@ const PESTICIDE_LATIN = [
     'fungi[cz]i[dt]', 'fongicid', 'fungicyd', 'herbi[cz]i[dt]', 'herbicyd', 'erbicid', 'acaricid', 'nematicid',
     'plaguicid', 'agrot[oó]xic', 'fitofarmac', 'pflanzenschutzmittel', 'bestrijdingsmiddel', 'gewasbeschermingsmiddel',
     'plantebeskyttelsesmiddel', 'spr[oø]jtemiddel',
-    'n[oö]v[eé]nyv[eé]d[oő] sz', 'rovarirt[oó]', 'gyomirt[oó]', 'tar[iı]m ilac', 'pestisit', 'insektisit', 'fungisit', 'herbisit',
+    'n[oö]v[eé]nyv[eé]d[oő]\\s+szer', 'rovarirt[oó]', 'gyomirt[oó]', 'tar[iı]m ilac', 'pestisit', 'insektisit', 'fungisit', 'herbisit',
     // Kiswahili and isiZulu.
     'viuatilifu', 'kiuatilifu', 'dawa (?:ya|za) kuu(?:a|lia)', 'dawa (?:ya|za) wadudu', 'umuthi wezinambuzane', 'izibulala',
     // Active ingredients, by stem, so Spanish and Portuguese spellings match too.

@@ -132,6 +132,7 @@ describe('Agricultural advisory quality policy', () => {
             ['en', 'λ-cyhalothrin and bifenthrin control the pest.'],
             ['es', 'El malatión es tóxico para las abejas.'],
             ['bg', 'Използвайте хербицид само между редовете.'],
+            ['hu', 'Ellenőrizze, hogy a növényvédő szer engedélyezett-e.'],
         ])('finds a pesticide named in %s: %s', (language, answer) => {
             expect(namesPesticide(answer)).toBe(true);
             expect(validateAdvisoryCitations(answer, [], language).answer).toContain(getAdvisoryMessages(language).registrationCheck);
