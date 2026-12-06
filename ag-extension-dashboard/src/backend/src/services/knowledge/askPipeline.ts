@@ -519,13 +519,19 @@ export async function runAskQuestion(
         await lookupCachedAnswer(() => findSharedAnswer(sharedKey), 'Shared answer cache', attachments, options);
     if (cachedAnswer) {
         logger.info(`Answer cache HIT (pre-categorization) for query: "${cleanQueryText}"`);
-        // Re-run current licensing, citation and safety checks on cached answers;
-        // revoking a source or changing a safety rule must also invalidate cache delivery.
-        const checkedCached = await buildFallbackResponse(
-            userId, cleanQueryText, [], cachedAnswer, { ...options, ...locationContext },
-        );
-        logSearchWithTimeout(userId, cleanQueryText, undefined, undefined, checkedCached.answer, checkedCached.reasoning, checkedCached.visuals);
-        return { ...checkedCached, cached: true };
+        // A cache entry cannot survive a change in source permissions. If any source
+        // is no longer eligible, drop the old generated text and continue through fresh retrieval.
+        const cachedSources = await buildAdvisoryEvidence(cachedAnswer.contextUsed, reasonOptions);
+        const sourceRightsChanged = cachedSources.documents.length !== cachedAnswer.contextUsed.length;
+        if (!sourceRightsChanged) {
+            const checkedCached = await buildFallbackResponse(
+                userId, cleanQueryText, [], cachedAnswer, reasonOptions,
+            );
+            logSearchWithTimeout(userId, cleanQueryText, undefined, undefined, checkedCached.answer, checkedCached.reasoning, checkedCached.visuals);
+            return { ...checkedCached, cached: true };
+        }
+        logger.warn('Discarding cached advisory because one or more sources no longer pass current rights review.');
+    
     }
 
     // Parallelize categorization and retrieval after resolving location scope.
