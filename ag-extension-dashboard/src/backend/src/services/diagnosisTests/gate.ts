@@ -5,6 +5,7 @@
  * right; otherwise it is marked for the officer to confirm, however sure the AI says it is.
  * A result earned by one model never vouches for another.
  */
+import { createHash } from 'crypto';
 import { query } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
 import type { DiagnosticProvenance, PlantImageAnalysis } from '@/services/plantDiseaseService';
@@ -24,6 +25,9 @@ export interface DiagnosisValidation {
 
 interface ClassStatusRow { label: string; samples: number; correct: number }
 
+/** diagnosis_eval_runs.model is varchar(200). */
+const MODEL_COLUMN_LENGTH = 200;
+
 /**
  * Which model gave an analysis, as test runs record it ("provider/model"), or null when the
  * analysis does not say: an unknown model has no test results to be judged on.
@@ -31,7 +35,11 @@ interface ClassStatusRow { label: string; samples: number; correct: number }
 export function modelIdentity(provenance: Pick<DiagnosticProvenance, 'provider' | 'model'> | null | undefined): string | null {
     const model = provenance?.model?.trim();
     if (!model) return null;
-    return `${provenance?.provider?.trim() || 'unknown provider'}/${model}`.slice(0, 200);
+    const identity = `${provenance?.provider?.trim() || 'unknown provider'}/${model}`;
+    if (identity.length <= MODEL_COLUMN_LENGTH) return identity;
+    // Too long for the column: a digest of the whole name, never a cut-off one, keeps two models
+    // whose names differ only near the end apart. It contains "/", so it still counts as named.
+    return `long model name/sha256:${createHash('sha256').update(identity).digest('hex')}`;
 }
 
 /** How specifically a label names a problem: its distinct words, with same-problem names made one. */

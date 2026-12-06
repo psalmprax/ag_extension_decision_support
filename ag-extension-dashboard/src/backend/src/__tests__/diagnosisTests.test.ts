@@ -8,7 +8,7 @@ jest.mock('@/services/plantDiseaseService', () => ({ plantDiseaseService: { anal
 jest.mock('@/services/access/farmerScope', () => ({ canSeeFarmer: jest.fn() }));
 
 import { query, withTransaction } from '@/services/databaseService';
-import { plantDiseaseService } from '@/services/plantDiseaseService';
+import { plantDiseaseService, type DiagnosticProvenance, type PlantImageAnalysis } from '@/services/plantDiseaseService';
 import { canSeeFarmer } from '@/services/access/farmerScope';
 import { matchesLabel, normaliseLabel, topPrediction } from '@/services/diagnosisTests/matching';
 import { modelIdentity, validationFor, withValidation, MIN_SAMPLES } from '@/services/diagnosisTests/gate';
@@ -86,11 +86,20 @@ describe('what a farmer is told', () => {
         }
     });
 
-    const rustAnalysis = (provenance: { provider: string | null; model: string | null }) => ({
-        overallHealth: 'diseased', confidence: 95, reviewStatus: 'ready', nutrientDeficiencies: [], recommendations: [],
-        provenance,
-        diseases: [{ disease: 'Common rust', confidence: 95, reviewStatus: 'ready' }],
-    }) as unknown as Parameters<typeof withValidation>[0];
+    /** A complete photo analysis naming common rust, from the given model: the compiler checks its shape. */
+    const rustAnalysis = (answeredBy: Pick<DiagnosticProvenance, 'provider' | 'model'>): PlantImageAnalysis => {
+        const provenance: DiagnosticProvenance = {
+            evidenceStatus: 'no_verified_source', source: 'AI vision analysis', sourceUrl: null, sourceTimestamp: null,
+            generatedAt: '2026-12-06T00:00:00.000Z', ...answeredBy,
+        };
+        return {
+            overallHealth: 'diseased', confidence: 95, reviewStatus: 'ready', nutrientDeficiencies: [], recommendations: [], provenance,
+            diseases: [{
+                disease: 'Common rust', confidence: 95, reviewStatus: 'ready', provenance, safetyNotice: '', severity: 'moderate',
+                description: '', symptoms: [], treatment: [], prevention: [],
+            }],
+        };
+    };
 
     it('sends an untested diagnosis to the officer, however sure the AI is', async () => {
         mockQuery.mockResolvedValueOnce({ rows: [] });
@@ -122,6 +131,15 @@ describe('what a farmer is told', () => {
         expect(modelIdentity({ provider: null, model: 'llava' })).toBe('unknown provider/llava');
         expect(modelIdentity({ provider: 'OpenRouter', model: '' })).toBeNull();
         expect(modelIdentity(undefined)).toBeNull();
+    });
+
+    it('keeps two long model names apart instead of cutting them to the same 200 characters', () => {
+        const stem = 'x'.repeat(250);
+        const first = modelIdentity({ provider: 'OpenRouter', model: `${stem}-a` });
+        const second = modelIdentity({ provider: 'OpenRouter', model: `${stem}-b` });
+        expect(first).not.toBe(second);
+        expect(first!.length).toBeLessThanOrEqual(200);
+        expect(first).toContain('/');
     });
 });
 
