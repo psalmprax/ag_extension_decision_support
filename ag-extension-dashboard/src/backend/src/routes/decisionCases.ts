@@ -6,6 +6,7 @@ import { appendChainedAuditEntry } from '@/services/audit/auditChain';
 import { safeError } from '@/utils/safeResponse';
 import { isUuid } from '@/utils/uuid';
 import { logger } from '@/utils/logger';
+import { buildObservationContext, rankNextObservations, type ObservationKind } from '@/services/agroDecisionIntelligence';
 
 const router = Router();
 router.use(authorize(['admin', 'regional_manager', 'extension_officer']));
@@ -20,6 +21,10 @@ router.use((_req, res, next) => {
   next();
 });
 
+const OBSERVATION_KINDS = new Set<ObservationKind>([
+  'field_photo', 'symptom_distribution', 'crop_stage', 'recent_weather',
+  'soil_test', 'planting_and_input_history', 'laboratory_confirmation', 'extension_visit',
+]);
 const EVENT_KINDS = new Set(['observation', 'diagnosis', 'advice', 'review', 'visit', 'follow_up', 'note']);
 const REF_TABLES = new Set([
   'diagnosis_events', 'recommendation_reviews', 'visits',
@@ -267,6 +272,43 @@ async function assertReferenceBelongsToFarmer(
   }
 }
 
+/** GET /decision-cases/cases/:caseId/next-observations — return the highest-value missing field checks. */
+router.get('/cases/:caseId/next-observations', async (req: Request, res: Response) => {
+  try {
+    const user = actor(req);
+    const caseId = req.params.caseId;
+    if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
+    if (!isUuid(caseId)) return res.status(404).json({ success: false, error: 'Decision case not found' });
+    const item = await visibleCase(caseId, user);
+    if (!item) return res.status(404).json({ success: false, error: 'Decision case not found' });
+
+    const { rows } = await withTransaction(client => client.query<{ observation_kind: string | null }>(
+      `SELECT detail->>'observationKind' AS observation_kind
+         FROM decision_events
+        WHERE case_id = $1 AND kind = 'observation'
+        ORDER BY seq ASC`,
+      [caseId],
+    ));
+    const recordedKinds = rows
+      .map(row => row.observation_kind)
+      .filter((value): value is ObservationKind => typeof value === 'string' && OBSERVATION_KINDS.has(value as ObservationKind));
+    const context = buildObservationContext(item.problem, recordedKinds);
+    const recommendations = rankNextObservations(context, 3);
+    return res.json({
+      success: true,
+      data: {
+        caseId,
+        recommendations,
+        priorityIndexNote: 'The priority index is a transparent triage heuristic, not a probability or calibrated value-of-information estimate.',
+        recordedObservationKinds: [...new Set(recordedKinds)],
+      },
+    });
+  } catch (error) {
+    logger.error('Rank next observations failed:', error);
+    return safeError(res, 500, 'Failed to rank next observations');
+  }
+});
+
 /** POST /decision-cases/cases/:caseId/events — attach one existing event or field observation. */
 router.post('/cases/:caseId/events', async (req: Request, res: Response) => {
   try {
@@ -280,7 +322,9 @@ router.post('/cases/:caseId/events', async (req: Request, res: Response) => {
         (refId !== undefined && refId !== null && (typeof refId !== 'string' || !isUuid(refId))) ||
         ((refTable == null) !== (refId == null)) ||
         (detail !== undefined && (typeof detail !== 'object' || detail === null || Array.isArray(detail) ||
-          JSON.stringify(detail).length > 4000))) {
+          JSON.stringify(detail).length > 4000)) ||
+        (kind === 'observation' && detail && typeof (detail as Record<string, unknown>).observationKind === 'string' &&
+          !OBSERVATION_KINDS.has((detail as Record<string, unknown>).observationKind as ObservationKind))) {
       return res.status(400).json({ success: false, error: 'Valid event kind, summary, paired reference fields and object detail are required' });
     }
     const item = await visibleCase(caseId, user);
