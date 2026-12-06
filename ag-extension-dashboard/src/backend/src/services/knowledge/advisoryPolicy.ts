@@ -226,6 +226,10 @@ function sourcePolicyForResult(result: SearchResult) {
 
 function externalSourceMayGround(result: SearchResult): { allowed: boolean; attribution?: string } {
     const metadata = result.metadata as Record<string, unknown>;
+    if (typeof metadata.source === 'string' &&
+        ['internal', 'local', 'manual', 'officer', 'expert_reviewed'].includes(metadata.source.toLowerCase())) {
+        return { allowed: true };
+    }
     const external = metadata.contentOrigin === 'external' ||
         metadata.external === true ||
         metadata.isExternal === true ||
