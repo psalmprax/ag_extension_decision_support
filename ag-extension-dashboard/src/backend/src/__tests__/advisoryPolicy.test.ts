@@ -1,3 +1,8 @@
+jest.mock('@/services/dataSourceRegistryService', () => ({
+    assessSourceUseWithRegistry: jest.fn(async (sourceId: string, use: string, scale?: string) =>
+        jest.requireActual('@/services/agroDecisionIntelligence').assessSourceUse(sourceId, use, scale)),
+}));
+
 import {
     answerLanguage,
     buildAdvisoryDirective,
