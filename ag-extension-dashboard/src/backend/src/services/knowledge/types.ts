@@ -3,6 +3,7 @@ import type { ReasoningResult } from '@/services/aiProvider/aiProvider';
 import type { SearchResult } from '@/services/vectorService';
 import type { validateAdvisoryCitations } from './advisoryPolicy';
 import type { AgronomicBoundaryCheck } from '@/services/security/agronomicSafetyGuard';
+import type { PreDeliveryDecision } from '@/services/agroDecisionIntelligence';
 
 export interface KnowledgeAttachment {
     type: 'image' | 'file' | 'audio';
@@ -36,6 +37,7 @@ export type FinalAnswer = ReasoningResult & {
     contextUsed: SearchResult[];
     advisoryQuality?: ReturnType<typeof validateAdvisoryCitations>['evidence'];
     safety?: AgronomicBoundaryCheck;
+    deliveryDecision?: PreDeliveryDecision;
 };
 
 /** Cache-layer answer payload (before `cached` flag is attached). */
