@@ -422,6 +422,34 @@
       "proof": [
         "ag-extension-dashboard/src/backend/src/__tests__/advisoryPolicy.test.ts"
       ]
+    },
+    {
+      "id": "agricultural-data-governance",
+      "name": "Agricultural data-source registry and ingestion",
+      "status": "partial",
+      "evidence": "Administrators can inspect source permissions and licence-review history; approved NASA POWER and SoilGrids point records can be ingested with source/licence snapshots. Other catalogued sources remain disabled until a connector and licence approval are ready.",
+      "proof": [
+        "ag-extension-dashboard/src/backend/src/__tests__/sourcePolicy.test.ts"
+      ]
+    },
+    {
+      "id": "decision-cases",
+      "name": "Auditable agricultural decision cases",
+      "status": "partial",
+      "evidence": "The API links farmer/field context to append-only diagnosis, advice, review, visit, action and outcome events; case changes are scoped to the farmer and anchored in the audit chain. There is not yet a case-management screen or field-validated resolution metric.",
+      "proof": [
+        "ag-extension-dashboard/src/backend/src/__tests__/decisionCasePolicy.test.ts"
+      ]
+    },
+    {
+      "id": "diagnosis-dataset-governance",
+      "name": "Licensed and consented diagnosis datasets",
+      "status": "partial",
+      "evidence": "Photo assets require provenance, current field-data consent or a dataset licence, independent expert annotation and split assignment before evaluation or training. The evaluation gate is model-specific and checks sample size, independent units and confidence bounds; no field dataset is claimed to have passed.",
+      "proof": [
+        "ag-extension-dashboard/src/backend/src/__tests__/datasetPolicy.test.ts",
+        "ag-extension-dashboard/src/backend/src/__tests__/diagnosisTests.test.ts"
+      ]
     }
   ]
 }

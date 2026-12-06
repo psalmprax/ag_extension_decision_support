@@ -1,6 +1,6 @@
 # GPExts gap analysis
 
-Updated 1 December 2026 (evening). What is still missing, what waits on a decision, and what was closed recently. Each open item was checked against the code on that date. Earlier versions of this file (April to November 2026) are in its git history.
+Updated 6 December 2026. The feature branch `feat/ag-data-foundry-decision-cases` adds a governed agricultural data-source registry and point-ingestion path, decision-case APIs, and consent/licence-gated diagnosis dataset evaluation. These changes are not deployed until merged and released. What is still missing, what waits on a decision, and what was closed recently. Each open item was checked against the code on that date. Earlier versions of this file (April to November 2026) are in its git history.
 
 ## Open gaps
 
@@ -11,8 +11,8 @@ These matter most to a partner or investor: whether the service works, and how i
 | Gap | Where it stands |
 |---|---|
 | No on-device disease model is installed | `models/manifest.json` lists no model, so every photo diagnosis goes to the cloud model. The low-cost on-device tier in front of the cloud model is not built. The latest retrain (run 46336114506) scored below the 24 November model (top-1 79.3% against 80.0%), and compressing a model to int8 for phones drops its top-3 accuracy from 94.3% to 82.5%. |
-| Photo accuracy is not measured on labelled photos | Approved on 1 December. The evaluation runs inside the app on production's test set (Disease diagnosis → Testing → Run the test, by an administrator or regional manager), so it needs labelled photos added there first. Each photo is one paid AI request, up to 400 a run. Not started yet. |
-| No field evidence yet | Randomised pilots, harvest reports by SMS, advice follow-ups and an evaluator export exist ([GROWTH_AND_EVIDENCE_PLAN.md](GROWTH_AND_EVIDENCE_PLAN.md)). No pilot has run; the production dashboard showed one tracked outcome on 30 November. |
+| Photo accuracy is not measured on an approved, independent field set | The feature branch now requires licence/consent provenance, an independent accepted annotation, a farmer-level test split and exact-model evaluation. Default release gate: 300 test images, at least 30 independent units and Wilson 95% lower bound ≥85%. No qualifying field dataset has yet been confirmed, and no new field evaluation result is claimed. |
+| No field-impact evidence yet | Pilot assignment, harvest reports, advice follow-ups and evaluator export exist. Decision-case linking is being added on the feature branch, but no partner pilot or independent evaluation has yet established that the advisory service improves yield, income or loss outcomes. |
 | No revenue path is live | Billing is switched off until a price is set; administrators open paid features per account meanwhile. The split between an on-device tier and a cloud tier is not built. |
 | The app does not message farmers on its own | Daily weather texts (`ADVISORY_ENGINE_ENABLED`) and severe-weather alerts (`FARMER_ALERTS_ENABLED`) are off. They need district thresholds from an agronomist, and each SMS is paid for. |
 

@@ -46,6 +46,9 @@ for the store upload steps.
 - **Disease monitoring** — AI plant disease detection, quarantine escalation, and alerts
 - **Weather & market intelligence** — localized forecasts and commodity price analysis
 - **Visit scheduling** — farmer visit coordination and reporting
+- **Auditable agricultural decision cases** — connect a farmer's field problem to observations, diagnoses, advice/review, field visits, actions and outcomes; case events are hash-linked and anchored in the audit chain
+- **Agricultural data governance** — source registry, separate commercial/training/redistribution permissions, licence-review history and provenance-preserving NASA POWER / SoilGrids point ingestion
+- **Diagnosis dataset governance** — source/consent metadata, independent label adjudication, farmer-level train/test separation and model-specific held-out evaluation gates
 - **Multi-agent orchestration** — specialized AI agents (Agent Zero, Crew AI, OpenClaw) with self-healing monitoring; the OpenClaw runtime bridges to a configurable gateway and fails loud (503) when none is configured
 - **MCP tool support** — 22 agricultural tools exposed via the Model Context Protocol
 - **Localization** — multi-language UI with a translation validator and CI hard gate
@@ -65,6 +68,28 @@ for the store upload steps.
 > 📜 **Prototype capabilities**: credit, trade, traceability, telemetry, mechanization, pest and tenant pillar routes are specification-phase and return 501 except for the explicitly enabled production routes. Prototype routes can only be enabled in explicitly configured development or test environments, and responses are labeled as prototypes. See [`docs/PILLAR_SERVICES_DECISION.md`](./docs/PILLAR_SERVICES_DECISION.md) and `routes/pillars/index.ts`; do not treat prototype outputs as verified production services.
 
 The public demo and landing-page simulator show scripted examples, not live retrieval, delivery, measurements or field activity. No messages or visits are sent or queued by these previews. Diagnostic suggestions require qualified local confirmation, and provider-dependent features require deployment configuration.
+
+## Agricultural data and evaluation controls
+
+The API-only data governance and decision-case foundations are documented in
+[AGRICULTURAL_DATA_GOVERNANCE.md](./docs/AGRICULTURAL_DATA_GOVERNANCE.md),
+[DIAGNOSIS_DATASET_AND_EVALUATION.md](./docs/DIAGNOSIS_DATASET_AND_EVALUATION.md)
+and [DECISION_CASE_DESIGN.md](./docs/DECISION_CASE_DESIGN.md).
+
+The agricultural data registry currently has live ingestion adapters for NASA POWER and
+SoilGrids. CHIRPS and Copernicus are registered as catalogued sources but their direct
+ingestion adapters are not yet shipped. FAOSTAT, WorldCereal and CABI remain disabled
+until their dataset-specific legal terms and intended commercial/training uses have been
+reviewed. Ingested data retain a licence snapshot and are not automatically used for
+advisory grounding or AI training.
+
+A labelled photograph is not automatically a validated dataset item. It must have an
+asset-provenance record, appropriate consent or licence, an independent accepted
+annotation and an approved dataset split. The default diagnosis gate requires at least
+300 held-out images, 30 independent farmer/dataset units and a Wilson 95% lower accuracy
+bound at or above the configured 85% floor for the exact provider/model that produced
+the diagnosis. This is a conservative software gate, not evidence that the required
+dataset has already been collected or that the model has passed it.
 
 ## Advisory quality and country-specific safeguards
 

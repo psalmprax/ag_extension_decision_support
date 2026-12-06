@@ -27,7 +27,7 @@ One problem, for one farmer and one crop: "late blight on Mary's potatoes, March
 officer opens it from a farmer's record or a photo check. It closes when an outcome is recorded,
 or it is abandoned with a reason. A farmer with two problems has two cases.
 
-## Data: three new tables, nothing existing changed
+## Data: three new tables; existing farmer and field records are referenced, not duplicated
 
 The new tables point at existing records. No existing table gains a column.
 
@@ -236,14 +236,14 @@ on System health.
   `20261121090000_rag_retrieval_indexes` already does for its trigger. There is no backfill and no
   change to an existing table. The Prisma relations use `onDelete: Cascade, onUpdate: NoAction`;
   an update cascade would hit the trigger.
-- Off by default behind `DECISION_CASES_ENABLED`, which hides the routes and screens.
+- The API routes are mounted with the backend. Apply the migration before exposing the routes in a deployment; a separate screen/feature toggle is not part of this implementation.
 - To undo it: switch it off. If the tables must go, a new forward migration drops all three, and only
   case data is lost. Do not mark migrations rolled back or applied by hand (see
   `docs/DEPLOY_CHECKLIST.md`).
 
 ## How it is proven
 
-CI builds its test database with `prisma db push`, which creates neither the triggers nor the
+The feature branch includes policy tests and the repository's existing real-backend migration/E2E workflows. A dedicated browser workflow for the future case-management screen is not included because there is no screen yet. CI builds its test database with `prisma db push`, which creates neither the triggers nor the
 check constraints. So:
 
 - **Enforcement tests run on a migrated database** in the `e2e-real-backend.yml` job (where
