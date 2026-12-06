@@ -65,17 +65,17 @@ describe('Agricultural advisory quality policy', () => {
         expect(resolveAdvisoryCountry('Compare Kenya and India', 'Kenya', ['India'])).toBeUndefined();
     });
 
-    it('keeps distinct chunks of an article under one citation', () => {
+    it('keeps distinct chunks of an article under one citation', async () => {
         const first = source('article', { country: 'Kenya' });
         const second = { ...first, content: 'Inspect the underside of leaves for eggs.' };
-        const evidence = buildAdvisoryEvidence([first, second, first], { country: 'Kenya' });
+        const evidence = await buildAdvisoryEvidence([first, second, first], { country: 'Kenya' });
         expect(evidence.citations).toHaveLength(1);
         expect(evidence.context).toContain(first.content);
         expect(evidence.context).toContain(second.content);
     });
 
-    it('excludes quarantined, foreign-jurisdiction and duplicate sources', () => {
-        const result = buildAdvisoryEvidence([
+    it('excludes quarantined, foreign-jurisdiction and duplicate sources', async () => {
+        const result = await buildAdvisoryEvidence([
             source('local', { jurisdiction: 'KE' }),
             source('local', { jurisdiction: 'KE' }),
             source('foreign', { country: 'India' }),
@@ -91,8 +91,8 @@ describe('Agricultural advisory quality policy', () => {
         expect(result.citations[0]?.sourceId).toBe('local');
     });
 
-    it('enforces product-level source rights before grounding external material', () => {
-        const evidence = buildAdvisoryEvidence([
+    it('enforces product-level source rights before grounding external material', async () => {
+        const evidence = await buildAdvisoryEvidence([
             source('chirps', { sourcePolicyId: 'chirps3', sourceUrl: 'https://chc.ucsb.edu/data/chirps3' }),
             source('faostat', { source: 'FAOSTAT API', sourceUrl: 'https://fenixservices.fao.org/faostat/api/v1/en/data/QCL' }),
             source('unknown', { sourceUrl: 'https://unknown.example/data' }),
@@ -101,7 +101,7 @@ describe('Agricultural advisory quality policy', () => {
         expect(evidence.citations[0]?.attribution).toContain('CHIRPS3');
     });
 
-    it('does not attach fabricated source numbers or links to an answer', () => {
+    it('does not attach fabricated source numbers or links to an answer', async () => {
         const evidence = buildAdvisoryEvidence([source('local', { sourcePolicyId: 'chirps3', sourceUrl: 'https://chc.ucsb.edu/data/chirps3' })]);
         const result = validateAdvisoryCitations(
             'Scout first [1]. A guaranteed cure [99]: https://invented.example/cure',
