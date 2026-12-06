@@ -1,5 +1,5 @@
 import {
-  adjudicateClaims, assessSourceUse, decidePreDelivery, rankNextObservations,
+  adjudicateClaims, assessSourceUse, decidePreDelivery, isHighImpactAgronomicAdvice, rankNextObservations,
   type ClaimEvidenceLink, type ObservationContext,
 } from '@/services/agroDecisionIntelligence';
 
@@ -94,6 +94,19 @@ describe('next-best-observation ranking', () => {
       known: { photo: true, distribution: true, stage: true, weather: true, soil_test: true, history: true, lab: true, visit: true },
     };
     expect(rankNextObservations(allKnown)).toEqual([]);
+  });
+});
+
+describe('high-impact advice classification', () => {
+  it('does not withhold general explanations merely because they mention pests or disease', () => {
+    expect(isHighImpactAgronomicAdvice('What is maize leaf rust?', 'Leaf rust is a fungal disease that causes orange-brown pustules on leaves.')).toBe(false);
+  });
+  it('holds pesticide/fertiliser prescriptions and crop interventions for evidence review', () => {
+    expect(isHighImpactAgronomicAdvice('How do I control fall armyworm?', 'Apply insecticide at 2 ml per litre of water.')).toBe(true);
+    expect(isHighImpactAgronomicAdvice('How do I treat cassava mosaic?', 'Remove and destroy infected plants to stop spread.')).toBe(true);
+  });
+  it('flags a definitive diagnosis request but not general discussion', () => {
+    expect(isHighImpactAgronomicAdvice('Can you diagnose these maize symptoms?', 'This is likely maize lethal necrosis.')).toBe(true);
   });
 });
 
