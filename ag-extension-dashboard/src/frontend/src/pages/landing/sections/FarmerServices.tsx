@@ -10,7 +10,7 @@ import { MarketPriceCard } from './MarketPriceCard';
 import { useLandingPrices } from './useLandingPrices';
 import { useLanguage } from '@/lib/LanguageContext';
 import { CARD_TITLE, SECTION_TITLE } from './sectionStyles';
-import { DecorativePhoto } from './DecorativePhoto';
+import { PhotoBackdrop } from './PhotoBackdrop';
 
 export function FarmerServices() {
   const { t } = useLanguage();
@@ -24,16 +24,9 @@ export function FarmerServices() {
 
   return (
     <section id="services" className="relative py-20 sm:py-28 border-t border-white/[0.06]  overflow-hidden">
-      {/* Subtle Agricultural Crop Backdrop Layer */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
-        <DecorativePhoto
-          src="/images/landing/maize-field-sunrise.webp"
-          width={1319}
-          height={860}
-          className="w-full h-full object-cover object-center opacity-10 filter saturate-125 contrast-105 pointer-events-none"
-        />
-        <div data-scrim className="absolute inset-0 bg-gradient-to-b from-[#0d1a14] via-[#0d1a14]/80 to-[#0d1a14]" />
-      </div>
+      {/* Her maize, cropped from the right so no face sits behind a card (she is in the first
+          Features card too). Not the sunrise field: the hero just above already shows it. */}
+      <PhotoBackdrop src="/images/landing/farmer-inspecting-ear.webp" width={999} height={666} position="right 30%" />
 
       <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 relative z-10">
         {/* Section Header */}

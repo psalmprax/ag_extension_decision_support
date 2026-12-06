@@ -5,11 +5,14 @@ import { stagger, fadeUp } from '../variants';
 import { useLanguage } from '@/lib/LanguageContext';
 import { CARD_TITLE, SECTION_TITLE } from './sectionStyles';
 import { landingSrcSet } from './landingImages';
+import { PhotoBackdrop } from './PhotoBackdrop';
 
 export function Features() {
   const { t } = useLanguage();
   return (
-        <section id="features" className="relative py-20 sm:py-28 border-t border-white/[0.04]">
+        <section id="features" className="relative py-20 sm:py-28 border-t border-white/[0.04] overflow-hidden">
+          {/* Farmland from above, calm behind the three photo cards. */}
+          <PhotoBackdrop src="/images/landing/hero-aerial.webp" width={1376} height={768} position="center" />
 
           <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 relative z-10">
             <motion.div
