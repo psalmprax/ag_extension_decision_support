@@ -458,6 +458,41 @@ export interface ObservationContext {
   known: Partial<Record<'photo' | 'distribution' | 'stage' | 'weather' | 'soil_test' | 'history' | 'lab' | 'visit', boolean>>;
 }
 
+/** Convert a case description and explicitly recorded observation kinds into known facts.
+ * No natural-language mention is treated as proof that an observation was actually taken. */
+export function buildObservationContext(problem: string, recordedKinds: ObservationKind[] = []): ObservationContext {
+  const text = problem.normalize('NFKC').toLowerCase();
+  const problemType: ObservationContext['problemType'] =
+    /\b(fertili[sz]|nutrient|soil ph|soil test|liming|nitrogen|phosphorus|potassium)\b/u.test(text)
+      ? 'soil_or_nutrition'
+      : /\b(weather|rainfall|drought|dry spell|irrigat|water stress|flood)\b/u.test(text)
+        ? 'weather_or_water'
+        : /\b(disease|pest|symptom|leaf|blight|rust|wilt|rot|mosaic|fungus|virus|insect|armyworm|locust)\b/u.test(text)
+          ? 'disease_or_pest'
+          : 'general';
+  const known = {
+    photo: false, distribution: false, stage: false, weather: false,
+    soil_test: false, history: false, lab: false, visit: false,
+  };
+  const keyForKind: Record<ObservationKind, keyof typeof known> = {
+    field_photo: 'photo',
+    symptom_distribution: 'distribution',
+    crop_stage: 'stage',
+    recent_weather: 'weather',
+    soil_test: 'soil_test',
+    planting_and_input_history: 'history',
+    laboratory_confirmation: 'lab',
+    extension_visit: 'visit',
+  };
+  for (const kind of recordedKinds) known[keyForKind[kind]] = true;
+  const highRisk = /\b(quarantine|outbreak|locust|lethal|poison|toxic|banned)\b/u.test(text);
+  return {
+    problemType,
+    risk: highRisk ? 'high' : problemType === 'general' ? 'low' : 'medium',
+    known,
+  };
+}
+
 const OBSERVATION_TEMPLATES: Readonly<Record<ObservationKind, Omit<ObservationCandidate, 'priorityIndex'>>> = {
   field_photo: {
     kind: 'field_photo', title: 'Take clear field photos',
