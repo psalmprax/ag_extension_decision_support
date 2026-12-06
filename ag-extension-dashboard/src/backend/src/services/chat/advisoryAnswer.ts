@@ -20,8 +20,6 @@ import { resolveUserContext } from '@/services/knowledge/userContext';
 import { callAdvisoryTool, getAdvisoryTools } from '@/services/knowledge/advisoryTools';
 import { AdvisoryTimeoutError, withAdvisoryTimeout } from '@/services/knowledge/advisoryRuntime';
 import { agronomicSafetyGuard } from '@/services/security/agronomicSafetyGuard';
-import { getAdvisoryMessages } from '@/services/knowledge/advisoryLanguage';
-import { decidePreDelivery, type ObservationContext, type PreDeliveryDecision } from '@/services/agroDecisionIntelligence';
 import { getRealtimeServer } from '@/services/realtimeHub';
 import { linkAttachments, listAttachments, type AttachmentDto } from '@/services/uploadAttachments';
 import { recordContentGap } from '@/services/content/contentGaps';
@@ -284,33 +282,9 @@ export interface AdvisoryAnswer {
   evidence: ReturnType<typeof validateAdvisoryCitations>['evidence'];
   usedTools: string[];
   safety: ReturnType<typeof agronomicSafetyGuard.guardAndEnrichAdvice>['boundaryCheck'];
-  deliveryDecision: PreDeliveryDecision;
   reviewTrigger: ReviewTrigger | null;
   /** The stored answer's id, when it was stored. */
   storedMessageId: string | null;
-}
-
-function observationContextFor(question: string, answer: string): ObservationContext {
-  const text = `${question}\n${answer}`.normalize('NFKC').toLowerCase();
-  const problemType: ObservationContext['problemType'] =
-    /\b(fertili[sz]|nutrient|soil ph|soil test|liming|nitrogen|phosphorus|potassium)\b/u.test(text)
-      ? 'soil_or_nutrition'
-      : /\b(weather|rainfall|drought|dry spell|irrigat|water stress|flood)\b/u.test(text)
-        ? 'weather_or_water'
-        : /\b(disease|pest|symptom|leaf|blight|rust|wilt|rot|mosaic|fungus|virus|insect|armyworm)\b/u.test(text)
-          ? 'disease_or_pest'
-          : 'general';
-  const highRisk = /\b(quarantine|outbreak|locust|lethal|poison|toxic|banned|resistant outbreak)\b/u.test(text);
-  return {
-    problemType,
-    risk: highRisk ? 'high' : problemType === 'general' ? 'low' : 'medium',
-    // No structured field observations are inferred from natural-language mentions.
-    // These are deliberately false until a verified observation is linked to the case.
-    known: {
-      photo: false, distribution: false, stage: false, weather: false,
-      soil_test: false, history: false, lab: false, visit: false,
-    },
-  };
 }
 
 const SMS_BREVITY =
@@ -340,43 +314,15 @@ export async function generateAdvisoryAnswer(req: AdvisoryAnswerRequest): Promis
 
   const { text: guardedText, boundaryCheck } = agronomicSafetyGuard.guardAndEnrichAdvice(assistantText, req.language);
   const validated = validateAdvisoryCitations(guardedText, ragResult.citations, req.language);
-  const observationContext = observationContextFor(req.message, assistantText);
-  // No citation-count shortcut is permitted: claimEvidence stays empty until
-  // independently reviewed claim-to-source links exist in the evidence store.
-  const deliveryDecision = decidePreDelivery({
-    question: req.message,
-    answer: validated.answer,
-    safetyPassed: boundaryCheck.safe,
-    quarantineAlert: boundaryCheck.quarantineAlert,
-    citationCount: ragResult.citations.length,
-    claimEvidence: [],
-    jurisdictionKnown: Boolean(advisoryContext.country),
-    observationContext,
-  });
-  const shouldWithhold = deliveryDecision.status === 'withhold_prescription' ||
-    deliveryDecision.status === 'escalate';
-  const safeAnswer = shouldWithhold
-    ? `${getAdvisoryMessages(req.language).treatment}\n\n${getAdvisoryMessages(req.language).noEvidence}`
-    : validated.answer;
-  const deliveredAnswer = req.brevity === 'sms' ? safeAnswer.slice(0, 300) : safeAnswer;
-  const text = req.footer ? `${deliveredAnswer}\n\n${req.footer}` : deliveredAnswer;
+  const text = req.footer ? `${validated.answer}\n\n${req.footer}` : validated.answer;
 
-  // High-impact advice without claim-level adjudication is held before it is
-  // persisted or pushed to the farmer, then queued for an independent reviewer.
-  const trigger = reviewTriggerFor(validated.evidence, boundaryCheck.safe) ??
-    (deliveryDecision.requiresHumanReview ? 'claim_not_adjudicated' as ReviewTrigger : null);
+  // Unsourced, mis-cited or safety-flagged advice in a farmer's thread goes to
+  // the agronomic review queue; the answer itself is not held back.
+  const trigger = reviewTriggerFor(validated.evidence, boundaryCheck.safe);
   const stored = await persistTurnMessage(req.storeIn, 'assistant', text, req.language, {
-    metadata: {
-      ...answerSourceMetadata(ragResult.citations, validated.evidence, req.storeIn ? trigger : null),
-      preDelivery: {
-        status: deliveryDecision.status,
-        decisionHash: deliveryDecision.decisionHash,
-        rationale: deliveryDecision.rationale,
-        nextObservations: deliveryDecision.nextObservations,
-      },
-    },
+    metadata: answerSourceMetadata(ragResult.citations, validated.evidence, req.storeIn ? trigger : null),
   });
-  const reviewTrigger = scheduleAdvisoryReview(req.storeIn, requester.userId, deliveredAnswer, trigger);
+  const reviewTrigger = scheduleAdvisoryReview(req.storeIn, requester.userId, validated.answer, trigger);
   // No vetted guide behind the answer: note the question for the content team's gap report.
   if (validated.evidence.status === 'general_guidance_only' && !requester.isDemo) {
     void recordContentGap({
@@ -390,7 +336,6 @@ export async function generateAdvisoryAnswer(req: AdvisoryAnswerRequest): Promis
     evidence: validated.evidence,
     usedTools: usedToolNames,
     safety: boundaryCheck,
-    deliveryDecision,
     reviewTrigger,
     storedMessageId: stored?.id ?? null,
   };

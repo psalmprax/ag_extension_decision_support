@@ -8,10 +8,11 @@ import { logger } from '@/utils/logger';
  *   - no_sources:         nothing was retrieved, so the answer is the model's own
  *   - farmer_request:     the farmer asked for a human to check it
  *   - officer_edit:       the officer corrected the AI's draft reply before sending it
+ *   - claim_not_adjudicated: a high-impact claim had no independent, claim-specific evidence review
  */
-export type ReviewTrigger = 'safety_boundary' | 'invalid_references' | 'no_sources' | 'farmer_request' | 'officer_edit';
+export type ReviewTrigger = 'safety_boundary' | 'invalid_references' | 'no_sources' | 'farmer_request' | 'officer_edit' | 'claim_not_adjudicated';
 
-export const REVIEW_TRIGGERS: readonly ReviewTrigger[] = ['safety_boundary', 'invalid_references', 'no_sources', 'farmer_request', 'officer_edit'];
+export const REVIEW_TRIGGERS: readonly ReviewTrigger[] = ['safety_boundary', 'invalid_references', 'no_sources', 'farmer_request', 'officer_edit', 'claim_not_adjudicated'];
 
 export interface AdvisoryEvidenceSummary {
     status: string;
