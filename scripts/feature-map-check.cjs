@@ -7,13 +7,13 @@
  *   - a menu item in src/frontend/src/config/navItems.ts has no entry (nothing ships unmapped);
  *   - a status is not one of working, partial, experimental, off;
  *   - a feature marked working names no real-backend test that drives it: a proof
- *     `src/frontend/tests-e2e/<spec>.spec.ts::<test title>` whose title is a test in it (in a
+ *     `ag-extension-dashboard/src/frontend/tests-e2e/<spec>.spec.ts::<test title>` whose title is a test in it (in a
  *     browser for a feature used through a screen; through the API only for a rule with no screen,
  *     which reviewers check, since a script cannot tell the two apart);
  *   - a feature marked partial or experimental names no test at all;
  *   - a named test file does not exist;
  *   - a feature marked off names no switch, or its switch is not actually off: a setting that
- *     .env.example documents as false and docker-compose.yml does not default to anything else,
+ *     .env.example documents as false and no deployed compose file sets to anything else,
  *     or a code constant (`file.ts#NAME`) declared false;
  *   - docs/FEATURE_MAP.md is not the table this script prints (run with --write to refresh it).
  */
@@ -27,10 +27,13 @@ const MAP_PATH = path.join(ROOT, 'docs', 'feature-map.json');
 const TABLE_PATH = path.join(ROOT, 'docs', 'FEATURE_MAP.md');
 const NAV_PATH = path.join(DASHBOARD, 'src', 'frontend', 'src', 'config', 'navItems.ts');
 const ENV_EXAMPLE_PATH = path.join(DASHBOARD, '.env.example');
-const COMPOSE_PATH = path.join(DASHBOARD, 'docker-compose.yml');
+/** The compose files the deploys use: stage adds the staging file, production the prod and agents files. */
+const DEPLOYED_COMPOSE = ['docker-compose.yml', 'docker-compose.staging.yml', 'docker-compose.prod.yml', 'docker-compose.agents.yml'];
 
 const STATUSES = ['working', 'partial', 'experimental', 'off'];
 const BROWSER_SPEC = /^ag-extension-dashboard\/src\/frontend\/tests-e2e\/.+\.spec\.ts$/;
+/** A proof is a test: a Playwright spec or a unit test, never just any file that exists. */
+const TEST_FILE = /\.(?:spec|test)\.(?:ts|tsx|js|cjs|mjs)$/;
 
 /** The menu's item ids, as navItems.ts declares them (`id: 'visits',`). */
 function menuIds(navSource) {
@@ -50,10 +53,38 @@ function declaresTest(source, title) {
   return new RegExp(`\\btest(?:\\.describe)?(?:\\.serial)?\\(\\s*(['"\`])${escapeRegExp(title)}\\1`).test(source);
 }
 
-/** The default docker-compose.yml gives a setting (`NAME: ${NAME:-false}`), or null when it sets none. */
-function composeDefault(compose, name) {
-  const match = compose.match(new RegExp(`\\b${name}:\\s*\\$\\{${name}:-([^}]*)\\}`));
-  return match ? match[1] : null;
+/** A compose value as the server would get it by default: `${NAME:-x}` gives x, `${NAME}` nothing, a literal itself; null when unreadable. */
+function composeValue(raw, name) {
+  const substitution = raw.match(new RegExp(`^(["']?)\\$\\{${name}(?::?-([^}]*))?\\}\\1$`));
+  if (substitution) return substitution[2] ?? '';
+  const literal = raw.match(/^(["']?)([^"'${}\s]*)\1$/);
+  return literal ? literal[2] : null;
+}
+
+/**
+ * Every value a compose file gives a setting by default, in the mapping form (`NAME: value`) and the
+ * list form (`- NAME=value`), wherever it is set; empty when the file does not set it. A value this
+ * cannot read is null.
+ */
+function composeSetting(compose, name) {
+  const mapping = [...compose.matchAll(new RegExp(`^\\s*${name}:\\s*(.*?)\\s*(?:#.*)?$`, 'gm'))].map(m => m[1]);
+  const list = [...compose.matchAll(new RegExp(`^\\s*-\\s*(["']?)${name}=(.*?)\\1\\s*(?:#.*)?$`, 'gm'))].map(m => m[2]);
+  return [...mapping, ...list].map(raw => composeValue(raw, name));
+}
+
+/**
+ * The deployed compose files' text by name, and any listed file that does not exist: an overlay that
+ * was renamed must fail the check rather than drop out of it unnoticed.
+ */
+function deployedCompose(read, files = DEPLOYED_COMPOSE) {
+  const compose = {};
+  const missing = [];
+  for (const file of files) {
+    const text = read(file);
+    if (text === null) missing.push(file);
+    else compose[file] = text;
+  }
+  return { compose, missing };
 }
 
 /** Settings .env.example documents, with their example values (`FARMER_ALERTS_ENABLED=false`). */
@@ -65,7 +96,7 @@ function documentedSettings(envExample) {
  * Whether a switch is off: a setting .env.example documents as false, or a code constant
  * (`path/to/file.ts#NAME`) declared `export const NAME = false`. Returns why not, or null.
  */
-function switchProblem(name, { settings, read, compose = '' }) {
+function switchProblem(name, { settings, read, compose = {} }) {
   const [file, constant] = name.split('#');
   if (constant) {
     const source = read(file);
@@ -74,12 +105,17 @@ function switchProblem(name, { settings, read, compose = '' }) {
   }
   if (!settings.has(name)) return `switch ${name} is not documented in .env.example`;
   if (settings.get(name) !== 'false') return `.env.example does not show ${name}=false`;
-  const deployed = composeDefault(compose, name);
-  return deployed === null || deployed === 'false' ? null : `docker-compose.yml defaults ${name} to "${deployed}"`;
+  for (const [file, text] of Object.entries(compose)) {
+    for (const value of composeSetting(text, name)) {
+      if (value === null) return `${file} sets ${name} to a value this check cannot read`;
+      if (value !== '' && value !== 'false') return `${file} defaults ${name} to "${value}"`;
+    }
+  }
+  return null;
 }
 
 /** Every problem with the map, as sentences; empty when the map is sound. */
-function validate(map, { menu, exists, settings, read, compose = '' }) {
+function validate(map, { menu, exists, settings, read, compose = {} }) {
   const problems = [];
   const features = Array.isArray(map.features) ? map.features : [];
   if (features.length === 0) problems.push('The map lists no features.');
@@ -95,7 +131,8 @@ function validate(map, { menu, exists, settings, read, compose = '' }) {
 
     const proof = (Array.isArray(feature.proof) ? feature.proof : []).map(splitProof);
     for (const { file, title } of proof) {
-      if (!exists(file)) problems.push(`${name}: proof ${file} does not exist.`);
+      if (!TEST_FILE.test(file)) problems.push(`${name}: proof ${file} is not a test file.`);
+      else if (!exists(file)) problems.push(`${name}: proof ${file} does not exist.`);
       else if (title !== null && !declaresTest(read(file) ?? '', title)) problems.push(`${name}: ${file} has no test titled "${title}".`);
     }
     if (feature.status === 'working' && !proof.some(({ file, title }) => BROWSER_SPEC.test(file) && title !== null)) {
@@ -131,7 +168,7 @@ function renderMarkdown(map) {
       const proof = (f.proof || []).map(splitProof)
         .map(({ file, title }) => `\`${file.replace(/^ag-extension-dashboard\//, '')}\`${title ? `: ${cell(title)}` : ''}`)
         .join('<br>') || 'None';
-      const status = f.status === 'off' ? `${LABEL[f.status]} (\`${f.switch.split('#').pop()}\`)` : LABEL[f.status];
+      const status = f.status === 'off' && f.switch ? `${LABEL[f.status]} (\`${f.switch.split('#').pop()}\`)` : LABEL[f.status];
       return `| ${cell(f.name)} | ${status} | ${cell(f.evidence)} | ${proof} |`;
     });
   return [
@@ -150,13 +187,25 @@ function renderMarkdown(map) {
 
 function main(argv) {
   const map = JSON.parse(fs.readFileSync(MAP_PATH, 'utf8'));
-  const problems = validate(map, {
+  const deployed = deployedCompose(file => {
+    const at = path.join(DASHBOARD, file);
+    return fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : null;
+  });
+  const problems = [
+    ...deployed.missing.map(file => `deployed compose file ag-extension-dashboard/${file} does not exist; list the files the deploys use in DEPLOYED_COMPOSE.`),
+    ...validate(map, {
     menu: menuIds(fs.readFileSync(NAV_PATH, 'utf8')),
     exists: file => fs.existsSync(path.join(ROOT, file)),
     settings: documentedSettings(fs.readFileSync(ENV_EXAMPLE_PATH, 'utf8')),
     read: file => (fs.existsSync(path.join(ROOT, file)) ? fs.readFileSync(path.join(ROOT, file), 'utf8') : null),
-    compose: fs.readFileSync(COMPOSE_PATH, 'utf8'),
-  });
+    compose: deployed.compose,
+    }),
+  ];
+  // A broken map is reported as it is; the table is only rendered from a sound one.
+  if (problems.length > 0) {
+    console.error(`Feature map check failed (${problems.length}):\n${problems.map(p => `  - ${p}`).join('\n')}`);
+    return 1;
+  }
   const table = renderMarkdown(map);
   if (argv.includes('--write')) fs.writeFileSync(TABLE_PATH, table);
   else if (!fs.existsSync(TABLE_PATH) || fs.readFileSync(TABLE_PATH, 'utf8') !== table) {
@@ -172,4 +221,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { menuIds, documentedSettings, switchProblem, declaresTest, composeDefault, validate, renderMarkdown };
+module.exports = { menuIds, documentedSettings, deployedCompose, switchProblem, declaresTest, composeSetting, validate, renderMarkdown };

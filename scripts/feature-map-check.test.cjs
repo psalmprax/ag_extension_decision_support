@@ -2,7 +2,7 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { menuIds, documentedSettings, switchProblem, declaresTest, composeDefault, validate, renderMarkdown } = require('./feature-map-check.cjs');
+const { menuIds, documentedSettings, deployedCompose, switchProblem, declaresTest, composeSetting, validate, renderMarkdown } = require('./feature-map-check.cjs');
 
 const SPEC = 'ag-extension-dashboard/src/frontend/tests-e2e/visits.spec.ts';
 const UNIT = 'ag-extension-dashboard/src/frontend/src/__tests__/visits.test.tsx';
@@ -12,7 +12,7 @@ const sources = {
   [SPEC]: "test('Visits: the tab counts are the visits on record', async ({ page }) => {});\n",
 };
 
-function check(features, { menu = ['visits'], settings = new Map([['ALERTS_ENABLED', 'false'], ['LIVE_FLAG', 'true'], ['OPEN_BY_DEFAULT', 'false']]), compose = 'OPEN_BY_DEFAULT: ${OPEN_BY_DEFAULT:-true}' } = {}) {
+function check(features, { menu = ['visits'], settings = new Map([['ALERTS_ENABLED', 'false'], ['LIVE_FLAG', 'true'], ['OPEN_BY_DEFAULT', 'false']]), compose = { 'docker-compose.yml': 'OPEN_BY_DEFAULT: ${OPEN_BY_DEFAULT:-true}' } } = {}) {
   return validate({ features }, {
     menu,
     exists: file => files.has(file),
@@ -47,6 +47,11 @@ describe('the feature map check', () => {
   it('fails a named test that the spec does not contain', () => {
     const problems = check([{ ...visits, proof: [`${SPEC}::Visits: something nobody tests`] }]);
     assert.ok(problems.some(p => p.includes('has no test titled "Visits: something nobody tests"')));
+  });
+
+  it('fails a proof that is not a test file, even one that exists', () => {
+    const problems = check([visits, { id: 'sms', name: 'SMS', status: 'partial', evidence: 'Opens.', proof: ['shared/billing.ts'] }]);
+    assert.ok(problems.some(p => p.includes('proof shared/billing.ts is not a test file')));
   });
 
   it('fails a proof file that does not exist', () => {
@@ -96,9 +101,44 @@ describe('reading the sources it checks against', () => {
     assert.equal(declaresTest("test('a farmer gets a copy', async () => {})", 'a farmer'), false);
   });
 
-  it('reads the default the deployed compose file gives a setting', () => {
-    assert.equal(composeDefault('      CLAMD_FAIL_OPEN: ${CLAMD_FAIL_OPEN:-true}', 'CLAMD_FAIL_OPEN'), 'true');
-    assert.equal(composeDefault('      OTHER: 1', 'CLAMD_FAIL_OPEN'), null);
+  it('reads every default a compose file gives a setting, in every form it is written', () => {
+    assert.deepEqual(composeSetting('      CLAMD_FAIL_OPEN: ${CLAMD_FAIL_OPEN:-true}', 'CLAMD_FAIL_OPEN'), ['true']);
+    assert.deepEqual(composeSetting('      ADVISORY_ENGINE_ENABLED: "true"', 'ADVISORY_ENGINE_ENABLED'), ['true']);
+    assert.deepEqual(composeSetting("      ADVISORY_ENGINE_ENABLED: 'false'  # paid SMS", 'ADVISORY_ENGINE_ENABLED'), ['false']);
+    assert.deepEqual(composeSetting('      ADVISORY_ENGINE_ENABLED: ${ADVISORY_ENGINE_ENABLED}', 'ADVISORY_ENGINE_ENABLED'), ['']);
+    assert.deepEqual(composeSetting('      ADVISORY_ENGINE_ENABLED: ${OTHER:-true}', 'ADVISORY_ENGINE_ENABLED'), [null]);
+    assert.deepEqual(composeSetting('      - ADVISORY_ENGINE_ENABLED=true', 'ADVISORY_ENGINE_ENABLED'), ['true']);
+    assert.deepEqual(composeSetting('      - "ADVISORY_ENGINE_ENABLED=${ADVISORY_ENGINE_ENABLED:-false}"', 'ADVISORY_ENGINE_ENABLED'), ['false']);
+    assert.deepEqual(
+      composeSetting('  backend:\n    environment:\n      X_ENABLED: false\n  worker:\n    environment:\n      X_ENABLED: true', 'X_ENABLED'),
+      ['false', 'true'],
+    );
+    assert.deepEqual(composeSetting('      OTHER: 1', 'CLAMD_FAIL_OPEN'), []);
+  });
+
+  it('names a deployed compose file that no longer exists, instead of skipping it', () => {
+    const files = { 'docker-compose.yml': 'A: 1' };
+    const read = file => (file in files ? files[file] : null);
+    assert.deepEqual(deployedCompose(read, ['docker-compose.yml', 'docker-compose.prod.yml']), {
+      compose: { 'docker-compose.yml': 'A: 1' },
+      missing: ['docker-compose.prod.yml'],
+    });
+  });
+
+  it('fails a switch any deployed compose file sets on, or to something it cannot read', () => {
+    const settings = new Map([['ALERTS_ENABLED', 'false']]);
+    const read = () => null;
+    const off = { 'docker-compose.yml': 'ALERTS_ENABLED: ${ALERTS_ENABLED:-false}' };
+    assert.equal(switchProblem('ALERTS_ENABLED', { settings, read, compose: off }), null);
+    assert.match(
+      switchProblem('ALERTS_ENABLED', { settings, read, compose: { 'docker-compose.yml': 'ALERTS_ENABLED: "true"' } }),
+      /docker-compose\.yml defaults ALERTS_ENABLED to "true"/,
+    );
+    assert.match(
+      switchProblem('ALERTS_ENABLED', { settings, read, compose: { ...off, 'docker-compose.prod.yml': '      - ALERTS_ENABLED=true' } }),
+      /docker-compose\.prod\.yml defaults ALERTS_ENABLED to "true"/,
+    );
+    assert.match(switchProblem('ALERTS_ENABLED', { settings, read, compose: { 'docker-compose.yml': 'ALERTS_ENABLED: ${SOMETHING_ELSE}' } }), /cannot read/);
   });
 
   it('treats a code constant declared true as on', () => {
@@ -108,6 +148,10 @@ describe('reading the sources it checks against', () => {
 });
 
 describe('the readable table', () => {
+  it('can be rendered even from a feature marked off with no switch', () => {
+    assert.doesNotThrow(() => renderMarkdown({ features: [{ id: 'x', name: 'X', status: 'off', evidence: 'y', proof: [] }] }));
+  });
+
   it('lists working features first and counts each status', () => {
     const table = renderMarkdown({ features: [{ id: 'a', name: 'A', status: 'partial', evidence: 'x', proof: [UNIT] }, visits] });
     assert.match(table, /1 working, 1 partial, 0 experimental, 0 off/);
