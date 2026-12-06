@@ -47,7 +47,7 @@ router.get('/layers', validate({ query: layersQuery }), async (req: AuthRequest,
     nextIdx += scope.params.length;
 
     // 1. Farmer points (for NDVI/soil anchors) — live from farmers table with lat/lon
-    const farmerConditions = ['f.location_lat IS NOT NULL', 'f.location_lng IS NOT NULL', ...clauses];
+    const farmerConditions = ['COALESCE(f.is_active, true)', 'f.location_lat IS NOT NULL', 'f.location_lng IS NOT NULL', ...clauses];
     let farmerPoints: Array<{
       id: string; lat: string | null; lng: string | null; region: string | null; district: string | null; crops: string[] | null;
     }> = [];

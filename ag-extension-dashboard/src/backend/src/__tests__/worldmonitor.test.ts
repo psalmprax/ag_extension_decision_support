@@ -186,6 +186,7 @@ describe('GET /api/worldmonitor/layers — which farmers are on the map', () => 
     }
     const points = farmerQueries.find(([sql]) => sql.includes('LIMIT'));
     expect(points?.[0]).toMatch(/ORDER BY f\.id\s+LIMIT/);
+    expect(points?.[0]).toContain('COALESCE(f.is_active, true)');
   });
 
   it('leaves erased farmers out of the count, so no one is asked to put their location back', async () => {
