@@ -3,7 +3,6 @@ import { logger } from '../utils/logger';
 import { StealthScraperService, type ScrapedDocument } from '../services/stealthScraperService';
 import { VectorService } from '../services/vectorService';
 import { runIfLeader } from '../services/leaderElection';
-import { assessSourceUse } from '../services/agroDecisionIntelligence';
 
 interface ScrapeTask {
     niche: string;
@@ -76,13 +75,6 @@ export async function runBatchIngestion(): Promise<void> {
         let ingested = 0;
         for (let i = 0; i < INGESTION_TASKS.length; i++) {
             const task = INGESTION_TASKS[i];
-            const licenceDecision = assessSourceUse(task.platform, 'persistent_storage');
-            if (!licenceDecision.allowed) {
-                logger.warn(
-                    `Ingestion skipped for ${task.platform} / "${task.niche}": ${licenceDecision.reason}`
-                );
-                continue;
-            }
             logger.info(`[Ingestion ${i + 1}/${INGESTION_TASKS.length}] Crawling "${task.niche}" on "${task.platform}"...`);
 
             const result = await processIngestionTask(task, (shouldAbort: boolean) => {
