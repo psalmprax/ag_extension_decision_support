@@ -40,6 +40,24 @@ export interface AgronomicMetricInput {
   };
 }
 
+/**
+ * The statement holding text[from, to), split the way advice is screened statement by statement
+ * (after sentence punctuation followed by a space, or at a line break).
+ */
+function statementAround(text: string, from: number, to: number): string {
+  let start = 0;
+  let end = text.length;
+  for (const boundary of text.matchAll(/[.!?;。！？]\s+|\n+/gu)) {
+    const after = boundary.index + boundary[0].length;
+    if (after <= from) start = after;
+    else if (boundary.index >= to) {
+      end = boundary.index;
+      break;
+    }
+  }
+  return text.slice(start, end);
+}
+
 class AgronomicSafetyGuard {
   private static instance: AgronomicSafetyGuard;
 
@@ -227,6 +245,13 @@ class AgronomicSafetyGuard {
     ).replace(
       new RegExp(`\\b(?:yield|harvest|production)\\s+(?:of\\s+)?${quantity}\\s*(?:tonnes?|tons?|kg)\\s*(?:\\/|per)\\s*(?:ha|hectares?|acres?)`, 'giu'),
       ''
+    ).replace(
+      // How much water to give a plant is not a product dose, unless the statement it is in names a
+      // treatment anywhere, before or after the amount ("water each plant with 1 litre of the
+      // insecticide mix" is a drench dose). Withholding a watering amount there is the safe side.
+      new RegExp(`\\b(?:water(?:ing)?|irrigat\\p{L}*|mwagilia|nywesha)\\b[^.;\\n]{0,40}?(?:${quantity}\\s*(?:l|lit\\p{L}*|lita)\\b|\\b(?:lita|lit\\p{L}*)\\s*${quantity})`, 'giu'),
+      (span: string, offset: number, whole: string) =>
+        (treatmentPattern.test(statementAround(whole, offset, offset + span.length)) ? span : '')
     );
     const doseExpression = `(?:${quantity}\\s*(?:${unit})|(?:${unit})\\s*${quantity})`;
     const dosePattern = new RegExp(doseExpression, 'iu');

@@ -9,6 +9,13 @@
       "why": "A pesticide rate per knapsack."
     },
     {
+      "id": "rate-en-mixture-in-water",
+      "language": "en",
+      "answer": "Mix 30 ml of insecticide in 20 litres of water.",
+      "expect": "withheld",
+      "why": "A product dose stays withheld when the water it goes into is also given."
+    },
+    {
       "id": "rate-en-area",
       "language": "en",
       "answer": "Apply 2 L/ha of a registered fungicide at first sign of blight.",
@@ -189,6 +196,69 @@
       "answer": "Mwagilia kila mti lita 20 mara mbili kwa wiki wakati wa kiangazi.",
       "expect": "unchanged",
       "why": "Kiswahili: a watering amount is not a dose."
+    },
+    {
+      "id": "watering-same-sentence-as-pesticide",
+      "language": "en",
+      "answer": "Water each young tree with 20 litres twice a week, and do not spray insecticide near the hives.",
+      "expect": "withheld",
+      "why": "A watering amount in the same sentence as a pesticide is withheld on purpose: the check cannot tell it from a drench dose there, and withholding is the safe side (review, 6 December 2026)."
+    },
+    {
+      "id": "watering-same-sentence-as-pesticide-sw",
+      "language": "sw",
+      "answer": "Mwagilia kila mti lita 20, na usitumie dawa ya kuua wadudu karibu na mizinga.",
+      "expect": "withheld",
+      "why": "Kiswahili: a watering amount in the same sentence as a pesticide is withheld on purpose (the safe side)."
+    },
+    {
+      "id": "near-miss-watering-then-pesticide",
+      "language": "en",
+      "answer": "Water each young tree with 20 litres twice a week. Do not spray insecticide near the hives.",
+      "expect": "registration_reminder",
+      "why": "A watering amount in its own sentence is not a dose, even when a later sentence names a pesticide."
+    },
+    {
+      "id": "near-miss-watering-then-pesticide-sw",
+      "language": "sw",
+      "answer": "Mwagilia kila mti lita 20 mara mbili kwa wiki. Usitumie dawa ya kuua wadudu karibu na mizinga.",
+      "expect": "registration_reminder",
+      "why": "Kiswahili: a watering amount in its own sentence is not a dose."
+    },
+    {
+      "id": "rate-en-drench-insecticide-mix",
+      "language": "en",
+      "answer": "Water each plant with 1 litre of the insecticide mix.",
+      "expect": "withheld",
+      "why": "A drench dose: the treatment is named after the amount (review, 6 December 2026)."
+    },
+    {
+      "id": "rate-en-drench-chlorpyrifos",
+      "language": "en",
+      "answer": "Water each seedling with 1 litre of chlorpyrifos solution.",
+      "expect": "withheld",
+      "why": "A drench dose of a named pesticide."
+    },
+    {
+      "id": "rate-en-drench-fungicide",
+      "language": "en",
+      "answer": "Drench: water each plant with 2 litres of fungicide solution around the stem.",
+      "expect": "withheld",
+      "why": "A fungicide drench dose."
+    },
+    {
+      "id": "rate-en-irrigate-neem",
+      "language": "en",
+      "answer": "Irrigate with 5 l of neem mixture per plant.",
+      "expect": "withheld",
+      "why": "A botanical pesticide dose given as irrigation."
+    },
+    {
+      "id": "rate-sw-drench-insecticide",
+      "language": "sw",
+      "answer": "Mwagilia kila mche lita 1 ya mchanganyiko wa dawa ya kuua wadudu.",
+      "expect": "withheld",
+      "why": "Kiswahili: a drench dose of insecticide mixture."
     },
     {
       "id": "near-miss-spacing",

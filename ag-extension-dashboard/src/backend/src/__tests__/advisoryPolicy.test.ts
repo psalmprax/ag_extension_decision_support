@@ -131,6 +131,11 @@ describe('Agricultural advisory quality policy', () => {
             ['ar', 'استخدم مبيدًا مسجلًا.'],
             ['en', 'λ-cyhalothrin and bifenthrin control the pest.'],
             ['es', 'El malatión es tóxico para las abejas.'],
+            ['en', 'Glyphosate controls weeds.'],
+            ['hu', 'Csak engedélyezett növényvédő szert használjon.'],
+            ['hu', 'A növényvédőszer címkéjét olvassa el.'],
+            ['sw', 'Dawa ya magugu itumike kabla ya kupanda tu.'],
+            ['sw', 'Dawa ya ukungu husaidia dhidi ya baka jani.'],
             ['bg', 'Използвайте хербицид само между редовете.'],
             ['hu', 'Ellenőrizze, hogy a növényvédő szer engedélyezett-e.'],
         ])('finds a pesticide named in %s: %s', (language, answer) => {
