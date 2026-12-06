@@ -33,9 +33,9 @@ describe('checking a frame of a video call', () => {
   it('offers "Check this frame" only when the viewer may check crops, and sends the still', () => {
     const onCheck = vi.fn();
     const stream = {} as MediaStream;
-    const { rerender } = render(<RemoteVideo stream={stream} peerId="peer-1234567" />);
+    const { rerender } = render(<RemoteVideo stream={stream} name="Alinafe Kachale" />);
     expect(screen.queryByRole('button', { name: 'Check this frame' })).not.toBeInTheDocument();
-    rerender(<RemoteVideo stream={stream} peerId="peer-1234567" onCheckFrame={onCheck} />);
+    rerender(<RemoteVideo stream={stream} name="Alinafe Kachale" onCheckFrame={onCheck} />);
     fireEvent.click(screen.getByRole('button', { name: 'Check this frame' }));
     expect(onCheck).toHaveBeenCalledWith('data:image/jpeg;base64,AAAA');
   });

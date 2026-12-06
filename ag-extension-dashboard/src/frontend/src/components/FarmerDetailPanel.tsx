@@ -10,7 +10,8 @@ import { TrendingUp, Clock, ChevronRight, Activity, History, FileText, ListCheck
 import { FarmerProgressLog } from './progress/FarmerProgressLog';
 
 type DetailTab = 'overview' | 'history' | 'progress' | 'insights';
-import { FarmerVideoCallModal } from './farmerDetail/FarmerVideoCallModal';
+import { TeleCallWindow } from './videoCall/TeleCallWindow';
+import { useCallRooms } from './videoCall/useCallRooms';
 import { useLanguage } from '@/lib/LanguageContext';
 import { useAppStore } from '@/store/useAppStore';
 import { useNavigate } from 'react-router-dom';
@@ -45,7 +46,6 @@ export const FarmerDetailPanel: React.FC<FarmerDetailPanelProps> = ({
     addNotification,
     setPendingSMS,
     updateFarmer,
-    user: storeUser,
     showContextMenu,
     showShareModal,
   } = useAppStore();
@@ -67,7 +67,7 @@ export const FarmerDetailPanel: React.FC<FarmerDetailPanelProps> = ({
     }[]
   >([]);
   const [isLoadingHistory, setIsLoadingHistory] = React.useState(false);
-  const [showVideoCall, setShowVideoCall] = React.useState(false);
+  const calls = useCallRooms();
   const [isSynthesizing, setIsSynthesizing] = React.useState(false);
   const [isRefreshingPriority, setIsRefreshingPriority] = React.useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = React.useState(false);
@@ -184,7 +184,7 @@ export const FarmerDetailPanel: React.FC<FarmerDetailPanelProps> = ({
         }
         break;
       case 'video':
-        setShowVideoCall(true);
+        calls.open(farmer.id);
         break;
     }
   };
@@ -425,13 +425,13 @@ export const FarmerDetailPanel: React.FC<FarmerDetailPanelProps> = ({
         confirmText="Delete Farmer"
         variant="danger"
       />
-      {showVideoCall && (
-        <FarmerVideoCallModal
+      {calls.roomId && (
+        <TeleCallWindow
+          roomId={calls.roomId}
           farmerId={farmer.id}
-          radiusClass={radiusClass}
-          userId={storeUser?.id || 'host-user'}
-          userName={`${storeUser?.firstName || ''} ${storeUser?.lastName || ''}`.trim() || 'Extension Officer'}
-          onClose={() => setShowVideoCall(false)}
+          withName={`${farmer.firstName ?? ''} ${farmer.lastName ?? ''}`.trim() || undefined}
+          onClose={calls.close}
+          onEnded={() => calls.end(farmer.id)}
         />
       )}
     </AnimatePresence>

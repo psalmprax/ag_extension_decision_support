@@ -85,7 +85,9 @@ export async function listClasses(): Promise<ClassRow[]> {
                 COUNT(*) FILTER (WHERE t.source = 'officer_confirmation') AS field_confirmed,
                 s.samples, s.correct
            FROM diagnosis_test_images t
+           -- Only results measured on a named model count, as for farmers (gate.ts).
            LEFT JOIN diagnosis_class_status s ON s.crop = t.crop AND s.label = t.label
+                 AND EXISTS (SELECT 1 FROM diagnosis_eval_runs r WHERE r.id = s.run_id AND r.model LIKE '%/%')
           GROUP BY t.crop, t.label, s.samples, s.correct
           ORDER BY t.crop, t.label`,
     );

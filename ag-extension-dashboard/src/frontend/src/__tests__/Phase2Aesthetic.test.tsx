@@ -7,6 +7,8 @@ import { ProgressiveProfileChips, ProfileParameter } from '../components/Progres
 import { LiveActivityStream, ActivityItem } from '../components/LiveActivityStream';
 import { FloatingAIPill } from '../components/FloatingAIPill';
 import { LanguageProvider } from '@/lib/LanguageContext';
+import { useAppStore, type User } from '@/store/useAppStore';
+import { useCallRoomStore } from '@/components/videoCall/callRoomStore';
 
 const { MOCK_ACTIVITIES } = vi.hoisted(() => ({
   MOCK_ACTIVITIES: [
@@ -192,7 +194,7 @@ describe('Phase 2 KnockKnock Aesthetic Component Suite', () => {
   });
 
   describe('LiveActivityStream Phase 2 Enhancements', () => {
-    it('opens the real WebRTC Tele-Agronomy call UI when Tele-Call button is clicked', async () => {
+    it('opens the shared call window from an activity, and keeps the farmer’s link when it is reopened', async () => {
       await renderWithLanguage(<LiveActivityStream />);
 
       // Wait for async data to load
@@ -200,17 +202,23 @@ describe('Phase 2 KnockKnock Aesthetic Component Suite', () => {
         await new Promise(resolve => setTimeout(resolve, 50));
       });
 
-      const teleCallBtns = screen.getAllByRole('button', { name: /Tele-Call/i });
-      fireEvent.click(teleCallBtns[0]);
+      const callButtons = screen.getAllByRole('button', { name: 'Video call' });
+      fireEvent.click(callButtons[0]);
 
-      expect(screen.getByText('Tele-Agronomy video consultation')).toBeInTheDocument();
-      // Real WebRTC host start screen, not a simulation placeholder
-      expect(screen.getByRole('button', { name: /Start video consultation/i })).toBeInTheDocument();
+      // The shared call window, named for the farmer, with the invite link at hand
+      const dialog = await screen.findByRole('dialog', { name: 'Video call' });
+      expect(dialog).toHaveTextContent('With Ezekiel Kiprono');
+      expect(await screen.findByRole('button', { name: 'Start call' })).toBeInTheDocument();
+      const link = (await screen.findByLabelText('Invite link') as HTMLInputElement).value;
+      expect(link).toMatch(/\/tele-call\/tele-[0-9a-f]{32}$/);
       expect(screen.queryByText(/DEMO.+WebRTC not connected/i)).not.toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: /Close tele-call/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close video call' }));
+      expect(screen.queryByRole('dialog', { name: 'Video call' })).not.toBeInTheDocument();
 
-      expect(screen.queryByText('Tele-Agronomy video consultation')).not.toBeInTheDocument();
+      // The link already sent to the farmer still works when the officer comes back.
+      fireEvent.click(screen.getAllByRole('button', { name: 'Video call' })[0]);
+      expect((await screen.findByLabelText('Invite link') as HTMLInputElement).value).toBe(link);
     });
 
     it('toggles Inline Visit Booking card for critical activities', async () => {
@@ -238,10 +246,40 @@ describe('Phase 2 KnockKnock Aesthetic Component Suite', () => {
       // Verify progressive profile header
       expect(screen.getByText('Conversational intake profile')).toBeInTheDocument();
 
-      // Switch to tele-call tab
-      fireEvent.click(screen.getByRole('button', { name: /Tele-Call/i }));
-      expect(screen.getByText('Video call with an agronomist')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Start a call/i })).toBeInTheDocument();
+      // Switch to the video call tab: with no officer signed in, it says how calls arrive
+      fireEvent.click(screen.getByRole('button', { name: 'Video call' }));
+      expect(screen.getByText('Video calls with your officer')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Start a call' })).not.toBeInTheDocument();
+    });
+
+    it('lets an extension officer start a video call from the tab, in a new private room', async () => {
+      const officer: User = { id: 'officer-1', firstName: 'Daniel', lastName: 'Banda', email: 'daniel@example.com', role: 'extension_officer' };
+      useAppStore.setState({ user: officer });
+      useCallRoomStore.setState({ rooms: { 'officer-1:ai-panel': 'tele-00000000000000000000000000000001' } });
+      try {
+        await renderWithLanguage(<FloatingAIPill />);
+        fireEvent.click(screen.getByRole('button', { name: /AI agronomist/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Video call' }));
+
+        expect(screen.getByText('Video call a farmer')).toBeInTheDocument();
+        expect(screen.getByText('Send the farmer the link')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Start a call' }));
+
+        expect(await screen.findByRole('dialog', { name: 'Video call' })).toBeInTheDocument();
+        const link = (await screen.findByLabelText('Invite link') as HTMLInputElement).value;
+        expect(link).toMatch(/\/tele-call\/tele-[0-9a-f]{32}$/);
+
+        // A room left over from before (a reload before the call was ended) is never reused.
+        expect(link).not.toContain('tele-00000000000000000000000000000001');
+
+        // A call from here is not tied to one farmer: closing it ends it, and the next call has a
+        // new link, so the first farmer's link never opens the next farmer's call.
+        fireEvent.click(screen.getByRole('button', { name: 'Close video call' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Start a call' }));
+        expect((await screen.findByLabelText('Invite link') as HTMLInputElement).value).not.toBe(link);
+      } finally {
+        useAppStore.setState({ user: null });
+      }
     });
   });
 });

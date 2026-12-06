@@ -40,6 +40,9 @@ jobs:
       - name: Design rules (CLAUDE.md Unslop standard)
         run: node scripts/design-rules-check.cjs
 
+      - name: Feature map (every feature says whether it works, and the test that proves it)
+        run: node scripts/feature-map-check.cjs
+
       - name: Outbound calls give up after a bounded time
         run: node scripts/outbound-timeout-check.cjs
 

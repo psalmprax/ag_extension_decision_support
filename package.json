@@ -21,6 +21,7 @@
     "seed:realworld": "cd ag-extension-dashboard/src/backend && npm run seed:realworld",
     "check:component-size": "node scripts/component-size-ratchet.cjs",
     "check:design-rules": "node scripts/design-rules-check.cjs",
+    "check:feature-map": "node scripts/feature-map-check.cjs",
     "check:explicit-any": "node scripts/explicit-any-ratchet.cjs",
     "check:outbound-timeouts": "node scripts/outbound-timeout-check.cjs",
     "prepare": "husky || true",

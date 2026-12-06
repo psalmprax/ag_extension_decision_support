@@ -223,6 +223,48 @@ export function buildAdvisoryEvidence(results: SearchResult[], context: Advisory
     };
 }
 
+/**
+ * Words that name a pesticide in an answer, in every advisory language. Latin-script words are
+ * matched from a word start, as stems, so spellings and plurals match (glyphosate, glifosato;
+ * fungicide, fungicida, Fungizid). Other scripts have no ASCII word boundary, so their words are
+ * matched anywhere. Trade names are not listed: there are too many, and an answer naming one
+ * usually names the category or the active ingredient too.
+ */
+const PESTICIDE_LATIN = [
+    // Categories: en, fr, es, pt, it, de, nl, da, pl, cs, sk, ro, hu, tr.
+    'pesti[cz]i[dt]', 'pestycyd', 'insecti[cz]id', 'insekti[cz]', 'insektycyd', 'inse[ct]ticid', 'insetticid',
+    'fungi[cz]i[dt]', 'fongicid', 'fungicyd', 'herbi[cz]i[dt]', 'herbicyd', 'erbicid', 'acaricid', 'nematicid',
+    'plaguicid', 'agrot[oó]xic', 'fitofarmac', 'pflanzenschutzmittel', 'bestrijdingsmiddel', 'gewasbeschermingsmiddel',
+    'plantebeskyttelsesmiddel', 'spr[oø]jtemiddel',
+    // Hungarian "növényvédő szer" (plant protection product), written as one word or two.
+    'n[oö]v[eé]nyv[eé]d[oő]\\s*szer', 'rovarirt[oó]', 'gyomirt[oó]', 'tar[iı]m ilac', 'pestisit', 'insektisit', 'fungisit', 'herbisit',
+    // Kiswahili and isiZulu.
+    'viuatilifu', 'kiuatilifu', 'dawa (?:ya|za) (?:kuu(?:a|lia)|wadudu|magugu|ukungu)', 'umuthi wezinambuzane', 'izibulala',
+    // Active ingredients, by stem, so Spanish and Portuguese spellings match too.
+    'mancozeb', 'gl[iy](?:ph|f)os', 'chlorpyrif', 'clorpirif', 'cypermethrin', 'cipermetrin', 'cyhalothrin', 'cialotrin',
+    'deltamethrin', 'deltametrin', 'bifenthrin', 'bifentrin', 'emamectin', 'abamectin', 'imidaclopri', 'thiamethoxam',
+    'tiametoxam', 'acetamiprid', 'chlorantraniliprol', 'clorantraniliprol', 'spinetoram', 'spinosad', 'fipronil',
+    'profenofos', 'dimethoat', 'dimetoat', 'malath?i[oó]n', 'carbendazim', 'metalax', 'propiconazol',
+    'tebuconazol', 'difenoconazol', 'azoxystrobin', 'azoxistrobin', 'chlorothalonil', 'clorotalonil',
+    'copper oxychloride', 'oxicloruro de cobre', 'oxicloreto de cobre', 'paraquat', 'atrazin', '2,4-d\\b',
+];
+const PESTICIDE_OTHER_SCRIPTS = [
+    'пестицид', 'инсектицид', 'фунгицид', 'гербицид', 'хербицид', 'ядохимикат', 'інсектицид', 'фунгіцид', 'гербіцид',
+    'φυτοφάρμακ', 'εντομοκτόν', 'μυκητοκτόν', 'ζιζανιοκτόν', 'مبيد', '农药', '杀虫剂', '杀菌剂', '除草剂',
+    'कीटनाशक', 'फफूंदनाशक', 'खरपतवारनाशक', 'دېھقانچىلىق دورى',
+    // Polish starts with ś, where an ASCII word boundary never matches.
+    'środ(?:ek|ki|ka) ochrony roślin',
+];
+const PESTICIDE = new RegExp(
+    `\\b(?:${PESTICIDE_LATIN.join('|')})|${PESTICIDE_OTHER_SCRIPTS.join('|')}`,
+    'iu',
+);
+
+/** Whether an answer names a pesticide, so the farmer is reminded to check its registration. */
+export function namesPesticide(text: string): boolean {
+    return PESTICIDE.test(text);
+}
+
 /** Citation integrity only; this does not establish that a source entails a claim. */
 export function validateAdvisoryCitations(text: string, citations: AdvisoryCitation[], language?: string) {
     const messages = getAdvisoryMessages(language);
@@ -244,6 +286,11 @@ export function validateAdvisoryCitations(text: string, citations: AdvisoryCitat
         answer += `\n\n${messages.noEvidence}`;
     } else if (invalidReferences) {
         answer += `\n\n${messages.invalidEvidence}`;
+    }
+    // No registry data is held for any country, so a named pesticide always gets this reminder;
+    // the withheld-rate message already says it.
+    if (namesPesticide(answer) && !answer.includes(messages.treatment) && !answer.includes(messages.registrationCheck)) {
+        answer += `\n\n${messages.registrationCheck}`;
     }
     const citedNumbers = [...answer.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)]
         .flatMap(match => match[1]!.split(',').map(Number));

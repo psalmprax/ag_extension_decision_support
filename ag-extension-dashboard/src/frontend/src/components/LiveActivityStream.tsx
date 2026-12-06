@@ -10,17 +10,15 @@ import {
   ExternalLink,
   Flame,
   Video,
-  X,
   Calendar,
   Loader2,
-  Link2,
   AlertTriangle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { JourneyBreadcrumbs, JourneyStep } from './JourneyBreadcrumbs';
 import { InlineVisitBookingCard } from './InlineVisitBookingCard';
-import { VideoCall } from './VideoCall';
-import { useAppStore } from '@/store/useAppStore';
+import { TeleCallWindow } from './videoCall/TeleCallWindow';
+import { useCallRooms } from './videoCall/useCallRooms';
 import apiClient from '@/api/client';
 import { useDemoMode, DEMO_ACTIVITIES } from '@/demo';
 
@@ -89,7 +87,6 @@ function getChannelBadge(channel: string) {
 }
 
 import { TriageFilterBar, type FilterSeverity } from './activity/TriageFilterBar';
-import { copyWithToast } from '@/lib/copyText';
 
 // ── Sub-components ──────────────────────────────────────────────────
 
@@ -97,7 +94,7 @@ interface ActivityCardProps {
   activity: ActivityItem;
   onClaim: (id: string) => void;
   onRelease: (id: string) => void;
-  startCall: (a: { farmerName: string; phone: string; issue: string }) => void;
+  startCall: (a: CallTarget) => void;
   startChat?: (ref: { farmerId?: string; phone: string; farmerName: string }) => void;
   replyId: string | null;
   replyText: string;
@@ -203,11 +200,11 @@ const ActivityCard: React.FC<ActivityCardProps> = React.memo(({
           )}
 
           <button
-            onClick={() => startCall({ farmerName: activity.farmerName, phone: activity.phone, issue: activity.issue })}
+            onClick={() => startCall({ farmerId: activity.farmerId, farmerName: activity.farmerName, phone: activity.phone })}
             className="px-2.5 py-1 bg-slate-100 dark:bg-theme-bg-tertiary hover:bg-slate-200 dark:hover:bg-white/[0.08] active:scale-[0.98] text-slate-700 dark:text-theme-text-secondary rounded-lg text-xs font-medium transition-all flex items-center gap-1 shrink-0"
           >
             <Video className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-            {t('ui_floating_aipill_tele_call')}
+            {t('call_window_title', { defaultValue: 'Video call' })}
           </button>
 
           {isCritical && (
@@ -265,68 +262,11 @@ const ActivityCard: React.FC<ActivityCardProps> = React.memo(({
   );
 });
 
-const TeleCallModal: React.FC<{
-  call: { farmerName: string; phone: string; issue: string };
-  onClose: () => void;
-}> = ({ call, onClose }) => {
-  const { t } = useLanguage();
-  const storeUser = useAppStore(s => s.user);
-  const roomId = `tele-${call.phone.replace(/\D/g, '')}`;
+/** The farmer behind an activity that a video call is with. */
+interface CallTarget { farmerId?: string; farmerName: string; phone: string }
 
-  const copyInviteLink = () => {
-    const inviteLink = `${window.location.origin}/tele-call/${roomId}`;
-    void copyWithToast(inviteLink, 'Invite link copied — share it with the farmer to join this call.');
-  };
-
-  return (
-    <div className="fixed inset-0 z-[1300] flex items-center justify-center p-4 bg-slate-900/[0.04] dark:bg-black/40 backdrop-blur-md">
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.95 }}
-        className="w-full max-w-4xl max-h-[90vh] overflow-hidden bg-white dark:bg-theme-bg-primary border border-emerald-500/40 rounded-xl shadow-2xl"
-      >
-        <div className="flex justify-between items-center px-5 py-3 border-b border-slate-900/[0.08] dark:border-white/[0.08]">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
-              <Video className="w-4 h-4" />
-            </div>
-            <div>
-              <h4 className="font-medium text-sm text-slate-900 dark:text-theme-text-primary">{t('ui_floating_aipill_tele_agronomy_video_consultation')}</h4>
-              <p className="text-xs text-slate-600 dark:text-theme-text-muted">{t('ui_live_activity_stream_live_with', { farmerName: call.farmerName, phone: call.phone })}</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={copyInviteLink}
-              aria-label="Copy invite link"
-              title="Copy invite link to share with the farmer"
-              className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.06] text-emerald-700 dark:text-emerald-400 hover:text-emerald-300 transition-colors"
-            >
-              <Link2 className="w-4 h-4" />
-            </button>
-            <button
-              onClick={onClose}
-              aria-label="Close tele-call"
-              className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-600 dark:text-theme-text-muted hover:text-slate-900 dark:hover:text-white transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-        <div className="overflow-y-auto max-h-[80vh]">
-          <VideoCall
-            roomId={roomId}
-            userId={storeUser?.id || 'host-user'}
-            userName={`${storeUser?.firstName || ''} ${storeUser?.lastName || ''}`.trim() || 'Extension Officer'}
-            isHost={true}
-            onEnd={onClose}
-          />
-        </div>
-      </motion.div>
-    </div>
-  );
-};
+/** A call keeps one room per farmer until it is ended, so the link sent to them keeps working. */
+const callKey = (target: CallTarget): string => target.farmerId ?? target.phone;
 
 async function sendActivitySms(phone: string, message: string): Promise<void> {
   const { data } = await apiClient.post<{ success: boolean; error?: string }>('/sms/send', {
@@ -358,7 +298,13 @@ export const LiveActivityStream: React.FC<LiveActivityStreamProps> = ({
     });
   }, []);
   const [sendingSms, setSendingSms] = useState(false);
-  const [activeVideoCall, setActiveVideoCall] = useState<{ farmerName: string; phone: string; issue: string } | null>(null);
+  const [callTarget, setCallTarget] = useState<CallTarget | null>(null);
+  const calls = useCallRooms();
+  const { open: openCall } = calls;
+  const startCall = useCallback((target: CallTarget) => {
+    setCallTarget(target);
+    openCall(callKey(target));
+  }, [openCall]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -539,7 +485,7 @@ export const LiveActivityStream: React.FC<LiveActivityStreamProps> = ({
               activity={activity}
               onClaim={handleClaim}
               onRelease={handleRelease}
-              startCall={setActiveVideoCall}
+              startCall={startCall}
               startChat={onStartChat}
               replyId={activeReplyId}
               replyText={replyText}
@@ -555,8 +501,14 @@ export const LiveActivityStream: React.FC<LiveActivityStreamProps> = ({
       </div>
 
       <AnimatePresence>
-        {activeVideoCall && (
-          <TeleCallModal call={activeVideoCall} onClose={() => setActiveVideoCall(null)} />
+        {calls.roomId && callTarget && (
+          <TeleCallWindow
+            roomId={calls.roomId}
+            farmerId={callTarget.farmerId}
+            withName={`${callTarget.farmerName} (${callTarget.phone})`}
+            onClose={calls.close}
+            onEnded={() => calls.end(callKey(callTarget))}
+          />
         )}
       </AnimatePresence>
     </div>

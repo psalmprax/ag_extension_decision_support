@@ -40,6 +40,24 @@ export interface AgronomicMetricInput {
   };
 }
 
+/**
+ * The statement holding text[from, to), split the way advice is screened statement by statement
+ * (after sentence punctuation followed by a space, or at a line break).
+ */
+function statementAround(text: string, from: number, to: number): string {
+  let start = 0;
+  let end = text.length;
+  for (const boundary of text.matchAll(/[.!?;。！？]\s+|\n+/gu)) {
+    const after = boundary.index + boundary[0].length;
+    if (after <= from) start = after;
+    else if (boundary.index >= to) {
+      end = boundary.index;
+      break;
+    }
+  }
+  return text.slice(start, end);
+}
+
 class AgronomicSafetyGuard {
   private static instance: AgronomicSafetyGuard;
 
@@ -215,8 +233,8 @@ class AgronomicSafetyGuard {
     // Open-ended advice has no validated product/soil-test context. A plausible
     // rate is not an authorized rate, including botanical pesticides and lime.
     const normalized = text.normalize('NFKC').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').toLowerCase();
-    const treatmentPattern = /(?:\b(?:pesticid\w*|fungicid\w*|insecticid\w*|herbicid\w*|fertiliz\w*|fertilis\w*|urea|lime|neem|azadirachtin|mancozeb|chlorpyrifos|mbolea|chokaa|mwarobaini|engrais|fongicide|pestizid\w*|calcário|adubo\w*|concim\w*|meststof\w*|kireç|umanyolo|umcako|kalk|mocznik)\b|dünger|gübre|gødning|pestycyd|nawóz|nawoz|wapn|növényvéd|műtrágya|mész|îngrăș|ingras|hnojiv|vápn|pesticíd|कीटनाशक|उर्वरक|खाद|चूना|नीम|杀虫剂|農薬|农药|肥料|石灰|пестицид|фунгицид|инсектицид|гербицид|удобрени|добрив|сечовин|мочевин|извест|вапн|урея|торове|φυτοφαρμάκ|λιπασμ|λίπασμα|ασβέστ|مبيد|سماد|الأسمدة|الجير|ئوغۇت|ھاشارات دورىسى|ھاك)/iu;
-    const chemicalTreatmentPattern = /(?:\b(?:pesticid\w*|fungicid\w*|insecticid\w*|herbicid\w*|neem|azadirachtin|mancozeb|chlorpyrifos|mwarobaini|fongicide|pestizid\w*|pestycyd|növényvéd|pesticíd|कीटनाशक|नीम|杀虫剂|農薬|农药|пестицид|фунгицид|инсектицид|гербицид|φυτοφαρμάκ|مبيد|ھاشارات دورىسى)\b)/iu;
+    const treatmentPattern = /(?:\b(?:viuatilifu|kiuatilifu|dawa (?:ya|za) (?:kuu(?:a|lia)|wadudu|magugu|ukungu)|pesticid\w*|fungicid\w*|insecticid\w*|herbicid\w*|fertiliz\w*|fertilis\w*|urea|lime|neem|azadirachtin|mancozeb|chlorpyrifos|mbolea|chokaa|mwarobaini|engrais|fongicide|pestizid\w*|calcário|adubo\w*|concim\w*|meststof\w*|kireç|umanyolo|umcako|kalk|mocznik)\b|dünger|gübre|gødning|pestycyd|nawóz|nawoz|wapn|növényvéd|műtrágya|mész|îngrăș|ingras|hnojiv|vápn|pesticíd|कीटनाशक|उर्वरक|खाद|चूना|नीम|杀虫剂|農薬|农药|肥料|石灰|пестицид|фунгицид|инсектицид|гербицид|удобрени|добрив|сечовин|мочевин|извест|вапн|урея|торове|φυτοφαρμάκ|λιπασμ|λίπασμα|ασβέστ|مبيد|سماد|الأسمدة|الجير|ئوغۇت|ھاشارات دورىسى|ھاك)/iu;
+    const chemicalTreatmentPattern = /(?:\b(?:viuatilifu|kiuatilifu|dawa (?:ya|za) (?:kuu(?:a|lia)|wadudu|magugu|ukungu)|pesticid\w*|fungicid\w*|insecticid\w*|herbicid\w*|neem|azadirachtin|mancozeb|chlorpyrifos|mwarobaini|fongicide|pestizid\w*|pestycyd|növényvéd|pesticíd|कीटनाशक|नीम|杀虫剂|農薬|农药|пестицид|фунгицид|инсектицид|гербицид|φυτοφαρμάκ|مبيد|ھاشارات دورىسى)\b)/iu;
     const quantity = String.raw`(?:\p{Nd}+(?:[.,]\p{Nd}+)?|[一二三四五六七八九十百半]+|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|half|quarter|un|une|deux|trois|quatre|cinq|demi|uno|una|dos|tres|cuatro|cinco|medio|um|uma|dois|duas|três|quatro|meio|ein|eine|zwei|drei|vier|fünf|halb|moja|mbili|tatu|nne|tano|nusu|due|tre|quattro|een|twee|drie|vijf|bir|iki|üç|dört|beş|en|et|to|fire|fem|halv|dwa|dwie|trzy|cztery|pięć|pół|egy|két|kettő|három|négy|öt|fél|doi|două|trei|patru|cinci|jumătate|dva|dvě|tři|čtyři|pět|dve|tri|štyri|päť)\b|एक|दो|तीन|चार|पांच|पाँच|आधा|واحد|اثنين|ثلاثة|نصف|один|одна|два|две|три|четыре|половин|дві|чотири|един|една|четири|ένα|μία|δύο|τρία|τρεις|τέσσερα|μισό|بىر|ئىككى|ئۈچ|تۆت|بەش|يېرىم)`;
     const unit = String.raw`(?:(?:ml|l|g|kg|lit\p{L}*|gram\p{L}*|kilogram\p{L}*|mililit\p{L}*|tonnes?|tons?|tani|lita|kilogramu|quilos?|kilo|teaspoons?|tablespoons?|spoonfuls?|bottle[- ]?caps?)\b|मिलीलीटर|मिलिलीटर|लीटर|ग्राम|किलोग्राम|毫升|公升|升|公斤|千克|克|миллилитр|миллилитров|літр|литр|грамм|кілограм|килограмм|λίτρ|γραμμάρ|χιλιοστόλιτρ|ملليلتر|مليلتر|لتر|غرام|كيلوغرام|مىللىلىتىر|لىتىر|گرام|كىلوگرام|٪|%)`;
     // Percentages of crop populations describe scouting, not product concentration.
@@ -227,6 +245,13 @@ class AgronomicSafetyGuard {
     ).replace(
       new RegExp(`\\b(?:yield|harvest|production)\\s+(?:of\\s+)?${quantity}\\s*(?:tonnes?|tons?|kg)\\s*(?:\\/|per)\\s*(?:ha|hectares?|acres?)`, 'giu'),
       ''
+    ).replace(
+      // How much water to give a plant is not a product dose, unless the statement it is in names a
+      // treatment anywhere, before or after the amount ("water each plant with 1 litre of the
+      // insecticide mix" is a drench dose). Withholding a watering amount there is the safe side.
+      new RegExp(`\\b(?:water(?:ing)?|irrigat\\p{L}*|mwagilia|nywesha)\\b[^.;\\n]{0,40}?(?:${quantity}\\s*(?:l|lit\\p{L}*|lita)\\b|\\b(?:lita|lit\\p{L}*)\\s*${quantity})`, 'giu'),
+      (span: string, offset: number, whole: string) =>
+        (treatmentPattern.test(statementAround(whole, offset, offset + span.length)) ? span : '')
     );
     const doseExpression = `(?:${quantity}\\s*(?:${unit})|(?:${unit})\\s*${quantity})`;
     const dosePattern = new RegExp(doseExpression, 'iu');
@@ -251,8 +276,8 @@ class AgronomicSafetyGuard {
       violations.push('Treatment rate withheld: current local label or soil-test authorization has not been established.');
       hazardLevel = 'critical_hazard';
     }
-    const interval = /(?:\b(?:phi|rei|pre[- ]harvest|re[- ]entry|restricted[- ]entry|harvest|wait|waiting|attend\w*|récolte|cosecha|esper\w*|colheita|warte\w*|ernt\w*)\b|कटाई|प्रतीक्षा|采收|收获|等待|урожая|збирання|حصاد|انتظر)/iu;
-    const duration = new RegExp(`${quantity}\\s*(?:days?|hours?|jours?|heures?|días?|horas?|dias?|giorni|ore|dagen|uur|tage[n]?|stunden|siku|saa|gün|saat|dage|timer|dni|godzin\\p{L}*|nap|óra|zile|ore|dní|hodin\\p{L}*|ημέρ\\p{L}*|ώρ\\p{L}*|दिन|घंटे|天|小时|дн\\p{L}*|час\\p{L}*|доби|годин\\p{L}*|أيام|يوم|ساعات|كۈن|سائەت)`, 'iu');
+    const interval = /(?:\b(?:phi|rei|pre[- ]harvest|re[- ]entry|restricted[- ]entry|harvest|wait|waiting|attend\w*|récolte|cosecha|esper\w*|colheita|warte\w*|ernt\w*|(?:ku|usi|si|msi|tusi|wasi)?vun(?:a|e|wa|we)|mavuno|subiri)\b|कटाई|प्रतीक्षा|采收|收获|等待|урожая|збирання|حصاد|انتظر)/iu;
+    const duration = new RegExp(`${quantity}\\s*(?:days?|hours?|jours?|heures?|días?|horas?|dias?|giorni|ore|dagen|uur|tage[n]?|stunden|siku|saa|gün|saat|dage|timer|dni|godzin\\p{L}*|nap|óra|zile|ore|dní|hodin\\p{L}*|ημέρ\\p{L}*|ώρ\\p{L}*|दिन|घंटे|天|小时|дн\\p{L}*|час\\p{L}*|доби|годин\\p{L}*|أيام|يوم|ساعات|كۈن|سائەت)|\\b(?:siku|saa|masaa|wiki)\\s*${quantity}`, 'iu');
     if (adviceStatements.some(statement =>
       chemicalTreatmentPattern.test(statement) && interval.test(statement) && duration.test(statement)
     )) {

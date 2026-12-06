@@ -4,6 +4,10 @@ import { Video, AlertCircle } from 'lucide-react';
 import { VideoCall } from '@/components/VideoCall';
 import { useAppStore } from '@/store/useAppStore';
 import { useLanguage } from '@/lib/LanguageContext';
+import { CALL_MUTED, CALL_TEXT } from '@/components/videoCall/callStyles';
+
+const PAGE = 'min-h-screen bg-slate-100 dark:bg-theme-bg-secondary flex items-center justify-center p-3 sm:p-4';
+const CARD = 'w-full rounded-2xl bg-white dark:bg-theme-bg-primary border border-slate-900/[0.08] dark:border-white/[0.08] shadow-xl';
 
 const ROOM_ID_PATTERN = /^[a-zA-Z0-9_-]{3,64}$/;
 
@@ -20,13 +24,11 @@ export function TeleCallJoinPage() {
 
   if (!roomId || !ROOM_ID_PATTERN.test(roomId)) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-xl p-6 text-center space-y-3">
-          <AlertCircle className="w-10 h-10 text-amber-400 mx-auto" />
-          <h1 className="text-base font-medium text-white">{t('ui_tele_call_join_page_invalid_call_link')}</h1>
-          <p className="text-xs text-slate-400">
-            {t('ui_tele_call_join_page_this_tele_agronomy_link_is_malformed')}
-          </p>
+      <div className={PAGE}>
+        <div className={`${CARD} max-w-md p-6 text-center space-y-3`} role="alert">
+          <AlertCircle className="w-8 h-8 text-amber-500 mx-auto" aria-hidden="true" />
+          <h1 className={`text-lg font-medium ${CALL_TEXT}`}>{t('ui_tele_call_join_page_invalid_call_link')}</h1>
+          <p className={`text-sm leading-6 ${CALL_MUTED}`}>{t('ui_tele_call_join_page_this_tele_agronomy_link_is_malformed')}</p>
         </div>
       </div>
     );
@@ -38,28 +40,20 @@ export function TeleCallJoinPage() {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
 
+  const name = `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
-      <div className="w-full max-w-4xl bg-slate-900 border border-emerald-500/40 rounded-xl shadow-2xl overflow-hidden">
-        <div className="flex items-center gap-2.5 px-5 py-3 border-b border-slate-800">
-          <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
-            <Video className="w-4 h-4" />
+    <div className={PAGE}>
+      <div className={`${CARD} max-w-4xl overflow-hidden`}>
+        <header className="flex items-center gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-900/[0.08] dark:border-white/[0.08]">
+          <span className="w-9 h-9 shrink-0 rounded-lg bg-emerald-50 dark:bg-emerald-500/[0.12] text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
+            <Video className="w-[18px] h-[18px]" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h1 className={`text-base font-medium leading-6 ${CALL_TEXT}`}>{t('call_window_title', { defaultValue: 'Video call' })}</h1>
+            {name && <p className={`text-sm truncate ${CALL_MUTED}`}>{t('call_joining_as', { defaultValue: 'Joining as {name}', name })}</p>}
           </div>
-          <div>
-            <h1 className="font-medium text-sm text-white">{t('ui_tele_call_join_page_tele_agronomy_consultation')}</h1>
-            <p className="text-xs text-slate-400">
-              {t('ui_tele_call_join_page_joining_as_room', { firstName: user.firstName, lastName: user.lastName, roomId })}
-            </p>
-          </div>
-        </div>
-        <div className="p-4">
-          <VideoCall
-            roomId={roomId}
-            userId={user.id}
-            userName={`${user.firstName} ${user.lastName}`.trim() || 'Farmer'}
-            isHost={false}
-          />
-        </div>
+        </header>
+        <VideoCall roomId={roomId} userId={user.id} userName={name || t('call_participant', { defaultValue: 'Participant' })} isHost={false} />
       </div>
     </div>
   );

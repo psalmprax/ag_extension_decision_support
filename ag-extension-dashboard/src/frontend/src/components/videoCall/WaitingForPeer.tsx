@@ -1,27 +1,25 @@
-import React from 'react';
-import { Users } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { useLanguage } from '@/lib/LanguageContext';
+import { CALL_STAGE } from './callStyles';
 
-/** The empty tile until the other person joins the call. */
-export const WaitingForPeer: React.FC<{ isHost: boolean; roomId: string }> = ({ isHost, roomId }) => {
+/** The empty tile until the other person joins: who we wait for, and how they arrive. */
+export function WaitingForPeer({ isHost }: { isHost: boolean }) {
   const { t } = useLanguage();
   return (
-    <div className="relative bg-gray-800/80 border border-dashed border-gray-700/80 rounded-lg overflow-hidden aspect-video w-full flex flex-col items-center justify-center p-6 text-center shadow-inner">
-      <div className="w-14 h-14 rounded-full bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mb-3">
-        <Users className="w-7 h-7" />
-      </div>
-      <p className="text-white font-medium text-sm sm:text-base">
-        {t('video_waiting_others') || 'Waiting for others to join...'}
-      </p>
-      <p className="text-xs text-gray-400 mt-1.5 max-w-xs leading-relaxed">
-        {isHost
-          ? 'Your video feed is live. The participant will appear here as soon as they connect.'
-          : 'Waiting for the host or other participants to join...'}
-      </p>
-      <div className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1 bg-gray-900/80 rounded-md text-xxs font-mono text-gray-300 border border-gray-700/80 shadow-sm">
-        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-        {t('ui_video_call_room')} {roomId}
+    <div className={`${CALL_STAGE} border border-dashed border-white/[0.14]`} role="status">
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
+        <Loader2 className="w-6 h-6 text-emerald-400 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        <p className="text-sm font-medium">
+          {isHost
+            ? t('call_waiting_farmer', { defaultValue: 'Waiting for the farmer to join' })
+            : t('call_waiting_host', { defaultValue: 'Waiting for your extension officer' })}
+        </p>
+        <p className="text-xs text-slate-300 max-w-xs leading-5">
+          {isHost
+            ? t('call_waiting_farmer_hint', { defaultValue: 'They appear here once they open the link and press “Join call”.' })
+            : t('call_waiting_host_hint', { defaultValue: 'Your officer appears here when they start the call.' })}
+        </p>
       </div>
     </div>
   );
-};
+}
