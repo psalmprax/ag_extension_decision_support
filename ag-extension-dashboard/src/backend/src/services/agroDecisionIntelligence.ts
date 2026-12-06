@@ -273,6 +273,13 @@ export function assessSourceUse(sourceId: string, use: SourceUse, scale?: 'farm'
       attribution: null,
     };
   }
+  if (policy.id === 'faostat' && use === 'commercial_service') {
+    return {
+      sourceId: policy.id, use, allowed: false, policy,
+      reason: 'FAO statistical database terms prohibit use in conjunction with promotion of a commercial enterprise or service; obtain written clarification for any proposed use.',
+      attribution: policy.attribution,
+    };
+  }
   if (!policy.rightsVerified || !policy.allowed[use]) {
     return {
       sourceId: policy.id, use, allowed: false, policy,
@@ -360,8 +367,8 @@ export function adjudicateClaims(
     const linked = links.filter(link => link.claimId === claim.id);
     const eligible = linked.filter(link => {
       if (!link.licencePermitsUse || !link.directClaimMatch) return false;
-      if (claim.jurisdiction && link.jurisdiction &&
-          claim.jurisdiction.toLowerCase() !== link.jurisdiction.toLowerCase()) return false;
+      if (claim.jurisdiction && (!link.jurisdiction ||
+          claim.jurisdiction.toLowerCase() !== link.jurisdiction.toLowerCase())) return false;
       if (link.validFrom && new Date(link.validFrom).getTime() > now.getTime()) return false;
       if (link.validTo && new Date(link.validTo).getTime() < now.getTime()) return false;
       return true;
@@ -478,8 +485,14 @@ const OBSERVATION_TEMPLATES: Readonly<Record<ObservationKind, Omit<ObservationCa
 function candidate(context: ObservationContext, kind: ObservationKind): ObservationCandidate {
   const value = OBSERVATION_TEMPLATES[kind];
   const riskMultiplier = context.risk === 'high' ? 1.2 : context.risk === 'medium' ? 1 : 0.85;
+  // In high-risk disease/pest cases, expert confirmation outranks cheaper observations.
+  const escalationMultiplier = context.risk === 'high'
+    ? kind === 'laboratory_confirmation' ? 4
+      : kind === 'extension_visit' ? 2
+        : 1
+    : 1;
   const priorityIndex = 100 * value.expectedInformationGain * value.decisionImpact *
-    value.actionability * riskMultiplier / (value.farmerEffort + value.delayCost);
+    value.actionability * riskMultiplier * escalationMultiplier / (value.farmerEffort + value.delayCost);
   return { ...value, priorityIndex: Number(priorityIndex.toFixed(2)) };
 }
 
