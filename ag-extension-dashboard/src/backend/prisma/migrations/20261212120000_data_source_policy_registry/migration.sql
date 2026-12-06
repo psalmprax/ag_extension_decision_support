@@ -29,8 +29,7 @@ CREATE TABLE data_source_policies (
     CONSTRAINT data_source_policies_review_expiry_check CHECK (expires_at IS NULL OR expires_at > reviewed_at)
 );
 CREATE INDEX data_source_policies_active_lookup_idx
-    ON data_source_policies(source_id, reviewed_at DESC)
-    WHERE status = 'active';
+    ON data_source_policies(source_id, reviewed_at DESC);
 CREATE INDEX data_source_policies_reviewed_by_idx
     ON data_source_policies(reviewed_by, reviewed_at DESC);
 
