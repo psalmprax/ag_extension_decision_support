@@ -13,11 +13,11 @@ router.use(authorize(['admin']));
 router.get('/sources', async (_req: Request, res: Response) => {
   try {
     const { rows } = await query(
-      \`SELECT source_key, provider, name, url, access_type, license_name, license_url,
+      `SELECT source_key, provider, name, url, access_type, license_name, license_url,
               attribution_text, commercial_use_allowed, model_training_allowed,
               redistribution_allowed, license_review_status, license_reviewed_at,
               enabled, review_notes, updated_at
-         FROM data_source_registry ORDER BY provider, name\`,
+         FROM data_source_registry ORDER BY provider, name`,
     );
     return res.json({ success: true, data: rows });
   } catch (error) {
@@ -50,24 +50,24 @@ router.post('/sources/:sourceKey/license-reviews', validate({ body: reviewSchema
       const current = await client.query('SELECT source_key FROM data_source_registry WHERE source_key=$1 FOR UPDATE', [req.params.sourceKey]);
       if (!current.rows[0]) return null;
       await client.query(
-        \`INSERT INTO data_source_license_reviews
+        `INSERT INTO data_source_license_reviews
           (source_key, reviewer_id, license_name, license_url, license_review_status,
            commercial_use_allowed, model_training_allowed, redistribution_allowed, attribution_text, decision_note)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)\`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [req.params.sourceKey, reviewerId, body.licenseName, body.licenseUrl ?? null, body.status,
          body.commercialUseAllowed, body.modelTrainingAllowed, body.redistributionAllowed,
          body.attributionText ?? null, body.decisionNote],
       );
       const enabled = body.status === 'approved' && body.commercialUseAllowed === true;
       const updated = await client.query(
-        \`UPDATE data_source_registry
+        `UPDATE data_source_registry
             SET license_name=$2, license_url=$3, license_review_status=$4,
                 commercial_use_allowed=$5, model_training_allowed=$6, redistribution_allowed=$7,
                 attribution_text=$8, license_reviewed_at=NOW(), license_reviewed_by=$9,
                 review_notes=$10, enabled=$11, updated_at=NOW()
           WHERE source_key=$1
           RETURNING source_key, license_review_status, commercial_use_allowed,
-                    model_training_allowed, redistribution_allowed, enabled, license_reviewed_at\`,
+                    model_training_allowed, redistribution_allowed, enabled, license_reviewed_at`,
         [req.params.sourceKey, body.licenseName, body.licenseUrl ?? null, body.status,
          body.commercialUseAllowed, body.modelTrainingAllowed, body.redistributionAllowed,
          body.attributionText ?? null, reviewerId, body.decisionNote, enabled],
@@ -112,11 +112,11 @@ router.get('/ingestions', async (req: Request, res: Response) => {
   try {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 30));
     const { rows } = await query(
-      \`SELECT r.id, r.source_key, s.name AS source_name, r.status, r.request_metadata,
+      `SELECT r.id, r.source_key, s.name AS source_name, r.status, r.request_metadata,
               r.source_version, r.records_received, r.records_stored, r.records_rejected,
               r.error_summary, r.started_at, r.finished_at
          FROM data_ingestion_runs r JOIN data_source_registry s USING (source_key)
-        ORDER BY r.started_at DESC LIMIT $1\`,
+        ORDER BY r.started_at DESC LIMIT $1`,
       [limit],
     );
     return res.json({ success: true, data: rows });

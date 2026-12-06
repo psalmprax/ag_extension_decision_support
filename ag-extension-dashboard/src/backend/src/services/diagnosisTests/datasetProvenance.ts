@@ -46,9 +46,9 @@ export async function submitDatasetProvenance(
   const { rows } = await query<{
     id: string; label: string; labelled_by: string; farmer_id: string | null;
   }>(
-    \`SELECT t.id, t.label, t.labelled_by, u.farmer_id
+    `SELECT t.id, t.label, t.labelled_by, u.farmer_id
        FROM diagnosis_test_images t JOIN upload_records u ON u.id = t.upload_id
-      WHERE t.id = $1 AND u.status = 'active'\`,
+      WHERE t.id = $1 AND u.status = 'active'`,
     [imageId],
   );
   const image = rows[0];
@@ -62,9 +62,9 @@ export async function submitDatasetProvenance(
       throw new DatasetProvenanceError('Field-collected photos require a farmer link and a consent record');
     }
     const consent = await query(
-      \`SELECT id FROM data_consents
+      `SELECT id FROM data_consents
         WHERE id = $1 AND farmer_id = $2 AND status = 'granted'
-          AND purpose = 'agricultural_ai_dataset_use'\`,
+          AND purpose = 'agricultural_ai_dataset_use'`,
       [input.consentReference, image.farmer_id],
     );
     if (!consent.rows[0]) {
@@ -90,7 +90,7 @@ export async function submitDatasetProvenance(
   }
 
   const created = await query<{ id: string; review_status: string }>(
-    \`INSERT INTO diagnosis_dataset_assets
+    `INSERT INTO diagnosis_dataset_assets
        (diagnosis_test_image_id, dataset_key, source_type, license_name, license_url, attribution_text,
         commercial_use_allowed, evaluation_allowed, model_training_allowed, redistribution_allowed,
         consent_status, consent_reference, country, region, latitude, longitude, captured_at,
@@ -108,7 +108,7 @@ export async function submitDatasetProvenance(
        review_status='pending', submitted_by=EXCLUDED.submitted_by, reviewed_by=NULL, reviewed_at=NULL,
        review_note=NULL, updated_at=NOW()
      WHERE diagnosis_dataset_assets.review_status <> 'approved'
-     RETURNING id, review_status\`,
+     RETURNING id, review_status`,
     [
       imageId, input.datasetKey, input.sourceType, input.licenseName, input.licenseUrl ?? null,
       input.attributionText ?? null, input.commercialUseAllowed, input.evaluationAllowed,
@@ -123,9 +123,9 @@ export async function submitDatasetProvenance(
   }
 
   await query(
-    \`INSERT INTO diagnosis_dataset_annotations
+    `INSERT INTO diagnosis_dataset_annotations
        (diagnosis_test_image_id, label, method, reviewer_id, disposition, reviewer_qualification)
-     VALUES ($1,$2,$3,$4,'candidate',$5)\`,
+     VALUES ($1,$2,$3,$4,'candidate',$5)`,
     [
       imageId, image.label,
       principal.role === 'extension_officer' ? 'officer_confirmed' : 'agronomist_reviewed',
@@ -148,10 +148,10 @@ export async function reviewDatasetProvenance(
   }
   return withTransaction(async client => {
     const { rows } = await client.query(
-      \`SELECT a.*, t.label AS submitted_label, t.labelled_by
+      `SELECT a.*, t.label AS submitted_label, t.labelled_by
          FROM diagnosis_dataset_assets a
          JOIN diagnosis_test_images t ON t.id = a.diagnosis_test_image_id
-        WHERE t.id = $1 FOR UPDATE OF a\`,
+        WHERE t.id = $1 FOR UPDATE OF a`,
       [imageId],
     );
     const asset = rows[0];
@@ -164,9 +164,9 @@ export async function reviewDatasetProvenance(
     }
     if (input.decision === 'reject') {
       const updated = await client.query(
-        \`UPDATE diagnosis_dataset_assets
+        `UPDATE diagnosis_dataset_assets
             SET review_status='rejected', reviewed_by=$2, review_note=$3, reviewed_at=NOW(), updated_at=NOW()
-          WHERE diagnosis_test_image_id=$1 RETURNING id, review_status\`,
+          WHERE diagnosis_test_image_id=$1 RETURNING id, review_status`,
         [imageId, reviewer.userId, input.reviewNote],
       );
       return { id: updated.rows[0].id, reviewStatus: updated.rows[0].review_status, confirmedLabel: null };
@@ -190,17 +190,17 @@ export async function reviewDatasetProvenance(
     }
 
     const updated = await client.query(
-      \`UPDATE diagnosis_dataset_assets
+      `UPDATE diagnosis_dataset_assets
           SET review_status='approved', reviewed_by=$2, review_note=$3, reviewed_at=NOW(), updated_at=NOW()
-        WHERE diagnosis_test_image_id=$1 RETURNING id, review_status\`,
+        WHERE diagnosis_test_image_id=$1 RETURNING id, review_status`,
       [imageId, reviewer.userId, input.reviewNote],
     );
     await client.query('UPDATE diagnosis_test_images SET label=$2 WHERE id=$1', [imageId, label]);
     await client.query(
-      \`INSERT INTO diagnosis_dataset_annotations
+      `INSERT INTO diagnosis_dataset_annotations
          (diagnosis_test_image_id, label, method, reviewer_id, reviewer_qualification, confidence,
           disposition, evidence_reference)
-       VALUES ($1,$2,$3,$4,$5,$6,'accepted',$7)\`,
+       VALUES ($1,$2,$3,$4,$5,$6,'accepted',$7)`,
       [
         imageId, label, input.method, reviewer.userId, input.reviewerQualification.trim(),
         input.confidence ?? null, input.evidenceReference.trim(),
@@ -212,21 +212,21 @@ export async function reviewDatasetProvenance(
 
 export async function datasetReviewSummary() {
   const { rows } = await query(
-    \`SELECT a.review_status, a.split, a.source_type, a.country, t.crop,
+    `SELECT a.review_status, a.split, a.source_type, a.country, t.crop,
             COUNT(*)::int AS photos,
             COUNT(*) FILTER (WHERE a.evaluation_allowed AND a.commercial_use_allowed)::int AS evaluation_permission,
             COUNT(*) FILTER (WHERE a.model_training_allowed AND a.commercial_use_allowed)::int AS training_permission
        FROM diagnosis_dataset_assets a
        JOIN diagnosis_test_images t ON t.id = a.diagnosis_test_image_id
       GROUP BY a.review_status, a.split, a.source_type, a.country, t.crop
-      ORDER BY a.country, t.crop, a.review_status, a.split\`,
+      ORDER BY a.country, t.crop, a.review_status, a.split`,
   );
   return rows;
 }
 
 export async function approvedTrainingManifest() {
   const { rows } = await query(
-    \`SELECT t.id AS image_id, u.storage_key, u.sha256, t.crop, t.label, a.dataset_key,
+    `SELECT t.id AS image_id, u.storage_key, u.sha256, t.crop, t.label, a.dataset_key,
             a.license_name, a.license_url, a.attribution_text, a.country, a.region,
             a.captured_at, a.growth_stage, a.device_type
        FROM diagnosis_dataset_assets a
@@ -237,7 +237,7 @@ export async function approvedTrainingManifest() {
         AND a.split='train'
         AND EXISTS (SELECT 1 FROM diagnosis_dataset_annotations n
                      WHERE n.diagnosis_test_image_id=t.id AND n.disposition='accepted')
-      ORDER BY a.dataset_key, t.crop, t.label, t.id\`,
+      ORDER BY a.dataset_key, t.crop, t.label, t.id`,
   );
   return rows;
 }

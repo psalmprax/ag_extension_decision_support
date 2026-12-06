@@ -37,8 +37,8 @@ function fail(res: Response, error: unknown, action: string) {
   if (/already closed|requires outcomeGrade|requires a reason|belongs to another farmer|not found|inactive|not on the same farmer/i.test(message)) {
     return res.status(409).json({ success: false, error: message });
   }
-  logger.error(\`Decision case \${action} failed:\`, error);
-  return safeError(res, 500, \`Could not \${action}\`);
+  logger.error(`Decision case \${action} failed:`, error);
+  return safeError(res, 500, `Could not \${action}`);
 }
 
 async function appendEvent(
@@ -65,7 +65,7 @@ async function appendEvent(
   if (params.reference) {
     if (!linkedTables.has(params.reference.table)) throw new Error('Unsupported linked record type');
     const linked = await client.query<{ id: string }>(
-      \`SELECT id FROM \${params.reference.table} WHERE id = $1 AND farmer_id = $2\`,
+      `SELECT id FROM \${params.reference.table} WHERE id = $1 AND farmer_id = $2`,
       [params.reference.id, params.farmerId],
     );
     if (!linked.rows[0]) throw new Error('Linked record not found or belongs to another farmer');
@@ -85,7 +85,7 @@ async function appendEvent(
   const previousHash = head.rows[0]?.entry_hash ?? null;
 
   const inserted = await client.query(
-    \`INSERT INTO decision_events
+    `INSERT INTO decision_events
        (case_id, seq, kind, ref_table, ref_id, detail, actor_key, actor_role, summary, created_at, prev_hash, entry_hash)
      VALUES
        ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,NOW(),$10,
@@ -94,7 +94,7 @@ async function appendEvent(
           $6::jsonb, $7::uuid, $8::text, $9::text, NOW()::timestamp(6)
         )::text, 'UTF8')), 'hex'))
      RETURNING id, seq, kind, ref_table, ref_id, detail, actor_key, actor_role,
-               summary, created_at, prev_hash, entry_hash\`,
+               summary, created_at, prev_hash, entry_hash`,
     [
       params.caseId, seq, params.kind, reference?.table ?? null, reference?.id ?? null,
       JSON.stringify(detail), params.actorId, params.actorRole, params.summary, previousHash,
@@ -104,13 +104,13 @@ async function appendEvent(
   if (transition.status !== status || transition.closed) {
     const outcomeVisitId = params.kind === 'outcome' && reference?.table === 'visits' ? reference.id : null;
     await client.query(
-      \`UPDATE decision_cases
+      `UPDATE decision_cases
           SET status = $2,
               outcome_grade = COALESCE($3, outcome_grade),
               abandoned_reason = COALESCE($4, abandoned_reason),
               outcome_visit_id = COALESCE($5::uuid, outcome_visit_id),
               closed_at = CASE WHEN $6 THEN NOW() ELSE closed_at END
-        WHERE id = $1\`,
+        WHERE id = $1`,
       [
         params.caseId, transition.status, transition.outcomeGrade ?? null,
         transition.abandonedReason ?? null, outcomeVisitId, transition.closed,
@@ -151,11 +151,11 @@ router.post('/', validate({ body: createSchema }), async (req: Request, res: Res
         if (!field.rows[0]) throw new Error('Field not found or belongs to another farmer');
       }
       const result = await client.query(
-        \`INSERT INTO decision_cases
+        `INSERT INTO decision_cases
            (tenant_id, farmer_id, field_id, district, crop, problem, opened_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7)
          RETURNING id, tenant_id, farmer_id, field_id, district, crop, problem,
-                   status, outcome_grade, opened_at, closed_at\`,
+                   status, outcome_grade, opened_at, closed_at`,
         [farmer.tenant_id, body.farmerId, body.fieldId ?? null, farmer.district,
           body.crop, body.problem, principal.userId],
       );
@@ -164,7 +164,7 @@ router.post('/', validate({ body: createSchema }), async (req: Request, res: Res
         caseId: caseRow.id,
         farmerId: body.farmerId,
         kind: 'opened',
-        summary: \`Case opened: \${body.problem}\`,
+        summary: `Case opened: \${body.problem}`,
         detail: { crop: body.crop, fieldId: body.fieldId ?? null },
         actorId: principal.userId,
         actorRole: principal.role,
@@ -190,15 +190,15 @@ router.get('/', async (req: Request, res: Response) => {
     let statusSql = '';
     if (status) {
       params.push(status);
-      statusSql = \`AND c.status = $\${params.length}\`;
+      statusSql = `AND c.status = $\${params.length}`;
     }
     params.push(limit);
     const { rows } = await query(
-      \`SELECT c.id, c.farmer_id, c.field_id, c.district, c.crop, c.problem, c.status,
+      `SELECT c.id, c.farmer_id, c.field_id, c.district, c.crop, c.problem, c.status,
               c.outcome_grade, c.opened_at, c.closed_at, c.tenant_id
          FROM decision_cases c JOIN farmers f ON f.id = c.farmer_id
         WHERE \${scope.sql} \${statusSql}
-        ORDER BY c.opened_at DESC LIMIT $\${params.length}\`,
+        ORDER BY c.opened_at DESC LIMIT $\${params.length}`,
       params,
     );
     return res.json({ success: true, data: rows });

@@ -25,9 +25,9 @@ function makeRecordKey(sourceKey: string, kind: string, lat: number, lng: number
 /** Stores source observations with licence snapshots. Records are not auto-grounded or auto-trained on. */
 export async function ingestPointData(input: PointIngestionInput): Promise<PointIngestionResult> {
   const sources = await query<DataSourceRow>(
-    \`SELECT source_key, provider, name, license_name, license_url, attribution_text,
+    `SELECT source_key, provider, name, license_name, license_url, attribution_text,
             commercial_use_allowed, model_training_allowed, redistribution_allowed,
-            license_review_status, enabled FROM data_source_registry WHERE source_key = $1\`,
+            license_review_status, enabled FROM data_source_registry WHERE source_key = $1`,
     [input.sourceKey],
   );
   const source = sources.rows[0];
@@ -44,8 +44,8 @@ export async function ingestPointData(input: PointIngestionInput): Promise<Point
     startDate: input.startDate ?? null, endDate: input.endDate ?? null,
   };
   const created = await query<{ id: string }>(
-    \`INSERT INTO data_ingestion_runs (source_key, requested_by, status, request_metadata)
-     VALUES ($1, $2, 'running', $3::jsonb) RETURNING id\`,
+    `INSERT INTO data_ingestion_runs (source_key, requested_by, status, request_metadata)
+     VALUES ($1, $2, 'running', $3::jsonb) RETURNING id`,
     [input.sourceKey, input.requestedBy, JSON.stringify(request)],
   );
   const runId = created.rows[0].id;
@@ -69,12 +69,12 @@ export async function ingestPointData(input: PointIngestionInput): Promise<Point
       for (const point of observations) {
         const key = makeRecordKey(input.sourceKey, dataKind, input.latitude, input.longitude, point.date);
         const result = await query(
-          \`INSERT INTO agricultural_data_records
+          `INSERT INTO agricultural_data_records
              (record_key, source_key, ingestion_run_id, data_kind, country, region, crop,
               latitude, longitude, observed_at, period_start, period_end, data_status, payload, license_snapshot, grounding_allowed)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$10::date,$10::date,'modelled',$11::jsonb,$12::jsonb,FALSE)
            ON CONFLICT (record_key) DO UPDATE SET ingestion_run_id=EXCLUDED.ingestion_run_id,
-             payload=EXCLUDED.payload, license_snapshot=EXCLUDED.license_snapshot, ingested_at=NOW()\`,
+             payload=EXCLUDED.payload, license_snapshot=EXCLUDED.license_snapshot, ingested_at=NOW()`,
           [key, input.sourceKey, runId, dataKind, input.country ?? null, input.region ?? null,
            input.crop ?? null, input.latitude, input.longitude, point.date, JSON.stringify(point), licenceSnapshot],
         );
@@ -87,27 +87,27 @@ export async function ingestPointData(input: PointIngestionInput): Promise<Point
       received = 1;
       const key = makeRecordKey(input.sourceKey, dataKind, input.latitude, input.longitude, baseline.depth);
       const result = await query(
-        \`INSERT INTO agricultural_data_records
+        `INSERT INTO agricultural_data_records
            (record_key, source_key, ingestion_run_id, data_kind, country, region, crop,
             latitude, longitude, data_status, payload, license_snapshot, grounding_allowed)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'modelled',$10::jsonb,$11::jsonb,FALSE)
          ON CONFLICT (record_key) DO UPDATE SET ingestion_run_id=EXCLUDED.ingestion_run_id,
-           payload=EXCLUDED.payload, license_snapshot=EXCLUDED.license_snapshot, ingested_at=NOW()\`,
+           payload=EXCLUDED.payload, license_snapshot=EXCLUDED.license_snapshot, ingested_at=NOW()`,
         [key, input.sourceKey, runId, dataKind, input.country ?? null, input.region ?? null,
          input.crop ?? null, input.latitude, input.longitude, JSON.stringify(baseline), licenceSnapshot],
       );
       stored = result.rowCount;
     }
     await query(
-      \`UPDATE data_ingestion_runs SET status='completed', records_received=$2, records_stored=$3, finished_at=NOW() WHERE id=$1\`,
+      `UPDATE data_ingestion_runs SET status='completed', records_received=$2, records_stored=$3, finished_at=NOW() WHERE id=$1`,
       [runId, received, stored],
     );
     return { runId, sourceKey: input.sourceKey, recordsReceived: received, recordsStored: stored, dataKind };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown ingestion failure';
     await query(
-      \`UPDATE data_ingestion_runs SET status='failed', records_received=$2, records_stored=$3,
-              records_rejected=GREATEST($2-$3,0), error_summary=$4, finished_at=NOW() WHERE id=$1\`,
+      `UPDATE data_ingestion_runs SET status='failed', records_received=$2, records_stored=$3,
+              records_rejected=GREATEST($2-$3,0), error_summary=$4, finished_at=NOW() WHERE id=$1`,
       [runId, received, stored, message.slice(0, 1000)],
     );
     logger.error('Agricultural data ingestion failed', { runId, sourceKey: input.sourceKey, message });

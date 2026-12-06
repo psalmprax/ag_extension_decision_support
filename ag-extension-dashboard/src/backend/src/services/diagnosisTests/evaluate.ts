@@ -204,15 +204,15 @@ export async function runReport(runId: string) {
         id: string; status: string; total: number; done: number; correct: number;
         model: string | null; dataset_version: string | null; started_at: Date; finished_at: Date | null;
     }>(
-        \`SELECT id, status, total, done, correct, model, dataset_version, started_at, finished_at
-           FROM diagnosis_eval_runs WHERE id = $1\`,
+        `SELECT id, status, total, done, correct, model, dataset_version, started_at, finished_at
+           FROM diagnosis_eval_runs WHERE id = $1`,
         [runId],
     );
     if (!run.rows[0]) return null;
     const classes = await query<{
         crop: string; label: string; samples: number; correct: number; independent_units: number;
     }>(
-        \`SELECT t.crop, t.label, COUNT(*)::int AS samples,
+        `SELECT t.crop, t.label, COUNT(*)::int AS samples,
                 COUNT(*) FILTER (WHERE r.correct)::int AS correct,
                 COUNT(DISTINCT COALESCE(u.farmer_id::text, 'dataset:' || a.dataset_key))::int AS independent_units
            FROM diagnosis_eval_results r
@@ -220,7 +220,7 @@ export async function runReport(runId: string) {
            JOIN diagnosis_dataset_assets a ON a.diagnosis_test_image_id = t.id
            JOIN upload_records u ON u.id = t.upload_id
           WHERE r.run_id = $1
-          GROUP BY t.crop, t.label ORDER BY t.crop, t.label\`,
+          GROUP BY t.crop, t.label ORDER BY t.crop, t.label`,
         [runId],
     );
     const perClass = classes.rows.map(row => {
