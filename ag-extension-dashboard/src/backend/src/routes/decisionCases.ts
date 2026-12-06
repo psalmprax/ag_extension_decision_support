@@ -6,6 +6,7 @@ import { query, withTransaction } from '@/services/databaseService';
 import { canSeeFarmer, farmerScopeSql, type ScopePrincipal } from '@/services/access/farmerScope';
 import { safeError } from '@/utils/safeResponse';
 import { logger } from '@/utils/logger';
+import { appendChainedAuditEntry } from '@/services/audit/auditChain';
 import { transitionDecisionCase, type DecisionEventKind } from '@/services/decisionCases/policy';
 
 const router = Router();
@@ -117,6 +118,20 @@ async function appendEvent(
       ],
     );
   }
+  const event = inserted.rows[0] as { seq: number; entry_hash: string };
+  await appendChainedAuditEntry([
+    params.actorId,
+    params.actorRole,
+    'decision_case_event',
+    'POST',
+    `/api/v1/decision-cases/${params.caseId}/events`,
+    'decision_case',
+    params.caseId,
+    201,
+    null,
+    null,
+    JSON.stringify({ caseId: params.caseId, sequence: event.seq, eventHash: event.entry_hash }),
+  ], client);
   return inserted.rows[0];
 }
 

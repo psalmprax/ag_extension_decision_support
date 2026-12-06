@@ -38,9 +38,9 @@ export type AuditRowValues = [
     requestBody: string | null,
 ];
 
-/** Appends one entry to the end of the chain, in one transaction. */
-export async function appendChainedAuditEntry(values: AuditRowValues): Promise<void> {
-    await withTransaction(async (client: PoolClient) => {
+/** Appends one entry to the end of the chain. Pass a client to include it in a caller's transaction. */
+export async function appendChainedAuditEntry(values: AuditRowValues, existingClient?: PoolClient): Promise<void> {
+    const append = async (client: PoolClient) => {
         await client.query('SELECT pg_advisory_xact_lock($1)', [AUDIT_CHAIN_LOCK]);
         const head = await client.query<{ chain_seq: string; entry_hash: string }>(
             'SELECT chain_seq, entry_hash FROM audit_logs WHERE chain_seq IS NOT NULL ORDER BY chain_seq DESC LIMIT 1'
@@ -56,7 +56,12 @@ export async function appendChainedAuditEntry(values: AuditRowValues): Promise<v
             [...values, seq, previous?.entry_hash ?? null]
         );
         await client.query(`UPDATE audit_logs a SET entry_hash = ${entryHashSql('a')} WHERE a.id = $1`, [inserted.rows[0].id]);
-    });
+    };
+    if (existingClient) {
+        await append(existingClient);
+    } else {
+        await withTransaction(append);
+    }
 }
 
 export type ChainProblem = 'changed' | 'missing';
