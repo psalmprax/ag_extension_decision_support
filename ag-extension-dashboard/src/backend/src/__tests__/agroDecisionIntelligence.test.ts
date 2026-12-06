@@ -42,6 +42,11 @@ describe('agricultural source-use policy', () => {
     expect(assessSourceUse('sentinel', 'commercial_service').allowed).toBe(true);
     expect(assessSourceUse('sentinel', 'local_farm_decision', 'farm').allowed).toBe(false);
   });
+  it('keeps GIEWS FPMA blocked until its own product-level rights are reviewed', () => {
+    const result = assessSourceUse('giews-fpma', 'commercial_service');
+    expect(result.allowed).toBe(false);
+    expect(result.policy?.id).toBe('giews-fpma');
+  });
   it('distinguishes commercial FAOSTAT restrictions from generic missing rights', () => {
     expect(assessSourceUse('faostat', 'commercial_service').reason).toContain('commercial enterprise');
   });
