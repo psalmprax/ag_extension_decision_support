@@ -273,6 +273,13 @@ export function assessSourceUse(sourceId: string, use: SourceUse, scale?: 'farm'
       attribution: null,
     };
   }
+  if (policy.id === 'faostat' && use === 'commercial_service') {
+    return {
+      sourceId: policy.id, use, allowed: false, policy,
+      reason: 'FAO statistical database terms prohibit use in conjunction with promotion of a commercial enterprise or service; obtain written clarification for any proposed use.',
+      attribution: policy.attribution,
+    };
+  }
   if (!policy.rightsVerified || !policy.allowed[use]) {
     return {
       sourceId: policy.id, use, allowed: false, policy,
@@ -284,13 +291,6 @@ export function assessSourceUse(sourceId: string, use: SourceUse, scale?: 'farm'
     return {
       sourceId: policy.id, use, allowed: false, policy,
       reason: 'The dataset resolution/validation does not support a plot-level decision; obtain a local measurement or independent confirmation.',
-      attribution: policy.attribution,
-    };
-  }
-  if (use === 'commercial_service' && policy.id === 'faostat') {
-    return {
-      sourceId: policy.id, use, allowed: false, policy,
-      reason: 'FAO statistical database terms prohibit use in conjunction with promotion of a commercial enterprise or service.',
       attribution: policy.attribution,
     };
   }
@@ -360,8 +360,8 @@ export function adjudicateClaims(
     const linked = links.filter(link => link.claimId === claim.id);
     const eligible = linked.filter(link => {
       if (!link.licencePermitsUse || !link.directClaimMatch) return false;
-      if (claim.jurisdiction && link.jurisdiction &&
-          claim.jurisdiction.toLowerCase() !== link.jurisdiction.toLowerCase()) return false;
+      if (claim.jurisdiction && (!link.jurisdiction ||
+          claim.jurisdiction.toLowerCase() !== link.jurisdiction.toLowerCase())) return false;
       if (link.validFrom && new Date(link.validFrom).getTime() > now.getTime()) return false;
       if (link.validTo && new Date(link.validTo).getTime() < now.getTime()) return false;
       return true;
