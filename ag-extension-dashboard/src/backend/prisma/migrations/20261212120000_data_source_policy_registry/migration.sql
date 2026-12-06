@@ -36,8 +36,11 @@ CREATE INDEX data_source_policies_reviewed_by_idx
 
 -- Core licence facts are immutable once written. Only status may change to revoke/supersede.
 CREATE OR REPLACE FUNCTION prevent_data_source_policy_rewrite()
-RETURNS trigger LANGUAGE plpgsql AS $$
+RETURNS trigger LANGUAGE plpgsql AS $
 BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'data_source_policies is append-only; revoke or supersede instead of deleting' USING ERRCODE = '55000';
+    END IF;
     IF NEW.source_id IS DISTINCT FROM OLD.source_id
        OR NEW.source_name IS DISTINCT FROM OLD.source_name
        OR NEW.product_version IS DISTINCT FROM OLD.product_version
