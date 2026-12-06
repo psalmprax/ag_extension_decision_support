@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Users, Send, FileText, Trash2, X, Lock, Search, ChevronRight } from 'lucide-react';
+import { Users, Send, FileText, Trash2, X, Lock, ChevronRight } from 'lucide-react';
 import { Farmer } from '../types/dashboard';
 import { useDemoMode } from '@/demo';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SECONDARY_BUTTON } from '@/components/ui/controlStyles';
 import { useLanguage } from '../lib/LanguageContext';
 import { RegisterFarmerButton } from '@/components/portfolio/RegisterFarmerButton';
+import { PortfolioFilters } from '@/components/portfolio/PortfolioFilters';
+import { usePortfolioFilter } from '@/components/portfolio/usePortfolioFilter';
 import { useUnits } from '@/hooks/useUnits';
 
 interface PortfolioPageProps {
@@ -41,15 +43,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
   const { t } = useLanguage();
   const units = useUnits();
   const { isDemo } = useDemoMode();
-  const [searchQuery, setSearchQuery] = useState('');
-
-  const filteredFarmers = effectiveFarmers.filter(f => {
-    const term = searchQuery.toLowerCase();
-    const fullName = `${f.firstName} ${f.lastName}`.toLowerCase();
-    const loc = `${f.district || ''} ${f.region || ''} ${f.village || ''}`.toLowerCase();
-    const crops = (f.crops || []).join(' ').toLowerCase();
-    return fullName.includes(term) || loc.includes(term) || crops.includes(term);
-  });
+  const { searchQuery, setSearchQuery, noLocationOnly, setNoLocationOnly, noLocationCount, filteredFarmers } = usePortfolioFilter(effectiveFarmers);
 
   const totalLandHa = effectiveFarmers.reduce((acc, f) => acc + (Number(f.farmSize) || 0), 0);
 
@@ -79,16 +73,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
       >
         {/* Search & Bulk Select Controls */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="relative w-full sm:w-80">
-            <Search className="w-4 h-4 text-slate-400 dark:text-white/40 absolute start-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              placeholder={t('portfolio_search_placeholder', { defaultValue: 'Search by name, region or crop' })}
-              className="w-full h-10 ps-10 pe-4 text-sm rounded-md border border-slate-900/[0.12] dark:border-white/[0.12] bg-white dark:bg-white/[0.02] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-white/40 focus:ring-2 focus:ring-emerald-600 outline-none"
-            />
-          </div>
+          <PortfolioFilters searchQuery={searchQuery} onSearch={setSearchQuery} noLocationOnly={noLocationOnly} onNoLocationOnly={setNoLocationOnly} noLocationCount={noLocationCount} />
 
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end">
             <RegisterFarmerButton />
@@ -172,7 +157,9 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
             <p className="text-xs text-slate-600 dark:text-white/50 max-w-sm mx-auto">
               {searchQuery
                 ? `No farmers found matching "${searchQuery}". Try clearing search keywords.`
-                : 'No smallholder client farmers enrolled in this portfolio yet.'}
+                : noLocationOnly
+                  ? t('portfolio_all_located', { defaultValue: 'Every farmer here has a saved location.' })
+                  : 'No smallholder client farmers enrolled in this portfolio yet.'}
             </p>
           </div>
         </div>

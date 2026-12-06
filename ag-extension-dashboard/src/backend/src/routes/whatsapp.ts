@@ -13,8 +13,9 @@ import { ASK_HELP, messagingKnowledgeReply, parseAskCommand } from '@/services/k
 import { readInboundContent, type InboundContent, type WhatsAppMediaPayload } from '@/services/chat/whatsappInboundMedia';
 import type { InboundMedia } from '@/services/chat/inboundMedia';
 import { synthesizeVoiceReply } from '@/services/chat/voiceReply';
-import { checkMessageAccess, MessageAccessError, resolvePrincipalRegion } from '@/services/messageAccessService';
+import { checkMessageAccess, MessageAccessError } from '@/services/messageAccessService';
 import { linkedDemoSql } from '@/services/demoScope';
+import { farmerScopeSql } from '@/services/access/farmerScope';
 import { claimInboundEvent, takeRegisteredFarmerMessage } from '@/services/chat/channelInbound';
 import { findStaffByPhone } from '@/services/sms/officerSmsAccess';
 import { handleOfficerWhatsApp } from '@/services/chat/officerWhatsApp';
@@ -208,30 +209,31 @@ router.post('/inbound', verifyInboundWebhookSignature, async (req: Request, res:
 // Authenticated Routes
 router.use(authorize(['admin', 'regional_manager', 'extension_officer']));
 
+/**
+ * Which WhatsApp messages a person may read, as a condition on a whatsapp_messages alias: an
+ * administrator all of them; anyone else those linked to, sent to or sent from a farmer they may
+ * see by the one shared rule (farmerScopeSql: role, region, organisation and demo records). A
+ * region name is not unique to one organisation, so it is never enough on its own.
+ */
+async function messageScopeCondition(alias: string, user: AuthenticatedRequestUser | undefined): Promise<{ sql: string; params: unknown[] }> {
+    if (!user?.userId || !user.role) return { sql: 'false', params: [] };
+    if (user.role === 'admin') return { sql: 'true', params: [] };
+    const scope = await farmerScopeSql({ userId: user.userId, role: user.role, isDemo: user.isDemo }, 'sf', 1);
+    const visible = `SELECT sf.id FROM farmers sf WHERE ${scope.sql}`;
+    // Only real numbers match: an empty phone on a message must not match every farmer without one.
+    const phones = `SELECT sf.phone FROM farmers sf WHERE sf.phone <> '' AND ${scope.sql}`;
+    // Only the farmer's side of each message: the other side is the business number.
+    return {
+        sql: `((${alias}.farmer_id IS NOT NULL AND ${alias}.farmer_id IN (${visible}))
+                OR (${alias}.direction = 'inbound' AND ${alias}.from_phone IN (${phones}))
+                OR (${alias}.direction = 'outbound' AND ${alias}.to_phone IN (${phones})))`,
+        params: scope.params,
+    };
+}
+
 async function buildMessageScope(user: AuthenticatedRequestUser | undefined): Promise<{ sql: string; params: unknown[] }> {
-    if (user?.role === 'extension_officer') {
-        return {
-            sql: `SELECT wm.* FROM whatsapp_messages wm
-                 WHERE (wm.farmer_id IS NOT NULL AND wm.farmer_id IN
-                     (SELECT id FROM farmers WHERE assigned_officer_id = $1))
-                    OR wm.to_phone IN (SELECT COALESCE(phone, '') FROM farmers WHERE assigned_officer_id = $1)
-                    OR wm.from_phone IN (SELECT COALESCE(phone, '') FROM farmers WHERE assigned_officer_id = $1)`,
-            params: [user.userId],
-        };
-    }
-    if (user?.role === 'regional_manager') {
-        const region = await resolvePrincipalRegion(user.userId);
-        if (!region) return { sql: 'SELECT wm.* FROM whatsapp_messages wm WHERE 1=0', params: [] };
-        return {
-            sql: `SELECT wm.* FROM whatsapp_messages wm
-                 WHERE (wm.farmer_id IS NOT NULL AND wm.farmer_id IN
-                     (SELECT id FROM farmers WHERE region = $1))
-                    OR wm.to_phone IN (SELECT COALESCE(phone, '') FROM farmers WHERE region = $1)
-                    OR wm.from_phone IN (SELECT COALESCE(phone, '') FROM farmers WHERE region = $1)`,
-            params: [region],
-        };
-    }
-    return { sql: 'SELECT * FROM whatsapp_messages', params: [] };
+    const scope = await messageScopeCondition('wm', user);
+    return { sql: `SELECT wm.* FROM whatsapp_messages wm WHERE ${scope.sql}`, params: scope.params };
 }
 
 /**
@@ -308,28 +310,10 @@ router.post('/send', checkUsageLimit('whatsapp'), async (req: AuthedRequest, res
 router.get('/stats', async (req: Request, res: Response) => {
     try {
         const user = req.user as AuthenticatedRequestUser | undefined;
-        // Scoped reads: officers → assigned farmers, managers → their region.
-        // `AND` (not a second `WHERE`) chains onto the direction filter, and both
-        // subqueries share $1.
-        let scopeClause = '';
-        let scopedParams: unknown[] = [];
-        if (user?.role === 'extension_officer') {
-            scopeClause = `AND ((farmer_id IS NOT NULL AND farmer_id IN
-                   (SELECT id FROM farmers WHERE assigned_officer_id = $1))
-               OR to_phone IN (SELECT COALESCE(phone, '') FROM farmers WHERE assigned_officer_id = $1)
-               OR from_phone IN (SELECT COALESCE(phone, '') FROM farmers WHERE assigned_officer_id = $1))`;
-            scopedParams = [user.userId];
-        } else if (user?.role === 'regional_manager') {
-            const region = await resolvePrincipalRegion(user.userId);
-            if (region) {
-                scopeClause = `AND ((farmer_id IS NOT NULL AND farmer_id IN
-                       (SELECT id FROM farmers WHERE region = $1))
-                   OR to_phone IN (SELECT COALESCE(phone, '') FROM farmers WHERE region = $1)
-                   OR from_phone IN (SELECT COALESCE(phone, '') FROM farmers WHERE region = $1))`;
-                scopedParams = [region];
-            }
-        }
-        scopeClause = `${scopeClause} AND ${linkedDemoSql('whatsapp_messages', user)}`;
+        // The same messages the list shows. `AND` (not a second `WHERE`) chains onto the direction filter.
+        const scope = await messageScopeCondition('whatsapp_messages', user);
+        const scopedParams = scope.params;
+        const scopeClause = `AND ${scope.sql} AND ${linkedDemoSql('whatsapp_messages', user)}`;
         const { rows: inbound } = await query<CountRow>(
             `SELECT COUNT(*) AS count FROM whatsapp_messages WHERE direction = 'inbound' ${scopeClause}`,
             scopedParams

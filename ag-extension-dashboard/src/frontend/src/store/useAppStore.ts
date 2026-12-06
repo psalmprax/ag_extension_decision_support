@@ -177,6 +177,9 @@ export interface AppState {
   // Cross-route data
   pendingSMS: { phone: string; name?: string; message?: string } | null;
   setPendingSMS: (data: { phone: string; name?: string; message?: string } | null) => void;
+  /** A filter the Farmers page applies once when it opens (the farm map's link to farmers with no saved location). */
+  farmersFilter: 'no_location' | null;
+  setFarmersFilter: (filter: 'no_location' | null) => void;
 
   // UI Elements
   contextMenu: {
@@ -220,6 +223,7 @@ export const useAppStore = create<AppState>()(
       isLoading: false,
       subscription: null,
       pendingSMS: null,
+      farmersFilter: null,
       contextMenu: null,
       shareModal: null,
 
@@ -228,7 +232,7 @@ export const useAppStore = create<AppState>()(
         user,
         isDemo: user ? isDemoSession(user, false) : false,
         ...(state.user?.id !== user?.id ? {
-          farmers: [], visits: [], notifications: [], pendingSMS: null, subscription: null,
+          farmers: [], visits: [], notifications: [], pendingSMS: null, farmersFilter: null, subscription: null,
         } : {}),
       })),
       setPreferredAudioLanguage: preferredAudioLanguage => set({ preferredAudioLanguage }),
@@ -421,6 +425,7 @@ export const useAppStore = create<AppState>()(
       setLoading: isLoading => set({ isLoading }),
       setSubscription: subscription => set({ subscription }),
       setPendingSMS: pendingSMS => set({ pendingSMS }),
+      setFarmersFilter: farmersFilter => set({ farmersFilter }),
 
       showContextMenu: contextMenu => set({ contextMenu }),
       hideContextMenu: () => set({ contextMenu: null }),

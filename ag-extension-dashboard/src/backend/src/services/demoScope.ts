@@ -42,11 +42,29 @@ export function demoSql(alias: string, viewer?: DemoViewer | null): string {
 }
 
 /**
+ * SQL condition on a `farmers` alias, as the Farmers list counts demo records: a demo session sees
+ * demo farmers only; a real account sees real farmers that are not linked to a demo account or a
+ * demo officer either (see `farmerRecordFilter`).
+ */
+export function demoFarmerSql(alias: string, viewer?: DemoViewer | null): string {
+  if (viewerIsDemo(viewer)) return demoSql(alias, viewer);
+  return `${demoSql(alias, viewer)} AND NOT ${linkedToDemoAccount(identifier(alias))}`;
+}
+
+/** A farmer (by quoted alias) whose own account or assigned officer is a demo account. */
+function linkedToDemoAccount(farmer: string): string {
+  return `EXISTS (SELECT 1 FROM users demo_u WHERE demo_u.id IN (${farmer}.user_id, ${farmer}.assigned_officer_id) AND demo_u.is_demo = true)`;
+}
+
+/**
  * SQL condition for rows linked to a farmer (visits, conversations, messages,
- * reports ...). Rows with no farmer count as real records.
+ * reports ...). Rows with no farmer count as real records. A demo session sees
+ * rows of demo farmers; a real account does not see rows of demo farmers, nor of
+ * real farmers it does not see either (linked to a demo account, as in
+ * `demoFarmerSql`).
  */
 export function linkedDemoSql(alias: string, viewer?: DemoViewer | null, column = 'farmer_id'): string {
   const link = `${identifier(alias)}.${identifier(column)}`;
-  const demoFarmer = `SELECT 1 FROM farmers demo_f WHERE demo_f.id = ${link} AND demo_f.is_demo = true`;
-  return viewerIsDemo(viewer) ? `EXISTS (${demoFarmer})` : `NOT EXISTS (${demoFarmer})`;
+  if (viewerIsDemo(viewer)) return `EXISTS (SELECT 1 FROM farmers demo_f WHERE demo_f.id = ${link} AND demo_f.is_demo = true)`;
+  return `NOT EXISTS (SELECT 1 FROM farmers demo_f WHERE demo_f.id = ${link} AND (demo_f.is_demo = true OR ${linkedToDemoAccount('demo_f')}))`;
 }

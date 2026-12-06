@@ -32,22 +32,9 @@ const SCHEMA_PATH = path.join(BACKEND_DIR, 'prisma', 'schema.prisma');
 const ENV_PATH = path.join(BACKEND_DIR, '.env');
 
 // Tables created and owned by raw SQL (createTables / service initializers /
-// migrations/*.sql) that the Prisma schema intentionally does not manage.
-const DEFAULT_ALLOW_TABLES = new Set([
-  'agent_tasks',
-  'tenant_channel_configs',
-  'telegram_messages',
-  'farmer_onboarding_sessions',
-  'messaging_inbound_events',
-  'autonomous_campaign_runs',
-  'regional_agronomy_skills',
-  'agent_memories',
-  'agent_telemetry',
-  'email_templates',
-  'email_approvals',
-  'support_tickets',
-  'scheduled_notifications',
-]);
+// migrations/*.sql) that the Prisma schema intentionally does not manage: one list,
+// kept with the migration replay check.
+const { ALLOW_TABLES: DEFAULT_ALLOW_TABLES } = require('./prisma-migration-replay-check.cjs');
 
 const MARKER_RE = /^-- ([A-Za-z]+)$/;
 

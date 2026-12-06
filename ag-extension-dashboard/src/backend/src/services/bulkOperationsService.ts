@@ -3,11 +3,12 @@ import { getPrisma } from './prismaService';
 import { logger } from '@/utils/logger';
 import { query } from './databaseService';
 import crypto from 'crypto';
-import { demoWhere } from '@/services/demoScope';
-import { farmerRecordFilter } from './demoRecordScope';
 import { toE164 } from '@/services/country/phone';
 import { farmerCountryFor } from '@/services/country/countryContext';
 import { resolveCreationOfficer } from '@/services/farmerOfficerAssignment';
+import { farmerListWhere } from '@/services/access/farmerListScope';
+import { REAL_WORLD_TENANT_ID } from '@/seed/realWorldSeed';
+import { isPosition, LATITUDE_LIMIT, LONGITUDE_LIMIT } from '@/utils/coordinates';
 
 type Tx = Prisma.TransactionClient;
 type BatchStats = { current: number; processed: number; failed: number; errors: string[] };
@@ -71,6 +72,39 @@ export interface ProgressUpdate {
     status: 'running' | 'completed' | 'failed';
 }
 
+/**
+ * The fields a bulk update may set: those the bulk update form offers (an administrator may set
+ * any), with a farm position kept to the same limits as on a single farmer (utils/coordinates).
+ */
+function assertBulkFarmerFields(updates: Record<string, unknown>, userRole: string): void {
+    const refused = userRole === 'admin' ? [] : Object.keys(updates).filter(key => !BULK_FARMER_FIELDS.has(key));
+    if (refused.length > 0) throw new Error(`These fields cannot be changed in bulk: ${refused.join(', ')}`);
+    for (const [field, limit] of [['locationLat', LATITUDE_LIMIT], ['locationLng', LONGITUDE_LIMIT]] as const) {
+        const value = updates[field];
+        if (field in updates && value !== null && !(typeof value === 'number' && Math.abs(value) <= limit)) {
+            throw new Error(`${field} must be a number from -${limit} to ${limit}, or empty`);
+        }
+    }
+}
+
+/**
+ * The organisation a farmer will be in after a bulk update: one an administrator asks for (an id,
+ * or empty), else their current one. Every fixture reset deletes the farmers in the live checks'
+ * organisation, so no other farmer joins it.
+ */
+function requestedOrganisation(updates: Record<string, unknown>, current: string | null): string | null {
+    let tenantId = current;
+    if ('tenantId' in updates) {
+        const requested = updates.tenantId;
+        if (requested !== null && typeof requested !== 'string') throw new Error('The organisation must be an organisation id, or empty');
+        tenantId = requested;
+    }
+    if (tenantId === REAL_WORLD_TENANT_ID && current !== REAL_WORLD_TENANT_ID) {
+        throw new Error('A real farmer cannot be moved into the test organisation');
+    }
+    return tenantId;
+}
+
 class BulkOperationsService {
     private prisma: PrismaClient;
 
@@ -118,14 +152,9 @@ class BulkOperationsService {
     async bulkDeleteFarmers(request: BulkDeleteRequest, userId: string, userRole: string): Promise<BulkOperationResult> {
         return this.executeBulkDelete('farmer', request.ids, userId, userRole, async (farmerId, tx) => {
             if (userRole !== 'admin') {
-                const farmer = await tx.farmer.findUnique({ where: { id: farmerId }, select: { assignedOfficerId: true, userId: true, region: true } });
+                const farmer = await tx.farmer.findUnique({ where: { id: farmerId }, select: { assignedOfficerId: true, userId: true, region: true, tenantId: true } });
                 if (!farmer) throw new Error('Not found');
-                if (userRole === 'extension_officer' && farmer.assignedOfficerId !== userId && farmer.userId !== userId) throw new Error('Access denied');
-                if (userRole === 'farmer' && farmer.userId !== userId) throw new Error('Access denied');
-                if (userRole === 'regional_manager') {
-                    const manager = await tx.user.findUnique({ where: { id: userId }, select: { region: true } });
-                    if (manager?.region !== farmer.region) throw new Error('Access denied');
-                }
+                await this.assertFarmerUpdateAllowed(farmer, userId, userRole, tx);
             }
             await tx.farmer.delete({ where: { id: farmerId } });
         });
@@ -213,7 +242,12 @@ class BulkOperationsService {
         return result;
     }
 
-    private async assertFarmerUpdateAllowed(prev: { assignedOfficerId: string | null; userId: string | null; region: string | null }, userId: string, userRole: string, tx: Tx): Promise<void> {
+    /**
+     * Who may change or delete a farmer in bulk: an administrator any, an officer their own, a farmer
+     * themselves, and a regional manager the farmers of their region in their own organisation (a
+     * region name is not unique to one organisation).
+     */
+    private async assertFarmerUpdateAllowed(prev: { assignedOfficerId: string | null; userId: string | null; region: string | null; tenantId: string | null }, userId: string, userRole: string, tx: Tx): Promise<void> {
         if (userRole === 'admin') return;
         if (userRole === 'extension_officer') {
             if (prev.assignedOfficerId !== userId && prev.userId !== userId) throw new Error('Access denied');
@@ -223,33 +257,35 @@ class BulkOperationsService {
             if (prev.userId !== userId) throw new Error('Access denied');
             return;
         }
-        const manager = await tx.user.findUnique({ where: { id: userId }, select: { region: true } });
-        if (manager?.region !== prev.region) throw new Error('Access denied');
+        const manager = await tx.user.findUnique({ where: { id: userId }, select: { region: true, tenantId: true } });
+        if (!manager?.region || manager.region !== prev.region) throw new Error('Access denied');
+        if (!manager.tenantId || manager.tenantId !== prev.tenantId) throw new Error('Access denied');
     }
 
     /**
      * A farmer moves to another officer the same way one is first assigned: only by a manager or
-     * an administrator, only to an active, real officer, and a manager only to an officer of their
-     * own region (services/farmerOfficerAssignment.ts).
+     * an administrator, only to an active, real officer of the farmer's organisation, and a manager
+     * only to an officer of their own region (services/farmerOfficerAssignment.ts). Returns the
+     * farmer's organisation afterwards: a farmer that had none joins their new officer's.
      */
-    private async assertReassignmentAllowed(officerId: string | null, farmerRegion: string | null, userId: string, userRole: string, tx: Tx): Promise<void> {
+    private async assertReassignmentAllowed(officerId: string | null, farmer: { region: string | null; tenantId: string | null }, userId: string, userRole: string, tx: Tx): Promise<string | null> {
         if (userRole !== 'admin' && userRole !== 'regional_manager') throw new Error('Only a regional manager or an administrator can reassign farmers');
-        if (officerId === null) return;
-        const assignment = await resolveCreationOfficer(tx, { userId, role: userRole }, officerId, farmerRegion);
+        if (officerId === null) return farmer.tenantId;
+        const assignment = await resolveCreationOfficer(tx, { userId, role: userRole }, officerId, farmer.region, { farmerTenantId: farmer.tenantId });
         if (!assignment.ok) throw new Error(assignment.error);
+        return assignment.tenantId;
     }
 
     private async updateFarmerItem(farmerId: string, updates: Record<string, unknown>, userId: string, userRole: string, tx: Tx): Promise<void> {
         const prev = await tx.farmer.findUnique({ where: { id: farmerId }, select: { assignedOfficerId: true, userId: true, region: true, tenantId: true } });
         if (!prev) throw new Error('Not found');
         await this.assertFarmerUpdateAllowed(prev, userId, userRole, tx);
-        // Only the fields the bulk update form sets, plus the officer; an administrator may set any.
-        const refused = userRole === 'admin' ? [] : Object.keys(updates).filter(key => !BULK_FARMER_FIELDS.has(key));
-        if (refused.length > 0) throw new Error(`These fields cannot be changed in bulk: ${refused.join(', ')}`);
+        assertBulkFarmerFields(updates, userRole);
+        let tenantId = requestedOrganisation(updates, prev.tenantId);
         const nextOfficerId = updates.assignedOfficerId as string | null | undefined;
         if (nextOfficerId !== undefined && nextOfficerId !== prev.assignedOfficerId) {
             const farmerRegion = typeof updates.region === 'string' ? updates.region : prev.region;
-            await this.assertReassignmentAllowed(nextOfficerId, farmerRegion, userId, userRole, tx);
+            tenantId = await this.assertReassignmentAllowed(nextOfficerId, { region: farmerRegion, tenantId }, userId, userRole, tx);
             // Record assignment history whenever the officer assignment changes.
             await tx.farmerAssignmentHistory.create({
                 data: {
@@ -259,10 +295,19 @@ class BulkOperationsService {
                     reason: `bulk reassignment from ${prev.assignedOfficerId ?? 'none'} to ${nextOfficerId ?? 'none'}`,
                 },
             });
+        } else if (tenantId !== prev.tenantId && prev.assignedOfficerId) {
+            // A farmer moved to another organisation keeps an officer only from that organisation.
+            const officer = await tx.user.findUnique({ where: { id: prev.assignedOfficerId }, select: { tenantId: true } });
+            if (officer?.tenantId !== tenantId) throw new Error('The farmer\'s extension officer works for another organisation: choose an officer there too');
         }
-        // Preserve tenant on the farmer when updates don't touch it.
-        const merged = { tenantId: prev.tenantId, ...updates };
-        await tx.farmer.update({ where: { id: farmerId }, data: { ...merged as object, updatedAt: new Date() } });
+        // Written only if the farmer still has the organisation and officer read above: a change made
+        // meanwhile (another update moving or reassigning them, or removing them) is reported, not
+        // overwritten, and this item's assignment history is rolled back with it.
+        const { count } = await tx.farmer.updateMany({
+            where: { id: farmerId, tenantId: prev.tenantId, assignedOfficerId: prev.assignedOfficerId },
+            data: { ...updates, tenantId, updatedAt: new Date() },
+        });
+        if (count === 0) throw new Error('The farmer was changed or removed during this update: reload and try again');
     }
 
     async bulkUpdateFarmers(request: BulkUpdateRequest, userId: string, userRole: string): Promise<BulkOperationResult> {
@@ -272,24 +317,11 @@ class BulkOperationsService {
     }
 
     private async buildFarmerExportFilters(filters: FarmerExportFilters, userId: string, userRole: string): Promise<Prisma.FarmerWhereInput> {
-        // Exports are for real accounts only: demo farmers are never exported.
-        const where: Prisma.FarmerWhereInput = { ...demoWhere(), AND: [farmerRecordFilter(false)] };
+        // Exports show exactly whom the Farmers list shows (farmerListWhere): real records only,
+        // within the person's own organisation and scope; only an administrator may pick a region.
+        const where = await farmerListWhere({ userId, role: userRole }, { region: filters.region || undefined });
+        if (!where) return { id: { in: [] } };
 
-        if (userRole === 'extension_officer') {
-            where.assignedOfficerId = userId;
-        } else if (userRole === 'regional_manager') {
-            const manager = await this.prisma.user.findUnique({
-                where: { id: userId },
-                select: { region: true }
-            });
-            if (manager?.region) {
-                where.region = manager.region;
-            }
-        } else if (userRole === 'farmer') {
-            where.userId = userId;
-        }
-
-        if (filters.region) where.region = filters.region;
         if (filters.search) {
             where.OR = [
                 { firstName: { contains: filters.search, mode: 'insensitive' } },
@@ -410,7 +442,7 @@ class BulkOperationsService {
         }
     }
 
-    private async processCSVRow(row: string, headers: string[], tx: Tx, userRole: string, userId: string): Promise<ImportedFarmer> {
+    private async processCSVRow(row: string, headers: string[], tx: Tx, userRole: string, userId: string, tenantId: string | null): Promise<ImportedFarmer> {
         const values = this.parseCSVRow(row);
         if (values.length !== headers.length) {
             throw new Error(`Column count mismatch`);
@@ -426,6 +458,13 @@ class BulkOperationsService {
         const { firstName, lastName } = farmerData;
         if (!firstName || !lastName) {
             throw new Error(`Missing required fields (firstName, lastName)`);
+        }
+        // A position is both values within range, or neither (utils/coordinates).
+        const { locationLat, locationLng } = farmerData;
+        if ((locationLat !== null && locationLat !== undefined) || (locationLng !== null && locationLng !== undefined)) {
+            if (!isPosition(locationLat, locationLng)) {
+                throw new Error(`Latitude must be from -${LATITUDE_LIMIT} to ${LATITUDE_LIMIT} and longitude from -${LONGITUDE_LIMIT} to ${LONGITUDE_LIMIT}, both given`);
+            }
         }
 
         // Apply regional restrictions for regional managers
@@ -448,7 +487,9 @@ class BulkOperationsService {
             farmerData.phone = phone;
         }
 
-        await tx.farmer.create({ data: { ...farmerData, firstName, lastName, country, isActive: true } });
+        // The importer's organisation, as for a farmer registered one at a time: without it the
+        // farmer is missing from the importer's own Farmers list.
+        await tx.farmer.create({ data: { ...farmerData, firstName, lastName, country, isActive: true, tenantId } });
 
         return farmerData;
     }
@@ -458,10 +499,10 @@ class BulkOperationsService {
      * error (a duplicate phone, say) aborted it on Postgres, and the rows counted as imported
      * before it were rolled back on commit.
      */
-    private async processImportBatch(batch: string[], startIndex: number, headers: string[], userRole: string, userId: string, result: { imported: number; skipped: number; errors: string[] }) {
+    private async processImportBatch(batch: string[], startIndex: number, headers: string[], userRole: string, userId: string, tenantId: string | null, result: { imported: number; skipped: number; errors: string[] }) {
         for (let j = 0; j < batch.length; j++) {
             try {
-                await this.prisma.$transaction(tx => this.processCSVRow(batch[j], headers, tx, userRole, userId));
+                await this.prisma.$transaction(tx => this.processCSVRow(batch[j], headers, tx, userRole, userId, tenantId));
                 result.imported++;
             } catch (error) {
                 result.skipped++;
@@ -487,6 +528,11 @@ class BulkOperationsService {
                 throw new Error('Insufficient permissions to import farmers');
             }
 
+            const importer = await this.prisma.user.findUnique({ where: { id: userId }, select: { tenantId: true } });
+            const tenantId = importer?.tenantId ?? null;
+            // A manager with no organisation would import farmers no one but an administrator could see.
+            if (!tenantId && userRole !== 'admin') throw new Error('Tenant membership required');
+
             const lines = csvData.split('\n').filter(line => line.trim());
             if (lines.length < 2) {
                 throw new Error('CSV must contain headers and at least one data row');
@@ -499,7 +545,7 @@ class BulkOperationsService {
             const batchSize = 10;
             for (let i = 0; i < dataRows.length; i += batchSize) {
                 const batch = dataRows.slice(i, i + batchSize);
-                await this.processImportBatch(batch, i, headers, userRole, userId, result);
+                await this.processImportBatch(batch, i, headers, userRole, userId, tenantId, result);
             }
 
             return result;

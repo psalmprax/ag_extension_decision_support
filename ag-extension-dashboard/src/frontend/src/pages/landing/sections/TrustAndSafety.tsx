@@ -7,22 +7,14 @@ import {
 import { stagger, fadeUp } from '../variants';
 import { useLanguage } from '@/lib/LanguageContext';
 import { CARD_TITLE, SECTION_TITLE } from './sectionStyles';
-import { DecorativePhoto } from './DecorativePhoto';
+import { PhotoBackdrop } from './PhotoBackdrop';
 
 export function TrustAndSafety() {
   const { t } = useLanguage();
   return (
     <section id="trust-safety" className="relative py-20 sm:py-28 border-t border-white/[0.06] bg-[#0d1a14] overflow-hidden">
-      {/* Subtle Farm Inspection Crop Backdrop */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
-        <DecorativePhoto
-          src="/images/landing/farmer-inspecting-ear.webp"
-          width={999}
-          height={666}
-          className="w-full h-full object-cover object-center opacity-[0.08] filter saturate-125 contrast-105 pointer-events-none"
-        />
-        <div data-scrim className="absolute inset-0 bg-gradient-to-b from-[#0d1a14] via-[#0d1a14]/85 to-[#0d1a14]" />
-      </div>
+      {/* A calm field: no faces behind the heading, and no person shown twice on the page. */}
+      <PhotoBackdrop src="/images/landing/maize-field-sunrise.webp" width={1319} height={860} position="center 65%" />
 
       <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 relative z-10">
         {/* Section Header */}

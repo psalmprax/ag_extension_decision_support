@@ -11,8 +11,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request from this repository's stage branch tests the same commit as stage's own push
+  # run, so its copy of each job is skipped to keep the runner queue short. Master only takes stage
+  # merges, so the commit that lands is the one stage's push run tested. The "Stage push checks
+  # passed" job (ci-cd.yml) fails such a pull request unless that push run passed. Pull requests
+  # from forks or other branches run every job.
+  # The jobs above and in the other workflows are skipped on a pull request from stage; this one
+  # waits for stage's push runs on the same commit and fails unless every one passed.
+  stage-push-checks:
+    name: Stage push checks passed
+    if: github.event_name == 'pull_request' && github.head_ref == 'stage' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          sparse-checkout: scripts
+      - name: Wait for stage's push runs on this commit
+        run: node scripts/stage-push-gate.cjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
   # Frontend checks
   frontend:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     
     steps:
@@ -86,6 +112,7 @@ jobs:
 
   # Backend checks
   backend:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     
     services:
@@ -189,6 +216,7 @@ jobs:
 
   # Dead-code regression gate (fallow)
   fallow:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
 
     steps:
@@ -216,6 +244,7 @@ jobs:
 
   # Browser extension checks
   extension:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
 
     steps:
@@ -259,6 +288,7 @@ jobs:
   # Catches migration SQL bugs and schema/migration drift that dev-side
   # `prisma db push` hides until a fresh deploy fails.
   migration-replay:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
 
     services:
@@ -297,6 +327,7 @@ jobs:
           MIGRATION_CHECK_DATABASE_URL: postgres://migration_gate:gate@localhost:5432/migration_gate
 
   rag-integrity:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -332,6 +363,7 @@ jobs:
 
 # Full-Spectrum Security & Compliance Audit
   security:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     name: Multi-Service Security & Vulnerability Audit
     runs-on: ubuntu-latest
     

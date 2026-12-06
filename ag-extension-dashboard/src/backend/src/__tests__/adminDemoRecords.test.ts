@@ -6,6 +6,9 @@ import { getPrisma } from '@/services/prismaService';
 import { query } from '@/services/databaseService';
 import { farmerRecordFilter } from '@/services/demoRecordScope';
 
+/** Erased farmers are kept for their history but never listed or exported; an empty flag is not erased. */
+const NOT_ERASED = { OR: [{ isActive: true }, { isActive: null }] };
+
 jest.mock('@/middleware/authorize', () => ({
     authorize: (roles: string[]) => (req: express.Request, res: express.Response, next: express.NextFunction) => {
         const role = req.header('X-Test-Role') || 'admin';
@@ -100,7 +103,7 @@ describe('Admin demo record inspection', () => {
         expect((await request(app).get('/farmers?search=Jane&region=Central')).status).toBe(200);
         expect(findFarmers).toHaveBeenCalledWith(expect.objectContaining({
             where: expect.objectContaining({
-                AND: [farmerRecordFilter(false)],
+                AND: [farmerRecordFilter(false), NOT_ERASED],
                 region: 'Central',
                 OR: expect.arrayContaining([{ firstName: { contains: 'Jane', mode: 'insensitive' } }]),
             }),
@@ -117,14 +120,14 @@ describe('Admin demo record inspection', () => {
     it('preserves tenant and officer restrictions when excluding demo farmers', async () => {
         expect((await request(app).get('/farmers').set('X-Test-Role', 'extension_officer')).status).toBe(200);
         expect(findFarmers).toHaveBeenCalledWith(expect.objectContaining({
-            where: { AND: [farmerRecordFilter(false)], isDemo: false, tenantId: 'tenant-1', assignedOfficerId: 'test-user' },
+            where: { AND: [farmerRecordFilter(false), NOT_ERASED], isDemo: false, tenantId: 'tenant-1', assignedOfficerId: 'test-user' },
         }));
     });
 
     it('keeps demo farmer inspection paginated and supports mobile responses', async () => {
         expect((await request(app).get('/farmers?dataset=demo&limit=50&offset=50&mobile=true')).status).toBe(200);
         expect(findFarmers).toHaveBeenCalledWith(expect.objectContaining({
-            where: { AND: [farmerRecordFilter(true)] }, take: 50, skip: 50,
+            where: { AND: [farmerRecordFilter(true), NOT_ERASED] }, take: 50, skip: 50,
         }));
     });
 
@@ -133,7 +136,23 @@ describe('Admin demo record inspection', () => {
         expect(response.status).toBe(200);
         expect(response.headers['content-type']).toContain('text/csv');
         expect(findFarmers).toHaveBeenCalledWith(expect.objectContaining({
-            where: { AND: [farmerRecordFilter(false)], isDemo: false },
+            where: { AND: [farmerRecordFilter(false), NOT_ERASED], isDemo: false },
+        }));
+    });
+
+    it('keeps a regional manager’s export to their own region and organisation, whatever region it asks for', async () => {
+        const response = await request(app).get('/farmers/export?region=Western').set('X-Test-Role', 'regional_manager');
+        expect(response.status).toBe(200);
+        expect(findFarmers).toHaveBeenCalledWith(expect.objectContaining({
+            where: { AND: [farmerRecordFilter(false), NOT_ERASED], isDemo: false, tenantId: 'tenant-1', region: 'Central' },
+        }));
+    });
+
+    it('shows a regional manager with no region on record no farmers, as every other page does', async () => {
+        (getPrisma().user.findUnique as jest.Mock).mockResolvedValueOnce({ region: null });
+        expect((await request(app).get('/farmers').set('X-Test-Role', 'regional_manager')).status).toBe(200);
+        expect(findFarmers).toHaveBeenCalledWith(expect.objectContaining({
+            where: expect.objectContaining({ tenantId: 'tenant-1', id: { in: [] } }),
         }));
     });
 

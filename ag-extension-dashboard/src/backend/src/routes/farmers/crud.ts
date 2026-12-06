@@ -8,11 +8,12 @@ import { getPrisma } from '@/services/prismaService';
 import { getPrincipalTenantId } from '@/services/dataGovernanceService';
 import { safeError } from '@/utils/safeResponse';
 import { demoWhere } from '@/services/demoScope';
-import { farmerRecordFilter, validateRecordScope } from '@/services/demoRecordScope';
+import { validateRecordScope } from '@/services/demoRecordScope';
 import { resolveCreationOfficer } from '@/services/farmerOfficerAssignment';
 import { toE164 } from '@/services/country/phone';
 import { farmerCountryFor } from '@/services/country/countryContext';
 import { requestCanSeeFarmer, requireFarmerAccess } from '@/services/access/farmerScope';
+import { farmerListWhere } from '@/services/access/farmerListScope';
 import { pageLimit, pageOffset } from '@/utils/pagination';
 import { harvestRecords } from '@/shared-api/farmer';
 
@@ -129,30 +130,18 @@ const userId = String(_userId);
 const role = String(_role);
         const prisma = getPrisma();
 
-        const where: Record<string, unknown> = {
-            AND: [farmerRecordFilter(req.query.dataset === 'demo')],
-        };
-        if (!(await applyTenantScope(req, where, true))) {
+        // Whose farmers: the shared rule (farmerListWhere), the same one the export uses.
+        const viewer = req.user as { isDemo?: boolean; tenantId?: string | null };
+        const where = await farmerListWhere(
+            { userId, role, isDemo: viewer.isDemo, tenantId: viewer.tenantId },
+            {
+                demoDataset: req.query.dataset === 'demo',
+                region: typeof queryRegion === 'string' && queryRegion ? queryRegion : undefined,
+                allowTestFixture: true,
+            },
+        );
+        if (!where) {
             return res.status(403).json({ success: false, error: 'Tenant membership required' });
-        }
-        if (req.query.dataset === 'demo') delete where.isDemo;
-
-        // Role-based filtering
-        if (role === 'extension_officer') {
-            where.assignedOfficerId = userId;
-        } else if (role === 'regional_manager') {
-            // Fetch manager's region
-            const manager = await prisma.user.findUnique({ where: { id: userId }, select: { region: true } });
-            if (manager?.region) {
-                where.region = manager.region;
-            }
-        } else if (role === 'farmer') {
-            where.userId = userId;
-        }
-
-        // Manual region filter (only for admin — other roles already filtered above)
-        if (queryRegion && role === 'admin') {
-            where.region = queryRegion as string;
         }
         if (search) {
             where.OR = [
@@ -374,6 +363,17 @@ router.post('/', validate(createFarmerSchema), async (req: Request, res: Respons
             return res.status(assignment.status).json({ success: false, error: assignment.error, code: assignment.code });
         }
         const assignedOfficerId = assignment.officerId;
+        // The farmer joins their officer's organisation (else the registrar's): see resolveCreationOfficer.
+        const tenantId = assignment.tenantId ?? (tenantScope.tenantId as string | undefined);
+        // A farmer in no organisation is invisible to every officer and manager. Everyone else has one
+        // by now (applyTenantScope); an administrator who belongs to none must name an officer.
+        if (!tenantId && userRole === 'admin') {
+            return res.status(400).json({
+                success: false,
+                code: 'FARMER_WITHOUT_ORGANISATION',
+                error: 'Choose an extension officer for this farmer: your account belongs to no organisation, so no officer or manager could see them.',
+            });
+        }
 
         const farmer = await prisma.farmer.create({
             data: {
@@ -390,7 +390,7 @@ router.post('/', validate(createFarmerSchema), async (req: Request, res: Respons
                 yieldHistory,
                 locationLat,
                 locationLng,
-                tenantId: tenantScope.tenantId as string,
+                tenantId,
                 assignedOfficerId,
                 assignmentNotificationSent: Boolean(assignedOfficerId && userRole === 'extension_officer'),
             },

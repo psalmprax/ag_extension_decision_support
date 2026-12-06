@@ -11,9 +11,10 @@ import type { SmsHistoryRow } from '@/types/rowTypes';
 import { mapSmsHistoryRows } from '@/types/dtos';
 import { AIProviderFactory } from '@/services/aiProvider/aiProvider';
 import { safeError } from '@/utils/safeResponse';
+import { farmerScopeSql } from '@/services/access/farmerScope';
 import { detectLanguage } from '@/utils/languageDetector';
 import { onboardingEngine } from '@/services/onboardingEngine';
-import { checkMessageAccess, MessageAccessError, resolvePrincipalRegion } from '@/services/messageAccessService';
+import { checkMessageAccess, MessageAccessError } from '@/services/messageAccessService';
 import { logger } from '@/utils/logger';
 import { verifySmsGatewayWebhook } from '@/middleware/webhookSignature';
 import { routeSpecialSms } from '@/services/sms/smsInboundRouting';
@@ -253,22 +254,16 @@ router.get('/history', async (req: AuthRequest, res: Response) => {
         const params: unknown[] = [];
         let paramIdx = 1;
 
-        // Role-based scoping: farmers see their own, officers see their assigned
-        // farmers, regional managers see farmers in their region.
-        if (user?.role === 'farmer') {
-            sql += ` AND farmer_id IN (SELECT id FROM farmers WHERE user_id = $${paramIdx++})`;
-            params.push(user.userId);
-        } else if (user?.role === 'extension_officer') {
-            sql += ` AND farmer_id IN (SELECT id FROM farmers WHERE assigned_officer_id = $${paramIdx++})`;
-            params.push(user.userId);
-        } else if (user?.role === 'regional_manager') {
-            const region = await resolvePrincipalRegion(user.userId);
-            if (region) {
-                sql += ` AND farmer_id IN (SELECT id FROM farmers WHERE region = $${paramIdx++})`;
-                params.push(region);
-            }
+        // Everyone but an administrator sees the history of the farmers they may see, by the one
+        // shared rule (role, region, organisation and demo records): a region name alone is not
+        // unique to one organisation, and a manager with no region on record sees none.
+        if (user?.role !== 'admin') {
+            if (!user?.userId || !user.role) return safeError(res, 401, 'Authentication required');
+            const scope = await farmerScopeSql({ userId: user.userId, role: user.role, isDemo: user.isDemo }, 'sf', paramIdx);
+            sql += ` AND sh.farmer_id IN (SELECT sf.id FROM farmers sf WHERE ${scope.sql})`;
+            params.push(...scope.params);
+            paramIdx += scope.params.length;
         }
-        // admin sees everything (no additional clause)
 
         if (farmerId) {
             sql += ` AND farmer_id = $${paramIdx++}`;
