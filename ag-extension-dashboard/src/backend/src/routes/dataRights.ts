@@ -1,7 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { authorize } from '@/middleware/authorize';
-import { query, withTransaction } from '@/services/databaseService';
-import { appendChainedAuditEntry } from '@/services/audit/auditChain';
+import { query } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
 import { safeError } from '@/utils/safeResponse';
 import { auditDataAction, getFarmerForPrincipal, principalFromRequest } from '@/services/dataGovernanceService';
@@ -113,28 +112,6 @@ router.get('/farmers/:farmerId/export', async (req: Request, res: Response) => {
              FROM upload_records WHERE farmer_id = $1 ORDER BY created_at ASC`, [farmerId]),
     ]);
 
-    const caseTable = await query<{ exists: boolean }>(
-      `SELECT to_regclass('public.decision_cases') IS NOT NULL AS exists`
-    );
-    let decisionCases: unknown[] = [];
-    if (caseTable.rows[0]?.exists) {
-      const cases = await query(
-        `SELECT c.id, c.tenant_id, c.farmer_id, c.field_id, c.district, c.crop, c.problem,
-                c.status, c.outcome_grade, c.outcome_visit_id, c.abandoned_reason,
-                c.opened_by, c.opened_at, c.closed_at,
-                COALESCE(json_agg(json_build_object(
-                  'id', e.id, 'seq', e.seq, 'kind', e.kind, 'refTable', e.ref_table,
-                  'refId', e.ref_id, 'detail', e.detail, 'actorRole', e.actor_role,
-                  'summary', e.summary, 'createdAt', e.created_at, 'prevHash', e.prev_hash,
-                  'entryHash', e.entry_hash
-                ) ORDER BY e.seq) FILTER (WHERE e.id IS NOT NULL), '[]'::json) AS events
-           FROM decision_cases c LEFT JOIN decision_events e ON e.case_id = c.id
-          WHERE c.farmer_id = $1 GROUP BY c.id ORDER BY c.opened_at ASC`,
-        [farmerId]
-      );
-      decisionCases = cases.rows;
-    }
-
     const exportResult = await query<{ id: string }>(
       `INSERT INTO data_export_requests (tenant_id, farmer_id, requested_by, status, completed_at)
        VALUES ($1, $2, $3, 'completed', NOW()) RETURNING id`,
@@ -151,7 +128,6 @@ router.get('/farmers/:farmerId/export', async (req: Request, res: Response) => {
         visits: visits.rows,
         consents: consents.rows,
         uploads: uploads.rows,
-        decisionCases,
       },
     });
   } catch (error) {
@@ -171,49 +147,16 @@ router.delete('/farmers/:farmerId', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Deletion requires confirm: true' });
     }
 
-    const result = await withTransaction(async client => {
-      const locked = await client.query<{ id: string; is_active: boolean | null }>(
-        'SELECT id, is_active FROM farmers WHERE id = $1 FOR UPDATE',
-        [farmerId]
-      );
-      if (!locked.rows[0]) return null;
-
-      // Delete case narratives before anonymising their farmer. The database trigger
-      // records only a content-free case-id tombstone; the audit hash is appended
-      // in the same transaction so the erasure and its audit anchor commit together.
-      const table = await client.query<{ exists: boolean }>(
-        `SELECT to_regclass('public.decision_cases') IS NOT NULL AS exists`
-      );
-      if (table.rows[0]?.exists) {
-        const cases = await client.query<{ id: string }>(
-          'SELECT id FROM decision_cases WHERE farmer_id = $1 ORDER BY id',
-          [farmerId]
-        );
-        if (cases.rows.length) {
-          await client.query(
-            `SELECT set_config('app.case_deletion_reason', 'farmer_data_erasure', true)`
-          );
-          await client.query('DELETE FROM decision_cases WHERE farmer_id = $1', [farmerId]);
-          await appendChainedAuditEntry([
-            user.userId, user.role, 'farmer_decision_cases_erased', 'DELETE',
-            req.originalUrl, 'decision_case_erasure', farmerId, 200,
-            req.ip || null, req.get('user-agent') || null, null,
-          ], client);
-        }
-      }
-
-      const anonymised = await client.query<{ id: string; is_active: boolean | null }>(
-        `UPDATE farmers
-         SET is_active = false, first_name = 'Deleted', last_name = 'Farmer', phone = NULL,
-             location = NULL, village = NULL, district = NULL, yield_history = NULL,
-             location_lat = NULL, location_lng = NULL, updated_at = NOW()
-         WHERE id = $1
-         RETURNING id, is_active`,
-        [farmerId]
-      );
-      return anonymised.rows[0] ?? null;
-    });
-    if (!result) return res.status(404).json({ success: false, error: 'Farmer not found' });
+    const result = await query<{ id: string; is_active: boolean | null }>(
+      `UPDATE farmers
+       SET is_active = false, first_name = 'Deleted', last_name = 'Farmer', phone = NULL,
+           location = NULL, village = NULL, district = NULL, yield_history = NULL,
+           location_lat = NULL, location_lng = NULL, updated_at = NOW()
+       WHERE id = $1
+       RETURNING id, is_active`,
+      [farmerId]
+    );
+    if (!result.rows[0]) return res.status(404).json({ success: false, error: 'Farmer not found' });
 
     await query(`UPDATE visits SET notes = NULL, outcomes = NULL, updated_at = NOW() WHERE farmer_id = $1`, [farmerId]);
     // The farmer's conversations: what they wrote and what was written to them. Messages are
