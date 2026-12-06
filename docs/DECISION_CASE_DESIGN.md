@@ -27,7 +27,7 @@ One problem, for one farmer and one crop: "late blight on Mary's potatoes, March
 officer opens it from a farmer's record or a photo check. It closes when an outcome is recorded,
 or it is abandoned with a reason. A farmer with two problems has two cases.
 
-## Data: two new tables, nothing existing changed
+## Data: three new tables, nothing existing changed
 
 The new tables point at existing records. No existing table gains a column.
 
@@ -75,7 +75,12 @@ Unique `(case_id, ref_table, ref_id)`, so a record is added to a case once; inde
 `(ref_table, ref_id)`.
 
 Photo checks are referenced through their `diagnosis_events` row: `reports` has no farmer
-column to check against, and the diagnosis event carries `report_id`.
+column to check against, and the diagnosis event carries `report_id`. If a saved photo check has
+no diagnosis event (its insert failed when the check was saved), adding it to a case first creates
+the missing event from the stored report, in the same transaction. `diagnosis_events.report_id` is
+not unique, so the add takes a row lock on the report (`SELECT … FROM reports WHERE id = $1 FOR
+UPDATE`) and creates the event only if none links to that report yet; a second attempt then finds
+the first one's event.
 
 ### Appending an event
 
@@ -83,13 +88,22 @@ One transaction, at read committed (the app's `withTransaction` default). Append
 repeatable read: there, a writer waiting on the row lock keeps its old snapshot and fails on wake.
 
 1. `SELECT … FROM decision_cases WHERE id = $1 FOR UPDATE`. This makes two events added at
-   once queue up rather than collide, and serialises status changes. It is a row lock, so it
-   never contends with the audit log's global lock (`AUDIT_CHAIN_LOCK`).
+   once to the same case queue up rather than collide, and serialises status changes. Appends to
+   different cases do not wait on each other's row locks; they do queue briefly at step 5, where
+   each takes the audit log's global lock (`AUDIT_CHAIN_LOCK`) to write its anchor, until the
+   transaction ahead of it commits.
 2. Refuse the event if the case is closed or abandoned, if the farmer is inactive (erased), or if
    the referenced record belongs to a different farmer than the case (`ref.farmer_id =
    case.farmer_id`). That stops one region's record appearing on another region's timeline. A
-   photo check with no farmer on it (`diagnosis_events.farmer_id` can be empty) cannot be added;
-   the officer links the photo to the farmer first.
+   photo check with no farmer on it (`diagnosis_events.farmer_id` can be empty) cannot be added
+   until it is linked to a farmer. Linking is its own action: it is allowed only while
+   `farmer_id` is empty, only to the account that made the check or to an officer or manager who
+   may see that farmer (`canSeeFarmer`), and only to a farmer that account may see. It sets
+   `farmer_id` and writes an audit entry; officers cannot change it afterwards. A link to the
+   wrong farmer is corrected by an administrator: the correction names the old and new farmer and
+   a reason, writes an audit entry, and, if the photo check is already in the old farmer's case,
+   appends a `note` event there saying it was linked in error (events are never removed). The
+   check can then be added to the right farmer's case.
 3. Insert the event **with its hash computed in the same statement**: a CTE fixes `seq` (the
    last `seq` plus one), `prev_hash` and `created_at = now()::timestamp(6)`, and the `INSERT …
    SELECT` hashes exactly those values. The hash is SHA-256 over `jsonb_build_array(case_id,
@@ -131,10 +145,48 @@ is gone. The trigger's check then finds no parent and allows it. The reviewer pu
   that also runs `DELETE FROM decision_cases WHERE farmer_id = $1`; the cascade removes the
   events, and the farmer's words go with them. Stored uploads are purged after the commit. Erased
   cases drop out of past figures, which the metric page says.
+- **Account deletion.** A farmer deleting their own account (`routes/account.ts`) anonymises the
+  farmer rows that account owns and sets them inactive, in one transaction. That transaction also
+  deletes those farmers' cases, by the protocol below, so their words do not outlive the account.
 - The bulk farmer delete (`bulkOperationsService`) and the fixture reset (`seed/realWorldReset`)
   delete farmer rows, which cascade the same way.
-- **Every path that deletes cases records which ones** (an audit entry listing the case ids,
-  with no content), so the nightly check below can tell a deletion from tampering.
+- **Every deletion of a case is recorded by the database itself.** An `AFTER DELETE` row trigger
+  on `decision_cases` inserts into `decision_case_deletions` the case id, the time, the
+  transaction (`txid_current()`), the database role (`session_user`) and the reason the deleting
+  code gave (`current_setting('app.case_deletion_reason', true)`), with no case content, in the
+  same transaction as the delete. It fires for application deletes, raw SQL and the cascade from
+  a deleted farmer alike. `decision_case_deletions` is append-only, by the same triggers as
+  `decision_events` (no `UPDATE`, no `DELETE`, no `TRUNCATE`).
+- **An intended deletion also leaves a chained audit entry.** The reason alone proves nothing:
+  any connection that can delete can set it first. Each path that deletes cases on purpose
+  (erasure, account deletion, the bulk farmer delete, the fixture reset) does these steps in one
+  transaction, on one connection, in this order:
+  1. lock the farmer rows: `SELECT … FROM farmers WHERE id = ANY($1) ORDER BY id FOR UPDATE`
+     (in id order, so two bulk deletes cannot deadlock). Account deletion knows its farmers by
+     owner, so it locks `WHERE user_id = $1 ORDER BY id FOR UPDATE`, before the anonymising
+     `UPDATE` in the same transaction;
+  2. list their cases, in a separate statement after the lock, so it sees every case committed
+     before the lock was granted;
+  3. set the reason: `SELECT set_config('app.case_deletion_reason', '<path>', true)`;
+  4. delete the cases (directly, or by the farmer rows' cascade);
+  5. last, append one entry to the hash-chained audit log naming the path, the deleted case ids
+     and the transaction id (no content).
+
+  Every writer then takes locks in the same order, farmer row, then case row, then the audit
+  log's `AUDIT_CHAIN_LOCK`, as an append does (steps 1 and 5 of appending an event). Writing the
+  audit entry before the delete would hold the chain lock while waiting on a case row that an
+  append holds while waiting on the chain lock, and Postgres would abort one of them. These paths
+  still retry the whole transaction on a deadlock (`40P01`) in case another path ever takes the
+  locks in a different order.
+
+  Opening a case takes `SELECT … FROM farmers WHERE id = $1 FOR SHARE` and refuses the opening
+  when that returns no row (the farmer was deleted) or an inactive farmer, as an ordinary refusal
+  rather than a server error. So no case can be opened between the listing and the delete, and an
+  opening that waited for an erasure then finds the farmer inactive. The nightly check counts a
+  deletion as authorised only when its `decision_case_deletions` row has a reason and an audit
+  entry from the same transaction names that case. Any other deletion is reported. Someone who
+  can disable triggers and rewrite the audit chain can still hide a deletion; the chain's own
+  verification is what catches that.
 - Erasure and export include cases whether or not `DECISION_CASES_ENABLED` is on.
 - **Export.** Cases and events are added to the farmer export (`routes/dataRights.ts`) and to the
   officer account export (`routes/account.ts`, `EXPORT_TABLES`).
@@ -152,11 +204,15 @@ is gone. The trigger's check then finds no parent and allows it. The reviewer pu
      outcome verified by an on-farm visit, divided by cases opened that month. N is proposed at 60
      days, to be agreed with an agronomist, and a month is published only once N days have passed.
      Counting by month of opening keeps the rate between 0 and 1. "Verified" is read from the
-     outcome event's `detail`, captured at closure (the visit's id, its `location_check` of
-     `on_farm`, its distance and time, after the case opened), never by joining `visits` later:
-     a visit's location check is recomputed when it is saved again, and visits can be deleted;
-   - beside it, the **verified resolution rate** (the same, counting only grades 3 and 4) and the
-     abandoned share;
+     outcome event's `detail`, captured at closure (the visit's id, its farmer, its
+     `location_check` of `on_farm`, its distance and time), never by joining `visits` later: a
+     visit's location check is recomputed when it is saved again, and visits can be deleted.
+     When the outcome event is written, the visit must belong to the case's farmer
+     (`visits.farmer_id = decision_cases.farmer_id`), be on-farm and come after the case opened;
+     otherwise the outcome is recorded as unverified. That check is in addition to the
+     `ref.farmer_id` check on the `recommendation_outcomes` row the event references;
+   - beside it, the **verified resolution rate** (the same, counting only grade 4, resolved), the
+     **verified improvement rate** (grades 3 and 4) and the abandoned share;
    - **advice followed**: farmers' yes, partly or no answers from `advice_followups`. These say
      whether advice was followed, not whether it worked, so they never verify an outcome.
    The figures exclude demo records and the fixture tenant, and are scoped with the existing farmer
@@ -167,19 +223,21 @@ is gone. The trigger's check then finds no parent and allows it. The reviewer pu
 
 A nightly consistency check compares each case's status and outcome columns with its events and
 verifies every case's hash chain against its audit anchors. A case whose anchors exist but whose
-rows are gone counts as tampering only when no deletion record names it. The newest event of a
+rows are gone counts as an authorised deletion only when `decision_case_deletions` has a row for
+it with a reason and the audit log has an entry from the same transaction naming it; otherwise it
+is reported as tampering. The newest event of a
 case may lack an anchor only if it was written in the last few minutes. Any mismatch is reported
 on System health.
 
 ## Migration and rollback
 
-- One forward migration, named after the latest (`20261208100000`): two tables, foreign keys,
-  indexes, check constraints and the triggers, in raw SQL as
+- One forward migration, named after the latest (`20261208100000`): three tables (the two above
+  and `decision_case_deletions`), foreign keys, indexes, check constraints and the triggers, in raw SQL as
   `20261121090000_rag_retrieval_indexes` already does for its trigger. There is no backfill and no
   change to an existing table. The Prisma relations use `onDelete: Cascade, onUpdate: NoAction`;
   an update cascade would hit the trigger.
 - Off by default behind `DECISION_CASES_ENABLED`, which hides the routes and screens.
-- To undo it: switch it off. If the tables must go, a new forward migration drops them, and only
+- To undo it: switch it off. If the tables must go, a new forward migration drops all three, and only
   case data is lost. Do not mark migrations rolled back or applied by hand (see
   `docs/DEPLOY_CHECKLIST.md`).
 
@@ -198,6 +256,17 @@ check constraints. So:
   - deleting a farmer by raw SQL and through the bulk delete leaves no events;
   - the data-rights erasure leaves no case and no event, and the farmer's words appear nowhere;
   - the fixture reset succeeds when fixture farmers have cases;
+  - every way of deleting a case (application, raw SQL, farmer cascade) leaves a
+    `decision_case_deletions` row and nothing else about the case; the app's paths record their
+    reason and an audit entry from the same transaction, a raw SQL delete (with or without a reason
+    set) has no such entry and the nightly check reports it, and the deletions table refuses
+    updates, deletes and truncation;
+  - a case opened for a farmer while that farmer is being erased waits, then is refused, and the
+    erasure's audit entry names every case it deleted;
+  - a farmer who deletes their own account loses their cases, with the reason and audit entry;
+  - an event appended to a case while its farmer is being erased does not deadlock the erasure;
+  - an administrator's correction of a wrong farmer link writes the audit entry and the `note`
+    event, and an officer's attempt to change the link is refused;
   - two events appended at once both land, with `seq` 1 and 2 and a valid chain;
   - an event referencing another farmer's record is refused.
 - Unit tests for the routes, the state changes and the hash expression; `npm run check:sql` for
