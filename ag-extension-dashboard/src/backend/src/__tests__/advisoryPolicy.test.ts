@@ -102,7 +102,7 @@ describe('Agricultural advisory quality policy', () => {
     });
 
     it('does not attach fabricated source numbers or links to an answer', async () => {
-        const evidence = buildAdvisoryEvidence([source('local', { sourcePolicyId: 'chirps3', sourceUrl: 'https://chc.ucsb.edu/data/chirps3' })]);
+        const evidence = await buildAdvisoryEvidence([source('local', { sourcePolicyId: 'chirps3', sourceUrl: 'https://chc.ucsb.edu/data/chirps3' })]);
         const result = validateAdvisoryCitations(
             'Scout first [1]. A guaranteed cure [99]: https://invented.example/cure',
             evidence.citations
