@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { verdict, STAGE_PUSH_WORKFLOWS } = require('./stage-push-gate.cjs');
 
 const run = (path, over = {}) => ({
-  path, event: 'push', status: 'completed', conclusion: 'success', run_number: 10, created_at: '2026-12-06T08:00:00Z', ...over,
+  path, event: 'push', head_branch: 'stage', status: 'completed', conclusion: 'success', run_number: 10, created_at: '2026-12-06T08:00:00Z', ...over,
 });
 const allPassed = () => STAGE_PUSH_WORKFLOWS.map(path => run(path));
 
@@ -44,4 +44,13 @@ test('judges a workflow by its newest run, so a passing re-run counts and an old
   const rest = allPassed().slice(1);
   assert.equal(verdict([run(path, { run_number: 9, conclusion: 'failure' }), run(path, { run_number: 11 }), ...rest]).state, 'passed');
   assert.equal(verdict([run(path, { run_number: 12, conclusion: 'failure' }), run(path, { run_number: 11 }), ...rest]).state, 'failed');
+});
+
+test('counts only stage\'s runs when the same commit was also pushed to another branch', () => {
+  const elsewhere = allPassed().map(r => ({ ...r, head_branch: 'feature/copy', run_number: 20 }));
+  // Another branch's passing runs neither stand in for stage's nor hide stage's failure.
+  assert.equal(verdict(elsewhere).state, 'waiting');
+  const stageFailed = allPassed();
+  stageFailed[0] = run(STAGE_PUSH_WORKFLOWS[0], { conclusion: 'failure' });
+  assert.equal(verdict([...elsewhere, ...stageFailed]).state, 'failed');
 });

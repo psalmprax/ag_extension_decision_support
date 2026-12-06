@@ -13,6 +13,9 @@
  * Exit codes: 0 every push run passed, 1 one failed or they did not finish in time, 2 usage error.
  */
 
+/** The branch whose push runs stand in for the pull request's skipped jobs. */
+const STAGE_BRANCH = 'stage';
+
 /** The workflows that run on every push to stage, by file. */
 const STAGE_PUSH_WORKFLOWS = [
   '.github/workflows/ci-cd.yml',
@@ -26,6 +29,7 @@ const REQUEST_TIMEOUT_MS = 20_000;
 
 /**
  * Where the push runs stand, from the runs the Actions API lists for the commit.
+ * Only push runs on stage count: the same commit pushed to another branch proves nothing here.
  * The newest run of each workflow counts (a re-run replaces an older attempt in the same run).
  * @returns {{ state: 'passed' | 'failed' | 'waiting', failed: string[], waiting: string[] }}
  */
@@ -34,7 +38,7 @@ function verdict(runs, required = STAGE_PUSH_WORKFLOWS) {
   const waiting = [];
   for (const workflow of required) {
     const latest = runs
-      .filter(run => run.event === 'push' && run.path === workflow)
+      .filter(run => run.event === 'push' && run.head_branch === STAGE_BRANCH && run.path === workflow)
       .sort((a, b) => b.run_number - a.run_number || Date.parse(b.created_at) - Date.parse(a.created_at))[0];
     if (!latest || latest.status !== 'completed') waiting.push(workflow);
     else if (latest.conclusion !== 'success') failed.push(`${workflow} (${latest.conclusion})`);
@@ -44,7 +48,7 @@ function verdict(runs, required = STAGE_PUSH_WORKFLOWS) {
 }
 
 async function listRuns(repository, sha, token) {
-  const url = `https://api.github.com/repos/${repository}/actions/runs?head_sha=${encodeURIComponent(sha)}&event=push&per_page=100`;
+  const url = `https://api.github.com/repos/${repository}/actions/runs?head_sha=${encodeURIComponent(sha)}&event=push&branch=${STAGE_BRANCH}&per_page=100`;
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
