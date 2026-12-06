@@ -1644,8 +1644,9 @@ model DiagnosisEvalRun {
   total      Int                   @default(0)
   done       Int                   @default(0)
   correct    Int                   @default(0)
-  model      String?               @db.VarChar(200)
-  startedAt  DateTime              @default(now()) @map("started_at") @db.Timestamp(6)
+  model          String?               @db.VarChar(200)
+  datasetVersion String?               @map("dataset_version") @db.Char(64)
+  startedAt      DateTime              @default(now()) @map("started_at") @db.Timestamp(6)
   finishedAt DateTime?             @map("finished_at") @db.Timestamp(6)
   starter    User                  @relation("DiagnosisEvalStarter", fields: [startedBy], references: [id], onDelete: Cascade)
   results    DiagnosisEvalResult[]
@@ -1670,14 +1671,17 @@ model DiagnosisEvalResult {
 
 /// Accuracy per crop and label from the latest finished run; decides which diagnoses farmers see with confidence.
 model DiagnosisClassStatus {
-  crop      String   @db.VarChar(80)
-  label     String   @db.VarChar(160)
-  samples   Int
-  correct   Int
-  runId     String   @map("run_id") @db.Uuid
-  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
+  crop             String   @db.VarChar(80)
+  label            String   @db.VarChar(160)
+  samples          Int
+  correct          Int
+  runId            String   @map("run_id") @db.Uuid
+  model            String   @db.VarChar(200)
+  independentUnits Int      @map("independent_units")
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
 
-  @@id([crop, label])
+  @@id([crop, label, model])
+  @@index([model, crop, label])
   @@map("diagnosis_class_status")
 }
 

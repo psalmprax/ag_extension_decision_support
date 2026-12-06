@@ -3,6 +3,7 @@
  * many photos it got right. The run happens in the background (each photo is one AI
  * vision call, counted like any other), one run at a time.
  */
+import { createHash } from 'crypto';
 import { query, withTransaction } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
 import { readStoredUpload } from '@/services/uploadService';
@@ -14,14 +15,23 @@ import { TestSetError } from './testSet';
 /** The most photos one run sends to the AI, to keep a run's cost bounded. */
 export const MAX_PHOTOS_PER_RUN = Number(process.env.DIAGNOSIS_TEST_MAX_PHOTOS || 400);
 
-interface TestPhoto { id: string; crop: string; label: string; storage_key: string }
+interface TestPhoto { id: string; crop: string; label: string; storage_key: string; sha256: string }
 
 async function photosToTest(): Promise<TestPhoto[]> {
     const { rows } = await query<TestPhoto>(
-        `SELECT t.id, t.crop, t.label, u.storage_key
-           FROM diagnosis_test_images t JOIN upload_records u ON u.id = t.upload_id
+        `SELECT t.id, t.crop, t.label, u.storage_key, u.sha256
+           FROM diagnosis_test_images t
+           JOIN upload_records u ON u.id = t.upload_id
+           JOIN diagnosis_dataset_assets a ON a.diagnosis_test_image_id = t.id
           WHERE u.status = 'active'
-          ORDER BY t.created_at DESC LIMIT $1`,
+            AND a.review_status = 'approved'
+            AND a.commercial_use_allowed = TRUE
+            AND a.evaluation_allowed = TRUE
+            AND a.consent_status IN ('granted', 'not_required')
+            AND a.split = 'test'
+            AND EXISTS (SELECT 1 FROM diagnosis_dataset_annotations n
+                         WHERE n.diagnosis_test_image_id = t.id AND n.disposition = 'accepted')
+          ORDER BY t.created_at, t.id LIMIT $1`,
         [MAX_PHOTOS_PER_RUN],
     );
     return rows;
@@ -63,14 +73,18 @@ export const isNamedModel = (model: string | null): model is string => Boolean(m
  */
 async function recordClassStatus(runId: string, model: string): Promise<void> {
     await withTransaction(async client => {
-        await client.query('DELETE FROM diagnosis_class_status');
+        await client.query('DELETE FROM diagnosis_class_status WHERE model = $1', [model]);
         await client.query(
-            `INSERT INTO diagnosis_class_status (crop, label, samples, correct, run_id)
-             SELECT t.crop, t.label, COUNT(*), COUNT(*) FILTER (WHERE r.correct), $1
-               FROM diagnosis_eval_results r JOIN diagnosis_test_images t ON t.id = r.image_id
+            `INSERT INTO diagnosis_class_status (crop, label, samples, correct, run_id, model, independent_units)
+             SELECT t.crop, t.label, COUNT(*), COUNT(*) FILTER (WHERE r.correct), $1, $2,
+                    COUNT(DISTINCT COALESCE(u.farmer_id::text, 'dataset:' || a.dataset_key))::int
+               FROM diagnosis_eval_results r
+               JOIN diagnosis_test_images t ON t.id = r.image_id
+               JOIN diagnosis_dataset_assets a ON a.diagnosis_test_image_id = t.id
+               JOIN upload_records u ON u.id = t.upload_id
               WHERE r.run_id = $1
               GROUP BY t.crop, t.label`,
-            [runId],
+            [runId, model],
         );
         await client.query(
             `UPDATE diagnosis_eval_runs SET status = 'finished', finished_at = NOW(), model = $2 WHERE id = $1`,
@@ -135,10 +149,13 @@ export async function startEvaluation(startedBy: string): Promise<{ id: string; 
     );
     if (running.rows.length) throw new TestSetError('A test run is already going. Wait for it to finish.', 409);
     const photos = await photosToTest();
-    if (photos.length === 0) throw new TestSetError('Add labelled photos before running a test.');
+    if (photos.length === 0) throw new TestSetError('Add field photographs with approved commercial and evaluation rights, active consent or dataset licence, accepted expert labels, and the test split before running an evaluation.');
+    const datasetVersion = createHash('sha256')
+        .update(photos.map(photo => [photo.id, photo.sha256, photo.crop, photo.label].join('|')).sort().join('\n'))
+        .digest('hex');
     const { rows } = await query<{ id: string }>(
-        `INSERT INTO diagnosis_eval_runs (started_by, total) VALUES ($1, $2) RETURNING id`,
-        [startedBy, photos.length],
+        `INSERT INTO diagnosis_eval_runs (started_by, total, dataset_version) VALUES ($1, $2, $3) RETURNING id`,
+        [startedBy, photos.length, datasetVersion],
     );
     const runId = rows[0].id;
     setImmediate(() => { void runEvaluation(runId, photos); });
@@ -147,16 +164,18 @@ export async function startEvaluation(startedBy: string): Promise<{ id: string; 
 
 export interface RunSummary {
     id: string; status: string; total: number; done: number; correct: number;
+    model: string | null; datasetVersion: string | null;
     startedAt: string; finishedAt: string | null;
 }
 
 export async function latestRuns(limit = 5): Promise<RunSummary[]> {
-    const { rows } = await query<{ id: string; status: string; total: number; done: number; correct: number; started_at: Date; finished_at: Date | null }>(
-        `SELECT id, status, total, done, correct, started_at, finished_at FROM diagnosis_eval_runs ORDER BY started_at DESC LIMIT $1`,
+    const { rows } = await query<{ id: string; status: string; total: number; done: number; correct: number; model: string | null; dataset_version: string | null; started_at: Date; finished_at: Date | null }>(
+        `SELECT id, status, total, done, correct, model, dataset_version, started_at, finished_at FROM diagnosis_eval_runs ORDER BY started_at DESC LIMIT $1`,
         [limit],
     );
     return rows.map(row => ({
         id: row.id, status: row.status, total: row.total, done: row.done, correct: row.correct,
+        model: row.model, datasetVersion: row.dataset_version,
         startedAt: new Date(row.started_at).toISOString(), finishedAt: row.finished_at ? new Date(row.finished_at).toISOString() : null,
     }));
 }
@@ -176,4 +195,47 @@ export async function runMistakes(runId: string, limit = 100) {
         imageId: row.image_id, crop: row.crop, label: row.label, predicted: row.predicted,
         url: `/api/v1/upload/file/${encodeURIComponent(row.storage_key)}`,
     }));
+}
+
+
+/** An anonymised per-class scorecard for reviewers and an independent evaluator. */
+export async function runReport(runId: string) {
+    const run = await query<{
+        id: string; status: string; total: number; done: number; correct: number;
+        model: string | null; dataset_version: string | null; started_at: Date; finished_at: Date | null;
+    }>(
+        \`SELECT id, status, total, done, correct, model, dataset_version, started_at, finished_at
+           FROM diagnosis_eval_runs WHERE id = $1\`,
+        [runId],
+    );
+    if (!run.rows[0]) return null;
+    const classes = await query<{
+        crop: string; label: string; samples: number; correct: number; independent_units: number;
+    }>(
+        \`SELECT t.crop, t.label, COUNT(*)::int AS samples,
+                COUNT(*) FILTER (WHERE r.correct)::int AS correct,
+                COUNT(DISTINCT COALESCE(u.farmer_id::text, 'dataset:' || a.dataset_key))::int AS independent_units
+           FROM diagnosis_eval_results r
+           JOIN diagnosis_test_images t ON t.id = r.image_id
+           JOIN diagnosis_dataset_assets a ON a.diagnosis_test_image_id = t.id
+           JOIN upload_records u ON u.id = t.upload_id
+          WHERE r.run_id = $1
+          GROUP BY t.crop, t.label ORDER BY t.crop, t.label\`,
+        [runId],
+    );
+    const perClass = classes.rows.map(row => {
+        const samples = Number(row.samples);
+        const correct = Number(row.correct);
+        const accuracy = samples > 0 ? correct / samples : null;
+        return {
+            crop: row.crop, label: row.label, samples, correct,
+            independentUnits: Number(row.independent_units), accuracy,
+        };
+    });
+    return {
+        ...run.rows[0],
+        overallAccuracy: run.rows[0].done > 0 ? run.rows[0].correct / run.rows[0].done : null,
+        perClass,
+        interpretation: 'Held-out test-split report; not a field-impact study or a guarantee outside represented countries, crops, seasons, farms and devices.',
+    };
 }

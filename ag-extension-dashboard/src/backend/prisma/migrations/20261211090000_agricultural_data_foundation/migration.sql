@@ -164,7 +164,8 @@ CREATE TABLE IF NOT EXISTS diagnosis_dataset_assets (
   CHECK ((latitude IS NULL AND longitude IS NULL) OR
     (latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)),
   CHECK (review_status <> 'approved' OR
-    (commercial_use_allowed AND evaluation_allowed AND consent_status IN ('granted','not_required')
+    (commercial_use_allowed AND (evaluation_allowed OR model_training_allowed)
+     AND consent_status IN ('granted','not_required')
      AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL)),
   CHECK (review_status <> 'approved' OR submitted_by IS DISTINCT FROM reviewed_by)
 );
@@ -214,3 +215,52 @@ VALUES
  'Publication/API-specific terms','https://www.cabi.org/plantwiseplus/',NULL,NULL,NULL,NULL,'review_required',FALSE,
  'No bulk ingestion or model training until the applicable licence is checked.')
 ON CONFLICT (source_key) DO NOTHING;
+
+
+-- Licence review decisions are an append-only audit trail.
+CREATE OR REPLACE FUNCTION prevent_data_source_review_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'data-source licence reviews are append-only' USING ERRCODE = '55000';
+END; $$;
+DROP TRIGGER IF EXISTS data_source_license_reviews_immutable ON data_source_license_reviews;
+CREATE TRIGGER data_source_license_reviews_immutable
+  BEFORE UPDATE OR DELETE ON data_source_license_reviews
+  FOR EACH ROW EXECUTE FUNCTION prevent_data_source_review_mutation();
+DROP TRIGGER IF EXISTS data_source_license_reviews_no_truncate ON data_source_license_reviews;
+CREATE TRIGGER data_source_license_reviews_no_truncate
+  BEFORE TRUNCATE ON data_source_license_reviews
+  FOR EACH STATEMENT EXECUTE FUNCTION prevent_decision_event_truncate();
+
+-- Keep all photographs belonging to the same farmer in one split to prevent train/test leakage.
+CREATE OR REPLACE FUNCTION prevent_farmer_dataset_split_leakage() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  target_farmer uuid;
+  conflicting_split text;
+BEGIN
+  IF NEW.split = 'unassigned' THEN RETURN NEW; END IF;
+  SELECT u.farmer_id INTO target_farmer
+    FROM diagnosis_test_images t JOIN upload_records u ON u.id = t.upload_id
+   WHERE t.id = NEW.diagnosis_test_image_id;
+  IF target_farmer IS NOT NULL THEN
+    SELECT a.split INTO conflicting_split
+      FROM diagnosis_dataset_assets a
+      JOIN diagnosis_test_images other_image ON other_image.id = a.diagnosis_test_image_id
+      JOIN upload_records other_upload ON other_upload.id = other_image.upload_id
+     WHERE other_upload.farmer_id = target_farmer
+       AND a.id IS DISTINCT FROM NEW.id
+       AND a.split <> 'unassigned'
+       AND a.split <> NEW.split
+     LIMIT 1;
+    IF conflicting_split IS NOT NULL THEN
+      RAISE EXCEPTION 'photos from the same farmer must remain in one dataset split' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  IF TG_OP = 'UPDATE' AND OLD.review_status = 'approved' AND NEW.split IS DISTINCT FROM OLD.split THEN
+    RAISE EXCEPTION 'an approved dataset split cannot be changed' USING ERRCODE = '55000';
+  END IF;
+  RETURN NEW;
+END; $$;
+DROP TRIGGER IF EXISTS diagnosis_dataset_farmer_split_guard ON diagnosis_dataset_assets;
+CREATE TRIGGER diagnosis_dataset_farmer_split_guard
+  BEFORE INSERT OR UPDATE OF split, diagnosis_test_image_id ON diagnosis_dataset_assets
+  FOR EACH ROW EXECUTE FUNCTION prevent_farmer_dataset_split_leakage();

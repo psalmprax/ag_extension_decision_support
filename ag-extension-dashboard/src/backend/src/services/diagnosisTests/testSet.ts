@@ -80,16 +80,30 @@ export interface ClassRow {
 
 /** Each crop and label in the test set, with its latest result. */
 export async function listClasses(): Promise<ClassRow[]> {
-    const { rows } = await query<{ crop: string; label: string; photos: string; field_confirmed: string; samples: number | null; correct: number | null }>(
-        `SELECT t.crop, t.label, COUNT(*) AS photos,
-                COUNT(*) FILTER (WHERE t.source = 'officer_confirmation') AS field_confirmed,
+    const { rows } = await query<{
+        crop: string; label: string; photos: string; field_confirmed: string;
+        samples: number | null; correct: number | null;
+    }>(
+        \`SELECT t.crop, t.label, COUNT(*)::int AS photos,
+                COUNT(*) FILTER (WHERE t.source = 'officer_confirmation')::int AS field_confirmed,
                 s.samples, s.correct
            FROM diagnosis_test_images t
-           -- Only results measured on a named model count, as for farmers (gate.ts).
-           LEFT JOIN diagnosis_class_status s ON s.crop = t.crop AND s.label = t.label
-                 AND EXISTS (SELECT 1 FROM diagnosis_eval_runs r WHERE r.id = s.run_id AND r.model LIKE '%/%')
+           JOIN diagnosis_dataset_assets a ON a.diagnosis_test_image_id = t.id
+           LEFT JOIN LATERAL (
+             SELECT cs.samples, cs.correct
+               FROM diagnosis_class_status cs
+              WHERE cs.crop = t.crop AND cs.label = t.label
+              ORDER BY cs.updated_at DESC LIMIT 1
+           ) s ON TRUE
+          WHERE a.review_status = 'approved'
+            AND a.commercial_use_allowed = TRUE
+            AND a.evaluation_allowed = TRUE
+            AND a.consent_status IN ('granted', 'not_required')
+            AND a.split = 'test'
+            AND EXISTS (SELECT 1 FROM diagnosis_dataset_annotations n
+                         WHERE n.diagnosis_test_image_id = t.id AND n.disposition = 'accepted')
           GROUP BY t.crop, t.label, s.samples, s.correct
-          ORDER BY t.crop, t.label`,
+          ORDER BY t.crop, t.label\`,
     );
     return rows.map(row => ({
         crop: row.crop, label: row.label, photos: Number(row.photos), fieldConfirmed: Number(row.field_confirmed),
