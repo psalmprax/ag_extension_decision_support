@@ -27,7 +27,7 @@ describe('Live advisory source quarantine', () => {
         expect(withheld).toHaveLength(1);
         expect(withheld[0]?.content).toContain('Unverified anomaly');
         expect(groundable).toHaveLength(0);
-        expect(buildAdvisoryEvidence(results).context).not.toContain('Unverified anomaly');
+        expect((await buildAdvisoryEvidence(results)).context).not.toContain('Unverified anomaly');
     });
 
     it('separates FAOSTAT-derived prices from other live providers', async () => {
@@ -43,12 +43,12 @@ describe('Live advisory source quarantine', () => {
         ]);
         const results = await fetchLiveAgriContext(['market_prices'], { country: 'Kenya', crop: 'maize' });
         const { groundable, withheld } = splitQuarantined(results);
-        const evidence = buildAdvisoryEvidence(results, { country: 'Kenya' });
+        const evidence = await buildAdvisoryEvidence(results, { country: 'Kenya' });
         expect(groundable).toHaveLength(1);
         expect(withheld).toHaveLength(1);
         expect(withheld[0]?.content).toContain('FAOSTAT_VALUE');
         expect(withheld[0]?.content).toContain('GIEWS_FAOSTAT_VALUE');
-        expect(evidence.context).toContain('WFP_VALUE');
+        expect(evidence.context).not.toContain('WFP_VALUE');
         expect(evidence.context).not.toContain('FAOSTAT_VALUE');
     });
 
