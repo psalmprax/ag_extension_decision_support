@@ -15,7 +15,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request from this repository's stage branch tests the same commit as stage's own push
+  # run, so its copy of each job is skipped to keep the runner queue short. Master only takes stage
+  # merges, so the commit that lands is the one stage's push run tested. The "Stage push checks
+  # passed" job (ci-cd.yml) fails such a pull request unless that push run passed. Pull requests
+  # from forks or other branches run every job.
   application:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     name: Application lint, build, and tests
     runs-on: ubuntu-latest
     services:

@@ -15,10 +15,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request from this repository's stage branch tests the same commit as stage's own push
+  # run, so its copy of each job is skipped to keep the runner queue short. Master only takes stage
+  # merges, so the commit that lands is the one stage's push run tested. The "Stage push checks
+  # passed" job (ci-cd.yml) fails such a pull request unless that push run passed. Pull requests
+  # from forks or other branches run every job.
   # ----------------------------------------------------------------------------
   # Job 1: Secret Scanning & Token Leak Detection
   # ----------------------------------------------------------------------------
   secret-scan:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     name: Secret & Credential Leak Scan
     runs-on: ubuntu-latest
 
@@ -58,6 +64,7 @@ jobs:
   # Job 2: Multi-Service Dependency Vulnerability Audits
   # ----------------------------------------------------------------------------
   dependency-audit:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     name: Multi-Service Dependency CVE Audit
     runs-on: ubuntu-latest
 
@@ -108,6 +115,7 @@ jobs:
   # Job 3: Backend Security Test Suites
   # ----------------------------------------------------------------------------
   backend-security-tests:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     name: Backend Security Tests (AegisShield, Vault, Vetter, RBAC)
     runs-on: ubuntu-latest
 
@@ -152,6 +160,7 @@ jobs:
   # Job 4: Frontend & Browser Extension Security Verifications
   # ----------------------------------------------------------------------------
   frontend-and-extension-security:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     name: Frontend & Browser Extension Security
     runs-on: ubuntu-latest
 
@@ -180,6 +189,7 @@ jobs:
   # Job 5: AI Agents Microservice Security Tests
   # ----------------------------------------------------------------------------
   agents-security-tests:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     name: AI Agents FastAPI Security Tests
     runs-on: ubuntu-latest
 
@@ -210,6 +220,7 @@ jobs:
   # Job 6: Dockerfile & Container Hardening Lint
   # ----------------------------------------------------------------------------
   container-security-lint:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     name: Container Hardening & Dockerfile Lint
     runs-on: ubuntu-latest
 
@@ -238,6 +249,7 @@ jobs:
   # audits above cover the lockfiles but not the base-image layers that
   # actually ship (the prod DB image is Debian bullseye-based and EOL).
   image-vuln-scan:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     name: Container Image CVE Scan (Trivy)
     runs-on: ubuntu-latest
     permissions:
