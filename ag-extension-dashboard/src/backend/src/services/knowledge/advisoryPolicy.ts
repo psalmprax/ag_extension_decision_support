@@ -266,9 +266,11 @@ export async function buildAdvisoryEvidence(results: SearchResult[], context: Ad
     const country = context.country ? countryName(context.country).toLowerCase() : undefined;
     const eligible: SearchResult[] = [];
     const sourceAttributions = new Map<string, string | undefined>();
-    for (const result of results) {
-        if (!result.content?.trim() || isQuarantined(result)) continue;
-        const rights = await externalSourceMayGround(result);
+    const candidates = results.filter(result => result.content?.trim() && !isQuarantined(result));
+    const rightsResults = await Promise.all(candidates.map(result => externalSourceMayGround(result)));
+    for (let index = 0; index < candidates.length; index += 1) {
+        const result = candidates[index]!;
+        const rights = rightsResults[index]!;
         if (!rights.allowed) continue;
         const screen = aegisShield.sanitizeToolResult(`${result.metadata.title || ''}\n${result.content}`);
         if (['high', 'critical'].includes(screen.severity)) continue;
