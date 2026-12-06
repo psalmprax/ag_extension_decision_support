@@ -144,7 +144,7 @@ router.get('/export', anyUser, auditMiddleware('account.export'), async (req: Au
     const userRes = await query('SELECT * FROM users WHERE id = $1', [userId]);
     bundle.user = userRes.rows[0] ? stripSensitive(userRes.rows[0]) : null;
 
-    const farmerRes = await query('SELECT * FROM farmers WHERE user_id = $1', [userId]);
+    const farmerRes = await query<{ id: string; [key: string]: unknown }>('SELECT * FROM farmers WHERE user_id = $1', [userId]);
     bundle.farmerProfiles = farmerRes.rows;
 
     const caseTable = await query<{ available: boolean }>(
