@@ -84,6 +84,16 @@ router.delete('/farmers/:farmerId/consents/:consentId', async (req: Request, res
       );
       if (withdrawn.rows[0]) {
         await client.query(
+          `DELETE FROM diagnosis_class_status
+            WHERE run_id IN (
+              SELECT DISTINCT r.run_id
+                FROM diagnosis_eval_results r
+                JOIN diagnosis_dataset_assets a ON a.diagnosis_test_image_id = r.image_id
+               WHERE a.consent_reference = $1
+            )`,
+          [consentId]
+        );
+        await client.query(
           `UPDATE diagnosis_dataset_assets
               SET consent_status = 'withdrawn',
                   review_status = CASE WHEN review_status = 'approved' THEN 'rejected' ELSE review_status END,

@@ -134,8 +134,10 @@ describe('what a farmer is told', () => {
         const result = await withValidation(rustAnalysis({ provider: 'AIMixHub', model: 'gemini-3.5-flash' }), 'Maize');
 
         const [sql, params] = mockQuery.mock.calls[0];
-        expect(String(sql)).toMatch(/JOIN diagnosis_eval_runs r ON r\.id = s\.run_id/);
-        expect(String(sql)).toMatch(/r\.model = \$2/);
+        expect(String(sql)).toMatch(/WITH latest_run AS/);
+        expect(String(sql)).toMatch(/status = 'finished' AND model = \$2/);
+        expect(String(sql)).toMatch(/a\.review_status = 'approved'/);
+        expect(String(sql)).toMatch(/data_consents/);
         expect(params).toEqual(['maize', 'AIMixHub/gemini-3.5-flash']);
         expect(result.validation?.status).toBe('tested');
     });

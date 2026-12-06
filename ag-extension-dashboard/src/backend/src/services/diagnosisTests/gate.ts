@@ -89,9 +89,36 @@ export async function withValidation<T extends PlantImageAnalysis>(analysis: T, 
     if (crop?.trim() && model) {
         try {
             const { rows } = await query<ClassStatusRow>(
-                `SELECT s.label, s.samples, s.correct, s.independent_units
-                   FROM diagnosis_class_status s JOIN diagnosis_eval_runs r ON r.id = s.run_id
-                  WHERE s.crop = $1 AND s.model = $2 AND r.model = $2`,
+                `WITH latest_run AS (
+                    SELECT id FROM diagnosis_eval_runs
+                     WHERE status = 'finished' AND model = $2
+                     ORDER BY finished_at DESC NULLS LAST, started_at DESC
+                     LIMIT 1
+                  )
+                  SELECT t.label,
+                         COUNT(*)::int AS samples,
+                         COUNT(*) FILTER (WHERE r.correct)::int AS correct,
+                         COUNT(DISTINCT COALESCE(u.farmer_id::text, 'dataset:' || a.dataset_key))::int AS independent_units
+                    FROM latest_run lr
+                    JOIN diagnosis_eval_results r ON r.run_id = lr.id
+                    JOIN diagnosis_test_images t ON t.id = r.image_id
+                    JOIN diagnosis_dataset_assets a ON a.diagnosis_test_image_id = t.id
+                    JOIN upload_records u ON u.id = t.upload_id
+                   WHERE t.crop = $1
+                     AND a.review_status = 'approved'
+                     AND a.commercial_use_allowed = TRUE
+                     AND a.evaluation_allowed = TRUE
+                     AND a.consent_status IN ('granted', 'not_required')
+                     AND (a.source_type <> 'field_collected' OR EXISTS (
+                       SELECT 1 FROM data_consents c
+                        WHERE c.id::text = a.consent_reference
+                          AND c.status = 'granted'
+                          AND c.purpose = 'agricultural_ai_dataset_use'
+                     ))
+                     AND a.split = 'test'
+                     AND EXISTS (SELECT 1 FROM diagnosis_dataset_annotations n
+                                  WHERE n.diagnosis_test_image_id = t.id AND n.disposition = 'accepted')
+                   GROUP BY t.label`,
                 [normaliseLabel(crop), model],
             );
             classes = rows;
