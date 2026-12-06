@@ -603,7 +603,8 @@ function candidate(context: ObservationContext, kind: ObservationKind): Observat
  * value-of-information estimate. No candidate is fabricated when the context has no known gap.
  */
 export function rankNextObservations(context: ObservationContext, limit = 3): ObservationCandidate[] {
-  return OBSERVATION_GAPS[context.problemType]
+  // An unexpected problem type is treated as general, as the original if-chain did.
+  return (OBSERVATION_GAPS[context.problemType] ?? OBSERVATION_GAPS.general)
     .filter(([, missing]) => missing(context))
     .map(([kind]) => candidate(context, kind))
     .sort((a, b) => b.priorityIndex - a.priorityIndex || a.kind.localeCompare(b.kind))

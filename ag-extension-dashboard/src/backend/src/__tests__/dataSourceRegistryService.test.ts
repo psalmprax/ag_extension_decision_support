@@ -44,7 +44,8 @@ describe('administrator-reviewed source registry', () => {
   });
 
   it('denies farm-scale decisions when the registered product is regional', async () => {
-    mockQuery.mockResolvedValueOnce({ rows: [currentPolicy] });
+    // Licensed for farm decisions, so only the product's regional scale can refuse it.
+    mockQuery.mockResolvedValueOnce({ rows: [{ ...currentPolicy, permitted_uses: [...currentPolicy.permitted_uses, 'local_farm_decision'] }] });
     const result = await assessSourceUseWithRegistry('chirps3', 'local_farm_decision', 'farm');
     expect(result.allowed).toBe(false);
     expect(result.reason).toContain('plot scale');

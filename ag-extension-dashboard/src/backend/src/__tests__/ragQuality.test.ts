@@ -1,3 +1,8 @@
+// As deployed before any licence rights are recorded: the built-in source catalogue decides.
+jest.mock('@/services/dataSourceRegistryService', () => ({
+    assessSourceUseWithRegistry: jest.fn(async (sourceId: string, use: string, scale?: string) =>
+        jest.requireActual('@/services/agroDecisionIntelligence').assessSourceUse(sourceId, use, scale)),
+}));
 jest.mock('@/services/aiProvider/aiProvider', () => ({ AIRouter: { routeRequest: jest.fn() } }));
 jest.mock('@/services/ragV2Service', () => ({ RAGV2Service: { retrieveCandidates: jest.fn(), rerank: jest.fn() } }));
 jest.mock('@/utils/logger', () => ({

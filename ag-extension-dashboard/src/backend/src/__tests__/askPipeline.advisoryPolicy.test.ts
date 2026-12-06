@@ -13,6 +13,11 @@ import type { ReasoningResult } from '@/services/aiProvider/aiProvider';
 
 const HISTORY_WRITE_TIMEOUT_MS = 2000;
 
+// As deployed before any licence rights are recorded: the built-in source catalogue decides.
+jest.mock('@/services/dataSourceRegistryService', () => ({
+    assessSourceUseWithRegistry: jest.fn(async (sourceId: string, use: string, scale?: string) =>
+        jest.requireActual('@/services/agroDecisionIntelligence').assessSourceUse(sourceId, use, scale)),
+}));
 jest.mock('@/services/cacheService', () => ({ cacheSet: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('@/services/knowledge/cacheLookup', () => ({ checkExactCachesOnly: jest.fn().mockResolvedValue(null) }));
 jest.mock('@/services/knowledge/userContext', () => ({

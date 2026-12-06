@@ -2,6 +2,11 @@ import { getKnowledgeEvidenceStatus, KnowledgeService } from '../services/knowle
 
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 
+// As deployed before any licence rights are recorded: the built-in source catalogue decides.
+jest.mock('@/services/dataSourceRegistryService', () => ({
+    assessSourceUseWithRegistry: jest.fn(async (sourceId: string, use: string, scale?: string) =>
+        jest.requireActual('@/services/agroDecisionIntelligence').assessSourceUse(sourceId, use, scale)),
+}));
 jest.mock('../services/aiProvider/aiProvider', () => ({
     AIRouter: {
         routeRequest: jest.fn(),
