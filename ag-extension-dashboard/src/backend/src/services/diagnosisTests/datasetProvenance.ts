@@ -148,7 +148,7 @@ export async function reviewDatasetProvenance(
   }
   return withTransaction(async client => {
     const { rows } = await client.query(
-      `SELECT a.*, t.label AS submitted_label, t.labelled_by
+      `SELECT a.*, t.label AS submitted_label, t.labelled_by, u.farmer_id
          FROM diagnosis_dataset_assets a
          JOIN diagnosis_test_images t ON t.id = a.diagnosis_test_image_id
         WHERE t.id = $1 FOR UPDATE OF a`,
@@ -178,6 +178,17 @@ export async function reviewDatasetProvenance(
     }
     if (!asset.commercial_use_allowed || !['granted', 'not_required'].includes(asset.consent_status)) {
       throw new DatasetProvenanceError('Commercial use and an adequate consent status are required');
+    }
+    if (asset.source_type === 'field_collected') {
+      const currentConsent = await client.query(
+        `SELECT id FROM data_consents
+          WHERE id::text = $1 AND farmer_id = $2 AND status = 'granted'
+            AND purpose = 'agricultural_ai_dataset_use'`,
+        [asset.consent_reference, asset.farmer_id],
+      );
+      if (!currentConsent.rows[0]) {
+        throw new DatasetProvenanceError('The farmer has not granted or has withdrawn agricultural AI dataset consent');
+      }
     }
     if (!asset.evaluation_allowed && !asset.model_training_allowed) {
       throw new DatasetProvenanceError('The asset must be cleared for evaluation or model training');
@@ -235,6 +246,11 @@ export async function approvedTrainingManifest() {
       WHERE a.review_status='approved' AND a.commercial_use_allowed=TRUE
         AND a.model_training_allowed=TRUE AND a.consent_status IN ('granted','not_required')
         AND a.split='train'
+        AND (a.source_type <> 'field_collected' OR EXISTS (
+          SELECT 1 FROM data_consents c
+           WHERE c.id::text = a.consent_reference AND c.status='granted'
+             AND c.purpose='agricultural_ai_dataset_use'
+        ))
         AND EXISTS (SELECT 1 FROM diagnosis_dataset_annotations n
                      WHERE n.diagnosis_test_image_id=t.id AND n.disposition='accepted')
       ORDER BY a.dataset_key, t.crop, t.label, t.id`,

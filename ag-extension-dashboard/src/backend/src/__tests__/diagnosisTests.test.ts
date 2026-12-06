@@ -111,6 +111,17 @@ describe('what a farmer is told', () => {
         expect(wilsonLowerBound(Math.round(MIN_SAMPLES * 0.86), MIN_SAMPLES)).toBeLessThan(0.85);
     });
 
+    it('does not pass on photo count alone when the sample lacks independent farms', () => {
+        expect(validationFor('Northern Leaf Blight', [
+            { ...passing, independent_units: MIN_INDEPENDENT_UNITS - 1 },
+        ]).status).toBe('below_threshold');
+    });
+
+    it('uses the Wilson lower confidence bound rather than point accuracy', () => {
+        expect(wilsonLowerBound(MIN_SAMPLES, MIN_SAMPLES)).toBeGreaterThan(0.85);
+        expect(wilsonLowerBound(Math.round(MIN_SAMPLES * 0.86), MIN_SAMPLES)).toBeLessThan(0.85);
+    });
+
     it('sends an untested diagnosis to the officer, however sure the AI is', async () => {
         mockQuery.mockResolvedValueOnce({ rows: [] });
         const result = await withValidation(rustAnalysis({ provider: 'AIMixHub', model: 'gemini-3.5-flash' }), 'Maize');
@@ -183,8 +194,8 @@ describe('a test run', () => {
             .mockResolvedValueOnce({ overallHealth: 'diseased', diseases: [{ disease: 'Northern Leaf Blight', confidence: 60 }], provenance: { provider: 'OpenRouter', model: 'llava' } });
         mockQuery.mockResolvedValue({ rows: [] });
         await runEvaluation('run-2', [
-            { id: 'p1', crop: 'maize', label: 'northern leaf blight', storage_key: 'a.jpg' },
-            { id: 'p2', crop: 'maize', label: 'northern leaf blight', storage_key: 'b.jpg' },
+            { id: 'p1', crop: 'maize', label: 'northern leaf blight', storage_key: 'a.jpg', sha256: 'a'.repeat(64) },
+            { id: 'p2', crop: 'maize', label: 'northern leaf blight', storage_key: 'b.jpg', sha256: 'b'.repeat(64) },
         ]);
         const sql = mockQuery.mock.calls.map(call => String(call[0]));
         expect(sql.some(s => s.includes('DELETE FROM diagnosis_class_status'))).toBe(false);

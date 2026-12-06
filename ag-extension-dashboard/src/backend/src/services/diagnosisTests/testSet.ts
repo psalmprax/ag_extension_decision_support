@@ -99,6 +99,11 @@ export async function listClasses(): Promise<ClassRow[]> {
             AND a.commercial_use_allowed = TRUE
             AND a.evaluation_allowed = TRUE
             AND a.consent_status IN ('granted', 'not_required')
+            AND (a.source_type <> 'field_collected' OR EXISTS (
+              SELECT 1 FROM data_consents c
+               WHERE c.id::text = a.consent_reference AND c.status = 'granted'
+                 AND c.purpose = 'agricultural_ai_dataset_use'
+            ))
             AND a.split = 'test'
             AND EXISTS (SELECT 1 FROM diagnosis_dataset_annotations n
                          WHERE n.diagnosis_test_image_id = t.id AND n.disposition = 'accepted')

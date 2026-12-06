@@ -9,7 +9,7 @@ import { logger } from '@/utils/logger';
 import { readStoredUpload } from '@/services/uploadService';
 import { plantDiseaseService } from '@/services/plantDiseaseService';
 import { matchesLabel, topPrediction } from './matching';
-import { modelIdentity } from './gate';
+import { modelIdentity, wilsonLowerBound } from './gate';
 import { TestSetError } from './testSet';
 
 /** The most photos one run sends to the AI, to keep a run's cost bounded. */
@@ -28,6 +28,11 @@ async function photosToTest(): Promise<TestPhoto[]> {
             AND a.commercial_use_allowed = TRUE
             AND a.evaluation_allowed = TRUE
             AND a.consent_status IN ('granted', 'not_required')
+            AND (a.source_type <> 'field_collected' OR EXISTS (
+              SELECT 1 FROM data_consents c
+               WHERE c.id::text = a.consent_reference AND c.status = 'granted'
+                 AND c.purpose = 'agricultural_ai_dataset_use'
+            ))
             AND a.split = 'test'
             AND EXISTS (SELECT 1 FROM diagnosis_dataset_annotations n
                          WHERE n.diagnosis_test_image_id = t.id AND n.disposition = 'accepted')
@@ -230,6 +235,7 @@ export async function runReport(runId: string) {
         return {
             crop: row.crop, label: row.label, samples, correct,
             independentUnits: Number(row.independent_units), accuracy,
+            accuracyLower95: samples > 0 ? wilsonLowerBound(correct, samples) : null,
         };
     });
     return {

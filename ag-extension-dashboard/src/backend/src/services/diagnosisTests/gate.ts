@@ -75,7 +75,7 @@ export function validationFor(disease: string, classes: ClassStatusRow[]): Diagn
     const correct = rows.reduce((total, c) => total + Number(c.correct || 0), 0);
     if (samples === 0) return { status: 'not_tested', samples: 0, accuracy: null, accuracyLower95: null, independentUnits: 0 };
     const accuracy = correct / samples;
-    const independentUnits = rows.reduce((total, row) => total + Number(row.independent_units || 0), 0);
+    const independentUnits = rows.reduce((maximum, row) => Math.max(maximum, Number(row.independent_units || 0)), 0);
     const accuracyLower95 = wilsonLowerBound(correct, samples);
     const passed = samples >= MIN_SAMPLES && independentUnits >= MIN_INDEPENDENT_UNITS
       && accuracyLower95 >= MIN_ACCURACY;
