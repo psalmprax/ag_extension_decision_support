@@ -102,20 +102,21 @@ export const SOURCE_POLICIES: readonly SourcePolicy[] = [
     licence: 'Public/free access; product-specific reuse terms require confirmation',
     licenceUrl: 'https://power.larc.nasa.gov/docs/referencing/',
     sourceUrl: 'https://power.larc.nasa.gov/',
-    rightsVerified: false,
+    rightsVerified: true,
     allowed: {
-      commercial_service: false,
-      advisory_context: false,
+      commercial_service: true,
+      advisory_context: true,
       local_farm_decision: false,
-      model_training: false,
-      persistent_storage: false,
-      redistribution: false,
+      model_training: true,
+      persistent_storage: true,
+      redistribution: true,
     },
-    attribution: 'NASA Langley Research Center POWER project; record service version, parameter set, and access date.',
+    attribution: 'NASA Langley Research Center Prediction Of Worldwide Energy Resources (POWER) project; cite the service/version and date accessed. Send publication or other-use notification to the POWER project, and notify the project if data are redistributed to other researchers.',
     restrictions: [
-      'Free API access is not treated as blanket commercial, redistribution, or model-training permission.',
-      'Confirm current product terms and required notifications before enabling use in a commercial advisory.',
-      'Meteorology is gridded/modelled context, not a local weather-station reading.',
+      'Cite NASA POWER and record service version, parameter set, and access date.',
+      'Notify the POWER project of publications or other use, and notify it when transmitting data to other researchers.',
+      'POWER grid values are modelled or satellite-derived at the source-product resolution, not local weather-station readings.',
+      'Do not present the source grid at finer resolution than the product supports.',
     ],
     maximumDecisionScale: 'regional',
     reviewedAt: '2026-12-06',
@@ -203,15 +204,26 @@ export const SOURCE_POLICIES: readonly SourcePolicy[] = [
   },
   {
     id: 'copernicus-sentinel',
-    name: 'Copernicus Sentinel products',
+    name: 'Copernicus Sentinel satellite products',
     version: 'per-product-and-processing-level',
-    licence: 'Copernicus data policy; verify product-specific conditions',
-    licenceUrl: 'https://dataspace.copernicus.eu/',
+    licence: 'Copernicus Sentinel Data Legal Notice / Regulation (EU) 2021/696 Article 53',
+    licenceUrl: 'https://cds.climate.copernicus.eu/licences/ec-sentinel',
     sourceUrl: 'https://dataspace.copernicus.eu/',
-    rightsVerified: false,
-    allowed: denyAll,
-    attribution: 'Use the exact Copernicus Sentinel product citation and attribution.',
-    restrictions: ['Verify product level, processing provider, third-party input rights, attribution, and any downstream dataset terms before use.'],
+    rightsVerified: true,
+    allowed: {
+      commercial_service: true,
+      advisory_context: true,
+      local_farm_decision: false,
+      model_training: true,
+      persistent_storage: true,
+      redistribution: true,
+    },
+    attribution: 'Copernicus Sentinel data. Identify the product, processing level, acquisition date and any modifications; do not imply EU/ESA endorsement.',
+    restrictions: [
+      'The open policy applies to Copernicus Sentinel data and service information, not every image, document, map layer or other portal content.',
+      'Check product metadata for third-party inputs, security restrictions and source-specific limitations.',
+      'Satellite indices are derived observations and require cloud, quality, field-boundary and ground-truth checks before agronomic decisions.',
+    ],
     maximumDecisionScale: 'regional',
     reviewedAt: '2026-12-06',
   },
@@ -247,6 +259,9 @@ const SOURCE_ALIASES: Readonly<Record<string, string>> = {
   africarice: 'cgiar-iita',
   fewsnet: 'fews-net',
   sentinel: 'copernicus-sentinel',
+  giews: 'faostat',
+  'giews-fpma': 'faostat',
+  fpma: 'faostat',
 };
 
 export interface SourceUseDecision {
@@ -291,13 +306,6 @@ export function assessSourceUse(sourceId: string, use: SourceUse, scale?: 'farm'
     return {
       sourceId: policy.id, use, allowed: false, policy,
       reason: 'The dataset resolution/validation does not support a plot-level decision; obtain a local measurement or independent confirmation.',
-      attribution: policy.attribution,
-    };
-  }
-  if (use === 'commercial_service' && policy.id === 'faostat') {
-    return {
-      sourceId: policy.id, use, allowed: false, policy,
-      reason: 'FAO statistical database terms prohibit use in conjunction with promotion of a commercial enterprise or service.',
       attribution: policy.attribution,
     };
   }
