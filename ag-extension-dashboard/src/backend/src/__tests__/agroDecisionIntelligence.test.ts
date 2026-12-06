@@ -1,5 +1,5 @@
 import {
-  adjudicateClaims, assessSourceUse, decidePreDelivery, isHighImpactAgronomicAdvice, rankNextObservations,
+  adjudicateClaims, assessSourceUse, buildObservationContext, decidePreDelivery, isHighImpactAgronomicAdvice, rankNextObservations,
   type ClaimEvidenceLink, type ObservationContext,
 } from '@/services/agroDecisionIntelligence';
 
@@ -81,6 +81,15 @@ describe('claim-specific evidence adjudication', () => {
 });
 
 describe('next-best-observation ranking', () => {
+  it('treats only explicitly recorded observations as known case facts', () => {
+    const context = buildObservationContext('Fall armyworm outbreak in maize', ['field_photo', 'crop_stage']);
+    expect(context).toMatchObject({
+      problemType: 'disease_or_pest', risk: 'high',
+      known: { photo: true, stage: true, distribution: false, lab: false },
+    });
+    expect(rankNextObservations(context).some(item => item.kind === 'laboratory_confirmation')).toBe(true);
+    expect(rankNextObservations(context).some(item => item.kind === 'field_photo')).toBe(false);
+  });
   it('returns reproducible observations and includes confirmatory steps for high-risk signals', () => {
     const highRisk = { ...observationContext, risk: 'high' as const };
     const first = rankNextObservations(highRisk);
