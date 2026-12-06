@@ -16,6 +16,7 @@ import {
 import { agronomicSafetyGuard } from '@/services/security/agronomicSafetyGuard';
 import { ADVISORY_LANGUAGES, getAdvisoryMessages } from '@/services/knowledge/advisoryLanguage';
 import type { SearchResult } from '@/services/vectorService';
+import { assessSourceUseWithRegistry } from '@/services/dataSourceRegistryService';
 
 function source(id: string, metadata: Record<string, unknown> = {}): SearchResult {
     return {
@@ -296,5 +297,48 @@ describe('Agricultural advisory quality policy', () => {
         const guarded = agronomicSafetyGuard.guardAndEnrichAdvice('每升水加入3毫升杀虫剂并喷洒。', 'zh-CN');
         expect(guarded.text).toContain('请勿使用未经核实的剂量');
         expect(validateAdvisoryCitations(guarded.text, [], 'zh-CN').answer).toContain('未检索到适用来源');
+    });
+});
+
+describe('which registered source an external item is checked against', () => {
+    const checkedAs = async (metadata: Record<string, unknown>) => {
+        jest.mocked(assessSourceUseWithRegistry).mockClear();
+        await buildAdvisoryEvidence([source('item', { contentOrigin: 'external', ...metadata })]);
+        return jest.mocked(assessSourceUseWithRegistry).mock.calls.map(([sourceId]) => sourceId);
+    };
+
+    it.each([
+        // By the publisher named in the item.
+        [{ source: 'GIEWS FPMA price feed' }, 'giews-fpma'],
+        [{ provider: 'FAOSTAT bulk download' }, 'faostat'],
+        [{ source: 'CABI Plantwise factsheet' }, 'cabi-plantwise'],
+        [{ source: 'AfricaRice brief' }, 'cgiar-iita'],
+        [{ source: 'FEWS NET outlook' }, 'fews-net'],
+        [{ source: 'Some New Publisher!' }, 'some-new-publisher'],
+        // By the publisher's web address, when no name is given.
+        [{ sourceUrl: 'https://power.larc.nasa.gov/api/temporal' }, 'nasa-power'],
+        [{ sourceUrl: 'https://files.isric.org/soilgrids' }, 'soilgrids'],
+        [{ sourceUrl: 'https://data.chc.ucsb.edu/products/CHIRPS' }, 'chirps3'],
+        // FAOSTAT's own pages are quarantined before this check; the rest of its host still maps to it.
+        [{ sourceUrl: 'https://fenixservices.fao.org/metadata' }, 'faostat'],
+        [{ sourceUrl: 'https://www.fao.org/crop-guide' }, 'fao-crop-guides'],
+        [{ sourceUrl: 'https://plantwiseplusknowledgebank.org/doi/10' }, 'cabi-plantwise'],
+        [{ sourceUrl: 'https://www.cgiar.org/research' }, 'cgiar-iita'],
+        [{ sourceUrl: 'https://fews.net/east-africa' }, 'fews-net'],
+        [{ sourceUrl: 'https://browser.dataspace.copernicus.eu/' }, 'copernicus-sentinel'],
+        // Only Copernicus's subdomains are its data services; the bare domain is checked as itself.
+        [{ sourceUrl: 'https://copernicus.eu/en' }, 'copernicus.eu'],
+        // A bare NASA domain is not the POWER service.
+        [{ sourceUrl: 'https://nasa.gov/data' }, 'nasa.gov'],
+        [{ sourceUrl: 'https://esa-worldcereal.org/en' }, 'worldcereal'],
+        [{ sourceUrl: 'https://unknown.example/data' }, 'unknown.example'],
+        // An internal-looking label does not hide the external address.
+        [{ source: 'manual', sourceUrl: 'https://www.fao.org/crop-guide' }, 'fao-crop-guides'],
+    ])('%j is checked as %s', async (metadata, sourceId) => {
+        expect(await checkedAs(metadata)).toEqual([sourceId]);
+    });
+
+    it('checks nothing, and grounds nothing, for an external item with no usable publisher or address', async () => {
+        expect(await checkedAs({ sourceUrl: 'not a web address' })).toEqual([]);
     });
 });

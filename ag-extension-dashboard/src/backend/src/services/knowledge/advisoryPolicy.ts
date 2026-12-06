@@ -197,37 +197,65 @@ function sourceIdForResult(result: SearchResult): string | null {
         isInternalSource(metadata.source) ? undefined : metadata.source,
         metadata.provider,
     ];
-    for (const candidate of candidates) {
-        if (typeof candidate !== 'string' || !candidate.trim()) continue;
-        const exact = resolveSourcePolicy(candidate);
-        if (exact) return exact.id;
-        const normalized = candidate.toLowerCase();
-        if (normalized.includes('giews') || normalized.includes('fpma')) return 'giews-fpma';
-        if (normalized.includes('faostat')) return 'faostat';
-        if (normalized.includes('plantwise') || normalized.includes('cabi')) return 'cabi-plantwise';
-        if (normalized.includes('iita') || normalized.includes('cgiar') || normalized.includes('africarice')) return 'cgiar-iita';
-        if (normalized.includes('fews')) return 'fews-net';
-        // An unknown publisher name can be registered by its canonical slug.
-        return normalized.replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || null;
-    }
+    // The first publisher named decides; only without one does the web address.
+    const named = candidates.find((candidate): candidate is string => typeof candidate === 'string' && candidate.trim() !== '');
+    if (named) return sourceIdFromName(named);
+    return typeof metadata.sourceUrl === 'string' ? sourceIdFromAddress(metadata.sourceUrl) : null;
+}
 
-    const rawUrl = typeof metadata.sourceUrl === 'string' ? metadata.sourceUrl : undefined;
-    if (!rawUrl) return null;
+/** Publishers recognised by a word in their name, in order. */
+const PUBLISHER_NAMES: ReadonlyArray<[words: string[], sourceId: string]> = [
+    [['giews', 'fpma'], 'giews-fpma'],
+    [['faostat'], 'faostat'],
+    [['plantwise', 'cabi'], 'cabi-plantwise'],
+    [['iita', 'cgiar', 'africarice'], 'cgiar-iita'],
+    [['fews'], 'fews-net'],
+];
+
+function sourceIdFromName(name: string): string | null {
+    const exact = resolveSourcePolicy(name);
+    if (exact) return exact.id;
+    const normalized = name.toLowerCase();
+    const known = PUBLISHER_NAMES.find(([words]) => words.some(word => normalized.includes(word)));
+    if (known) return known[1];
+    // An unknown publisher name can be registered by its canonical slug.
+    return normalized.replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || null;
+}
+
+/**
+ * Publishers recognised by their web host, in order (a more specific host before its parent): an
+ * exact host, a domain with any of its subdomains, or only the subdomains of a domain.
+ */
+type HostMatch = { exact: string } | { domain: string } | { subdomainOf: string };
+const PUBLISHER_HOSTS: ReadonlyArray<[match: HostMatch, sourceId: string]> = [
+    [{ exact: 'power.larc.nasa.gov' }, 'nasa-power'],
+    [{ domain: 'soilgrids.org' }, 'soilgrids'],
+    [{ domain: 'isric.org' }, 'soilgrids'],
+    [{ domain: 'chc.ucsb.edu' }, 'chirps3'],
+    [{ exact: 'fenixservices.fao.org' }, 'faostat'],
+    [{ domain: 'fao.org' }, 'fao-crop-guides'],
+    [{ domain: 'cabi.org' }, 'cabi-plantwise'],
+    [{ exact: 'plantwiseplusknowledgebank.org' }, 'cabi-plantwise'],
+    [{ domain: 'iita.org' }, 'cgiar-iita'],
+    [{ domain: 'cgiar.org' }, 'cgiar-iita'],
+    [{ domain: 'fews.net' }, 'fews-net'],
+    [{ subdomainOf: 'copernicus.eu' }, 'copernicus-sentinel'],
+    [{ domain: 'esa-worldcereal.org' }, 'worldcereal'],
+];
+
+function hostMatches(host: string, match: HostMatch): boolean {
+    if ('exact' in match) return host === match.exact;
+    if ('subdomainOf' in match) return host.endsWith(`.${match.subdomainOf}`);
+    return host === match.domain || host.endsWith(`.${match.domain}`);
+}
+
+function sourceIdFromAddress(address: string): string | null {
+    if (!address) return null;
     let host: string;
-    try { host = new URL(rawUrl).hostname.toLowerCase(); } catch { return null; }
-    if (host === 'power.larc.nasa.gov') return 'nasa-power';
-    if (host === 'soilgrids.org' || host.endsWith('.soilgrids.org')) return 'soilgrids';
-    if (host === 'isric.org' || host.endsWith('.isric.org')) return 'soilgrids';
-    if (host === 'chc.ucsb.edu' || host.endsWith('.chc.ucsb.edu')) return 'chirps3';
-    if (host === 'fenixservices.fao.org') return 'faostat';
-    if (host === 'fao.org' || host.endsWith('.fao.org')) return 'fao-crop-guides';
-    if (host === 'cabi.org' || host.endsWith('.cabi.org') || host === 'plantwiseplusknowledgebank.org') return 'cabi-plantwise';
-    if (host === 'iita.org' || host.endsWith('.iita.org') || host === 'cgiar.org' || host.endsWith('.cgiar.org')) return 'cgiar-iita';
-    if (host === 'fews.net' || host.endsWith('.fews.net')) return 'fews-net';
-    if (host === 'dataspace.copernicus.eu' || host.endsWith('.copernicus.eu')) return 'copernicus-sentinel';
-    if (host === 'esa-worldcereal.org' || host.endsWith('.esa-worldcereal.org')) return 'worldcereal';
+    try { host = new URL(address).hostname.toLowerCase(); } catch { return null; }
+    const known = PUBLISHER_HOSTS.find(([match]) => hostMatches(host, match));
     // Unknown domains are themselves the source IDs that an administrator may register.
-    return host.slice(0, 80) || null;
+    return known ? known[1] : host.slice(0, 80) || null;
 }
 
 async function externalSourceMayGround(result: SearchResult): Promise<{ allowed: boolean; attribution?: string }> {

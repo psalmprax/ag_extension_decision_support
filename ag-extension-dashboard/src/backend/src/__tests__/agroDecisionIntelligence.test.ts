@@ -179,3 +179,51 @@ describe('pre-delivery decision gate', () => {
     expect(decidePreDelivery({ ...base, claimEvidence: supported, safetyPassed: false }).allowSpecificAction).toBe(false);
   });
 });
+
+describe('which observations are asked for, per kind of problem', () => {
+  const nothingKnown = observationContext.known;
+  const kindsFor = (problemType: ObservationContext['problemType'], risk: ObservationContext['risk'], known: ObservationContext['known'] = {}) =>
+    rankNextObservations({ problemType, risk, known: { ...nothingKnown, ...known } }, 5).map(item => item.kind).sort();
+
+  it.each([
+    ['soil_or_nutrition', 'medium', {}, ['crop_stage', 'planting_and_input_history', 'soil_test']],
+    ['soil_or_nutrition', 'medium', { soil_test: true }, ['crop_stage', 'planting_and_input_history']],
+    ['weather_or_water', 'medium', {}, ['crop_stage', 'recent_weather', 'symptom_distribution']],
+    ['weather_or_water', 'medium', { weather: true, stage: true }, ['symptom_distribution']],
+    ['general', 'low', {}, ['crop_stage', 'planting_and_input_history']],
+    ['disease_or_pest', 'medium', {}, ['crop_stage', 'field_photo', 'planting_and_input_history', 'symptom_distribution']],
+    ['disease_or_pest', 'high', { photo: true }, ['crop_stage', 'extension_visit', 'laboratory_confirmation', 'planting_and_input_history', 'symptom_distribution']],
+    ['disease_or_pest', 'high', { photo: true, distribution: true, stage: true, history: true, lab: true, visit: true }, []],
+  ] as const)('%s at %s risk with %j known asks for %j', (problemType, risk, known, expected) => {
+    expect(kindsFor(problemType, risk, known)).toEqual([...expected]);
+  });
+});
+
+describe('the status and reasons given for each kind of claim evidence', () => {
+  const lowImpact = { ...claim, highImpact: false };
+  it.each([
+    ['no evidence', [], 'unassessed', ['No eligible, claim-specific supporting evidence was supplied.']],
+    ['only contextual citations', [link({ directClaimMatch: false })], 'context_only', [
+      'Some citations are contextual and do not directly address the claim.',
+      'No eligible, claim-specific supporting evidence was supplied.',
+    ]],
+    ['one authoritative source', [link()], 'single_source_support', ['Independent corroboration is not established.']],
+    ['two independent sources, none authoritative', [link({ authority: 'other' }), link({ sourceId: 'source-b', independenceKey: 'publisher-b', authority: 'other' })],
+      'single_source_support', ['No authoritative or expert-reviewed source supports the claim.']],
+    ['two independent sources, one authoritative', [link(), link({ sourceId: 'source-b', independenceKey: 'publisher-b', authority: 'other' })],
+      'independently_supported', []],
+    ['a contradicting source', [link(), link({ sourceId: 'source-b', independenceKey: 'publisher-b', relation: 'contradicts' })], 'contested', [
+      'At least one eligible source contradicts the claim.',
+      'Independent corroboration is not established.',
+    ]],
+    ['evidence not licensed for this use', [link({ licencePermitsUse: false })], 'context_only', [
+      'Some candidate evidence is not licensed for this use.',
+      'No eligible, claim-specific supporting evidence was supplied.',
+    ]],
+  ] as const)('%s', (_case, links, status, reasons) => {
+    const [result] = adjudicateClaims([lowImpact], [...links]);
+    expect(result.status).toBe(status);
+    expect(result.reasons).toEqual([...reasons]);
+    expect(result.decisionReady).toBe(status === 'independently_supported' || status === 'single_source_support');
+  });
+});

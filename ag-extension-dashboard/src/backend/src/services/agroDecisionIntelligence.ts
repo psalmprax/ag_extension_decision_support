@@ -420,40 +420,29 @@ export function adjudicateClaims(
   return claims.map(claim => {
     const linked = links.filter(link => link.claimId === claim.id);
     const eligible = linked.filter(link => isEligibleClaimEvidence(claim, link, now));
-    const contradictions = eligible.filter(link => link.relation === 'contradicts');
     const supporters = eligible.filter(link => link.relation === 'supports');
-    const independentKeys = new Set(supporters.map(link => link.independenceKey).filter(Boolean));
-    const authoritativeKeys = new Set(
-      supporters
-        .filter(link => ['regulator', 'government_research', 'peer_reviewed', 'extension_expert'].includes(link.authority))
-        .map(link => link.independenceKey)
-        .filter(Boolean),
-    );
-    const reasons: string[] = [];
-    if (contradictions.length) reasons.push('At least one eligible source contradicts the claim.');
-    if (linked.some(link => !link.licencePermitsUse)) reasons.push('Some candidate evidence is not licensed for this use.');
-    if (linked.some(link => !link.directClaimMatch)) reasons.push('Some citations are contextual and do not directly address the claim.');
-    if (!supporters.length) reasons.push('No eligible, claim-specific supporting evidence was supplied.');
-    if (supporters.length > 0 && independentKeys.size < 2) reasons.push('Independent corroboration is not established.');
-    if (supporters.length > 0 && authoritativeKeys.size === 0) reasons.push('No authoritative or expert-reviewed source supports the claim.');
-
-    let status: ClaimSupportStatus;
-    if (contradictions.length) status = 'contested';
-    else if (!supporters.length && linked.length > 0) status = 'context_only';
-    else if (!supporters.length) status = 'unassessed';
-    else if (authoritativeKeys.size > 0 && independentKeys.size >= 2) status = 'independently_supported';
-    else status = 'single_source_support';
-
-    const decisionReady = status === 'independently_supported' ||
-      (status === 'single_source_support' && claim.highImpact !== true);
+    const evidence: ClaimEvidenceTally = {
+      linked,
+      supporters,
+      contradictions: eligible.filter(link => link.relation === 'contradicts'),
+      independentKeys: new Set(supporters.map(link => link.independenceKey).filter(Boolean)),
+      authoritativeKeys: new Set(
+        supporters
+          .filter(link => AUTHORITATIVE_SOURCES.includes(link.authority))
+          .map(link => link.independenceKey)
+          .filter(Boolean),
+      ),
+    };
+    const status = claimStatus(evidence);
     return {
       claimId: claim.id,
       status,
-      supportingSources: supporters.length,
-      independentSources: independentKeys.size,
-      contradictorySources: contradictions.length,
-      decisionReady,
-      reasons,
+      supportingSources: evidence.supporters.length,
+      independentSources: evidence.independentKeys.size,
+      contradictorySources: evidence.contradictions.length,
+      decisionReady: status === 'independently_supported' ||
+        (status === 'single_source_support' && claim.highImpact !== true),
+      reasons: claimReasons(evidence),
     };
   });
 }
@@ -484,6 +473,37 @@ export interface ObservationContext {
   problemType: 'disease_or_pest' | 'soil_or_nutrition' | 'weather_or_water' | 'general';
   risk: 'low' | 'medium' | 'high';
   known: Partial<Record<'photo' | 'distribution' | 'stage' | 'weather' | 'soil_test' | 'history' | 'lab' | 'visit', boolean>>;
+}
+
+
+/** Sources whose support counts as authoritative or expert-reviewed. */
+const AUTHORITATIVE_SOURCES: ReadonlyArray<ClaimEvidenceLink['authority']> = ['regulator', 'government_research', 'peer_reviewed', 'extension_expert'];
+
+interface ClaimEvidenceTally {
+  linked: ClaimEvidenceLink[];
+  contradictions: ClaimEvidenceLink[];
+  supporters: ClaimEvidenceLink[];
+  independentKeys: Set<ClaimEvidenceLink['independenceKey']>;
+  authoritativeKeys: Set<ClaimEvidenceLink['independenceKey']>;
+}
+
+/** Why a claim is not (or not fully) supported, in the order they matter. */
+function claimReasons({ linked, contradictions, supporters, independentKeys, authoritativeKeys }: ClaimEvidenceTally): string[] {
+  const reasons: string[] = [];
+  if (contradictions.length) reasons.push('At least one eligible source contradicts the claim.');
+  if (linked.some(link => !link.licencePermitsUse)) reasons.push('Some candidate evidence is not licensed for this use.');
+  if (linked.some(link => !link.directClaimMatch)) reasons.push('Some citations are contextual and do not directly address the claim.');
+  if (!supporters.length) reasons.push('No eligible, claim-specific supporting evidence was supplied.');
+  if (supporters.length > 0 && independentKeys.size < 2) reasons.push('Independent corroboration is not established.');
+  if (supporters.length > 0 && authoritativeKeys.size === 0) reasons.push('No authoritative or expert-reviewed source supports the claim.');
+  return reasons;
+}
+
+function claimStatus({ linked, contradictions, supporters, independentKeys, authoritativeKeys }: ClaimEvidenceTally): ClaimSupportStatus {
+  if (contradictions.length) return 'contested';
+  if (!supporters.length) return linked.length > 0 ? 'context_only' : 'unassessed';
+  if (authoritativeKeys.size > 0 && independentKeys.size >= 2) return 'independently_supported';
+  return 'single_source_support';
 }
 
 /** Convert a case description and explicitly recorded observation kinds into known facts.
@@ -583,31 +603,38 @@ function candidate(context: ObservationContext, kind: ObservationKind): Observat
  * value-of-information estimate. No candidate is fabricated when the context has no known gap.
  */
 export function rankNextObservations(context: ObservationContext, limit = 3): ObservationCandidate[] {
-  const kinds: ObservationKind[] = [];
-  if (context.problemType === 'disease_or_pest') {
-    if (!context.known.photo) kinds.push('field_photo');
-    if (!context.known.distribution) kinds.push('symptom_distribution');
-    if (!context.known.stage) kinds.push('crop_stage');
-    if (context.risk === 'high' && !context.known.lab) kinds.push('laboratory_confirmation');
-    if (context.risk === 'high' && !context.known.visit) kinds.push('extension_visit');
-    if (!context.known.history) kinds.push('planting_and_input_history');
-  } else if (context.problemType === 'soil_or_nutrition') {
-    if (!context.known.soil_test) kinds.push('soil_test');
-    if (!context.known.history) kinds.push('planting_and_input_history');
-    if (!context.known.stage) kinds.push('crop_stage');
-  } else if (context.problemType === 'weather_or_water') {
-    if (!context.known.weather) kinds.push('recent_weather');
-    if (!context.known.stage) kinds.push('crop_stage');
-    if (!context.known.distribution) kinds.push('symptom_distribution');
-  } else {
-    if (!context.known.stage) kinds.push('crop_stage');
-    if (!context.known.history) kinds.push('planting_and_input_history');
-  }
-  return kinds
-    .map(kind => candidate(context, kind))
+  return OBSERVATION_GAPS[context.problemType]
+    .filter(([, missing]) => missing(context))
+    .map(([kind]) => candidate(context, kind))
     .sort((a, b) => b.priorityIndex - a.priorityIndex || a.kind.localeCompare(b.kind))
     .slice(0, Math.max(0, Math.min(5, limit)));
 }
+
+/** For each kind of problem, the observations that would help, each with when it is still missing. */
+const OBSERVATION_GAPS: Record<ObservationContext['problemType'], Array<[ObservationKind, (context: ObservationContext) => boolean]>> = {
+  disease_or_pest: [
+    ['field_photo', c => !c.known.photo],
+    ['symptom_distribution', c => !c.known.distribution],
+    ['crop_stage', c => !c.known.stage],
+    ['laboratory_confirmation', c => c.risk === 'high' && !c.known.lab],
+    ['extension_visit', c => c.risk === 'high' && !c.known.visit],
+    ['planting_and_input_history', c => !c.known.history],
+  ],
+  soil_or_nutrition: [
+    ['soil_test', c => !c.known.soil_test],
+    ['planting_and_input_history', c => !c.known.history],
+    ['crop_stage', c => !c.known.stage],
+  ],
+  weather_or_water: [
+    ['recent_weather', c => !c.known.weather],
+    ['crop_stage', c => !c.known.stage],
+    ['symptom_distribution', c => !c.known.distribution],
+  ],
+  general: [
+    ['crop_stage', c => !c.known.stage],
+    ['planting_and_input_history', c => !c.known.history],
+  ],
+};
 
 export interface PreDeliveryInput {
   question: string;

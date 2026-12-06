@@ -1,4 +1,5 @@
 import { Router, Response } from 'express';
+import type { PoolClient } from 'pg';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { getPool, query } from '@/services/databaseService';
@@ -126,6 +127,40 @@ router.post('/password', passwordChangeRateLimit, anyUser, perUserRateLimit, val
   }
 });
 
+/**
+ * Keep case narratives in the farmer's personal-data export until erasure, then remove them before
+ * anonymising the owner. Deletion tombstones contain only a random case identifier and transaction
+ * metadata. Runs inside the account erasure's transaction.
+ */
+async function eraseOwnDecisionCases(client: PoolClient, userId: string, role: string): Promise<void> {
+  const ownedFarmers = await client.query<{ id: string }>(
+    'SELECT id FROM farmers WHERE user_id = $1 ORDER BY id FOR UPDATE',
+    [userId]
+  );
+  const caseTable = await client.query<{ available: boolean }>(
+    `SELECT to_regclass('public.decision_cases') IS NOT NULL AS available`
+  );
+  if (!caseTable.rows[0]?.available || !ownedFarmers.rows.length) return;
+  const farmerIds = ownedFarmers.rows.map(row => row.id);
+  const cases = await client.query<{ id: string }>(
+    'SELECT id FROM decision_cases WHERE farmer_id = ANY($1::uuid[]) ORDER BY id',
+    [farmerIds]
+  );
+  if (!cases.rows.length) return;
+  await client.query(
+    `SELECT set_config('app.case_deletion_reason', 'account_erasure', true)`
+  );
+  await client.query(
+    'DELETE FROM decision_cases WHERE farmer_id = ANY($1::uuid[])',
+    [farmerIds]
+  );
+  await appendChainedAuditEntry([
+    userId, role, 'account_decision_cases_erased', 'DELETE',
+    '/api/v1/account', 'decision_case_erasure', userId, 200,
+    null, null, null,
+  ], client);
+}
+
 async function tableExists(table: string): Promise<boolean> {
   const r = await query(`SELECT to_regclass($1) AS oid`, [`public.${table}`]);
   return Boolean(r.rows[0]?.oid);
@@ -222,37 +257,7 @@ router.delete('/', anyUser, validate(deleteSchema), auditMiddleware('account.del
     try {
       await client.query('BEGIN');
 
-      // Keep case narratives in the farmer's personal-data export until erasure,
-      // then remove them before anonymising the owner. Deletion tombstones contain
-      // only a random case identifier and transaction metadata.
-      const ownedFarmers = await client.query<{ id: string }>(
-        'SELECT id FROM farmers WHERE user_id = $1 ORDER BY id FOR UPDATE',
-        [userId]
-      );
-      const caseTable = await client.query<{ available: boolean }>(
-        `SELECT to_regclass('public.decision_cases') IS NOT NULL AS available`
-      );
-      if (caseTable.rows[0]?.available && ownedFarmers.rows.length) {
-        const farmerIds = ownedFarmers.rows.map(row => row.id);
-        const cases = await client.query<{ id: string }>(
-          'SELECT id FROM decision_cases WHERE farmer_id = ANY($1::uuid[]) ORDER BY id',
-          [farmerIds]
-        );
-        if (cases.rows.length) {
-          await client.query(
-            `SELECT set_config('app.case_deletion_reason', 'account_erasure', true)`
-          );
-          await client.query(
-            'DELETE FROM decision_cases WHERE farmer_id = ANY($1::uuid[])',
-            [farmerIds]
-          );
-          await appendChainedAuditEntry([
-            userId, user.role, 'account_decision_cases_erased', 'DELETE',
-            '/api/v1/account', 'decision_case_erasure', userId, 200,
-            null, null, null,
-          ], client);
-        }
-      }
+      await eraseOwnDecisionCases(client, userId, user.role);
 
       for (const [table, col] of ERASE_DELETE) {
         if (await tableExists(table)) await client.query(`DELETE FROM ${table} WHERE ${col} = $1`, [userId]);
