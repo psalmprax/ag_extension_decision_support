@@ -183,6 +183,9 @@ function matchesSourceCountry(result: SearchResult, country?: string): boolean {
  */
 function sourcePolicyForResult(result: SearchResult) {
     const metadata = result.metadata as Record<string, unknown>;
+    const internalSource = typeof metadata.source === 'string' &&
+        ['internal', 'local', 'manual', 'officer', 'expert_reviewed'].includes(metadata.source.toLowerCase());
+    if (internalSource) return null;
     const candidates = [
         metadata.sourcePolicyId,
         metadata.datasetSourceId,
@@ -227,6 +230,8 @@ function externalSourceMayGround(result: SearchResult): { allowed: boolean; attr
         metadata.external === true ||
         metadata.isExternal === true ||
         typeof metadata.sourceUrl === 'string' ||
+        typeof metadata.source === 'string' ||
+        typeof metadata.provider === 'string' ||
         typeof metadata.sourcePolicyId === 'string' ||
         typeof metadata.datasetSourceId === 'string' ||
         typeof metadata.licenceSourceId === 'string';
