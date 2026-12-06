@@ -5,6 +5,7 @@ import { recordPriceSnapshot } from './priceHistoryService';
 import { cacheGet, cacheSet } from './cacheService';
 import { countryOfUser } from './country/countryContext';
 import { findCountry } from '@/shared-api/countries';
+import { assessSourceUse } from '@/services/agroDecisionIntelligence';
 
 export type MarketDataStatus = 'live' | 'estimated' | 'unavailable';
 
@@ -194,6 +195,11 @@ async function fetchFaostatProducerPrices(
   itemCodes: string[],
   year: string
 ): Promise<FaostatPriceRow[]> {
+  const rights = assessSourceUse('faostat', 'commercial_service');
+  if (!rights.allowed) {
+    logger.warn(`FAOSTAT producer prices withheld: ${rights.reason}`);
+    return [];
+  }
   const cacheKey = `pp:${areaCode}:${itemCodes.slice(0, 3).join(',')}:${year}`;
   try {
     return await rateLimitedFetch<FaostatPriceRow[]>('faostat', cacheKey, async () => {
@@ -231,6 +237,11 @@ interface GiewsPricePoint {
 }
 
 async function fetchGiewsPrices(country: string, cropFilter: string[]): Promise<GiewsPricePoint[]> {
+  const rights = assessSourceUse('giews-fpma', 'commercial_service');
+  if (!rights.allowed) {
+    logger.warn(`GIEWS FPMA prices withheld: ${rights.reason}`);
+    return [];
+  }
   const areaCd = faostatAreaCode(country);
   const cacheKey = `fp:${areaCd}:${cropFilter.slice(0, 3).join(',')}`;
   try {
@@ -323,7 +334,18 @@ async function readCachedPrices(country: string): Promise<MarketPrice[] | null> 
   const raw = await cacheGet(priceCacheKey(country));
   if (!raw) return null;
   try {
-    return (JSON.parse(raw) as MarketPrice[]).map(row => ({ ...row, updatedAt: new Date(row.updatedAt) }));
+    const rows = (JSON.parse(raw) as MarketPrice[]).map(row => ({ ...row, updatedAt: new Date(row.updatedAt) }));
+    const filtered = rows.filter(row => {
+      if (row.source === 'faostat_producer_prices' || row.source === 'giews_fpma') {
+        return assessSourceUse(row.source === 'giews_fpma' ? 'giews-fpma' : 'faostat', 'commercial_service').allowed;
+      }
+      return true;
+    });
+    if (filtered.length !== rows.length) {
+      logger.warn(`Removed cached FAO market data for ${country}: commercial-use rights are not verified.`);
+      await cacheSet(priceCacheKey(country), JSON.stringify(filtered), 60);
+    }
+    return filtered;
   } catch (error) {
     logger.warn(`Ignoring unreadable cached prices for ${country}: ${error instanceof Error ? error.message : 'parse error'}`);
     return null;
@@ -435,6 +457,10 @@ export const marketPriceService = {
    * the published year attached. Never invents a number when upstream is empty.
    */
   async getLandingPrices(country: string): Promise<LandingMarketPrices> {
+    const rights = assessSourceUse('faostat', 'commercial_service');
+    if (!rights.allowed) {
+      return { prices: [], period: null, dataStatus: 'unavailable', fetchedAt: new Date().toISOString() };
+    }
     const cached = await cacheGet(landingCacheKey(country));
     if (cached) {
       try {
@@ -495,6 +521,7 @@ export const marketPriceService = {
   },
 
   async fetchLatestPrices(country: string): Promise<MarketPrice[]> {
+    if (!assessSourceUse('faostat', 'commercial_service').allowed) return [];
     const areaCode = faostatAreaCode(country);
     const targetCurrency = getCurrencyForCountry(country);
     const exchangeRate = await fetchExchangeRate(targetCurrency);
