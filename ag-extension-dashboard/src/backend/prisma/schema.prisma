@@ -1883,3 +1883,174 @@ model RecordingDelivery {
   @@index([sentBy])
   @@map("recording_deliveries")
 }
+
+
+model DataSourceRegistry {
+  sourceKey String @id @map("source_key") @db.VarChar(100)
+  provider String @db.VarChar(120)
+  name String @db.VarChar(200)
+  url String
+  accessType String @map("access_type") @db.VarChar(30)
+  licenseName String? @map("license_name") @db.VarChar(200)
+  licenseUrl String? @map("license_url")
+  attributionText String? @map("attribution_text")
+  commercialUseAllowed Boolean? @map("commercial_use_allowed")
+  modelTrainingAllowed Boolean? @map("model_training_allowed")
+  redistributionAllowed Boolean? @map("redistribution_allowed")
+  licenseReviewStatus String @default("review_required") @map("license_review_status") @db.VarChar(30)
+  licenseReviewedAt DateTime? @map("license_reviewed_at") @db.Timestamp(6)
+  licenseReviewedBy String? @map("license_reviewed_by") @db.Uuid
+  reviewNotes String? @map("review_notes")
+  enabled Boolean @default(false)
+  metadata Json @default("{}")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
+  @@map("data_source_registry")
+}
+
+model DataSourceLicenseReview {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourceKey String @map("source_key") @db.VarChar(100)
+  reviewerId String @map("reviewer_id") @db.Uuid
+  licenseName String? @map("license_name") @db.VarChar(200)
+  licenseUrl String? @map("license_url")
+  licenseReviewStatus String @map("license_review_status") @db.VarChar(30)
+  commercialUseAllowed Boolean? @map("commercial_use_allowed")
+  modelTrainingAllowed Boolean? @map("model_training_allowed")
+  redistributionAllowed Boolean? @map("redistribution_allowed")
+  attributionText String? @map("attribution_text")
+  decisionNote String @map("decision_note")
+  reviewedAt DateTime @default(now()) @map("reviewed_at") @db.Timestamp(6)
+  @@map("data_source_license_reviews")
+}
+
+model DataIngestionRun {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourceKey String @map("source_key") @db.VarChar(100)
+  requestedBy String? @map("requested_by") @db.Uuid
+  status String @default("running") @db.VarChar(20)
+  requestMetadata Json @default("{}") @map("request_metadata")
+  sourceVersion String? @map("source_version") @db.VarChar(120)
+  recordsReceived Int @default(0) @map("records_received")
+  recordsStored Int @default(0) @map("records_stored")
+  recordsRejected Int @default(0) @map("records_rejected")
+  errorSummary String? @map("error_summary")
+  startedAt DateTime @default(now()) @map("started_at") @db.Timestamp(6)
+  finishedAt DateTime? @map("finished_at") @db.Timestamp(6)
+  @@map("data_ingestion_runs")
+}
+
+model AgriculturalDataRecord {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recordKey String @unique @map("record_key") @db.Char(64)
+  sourceKey String @map("source_key") @db.VarChar(100)
+  ingestionRunId String? @map("ingestion_run_id") @db.Uuid
+  dataKind String @map("data_kind") @db.VarChar(60)
+  country String? @db.VarChar(100)
+  region String? @db.VarChar(120)
+  crop String? @db.VarChar(100)
+  latitude Float?
+  longitude Float?
+  observedAt DateTime? @map("observed_at") @db.Timestamp(6)
+  periodStart DateTime? @map("period_start") @db.Date
+  periodEnd DateTime? @map("period_end") @db.Date
+  dataStatus String @map("data_status") @db.VarChar(20)
+  payload Json
+  licenseSnapshot Json @map("license_snapshot")
+  groundingAllowed Boolean @default(false) @map("grounding_allowed")
+  ingestedAt DateTime @default(now()) @map("ingested_at") @db.Timestamp(6)
+  @@map("agricultural_data_records")
+}
+
+model DecisionCase {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String? @map("tenant_id") @db.Uuid
+  farmerId String @map("farmer_id") @db.Uuid
+  fieldId String? @map("field_id") @db.Uuid
+  district String? @db.VarChar(100)
+  crop String @db.VarChar(100)
+  problem String @db.VarChar(500)
+  status String @default("open") @db.VarChar(20)
+  outcomeGrade Int? @map("outcome_grade") @db.SmallInt
+  outcomeVisitId String? @map("outcome_visit_id") @db.Uuid
+  abandonedReason String? @map("abandoned_reason") @db.VarChar(300)
+  openedBy String? @map("opened_by") @db.Uuid
+  openedAt DateTime @default(now()) @map("opened_at") @db.Timestamp(6)
+  closedAt DateTime? @map("closed_at") @db.Timestamp(6)
+  @@map("decision_cases")
+}
+
+model DecisionEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId String @map("case_id") @db.Uuid
+  seq Int
+  kind String @db.VarChar(30)
+  refTable String? @map("ref_table") @db.VarChar(60)
+  refId String? @map("ref_id") @db.Uuid
+  detail Json?
+  actorKey String? @map("actor_key") @db.Uuid
+  actorRole String? @map("actor_role") @db.VarChar(50)
+  summary String @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  prevHash String? @map("prev_hash") @db.Char(64)
+  entryHash String @map("entry_hash") @db.Char(64)
+  @@unique([caseId, seq])
+  @@map("decision_events")
+}
+
+model DecisionCaseDeletion {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  deletedCaseId String @map("deleted_case_id") @db.Uuid
+  deletedAt DateTime @default(now()) @map("deleted_at") @db.Timestamp(6)
+  transactionId BigInt @map("transaction_id")
+  databaseRole String @map("database_role")
+  reason String
+  @@map("decision_case_deletions")
+}
+
+model DiagnosisDatasetAsset {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  diagnosisTestImageId String @unique @map("diagnosis_test_image_id") @db.Uuid
+  datasetKey String @map("dataset_key") @db.VarChar(120)
+  sourceType String @map("source_type") @db.VarChar(30)
+  licenseName String @map("license_name") @db.VarChar(200)
+  licenseUrl String? @map("license_url")
+  attributionText String? @map("attribution_text")
+  commercialUseAllowed Boolean @map("commercial_use_allowed")
+  evaluationAllowed Boolean @map("evaluation_allowed")
+  modelTrainingAllowed Boolean @map("model_training_allowed")
+  redistributionAllowed Boolean @map("redistribution_allowed")
+  consentStatus String @map("consent_status") @db.VarChar(20)
+  consentReference String? @map("consent_reference") @db.VarChar(200)
+  country String? @db.VarChar(100)
+  region String? @db.VarChar(120)
+  latitude Float?
+  longitude Float?
+  capturedAt DateTime? @map("captured_at") @db.Timestamp(6)
+  growthStage String? @map("growth_stage") @db.VarChar(100)
+  deviceType String? @map("device_type") @db.VarChar(100)
+  split String @default("unassigned") @db.VarChar(20)
+  reviewStatus String @default("pending") @map("review_status") @db.VarChar(20)
+  submittedBy String? @map("submitted_by") @db.Uuid
+  reviewedBy String? @map("reviewed_by") @db.Uuid
+  reviewNote String? @map("review_note")
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamp(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
+  @@map("diagnosis_dataset_assets")
+}
+
+model DiagnosisDatasetAnnotation {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  diagnosisTestImageId String @map("diagnosis_test_image_id") @db.Uuid
+  label String @db.VarChar(160)
+  taxonomyCode String? @map("taxonomy_code") @db.VarChar(120)
+  method String @db.VarChar(30)
+  reviewerId String @map("reviewer_id") @db.Uuid
+  reviewerQualification String? @map("reviewer_qualification") @db.VarChar(200)
+  confidence Float?
+  disposition String @default("candidate") @db.VarChar(20)
+  evidenceReference String? @map("evidence_reference")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  @@map("diagnosis_dataset_annotations")
+}

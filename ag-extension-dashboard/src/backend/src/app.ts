@@ -72,6 +72,8 @@ import notificationRoutes from './routes/notifications';
 import smsRoutes from './routes/sms';
 import voiceLineRoutes from './routes/voiceLine';
 import diagnosisTestRoutes from './routes/diagnosisTests';
+import agriculturalDataRoutes from './routes/agriculturalData';
+import decisionCaseRoutes from './routes/decisionCases';
 import pilotRoutes from './routes/pilots';
 import voiceClipRoutes from './routes/voiceClips';
 import { partnersRouter, recordingsRouter } from './routes/partnerRecordings';
@@ -616,6 +618,8 @@ export const routeMounts: RouteMount[] = [
   { path: '/sms', router: smsRoutes },
   { path: '/voice-line', router: voiceLineRoutes },
   { path: '/diagnosis-tests', router: diagnosisTestRoutes },
+  { path: '/agricultural-data', router: agriculturalDataRoutes },
+  { path: '/decision-cases', router: decisionCaseRoutes }
   { path: '/pilots', router: pilotRoutes },
   { path: '/voice-clips', router: voiceClipRoutes },
   { path: '/content-partners', router: partnersRouter },
