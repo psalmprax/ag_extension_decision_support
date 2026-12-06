@@ -28,10 +28,19 @@ describe('agricultural source-use policy', () => {
     expect(assessSourceUse('soilgrids-isric', 'local_farm_decision', 'farm').allowed).toBe(false);
   });
   it.each([
-    ['NASA POWER', 'commercial_service'], ['FAOSTAT', 'commercial_service'],
+    ['FAOSTAT', 'commercial_service'], ['GIEWS FPMA', 'commercial_service'],
     ['CABI Plantwise', 'persistent_storage'], ['unknown-new-feed', 'model_training'],
   ] as const)('fails closed for %s / %s until the exact rights are verified', (source, use) => {
     expect(assessSourceUse(source, use).allowed).toBe(false);
+  });
+  it('allows NASA POWER commercial use with citation and project notifications', () => {
+    const result = assessSourceUse('NASA POWER', 'commercial_service');
+    expect(result.allowed).toBe(true);
+    expect(result.attribution).toContain('NASA Langley');
+  });
+  it('allows Copernicus Sentinel product reuse but not unsupported plot-level treatment decisions', () => {
+    expect(assessSourceUse('sentinel', 'commercial_service').allowed).toBe(true);
+    expect(assessSourceUse('sentinel', 'local_farm_decision', 'farm').allowed).toBe(false);
   });
   it('distinguishes commercial FAOSTAT restrictions from generic missing rights', () => {
     expect(assessSourceUse('faostat', 'commercial_service').reason).toContain('commercial enterprise');
