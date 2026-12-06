@@ -147,6 +147,24 @@ export const SOURCE_POLICIES: readonly SourcePolicy[] = [
     reviewedAt: '2026-12-06',
   },
   {
+    id: 'giews-fpma',
+    name: 'FAO GIEWS Food Prices Monitoring and Analysis products',
+    version: 'per-series-and-product',
+    licence: 'FAO GIEWS FPMA product-specific terms; commercial promotion restriction requires written clarification',
+    licenceUrl: 'https://www.fao.org/giews/food-prices/tool/public/',
+    sourceUrl: 'https://www.fao.org/giews/food-prices/tool/public/',
+    rightsVerified: false,
+    allowed: denyAll,
+    attribution: 'FAO Global Information and Early Warning System (GIEWS), Food Prices Monitoring and Analysis; cite the exact product and access date.',
+    restrictions: [
+      'Public access and download do not by themselves establish permission for a paid commercial advisory service, redistribution or model training.',
+      'Obtain and record written FAO clarification for the exact price series and intended commercial use.',
+      'Market observations require source date, market, unit, currency and commodity definition; they are not farm-gate quotations unless the source specifies that market.',
+    ],
+    maximumDecisionScale: 'national',
+    reviewedAt: '2026-12-06',
+  },
+  {
     id: 'fao-crop-guides',
     name: 'FAO crop and extension publications',
     version: 'per-publication',
@@ -259,9 +277,8 @@ const SOURCE_ALIASES: Readonly<Record<string, string>> = {
   africarice: 'cgiar-iita',
   fewsnet: 'fews-net',
   sentinel: 'copernicus-sentinel',
-  giews: 'faostat',
-  'giews-fpma': 'faostat',
-  fpma: 'faostat',
+  giews: 'giews-fpma',
+  fpma: 'giews-fpma',
 };
 
 export interface SourceUseDecision {
