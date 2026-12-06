@@ -1,4 +1,4 @@
-# Decision case: design for review
+# Decision case: design and implementation record
 
 Proposed 6 December 2026, revised the same day after two rounds of independent review (6/10 with
 two blockers, then 8.5/10; every finding is addressed below). **Not built.** It adds database tables, which cannot be cleanly
