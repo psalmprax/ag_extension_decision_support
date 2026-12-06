@@ -97,8 +97,7 @@ export async function assessSourceUseWithRegistry(
               restrictions, maximum_decision_scale, review_notes, reviewed_by, reviewed_at,
               expires_at, status
          FROM data_source_policies
-        WHERE source_id = $1 AND status = 'active'
-          AND (expires_at IS NULL OR expires_at > NOW())
+        WHERE source_id = $1
         ORDER BY reviewed_at DESC
         LIMIT 1`,
       [canonicalId],
@@ -116,8 +115,13 @@ export async function assessSourceUseWithRegistry(
 
   if (!row) return fallback;
   const policy = toPolicy(row);
-  const reviewCurrent = row.status === 'active' &&
-    row.rights_verified === true &&
+  if (row.status !== 'active') {
+    return denied(canonicalId, use, policy, `The latest publisher/product licence record is ${row.status}; use is blocked until a new current version is reviewed.`);
+  }
+  if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) {
+    return denied(canonicalId, use, policy, 'The publisher/product rights review has expired; re-review is required before use.');
+  }
+  const reviewCurrent = row.rights_verified === true &&
     Boolean(row.reviewed_by) &&
     String(row.review_notes || '').trim().length >= 20 &&
     Boolean(row.publisher_permission_reference);
