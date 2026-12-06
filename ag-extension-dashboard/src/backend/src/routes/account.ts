@@ -226,6 +226,38 @@ router.delete('/', anyUser, validate(deleteSchema), auditMiddleware('account.del
       // Delete decision-case narratives before anonymising farmers. The DB trigger records a
       // minimal deletion receipt while the case events cascade away.
       await client.query("SELECT set_config('app.case_deletion_reason', 'account_erasure', true)");
+      // Revoke field-photo dataset consent and invalidate evaluation status before profile anonymisation.
+      await client.query(
+        `DELETE FROM diagnosis_class_status
+          WHERE run_id IN (
+            SELECT DISTINCT r.run_id FROM diagnosis_eval_results r
+            JOIN diagnosis_test_images t ON t.id = r.image_id
+            JOIN upload_records u ON u.id = t.upload_id
+            JOIN farmers f ON f.id = u.farmer_id
+            WHERE f.user_id = $1
+          )`,
+        [userId]
+      );
+      await client.query(
+        `UPDATE diagnosis_dataset_assets a
+            SET consent_status = 'withdrawn',
+                review_status = CASE WHEN a.review_status = 'approved' THEN 'rejected' ELSE a.review_status END,
+                review_note = COALESCE(a.review_note || E'\\n', '') || 'Account erasure',
+                updated_at = NOW()
+          WHERE a.diagnosis_test_image_id IN (
+            SELECT t.id FROM diagnosis_test_images t
+            JOIN upload_records u ON u.id = t.upload_id
+            JOIN farmers f ON f.id = u.farmer_id
+            WHERE f.user_id = $1
+          )`,
+        [userId]
+      );
+      await client.query(
+        `UPDATE data_consents SET status = 'withdrawn', withdrawn_at = COALESCE(withdrawn_at, NOW())
+          WHERE farmer_id IN (SELECT id FROM farmers WHERE user_id = $1)
+            AND purpose = 'agricultural_ai_dataset_use' AND status = 'granted'`,
+        [userId]
+      );
       await client.query(
         `DELETE FROM decision_cases WHERE farmer_id IN (SELECT id FROM farmers WHERE user_id = $1)`,
         [userId]

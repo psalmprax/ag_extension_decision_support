@@ -108,7 +108,7 @@ export async function listClasses(): Promise<ClassRow[]> {
             AND a.split = 'test'
             AND EXISTS (SELECT 1 FROM diagnosis_dataset_annotations n
                          WHERE n.diagnosis_test_image_id = t.id AND n.disposition = 'accepted')
-          GROUP BY t.crop, t.label, s.samples, s.correct
+          GROUP BY t.crop, t.label, s.samples, s.correct, s.model
           ORDER BY t.crop, t.label`,
     );
     return rows.map(row => ({

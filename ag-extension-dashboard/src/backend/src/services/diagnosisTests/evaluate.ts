@@ -106,8 +106,8 @@ async function recordClassStatus(runId: string, runModelSummary: string | null):
 }
 
 /**
- * The model a run measured: the one that answered its photos. A run answered by more than one
- * model (a fallback mid-run) or by an unnamed one vouches for none, so it is recorded as such.
+ * The model summary for a run. Class-level validation is recorded separately for each exact,
+ * named provider/model that answered a photo; unnamed answers never receive a validation score.
  */
 export function measuredModel(models: ReadonlyArray<string | null>): string | null {
     if (models.length === 0) return null;

@@ -178,6 +178,34 @@ router.delete('/farmers/:farmerId', async (req: Request, res: Response) => {
 
     const result = await withTransaction(async client => {
       await client.query("SELECT set_config('app.case_deletion_reason', 'farmer_erasure', true)");
+      // Erasure revokes any agricultural AI dataset consent and invalidates derived model status.
+      await client.query(
+        `DELETE FROM diagnosis_class_status
+          WHERE run_id IN (
+            SELECT DISTINCT r.run_id FROM diagnosis_eval_results r
+            JOIN diagnosis_test_images t ON t.id = r.image_id
+            JOIN upload_records u ON u.id = t.upload_id
+            WHERE u.farmer_id = $1
+          )`,
+        [farmerId]
+      );
+      await client.query(
+        `UPDATE diagnosis_dataset_assets a
+            SET consent_status = 'withdrawn',
+                review_status = CASE WHEN a.review_status = 'approved' THEN 'rejected' ELSE a.review_status END,
+                review_note = COALESCE(a.review_note || E'\\n', '') || 'Farmer data erasure',
+                updated_at = NOW()
+          WHERE a.diagnosis_test_image_id IN (
+            SELECT t.id FROM diagnosis_test_images t
+            JOIN upload_records u ON u.id = t.upload_id WHERE u.farmer_id = $1
+          )`,
+        [farmerId]
+      );
+      await client.query(
+        `UPDATE data_consents SET status = 'withdrawn', withdrawn_at = COALESCE(withdrawn_at, NOW())
+          WHERE farmer_id = $1 AND purpose = 'agricultural_ai_dataset_use' AND status = 'granted'`,
+        [farmerId]
+      );
       await client.query('DELETE FROM decision_cases WHERE farmer_id = $1', [farmerId]);
       return client.query<{ id: string; is_active: boolean | null }>(
         `UPDATE farmers
