@@ -62,3 +62,39 @@ export async function enqueueAdvisoryReview(params: {
         return null;
     }
 }
+
+/** Queue a knowledge answer for a user-scoped human review, including cached answers. */
+export async function enqueueKnowledgeReview(params: {
+    userId: string;
+    question: string;
+    recommendation: string;
+    trigger: ReviewTrigger;
+}): Promise<string | null> {
+    try {
+        const result = await query<{ id: string }>(
+            `INSERT INTO recommendation_reviews
+               (tenant_id, farmer_id, created_by, recommendation, evidence_status, trigger)
+             SELECT COALESCE(f.tenant_id, u.tenant_id), f.id, u.id, $2, 'no_verified_source', $3
+               FROM users u
+               LEFT JOIN LATERAL (
+                 SELECT id FROM farmers
+                  WHERE user_id = u.id AND is_active IS NOT FALSE
+                  ORDER BY created_at DESC
+                  LIMIT 1
+               ) f ON true
+              WHERE u.id = $1
+             RETURNING id`,
+            [
+                params.userId,
+                `Question:\n${params.question}\n\nAnswer:\n${params.recommendation}`.slice(0, 10000),
+                params.trigger,
+            ],
+        );
+        const id = result.rows[0]?.id ?? null;
+        if (id) logger.info(`Queued knowledge answer ${id} for agronomic review (${params.trigger})`);
+        return id;
+    } catch (error) {
+        logger.warn('Could not queue knowledge answer for review:', error);
+        return null;
+    }
+}

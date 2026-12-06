@@ -103,6 +103,7 @@ router.post('/policies', async (req: Request, res: Response) => {
     }
 
     const record = await withTransaction(async client => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [canonicalSourceId]);
       await client.query(
         `UPDATE data_source_policies SET status = 'superseded'
           WHERE source_id = $1 AND status = 'active'`,
@@ -115,7 +116,7 @@ router.post('/policies', async (req: Request, res: Response) => {
            restrictions, maximum_decision_scale, review_notes, reviewed_by, reviewed_at, expires_at
          ) VALUES (
            $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10,
-           $11::jsonb, $12, $13, $14, NOW(), $15
+           $11::jsonb, $12, $13, $14, clock_timestamp(), $15
          )
          RETURNING id, source_id, source_name, product_version, licence, licence_url, source_url,
                    publisher_permission_reference, rights_verified, permitted_uses, attribution,
@@ -159,6 +160,7 @@ router.post('/policies/:sourceId/revoke', async (req: Request, res: Response) =>
       return res.status(400).json({ success: false, error: 'Invalid source ID' });
     }
     const result = await withTransaction(async client => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [sourceId]);
       const updated = await client.query(
         `UPDATE data_source_policies SET status = 'revoked'
           WHERE source_id = $1 AND status = 'active'

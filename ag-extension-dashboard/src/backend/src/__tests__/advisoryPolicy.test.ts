@@ -20,7 +20,7 @@ import type { SearchResult } from '@/services/vectorService';
 function source(id: string, metadata: Record<string, unknown> = {}): SearchResult {
     return {
         id, content: 'Scout the crop and confirm the pest before choosing a treatment.',
-        score: 0.99, metadata: { title: 'Extension guidance', ...metadata },
+        score: 0.99, metadata: { title: 'Extension guidance', contentOrigin: 'internal', ...metadata },
     };
 }
 
@@ -104,6 +104,31 @@ describe('Agricultural advisory quality policy', () => {
         ]);
         expect(evidence.documents.map(item => item.id)).toEqual(['chirps']);
         expect(evidence.citations[0]?.attribution).toContain('CHIRPS3');
+    });
+
+    it('checks external provenance before accepting an internal-looking source label', async () => {
+        const evidence = await buildAdvisoryEvidence([
+            source('manual-cabi', { source: 'manual', sourceUrl: 'https://plantwiseplusknowledgebank.org/article' }),
+        ]);
+        expect(evidence.documents).toHaveLength(0);
+    });
+
+    it('requires explicit internal provenance when an item has no external source metadata', async () => {
+        const evidence = await buildAdvisoryEvidence([{
+            id: 'missing-origin',
+            content: 'An item with no provenance.',
+            score: 1,
+            metadata: { title: 'Unattributed' },
+        }]);
+        expect(evidence.documents).toHaveLength(0);
+    });
+
+    it('recognizes the live SoilGrids host and the established app-authored seed source', async () => {
+        const evidence = await buildAdvisoryEvidence([
+            source('soilgrids', { contentOrigin: 'external', sourceUrl: 'https://soilgrids.org/' }),
+            source('seed', { source: 'Background note by the app team (not a published guide)' }),
+        ]);
+        expect(evidence.documents.map(item => item.id)).toEqual(['soilgrids', 'seed']);
     });
 
     it('does not attach fabricated source numbers or links to an answer', async () => {

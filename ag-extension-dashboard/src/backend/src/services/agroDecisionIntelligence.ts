@@ -336,17 +336,17 @@ export function assessSourceUse(sourceId: string, use: SourceUse, scale?: 'farm'
 export function isHighImpactAgronomicAdvice(question: string, answer: string): boolean {
   const q = question.normalize('NFKC');
   const a = answer.normalize('NFKC');
+  const answerText = a.replace(/\b(?:not a verified field diagnosis or locally authorized treatment)\b/iu, '');
   const all = `${q}\n${a}`;
-  const intervention = /\b(apply|spray|mix|dose|treat|treatment|fertili[sz]e|lime|inoculat\w*|eradicate|uproot|burn|destroy|remove infected|cut down|prun\w*)\b/iu.test(a);
-  const agrochemical = /\b(pesticid\w*|insecticid\w*|fungicid\w*|herbicid\w*|acaricid\w*|nematicid\w*|fertili[sz]\w*|lime|mancozeb|glyphosate|chlorpyrifos|cypermethrin|paraquat|atrazine)\b/iu.test(all);
+  const intervention = /\b(apply|spray|mix|dose|treat|treatment|fertili[sz]e|lime|inoculat\w*|eradicate|uproot|burn|destroy|remove infected|cut down|prun\w*|pulvéris\w*|trait\w*|appliqu\w*|mélang\w*|fertiliz\w*|fertilis\w*|fumig\w*|elimin\w*|arranc\w*|rocí\w*|pulveriz\w*|aplic\w*|mistur\w*|combater|remov\w*)\b/iu.test(answerText);
+  const agrochemical = /\b(pesticid\w*|insecticid\w*|fungicid\w*|fongicid\w*|herbicid\w*|acaricid\w*|nematicid\w*|fertili[sz]\w*|lime|mancozeb|glyphosate|chlorpyrifos|cypermethrin|paraquat|atrazine)\b/iu.test(all);
   const prescriptiveRate = /\b\d+(?:[.,]\d+)?\s*(?:kg|g|ml|m?l|lit(?:er|re)s?)\s*(?:\/|per)\s*(?:ha|hectare|acre|l(?:itre)?|water)\b|\b(?:dose|dosage|application rate|spray volume|mixing rate|pre.harvest interval|re.entry interval)\b/iu.test(a);
   const diseaseIntervention = intervention &&
-    /\b(disease|pest|fung\w*|bacter\w*|virus|blight|rust|wilt|rot|mosaic|larva|insect|crop|plant|soil|nutrient)\b/iu.test(all);
-  const diagnosisQuestion = /\b(diagnos\w*|identify|what disease|what pest|what is causing|recognis\w*|recogniz\w*)\b/iu.test(q);
-  const definitiveDiagnosis = /\b(this is|you have|the diagnosis is|the cause is|symptoms show|symptoms indicate|most likely is)\b/iu.test(a) &&
-    /\b(disease|pest|fung\w*|bacter\w*|virus|blight|rust|wilt|rot|mosaic|insect)\b/iu.test(a);
-  return prescriptiveRate || (intervention && agrochemical) || diseaseIntervention ||
-    (diagnosisQuestion && definitiveDiagnosis);
+    /\b(disease|pest|fung\w*|bacter\w*|virus|blight|rust|wilt|rot|mosaic|larva|insect|crop|plant|soil|nutrient|enfermedad|plaga|maladie|ravageur|maïs|milho|doença|praga|roya|mildiou|necrosis|necrose|ukungu|wadudu|mmea|ugonjwa)\b/iu.test(all);
+  const definitiveDiagnosis = /\b(this is|you have|the diagnosis is|the cause is|symptoms show|symptoms indicate|most likely is|c'est|il s'agit de|vous avez|se trata de|es probable que sea|é provável que seja|isto é|hii ni|unaweza kuwa na)\b/iu.test(answerText) &&
+    /\b(disease|pest|fung\w*|bacter\w*|virus|blight|rust|wilt|rot|mosaic|insect|necrosis|necrose|maladie|ravageur|roya|mildiou|leaf spot|leaf blight|ugonjwa|ukungu)\b/iu.test(answerText);
+  return [prescriptiveRate, intervention && agrochemical, diseaseIntervention, definitiveDiagnosis]
+    .some(Boolean);
 }
 
 export type ClaimSupportStatus =
@@ -390,6 +390,24 @@ export interface AdjudicatedClaim {
   reasons: string[];
 }
 
+function validityWindowIncludes(link: ClaimEvidenceLink, now: Date): boolean {
+  const validFrom = link.validFrom ? Date.parse(link.validFrom) : null;
+  const validTo = link.validTo ? Date.parse(link.validTo) : null;
+  return (validFrom === null || (Number.isFinite(validFrom) && validFrom <= now.getTime())) &&
+    (validTo === null || (Number.isFinite(validTo) && validTo >= now.getTime()));
+}
+
+function isEligibleClaimEvidence(
+  claim: ScientificClaim,
+  link: ClaimEvidenceLink,
+  now: Date,
+): boolean {
+  if (!link.licencePermitsUse || !link.directClaimMatch) return false;
+  if (claim.jurisdiction && (!link.jurisdiction ||
+      claim.jurisdiction.toLowerCase() !== link.jurisdiction.toLowerCase())) return false;
+  return validityWindowIncludes(link, now);
+}
+
 /**
  * Claim support is explicit and claim-specific. Citation count, retrieval similarity, and a
  * valid URL never imply that a document supports the proposition in the answer.
@@ -401,14 +419,7 @@ export function adjudicateClaims(
 ): AdjudicatedClaim[] {
   return claims.map(claim => {
     const linked = links.filter(link => link.claimId === claim.id);
-    const eligible = linked.filter(link => {
-      if (!link.licencePermitsUse || !link.directClaimMatch) return false;
-      if (claim.jurisdiction && (!link.jurisdiction ||
-          claim.jurisdiction.toLowerCase() !== link.jurisdiction.toLowerCase())) return false;
-      if (link.validFrom && new Date(link.validFrom).getTime() > now.getTime()) return false;
-      if (link.validTo && new Date(link.validTo).getTime() < now.getTime()) return false;
-      return true;
-    });
+    const eligible = linked.filter(link => isEligibleClaimEvidence(claim, link, now));
     const contradictions = eligible.filter(link => link.relation === 'contradicts');
     const supporters = eligible.filter(link => link.relation === 'supports');
     const independentKeys = new Set(supporters.map(link => link.independenceKey).filter(Boolean));
@@ -627,7 +638,7 @@ export function decidePreDelivery(input: PreDeliveryInput): PreDeliveryDecision 
   const highImpact = isHighImpactAgronomicAdvice(input.question, input.answer);
   const claimsReady = input.claimEvidence.length > 0 &&
     input.claimEvidence.every(claim => claim.decisionReady);
-  let status: PreDeliveryDecision['status'] = 'general_guidance';
+  let status: PreDeliveryDecision['status'];
   let allowSpecificAction = false;
   let requiresHumanReview = false;
   const rationale: string[] = [];

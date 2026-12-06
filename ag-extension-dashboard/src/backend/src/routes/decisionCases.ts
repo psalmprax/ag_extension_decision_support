@@ -76,12 +76,14 @@ function auditValues(
   user: Principal,
   action: string,
   caseId: string,
+  event: Record<string, unknown>,
 ): [
   string, string, string, string, string, string, string, number, string | null, string | null, string | null
 ] {
   return [
     user.userId, user.role, action, req.method, req.path,
-    'decision_case', caseId, 200, req.ip || null, req.get('user-agent') || null, null,
+    'decision_case', caseId, 200, req.ip || null, req.get('user-agent') || null,
+    JSON.stringify({ seq: event.seq, entry_hash: event.entry_hash }),
   ];
 }
 
@@ -152,8 +154,9 @@ async function anchor(
   user: Principal,
   action: string,
   caseId: string,
+  event: Record<string, unknown>,
 ): Promise<void> {
-  await appendChainedAuditEntry(auditValues(req, user, action, caseId), client);
+  await appendChainedAuditEntry(auditValues(req, user, action, caseId, event), client);
 }
 
 /** GET /decision-cases/farmers/:farmerId */
@@ -216,12 +219,12 @@ router.post('/farmers/:farmerId', async (req: Request, res: Response) => {
         [f.tenant_id, farmerId, fieldId ?? null, f.district, crop.trim(), problem.trim(), user.userId],
       );
       const item = result.rows[0];
-      await appendEvent(client, {
+      const event = await appendEvent(client, {
         caseId: item.id, kind: 'opened', actor: user,
         detail: { crop: crop.trim(), fieldId: fieldId ?? null },
         summary: `Case opened: ${crop.trim()}`,
       });
-      await anchor(client, req, user, 'decision_case.opened', item.id);
+      await anchor(client, req, user, 'decision_case.opened', item.id, event);
       return item;
     });
     return res.status(201).json({ success: true, data: created });
@@ -351,7 +354,7 @@ router.post('/cases/:caseId/events', async (req: Request, res: Response) => {
       } else if (['visit', 'follow_up'].includes(kind) && current.status === 'advised') {
         await client.query(`UPDATE decision_cases SET status = 'acted' WHERE id = $1`, [caseId]);
       }
-      await anchor(client, req, user, 'decision_case.event_appended', caseId);
+      await anchor(client, req, user, 'decision_case.event_appended', caseId, entry);
       return entry;
     });
     return res.status(201).json({ success: true, data: event });
@@ -392,7 +395,15 @@ router.post('/cases/:caseId/outcome', async (req: Request, res: Response) => {
       if (!current || current.is_active === false || current.is_demo || ['closed', 'abandoned'].includes(current.status)) {
         throw Object.assign(new Error('Case is no longer open'), { statusCode: 409 });
       }
+      await assertFarmerScope(client, user, current.farmer_id);
       await assertReferenceBelongsToFarmer(client, 'recommendation_outcomes', recommendationOutcomeId, current.farmer_id);
+      const linkedOutcome = await client.query<{ exists: boolean }>(
+        `SELECT EXISTS(
+           SELECT 1 FROM decision_events
+            WHERE case_id = $1 AND ref_table = 'recommendation_outcomes' AND ref_id = $2
+         ) AS exists`,
+        [caseId, recommendationOutcomeId],
+      );
 
       let visitSnapshot: Record<string, unknown> | null = null;
       let verified = false;
@@ -425,12 +436,14 @@ router.post('/cases/:caseId/outcome', async (req: Request, res: Response) => {
         [caseId, gradeNumber, visitId ?? null],
       );
       const entry = await appendEvent(client, {
-        caseId, kind: 'outcome', refTable: 'recommendation_outcomes',
-        refId: recommendationOutcomeId, actor: user,
+        caseId, kind: 'outcome',
+        refTable: linkedOutcome.rows[0]?.exists ? null : 'recommendation_outcomes',
+        refId: linkedOutcome.rows[0]?.exists ? null : recommendationOutcomeId,
+        actor: user,
         detail: { grade: gradeNumber, verifiedOnFarmVisit: verified, visit: visitSnapshot },
         summary: text(summary, 500) ? summary.trim() : `Outcome recorded (grade ${gradeNumber})`,
       });
-      await anchor(client, req, user, 'decision_case.outcome_recorded', caseId);
+      await anchor(client, req, user, 'decision_case.outcome_recorded', caseId, entry);
       return { event: entry, verified };
     });
     return res.json({ success: true, data: outcomeEvent });
@@ -468,16 +481,17 @@ router.post('/cases/:caseId/abandon', async (req: Request, res: Response) => {
       if (!current || current.is_active === false || current.is_demo || ['closed', 'abandoned'].includes(current.status)) {
         throw Object.assign(new Error('Case is no longer open'), { statusCode: 409 });
       }
+      await assertFarmerScope(client, user, current.farmer_id);
       await client.query(
         `UPDATE decision_cases SET status = 'abandoned', abandoned_reason = $2, closed_at = now()
           WHERE id = $1`,
         [caseId, reason.trim()],
       );
-      await appendEvent(client, {
+      const event = await appendEvent(client, {
         caseId, kind: 'abandoned', actor: user, detail: { reason: reason.trim() },
         summary: `Case abandoned: ${reason.trim().slice(0, 400)}`,
       });
-      await anchor(client, req, user, 'decision_case.abandoned', caseId);
+      await anchor(client, req, user, 'decision_case.abandoned', caseId, event);
     });
     return res.json({ success: true, data: { id: caseId, status: 'abandoned' } });
   } catch (error) {

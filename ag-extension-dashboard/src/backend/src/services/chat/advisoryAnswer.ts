@@ -344,7 +344,7 @@ export async function generateAdvisoryAnswer(req: AdvisoryAnswerRequest): Promis
   // Keep this empty until claim-to-source links have passed independent review.
   const deliveryDecision = decidePreDelivery({
     question: req.message,
-    answer: validated.answer,
+    answer: validated.classificationText,
     safetyPassed: boundaryCheck.safe,
     quarantineAlert: boundaryCheck.quarantineAlert,
     citationCount: ragResult.citations.length,

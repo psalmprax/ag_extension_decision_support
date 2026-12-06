@@ -44,12 +44,15 @@ describe('Live advisory source quarantine', () => {
         const results = await fetchLiveAgriContext(['market_prices'], { country: 'Kenya', crop: 'maize' });
         const { groundable, withheld } = splitQuarantined(results);
         const evidence = await buildAdvisoryEvidence(results, { country: 'Kenya' });
-        expect(groundable).toHaveLength(1);
+        expect(groundable).toHaveLength(2);
         expect(withheld).toHaveLength(1);
         expect(withheld[0]?.content).toContain('FAOSTAT_VALUE');
-        expect(withheld[0]?.content).toContain('GIEWS_FAOSTAT_VALUE');
+        expect(results).toHaveLength(3);
+        expect(results.map(result => result.metadata.sourcePolicyId)).toEqual(['faostat', 'giews-fpma', 'wfp']);
+        expect(results.every(result => result.metadata.contentOrigin === 'external')).toBe(true);
         expect(evidence.context).not.toContain('WFP_VALUE');
         expect(evidence.context).not.toContain('FAOSTAT_VALUE');
+        expect(evidence.context).not.toContain('GIEWS_FAOSTAT_VALUE');
     });
 
     it('recognizes FAOSTAT provenance from legacy URLs and machine-readable source names', () => {

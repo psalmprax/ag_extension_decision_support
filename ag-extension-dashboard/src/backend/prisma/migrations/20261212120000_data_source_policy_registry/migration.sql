@@ -30,12 +30,15 @@ CREATE TABLE data_source_policies (
 );
 CREATE INDEX data_source_policies_active_lookup_idx
     ON data_source_policies(source_id, reviewed_at DESC);
+CREATE UNIQUE INDEX data_source_policies_one_active_per_source_idx
+    ON data_source_policies(source_id)
+    WHERE status = 'active';
 CREATE INDEX data_source_policies_reviewed_by_idx
     ON data_source_policies(reviewed_by, reviewed_at DESC);
 
 -- Core licence facts are immutable once written. Only status may change to revoke/supersede.
 CREATE OR REPLACE FUNCTION prevent_data_source_policy_rewrite()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
         RAISE EXCEPTION 'data_source_policies is append-only; revoke or supersede instead of deleting' USING ERRCODE = '55000';

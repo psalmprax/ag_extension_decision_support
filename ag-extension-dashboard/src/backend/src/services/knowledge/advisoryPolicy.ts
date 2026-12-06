@@ -176,6 +176,12 @@ function matchesSourceCountry(result: SearchResult, country?: string): boolean {
     return knownCountries.length === 0 || knownCountries.some(region => region.toLowerCase() === country);
 }
 
+function isInternalSource(value: unknown): boolean {
+    return typeof value === 'string' &&
+        ['internal', 'local', 'manual', 'officer', 'expert_reviewed', 'background note by the app team (not a published guide)']
+            .includes(value.toLowerCase());
+}
+
 /**
  * Identify externally sourced material by its explicit registry id or publisher URL.
  * Unknown third-party material is not grounded into an advisory until an admin records
@@ -188,7 +194,7 @@ function sourceIdForResult(result: SearchResult): string | null {
         metadata.sourcePolicyId,
         metadata.datasetSourceId,
         metadata.licenceSourceId,
-        metadata.source,
+        isInternalSource(metadata.source) ? undefined : metadata.source,
         metadata.provider,
     ];
     for (const candidate of candidates) {
@@ -207,9 +213,10 @@ function sourceIdForResult(result: SearchResult): string | null {
 
     const rawUrl = typeof metadata.sourceUrl === 'string' ? metadata.sourceUrl : undefined;
     if (!rawUrl) return null;
-    let host = '';
+    let host: string;
     try { host = new URL(rawUrl).hostname.toLowerCase(); } catch { return null; }
     if (host === 'power.larc.nasa.gov') return 'nasa-power';
+    if (host === 'soilgrids.org' || host.endsWith('.soilgrids.org')) return 'soilgrids';
     if (host === 'isric.org' || host.endsWith('.isric.org')) return 'soilgrids';
     if (host === 'chc.ucsb.edu' || host.endsWith('.chc.ucsb.edu')) return 'chirps3';
     if (host === 'fenixservices.fao.org') return 'faostat';
@@ -225,20 +232,20 @@ function sourceIdForResult(result: SearchResult): string | null {
 
 async function externalSourceMayGround(result: SearchResult): Promise<{ allowed: boolean; attribution?: string }> {
     const metadata = result.metadata as Record<string, unknown>;
-    if (typeof metadata.source === 'string' &&
-        ['internal', 'local', 'manual', 'officer', 'expert_reviewed'].includes(metadata.source.toLowerCase())) {
-        return { allowed: true };
-    }
     const external = metadata.contentOrigin === 'external' ||
         metadata.external === true ||
         metadata.isExternal === true ||
         typeof metadata.sourceUrl === 'string' ||
-        typeof metadata.source === 'string' ||
+        (typeof metadata.source === 'string' && !isInternalSource(metadata.source)) ||
         typeof metadata.provider === 'string' ||
         typeof metadata.sourcePolicyId === 'string' ||
         typeof metadata.datasetSourceId === 'string' ||
         typeof metadata.licenceSourceId === 'string';
-    if (!external) return { allowed: true };
+    if (!external) {
+        return metadata.contentOrigin === 'internal' || isInternalSource(metadata.source)
+            ? { allowed: true }
+            : { allowed: false };
+    }
     const sourceId = sourceIdForResult(result);
     if (!sourceId) return { allowed: false };
     const decision = await assessSourceUseWithRegistry(sourceId, 'advisory_context', 'regional');
@@ -365,6 +372,7 @@ export function validateAdvisoryCitations(text: string, citations: AdvisoryCitat
         invalidReferences = true;
         return 'source-link-unavailable';
     });
+    const classificationText = answer;
     if (citations.length === 0) {
         answer += `\n\n${messages.noEvidence}`;
     } else if (invalidReferences) {
@@ -379,6 +387,7 @@ export function validateAdvisoryCitations(text: string, citations: AdvisoryCitat
         .flatMap(match => match[1]!.split(',').map(Number));
     return {
         answer,
+        classificationText,
         evidence: {
             status: citations.length > 0 ? 'retrieved_not_independently_verified' : 'general_guidance_only',
             sourceCount: citations.length,

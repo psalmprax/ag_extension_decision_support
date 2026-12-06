@@ -22,7 +22,7 @@ const latLonSchema = z.object({
 });
 
 const chirpsMonthlySchema = latLonSchema.extend({
-    month: z.string().regex(/^\\d{4}-(0[1-9]|1[0-2])$/, 'month must be YYYY-MM'),
+    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'month must be YYYY-MM'),
 });
 
 /**

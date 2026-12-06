@@ -25,6 +25,7 @@ const SENSITIVE_PATHS: RegExp[] = [
     /^\/api\/v1\/farmers\/[^/]+$/, // DELETE / PUT on a farmer
     /^\/api\/v1\/offline\/(retry|delete)/,
 ];
+const CONTENT_SENSITIVE_PATHS: RegExp[] = [/\/decision-cases(?:\/|$)/];
 
 const REDACT_KEYS = new Set(['password', 'newpassword', 'currentpassword', 'token', 'refreshtoken', 'secret', 'otp', 'code', 'apikey', 'authorization', 'card', 'cvv']);
 const MAX_BODY_BYTES = 4096;
@@ -135,6 +136,9 @@ function recordOnFinish(req: Request, res: Response, action: string): void {
         const { type, id } = inferResource(req);
         const { reasonCode, justification } = extractAuditContext(req);
         const bodyWithAudit = mergeAuditPayload(req.body, reasonCode, justification);
+        const requestBody = CONTENT_SENSITIVE_PATHS.some(rx => rx.test(req.originalUrl))
+            ? null
+            : safeBody(bodyWithAudit);
 
         void writeAuditLog({
             actorId: req.user?.userId ?? null,
@@ -147,7 +151,7 @@ function recordOnFinish(req: Request, res: Response, action: string): void {
             statusCode: res.statusCode,
             ipAddress: req.ip ?? null,
             userAgent: req.get('user-agent') ?? null,
-            requestBody: safeBody(bodyWithAudit),
+            requestBody,
         });
     });
 }

@@ -418,6 +418,7 @@ router.post('/ask', requirePaidPlan('knowledge_ai'), async (req: Request, res: R
                 evidenceStatus,
                 advisoryQuality: result.advisoryQuality,
                 safety: result.safety,
+                reviewStatus: result.reviewStatus,
                 dailyRemaining: remainingAfter,
                 dailyLimit: dailyQuota.limit,
             },

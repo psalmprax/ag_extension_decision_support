@@ -83,6 +83,13 @@ describe('claim-specific evidence adjudication', () => {
     const result = adjudicateClaims([claim], [link({ validTo: '2020-01-01' })], new Date('2026-12-06'));
     expect(result[0]?.supportingSources).toBe(0);
   });
+  it.each([
+    { validFrom: 'not-a-date' },
+    { validTo: 'not-a-date' },
+  ])('rejects evidence with an unparseable validity date: %o', validity => {
+    const result = adjudicateClaims([claim], [link(validity)], new Date('2026-12-06'));
+    expect(result[0]?.supportingSources).toBe(0);
+  });
 });
 
 describe('next-best-observation ranking', () => {
@@ -121,6 +128,20 @@ describe('high-impact advice classification', () => {
   });
   it('flags a definitive diagnosis request but not general discussion', () => {
     expect(isHighImpactAgronomicAdvice('Can you diagnose these maize symptoms?', 'This is likely maize lethal necrosis.')).toBe(true);
+  });
+  it('flags definitive diagnoses even when the question did not ask for one', () => {
+    expect(isHighImpactAgronomicAdvice('Why are there orange spots on maize leaves?', 'This is leaf rust.')).toBe(true);
+  });
+  it('detects a dose-free intervention written in French', () => {
+    expect(isHighImpactAgronomicAdvice(
+      'Que faire pour les feuilles malades ?',
+      'Pulvérisez un fongicide sur les feuilles malades.',
+    )).toBe(true);
+  });
+  it('classifies the generated answer before its appended no-evidence notice', () => {
+    const { validateAdvisoryCitations } = jest.requireActual('@/services/knowledge/advisoryPolicy') as typeof import('@/services/knowledge/advisoryPolicy');
+    const answer = validateAdvisoryCitations('Leaf rust is a fungal disease that causes orange-brown pustules on leaves.', []).classificationText;
+    expect(isHighImpactAgronomicAdvice('What is leaf rust?', answer)).toBe(false);
   });
 });
 

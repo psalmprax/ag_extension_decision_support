@@ -33,6 +33,7 @@ export type AnswerVisuals = NonNullable<ReasoningResult['visuals']>;
 /** Final answer payload returned by askQuestion (and its fallback paths). */
 export type FinalAnswer = ReasoningResult & {
     cached: boolean;
+    reviewStatus?: 'pending' | 'not_required' | 'unavailable';
     answerMode?: 'generated' | 'extractive' | 'unavailable';
     contextUsed: SearchResult[];
     advisoryQuality?: ReturnType<typeof validateAdvisoryCitations>['evidence'];

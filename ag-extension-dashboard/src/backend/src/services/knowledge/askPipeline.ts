@@ -18,6 +18,7 @@ import { logSearch } from '@/services/knowledge/searchLog';
 import { agronomicSafetyGuard } from '@/services/security/agronomicSafetyGuard';
 import { buildObservationContext, decidePreDelivery } from '@/services/agroDecisionIntelligence';
 import { getAdvisoryMessages } from '@/services/knowledge/advisoryLanguage';
+import { enqueueKnowledgeReview, reviewTriggerFor, type ReviewTrigger } from '@/services/knowledge/reviewQueue';
 import {
     buildAdvisoryEvidence,
     hasExplicitAdvisoryGeography,
@@ -118,6 +119,21 @@ function answerAfterPreDelivery(
     if (decision.status !== 'withhold_prescription' && decision.status !== 'escalate') return answer;
     const messages = getAdvisoryMessages(language);
     return `${messages.treatment}\n\n${messages.noEvidence}`;
+}
+
+async function queueKnowledgeReview(
+    userId: string,
+    question: string,
+    recommendation: string,
+    evidence: ReturnType<typeof validateAdvisoryCitations>['evidence'],
+    safetyPassed: boolean,
+    deliveryDecision: ReturnType<typeof preDeliveryAnswer>,
+): Promise<FinalAnswer['reviewStatus']> {
+    const trigger: ReviewTrigger | null = reviewTriggerFor(evidence, safetyPassed) ??
+        (deliveryDecision.requiresHumanReview ? 'claim_not_adjudicated' : null);
+    if (!trigger) return 'not_required';
+    const reviewId = await enqueueKnowledgeReview({ userId, question, recommendation, trigger });
+    return reviewId ? 'pending' : 'unavailable';
 }
 
 const HISTORY_WRITE_TIMEOUT_MS = 2000;
@@ -231,7 +247,7 @@ async function finalizeAnswer(
     const guarded = agronomicSafetyGuard.guardAndEnrichAdvice(reasoningResult.answer, options?.language);
     const validated = validateAdvisoryCitations(guarded.text, evidence.citations, options?.language);
     const deliveryDecision = preDeliveryAnswer(
-        queryText, validated.answer, guarded.boundaryCheck.safe,
+        queryText, validated.classificationText, guarded.boundaryCheck.safe,
         guarded.boundaryCheck.quarantineAlert, evidence.citations.length, Boolean(options?.country),
     );
     const deliveryAnswer = answerAfterPreDelivery(validated.answer, deliveryDecision, options?.language);
@@ -264,6 +280,10 @@ async function finalizeAnswer(
         deliveryDecision,
         cached: false
     };
+    response.reviewStatus = await queueKnowledgeReview(
+        userId, queryText, deliveryAnswer, validated.evidence,
+        guarded.boundaryCheck.safe, deliveryDecision,
+    );
 
     await cacheAndLogResponse(userId, queryText, attachments, keys.redisKey, queryCategories, response);
     shareIfSafe(keys, { response, categories: queryCategories, attachments, toolsUsed: reasoningResult.toolsUsed });
@@ -456,7 +476,7 @@ async function buildFallbackResponse(
         reasonOptions.language
     );
     const deliveryDecision = preDeliveryAnswer(
-        queryText, validated.answer, guarded.boundaryCheck.safe,
+        queryText, validated.classificationText, guarded.boundaryCheck.safe,
         guarded.boundaryCheck.quarantineAlert, fallbackEvidence.citations.length, Boolean(reasonOptions.country),
     );
     const deliveryAnswer = answerAfterPreDelivery(validated.answer, deliveryDecision, reasonOptions.language);
@@ -478,7 +498,13 @@ async function buildFallbackResponse(
         deliveryDecision,
     };
     if (response.answerMode !== 'unavailable') {
+        response.reviewStatus = await queueKnowledgeReview(
+            userId, queryText, response.answer, validated.evidence,
+            guarded.boundaryCheck.safe, deliveryDecision,
+        );
         logSearchWithTimeout(userId, queryText, queryCategories[0], undefined, response.answer, response.reasoning, response.visuals);
+    } else {
+        response.reviewStatus = 'not_required';
     }
     return response;
 }
@@ -525,11 +551,9 @@ export async function runAskQuestion(
         const cachedDistinctSourceCount = new Set(cachedAnswer.contextUsed.map(source => String(source.id))).size;
         const sourceRightsChanged = cachedSources.documents.length !== cachedDistinctSourceCount;
         if (!sourceRightsChanged) {
-            const checkedCached = await buildFallbackResponse(
+            return await buildFallbackResponse(
                 userId, cleanQueryText, [], cachedAnswer, reasonOptions,
             );
-            logSearchWithTimeout(userId, cleanQueryText, undefined, undefined, checkedCached.answer, checkedCached.reasoning, checkedCached.visuals);
-            return { ...checkedCached, cached: true };
         }
         logger.warn('Discarding cached advisory because one or more sources no longer pass current rights review.');
     

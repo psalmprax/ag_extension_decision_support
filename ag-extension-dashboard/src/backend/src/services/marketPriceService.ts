@@ -527,7 +527,6 @@ export const marketPriceService = {
   },
 
   async fetchLatestPrices(country: string): Promise<MarketPrice[]> {
-    if (!(await assessSourceUseWithRegistry('faostat', 'commercial_service')).allowed) return [];
     const areaCode = faostatAreaCode(country);
     const targetCurrency = getCurrencyForCountry(country);
     const exchangeRate = await fetchExchangeRate(targetCurrency);
