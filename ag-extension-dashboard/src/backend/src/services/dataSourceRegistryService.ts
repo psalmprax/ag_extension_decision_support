@@ -16,7 +16,7 @@ const USES: readonly SourceUse[] = [
   'redistribution',
 ];
 
-interface RegisteredPolicyRow {
+export interface RegisteredPolicyRow {
   source_id: string;
   source_name: string;
   product_version: string;
