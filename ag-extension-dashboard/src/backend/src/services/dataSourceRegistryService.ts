@@ -4,6 +4,7 @@ import {
   type SourcePolicy,
   type SourceUse,
   type SourceUseDecision,
+  resolveSourcePolicy,
 } from '@/services/agroDecisionIntelligence';
 import { logger } from '@/utils/logger';
 
@@ -85,7 +86,8 @@ export async function assessSourceUseWithRegistry(
   use: SourceUse,
   scale?: 'farm' | 'regional' | 'national',
 ): Promise<SourceUseDecision> {
-  const canonicalId = sourceId.trim().toLowerCase();
+  const rawId = sourceId.trim().toLowerCase();
+  const canonicalId = resolveSourcePolicy(rawId)?.id ?? rawId;
   const fallback = assessSourceUse(canonicalId, use, scale);
   if (!getPool()) return fallback;
 
@@ -98,7 +100,7 @@ export async function assessSourceUseWithRegistry(
               expires_at, status
          FROM data_source_policies
         WHERE source_id = $1
-        ORDER BY reviewed_at DESC
+        ORDER BY reviewed_at DESC, created_at DESC, id DESC
         LIMIT 1`,
       [canonicalId],
     );
@@ -106,11 +108,11 @@ export async function assessSourceUseWithRegistry(
   } catch (error) {
     // Migrations can be deployed separately from the API; do not make an older
     // release unusable, and never convert this error into permission for an unknown source.
-    logger.warn('Source policy registry unavailable; using built-in deny-by-default policy', {
+    logger.warn('Source policy registry unavailable; refusing use until the latest rights status can be checked', {
       sourceId: canonicalId,
       error: error instanceof Error ? error.message : 'unknown error',
     });
-    return fallback;
+    return denied(canonicalId, use, fallback.policy, 'The source rights registry could not be checked. Use is denied until the latest approval/revocation status is available.');
   }
 
   if (!row) return fallback;
