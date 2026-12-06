@@ -27,5 +27,15 @@ export function useCallRooms() {
     setOpenKey(null);
   }, [roomKey]);
 
-  return { openKey, roomId, open, close, end };
+  /**
+   * A new call with a new link, even when an earlier one under this key was never ended (a reload,
+   * a closed tab): for a key that is not one farmer, so a link sent to one farmer never opens
+   * another's call.
+   */
+  const openNew = useCallback((key: string) => {
+    useCallRoomStore.getState().retire(roomKey(key));
+    open(key);
+  }, [open, roomKey]);
+
+  return { openKey, roomId, open, openNew, close, end };
 }

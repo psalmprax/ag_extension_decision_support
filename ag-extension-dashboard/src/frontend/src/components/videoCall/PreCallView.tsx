@@ -43,8 +43,16 @@ export function PreCallView({ isHost, isJoining, onStart, liveStream = null, inv
     ? isJoining ? t('video_starting', { defaultValue: 'Starting…' }) : t('call_start', { defaultValue: 'Start call' })
     : isJoining ? t('video_joining', { defaultValue: 'Joining…' }) : t('video_join_call', { defaultValue: 'Join call' });
 
+  // Always in the page, so a screen reader hears the check start and the camera come on.
+  const announcement = shown
+    ? t('call_camera_on', { defaultValue: 'Camera and mic are on' })
+    : camera.status === 'asking'
+      ? t('call_camera_asking', { defaultValue: 'Allow the camera and microphone in your browser' })
+      : '';
+
   return (
     <div className={`grid gap-4 p-4 sm:p-5 ${invite ? 'md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]' : ''}`}>
+      <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
       <div className="flex flex-col gap-3">
         <div className={CALL_STAGE}>
           {shown ? (

@@ -79,7 +79,7 @@ describe('the camera check before a call', () => {
 
     expect(screen.getByText('Your camera is off')).toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check camera and mic' })); });
-    expect(screen.getByText('Camera and mic are on')).toBeInTheDocument();
+    expect(screen.getByText('Camera and mic are on', { selector: 'span' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Start call' }));
     expect(stream.tracks.every(t => t.stop.mock.calls.length > 0)).toBe(true);
@@ -118,7 +118,8 @@ describe('the call controls', () => {
     // Named by what pressing does; no pressed state on top, which would read "Unmute, pressed".
     expect(screen.getByRole('button', { name: 'Mute' })).not.toHaveAttribute('aria-pressed');
     expect(screen.getByRole('button', { name: 'Turn camera off' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Record your camera' })).toBeInTheDocument();
+    // Honest: the recording has your camera and your microphone, not the farmer.
+    expect(screen.getByRole('button', { name: 'Record your camera and mic' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'End call for everyone' }));
     expect(props.onFinish).toHaveBeenCalled();
   });
@@ -147,7 +148,7 @@ describe('the call itself', () => {
       localStream: fakeStream(), remoteStreams: new Map(), isInCall: true, isAudioEnabled: true, isVideoEnabled: true,
       participants: [], startCall: vi.fn(), joinCall: vi.fn(), leaveCall: vi.fn(), toggleAudio: vi.fn(), toggleVideo: vi.fn(),
       endCall: vi.fn(), error: null, isRecording: false, recordedUrl: null, startRecording: vi.fn(), stopRecording: vi.fn(),
-      frameNotice: null, clearFrameNotice: vi.fn(), announceFrameCapture: vi.fn(), ...over,
+      frameNotice: null, clearFrameNotice: vi.fn(), announceFrameCapture: vi.fn(), remoteCameraOff: new Set(), ...over,
     };
   };
 
@@ -168,7 +169,7 @@ describe('the call itself', () => {
     render(<VideoCall roomId="tele-abc" userId="officer-1" userName="Daniel Banda" isHost invite={<p>invite panel</p>} />);
     expect(screen.getByText('Waiting for the farmer to join')).toBeInTheDocument();
     expect(screen.getByText('invite panel')).toBeInTheDocument();
-    expect(screen.getByText('Recording your camera')).toBeInTheDocument();
+    expect(screen.getByText('Recording your camera and mic')).toBeInTheDocument();
   });
 
   it('tells a farmer who they are waiting for, and lets them leave without ending the call', () => {

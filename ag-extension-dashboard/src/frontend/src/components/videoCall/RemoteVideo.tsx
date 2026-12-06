@@ -9,13 +9,15 @@ interface RemoteVideoProps {
   stream: MediaStream;
   /** The person's name, as they gave it when they joined. */
   name: string;
+  /** Whether their camera is on, as they last told the call; the name tag's dot shows it. */
+  cameraOn?: boolean;
   /** Officers and administrators can check what the other person's camera shows. */
   onCheckFrame?: (frame: string) => void;
   checking?: boolean;
 }
 
 /** The other person's camera in a call, with "Check this frame" for those who may check crops. */
-export function RemoteVideo({ stream, name, onCheckFrame, checking = false }: RemoteVideoProps) {
+export function RemoteVideo({ stream, name, cameraOn = true, onCheckFrame, checking = false }: RemoteVideoProps) {
   const { t } = useLanguage();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   // Phones often refuse to start a video with sound until the person taps the page.
@@ -52,7 +54,7 @@ export function RemoteVideo({ stream, name, onCheckFrame, checking = false }: Re
         playsInline
         className="w-full h-full object-cover"
       />
-      <NameTag name={name} />
+      <NameTag name={name} live={cameraOn} />
       {needsTap && (
         <button
           type="button"

@@ -35,7 +35,7 @@ export function LocalVideo({ stream, cameraOn, userName, isRecording }: LocalVid
       {isRecording && (
         <span className="absolute top-3 start-3 inline-flex items-center gap-1.5 rounded-md bg-red-600 px-2.5 py-1 text-xs font-medium" role="status">
           <span className="w-2 h-2 rounded-full bg-white animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-          {t('call_recording', { defaultValue: 'Recording your camera' })}
+          {t('call_recording', { defaultValue: 'Recording your camera and mic' })}
         </span>
       )}
       <NameTag name={t('video_you', { defaultValue: 'You' })} live={cameraOn} />

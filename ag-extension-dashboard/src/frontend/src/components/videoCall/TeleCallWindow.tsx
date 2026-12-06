@@ -4,7 +4,7 @@ import { useLanguage } from '@/lib/LanguageContext';
 import { useAppStore } from '@/store/useAppStore';
 import { Dialog, DialogTitle } from '@/components/ui/Dialog';
 import { InvitePanel } from './InvitePanel';
-import { CALL_MUTED, CALL_TEXT } from './callStyles';
+import { CALL_FOCUS, CALL_MUTED, CALL_TEXT } from './callStyles';
 
 const VideoCall = React.lazy(() => import('../VideoCall').then(m => ({ default: m.VideoCall })));
 
@@ -63,7 +63,7 @@ export function TeleCallWindow({ roomId, withName, farmerId, onClose, onEnded, e
           onClick={onClose}
           aria-label={closeLabel}
           title={closeLabel}
-          className="w-10 h-10 shrink-0 rounded-lg flex items-center justify-center text-slate-500 dark:text-theme-text-muted hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-theme-text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+          className={`w-10 h-10 shrink-0 rounded-lg flex items-center justify-center text-slate-500 dark:text-theme-text-muted hover:bg-slate-100 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-theme-text-primary transition-colors ${CALL_FOCUS}`}
         >
           <X className="w-5 h-5" aria-hidden="true" />
         </button>

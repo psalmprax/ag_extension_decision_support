@@ -30,6 +30,16 @@ interface UseWebRTCReturn {
   clearFrameNotice: () => void;
   /** Tells the others in the call that a still of their video is being checked. */
   announceFrameCapture: () => void;
+  /** People in the call whose camera is turned off, by their id. */
+  remoteCameraOff: ReadonlySet<string>;
+}
+
+interface UseWebRTCOptions {
+  /**
+   * For a host whose window is not tied to one farmer: leaving the screen ends the call for
+   * everyone. The hook sends that before its own socket closes, so it always reaches the server.
+   */
+  endOnUnmount?: boolean;
 }
 
 type PeerConnections = Map<string, RTCPeerConnection>;
@@ -75,10 +85,36 @@ function applySenderBitrate(sender: RTCRtpSender, target: number): void {
 /** How long a start or join waits for the call server before giving up. */
 export const SERVER_ANSWER_TIMEOUT_MS = 15_000;
 const NO_ANSWER = 'The call server did not answer. Check your connection, then try again.';
+/** The call server's answer for a room whose call was ended for everyone. */
+const CALL_ENDED = 'Call has ended';
+/** How long ending a call waits for the call server's answer before disconnecting anyway. */
+export const END_CALL_ANSWER_TIMEOUT_MS = 2_000;
 
-export function useWebRTC(): UseWebRTCReturn {
+/**
+ * Ask the call server to end the call for everyone, and run `afterwards` (which disconnects) only
+ * once it answers, or after END_CALL_ANSWER_TIMEOUT_MS. socket.io ignores a message whose socket
+ * has disconnected by the time its handler runs, so disconnecting straight after sending lost it.
+ */
+function endForEveryone(socket: Socket, roomId: string, userId: string, afterwards: () => void) {
+  socket.timeout(END_CALL_ANSWER_TIMEOUT_MS).emit('end-call', { roomId, userId }, () => afterwards());
+}
+
+/** A set of people without one of them. */
+function withoutPeer(set: ReadonlySet<string>, peerId: string): ReadonlySet<string> {
+  if (!set.has(peerId)) return set;
+  const next = new Set(set);
+  next.delete(peerId);
+  return next;
+}
+
+export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStreams, setRemoteStreams] = useState<Map<string, MediaStream>>(new Map());
+  const [remoteCameraOff, setRemoteCameraOff] = useState<ReadonlySet<string>>(new Set());
+  const endOnUnmountRef = useRef(false);
+  /** An end for everyone is waiting for the server's answer: its socket must stay open until then. */
+  const endingRef = useRef(false);
+  useEffect(() => { endOnUnmountRef.current = Boolean(options.endOnUnmount); }, [options.endOnUnmount]);
   const [isInCall, setIsInCall] = useState(false);
   const [isAudioEnabled, setIsAudioEnabled] = useState(true);
   const [isVideoEnabled, setIsVideoEnabled] = useState(true);
@@ -130,6 +166,11 @@ export function useWebRTC(): UseWebRTCReturn {
     socket.timeout(SERVER_ANSWER_TIMEOUT_MS).emit(event, payload, (timedOut: Error | null, response: T) => {
       if (attempt !== attemptRef.current) return;
       if (timedOut) {
+        // Give up completely: no camera, no half-made connections, no stale video tiles.
+        peerConnectionsRef.current.forEach(pc => pc.close());
+        peerConnectionsRef.current.clear();
+        setRemoteStreams(new Map());
+        setParticipants([]);
         setStream(null);
         socket.disconnect();
         setError(NO_ANSWER);
@@ -247,11 +288,19 @@ export function useWebRTC(): UseWebRTCReturn {
         ...prev.filter(p => p.id !== data.userId),
         { id: data.userId, socketId: '', name: data.userName?.trim() || '' },
       ]);
+      // Camera changes are only sent when they happen, so someone joining is told ours is off.
+      if (localStreamRef.current?.getVideoTracks()[0]?.enabled === false && currentRoomRef.current) {
+        socket.emit('toggle-video', { roomId: currentRoomRef.current, userId: currentUserRef.current?.id, enabled: false });
+      }
       await createPeerConnection(data.userId, true);
     });
     socket.on('user-left', (data: { userId: string }) => {
       setParticipants(prev => prev.filter(p => p.id !== data.userId));
+      setRemoteCameraOff(prev => withoutPeer(prev, data.userId));
       removePeer(data.userId);
+    });
+    socket.on('video-toggled', (data: { userId: string; enabled: boolean }) => {
+      setRemoteCameraOff(prev => (data.enabled ? withoutPeer(prev, data.userId) : new Set(prev).add(data.userId)));
     });
     socket.on('call-ended', () => leaveCall());
     socket.on('offer', (data: { offer: RTCSessionDescriptionInit; from: string }) => handleRemoteOffer(socket, data));
@@ -266,6 +315,17 @@ export function useWebRTC(): UseWebRTCReturn {
     return () => {
       isMounted = false;
 
+      // A host whose closing ends the call tells everyone, and this socket closes only once the
+      // server has answered. The room is cleared first, so the screen's own leaveCall on unmount
+      // (which runs after this) cannot close the socket sooner.
+      const endingRoom = endOnUnmountRef.current ? currentRoomRef.current : null;
+      const endingUser = currentUserRef.current;
+      if (endingRoom && endingUser) {
+        currentRoomRef.current = null;
+        endingRef.current = true;
+        endForEveryone(socket, endingRoom, endingUser.id, () => socket.close());
+      }
+
       // Unmount teardown: closing the call UI (rather than pressing End) must release
       // the camera/microphone and every peer connection. Without this the capture
       // device stayed active and recording in the background.
@@ -278,8 +338,10 @@ export function useWebRTC(): UseWebRTCReturn {
       peerConnections.forEach(pc => pc.close());
       peerConnections.clear();
 
-      // Only close if socket is fully connected to avoid "closed before established" errors
-      if (socket.connected) {
+      // Only close if socket is fully connected to avoid "closed before established" errors. A
+      // call being ended for everyone (on close, or by End just before the window went) keeps its
+      // socket until the server answers; the end closes it then.
+      if (socket.connected && !endingRef.current) {
         socket.close();
       }
       // If not connected, let it fail silently - don't call close/disconnect
@@ -425,7 +487,9 @@ export function useWebRTC(): UseWebRTCReturn {
             setError(
               response.error === 'Room not found or inactive'
                 ? 'This call is not active yet. Ask your extension officer to start the call, then tap Join again.'
-                : response.error || 'Could not join the call. Please try again.'
+                : response.error === CALL_ENDED
+                  ? 'This call has ended. If your officer calls again, they will send you a new link.'
+                  : response.error || 'Could not join the call. Please try again.'
             );
           }
         }
@@ -465,6 +529,7 @@ export function useWebRTC(): UseWebRTCReturn {
     }
 
     setRemoteStreams(new Map());
+    setRemoteCameraOff(new Set());
     setParticipants([]);
     setIsInCall(false);
     currentRoomRef.current = null;
@@ -501,10 +566,17 @@ export function useWebRTC(): UseWebRTCReturn {
   }, [localStream]);
 
   const endCall = useCallback(() => {
-    if (socketRef.current && currentRoomRef.current && currentUserRef.current) {
-      socketRef.current.emit('end-call', {
-        roomId: currentRoomRef.current,
-        userId: currentUserRef.current.id,
+    const socket = socketRef.current;
+    const roomId = currentRoomRef.current;
+    const user = currentUserRef.current;
+    if (socket && roomId && user) {
+      // leaveCall below releases the camera and the peers but, with no room set, leaves this socket
+      // open: it disconnects once the server has ended the call, unless a new call started meanwhile.
+      currentRoomRef.current = null;
+      endingRef.current = true;
+      endForEveryone(socket, roomId, user.id, () => {
+        endingRef.current = false;
+        if (!currentRoomRef.current) socket.disconnect();
       });
     }
     leaveCall();
@@ -579,5 +651,6 @@ export function useWebRTC(): UseWebRTCReturn {
     frameNotice,
     clearFrameNotice,
     announceFrameCapture,
+    remoteCameraOff,
   };
 }

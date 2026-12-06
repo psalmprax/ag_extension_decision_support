@@ -52,7 +52,7 @@ export function CallControls(props: CallControlsProps) {
         <Control label={cameraOn ? t('call_turn_camera_off', { defaultValue: 'Turn camera off' }) : t('call_turn_camera_on', { defaultValue: 'Turn camera on' })} className={cameraOn ? NEUTRAL : OFF} onClick={props.onToggleCamera}>
           {cameraOn ? <Video className="w-5 h-5" aria-hidden="true" /> : <VideoOff className="w-5 h-5" aria-hidden="true" />}
         </Control>
-        <Control label={isRecording ? t('video_stop_recording', { defaultValue: 'Stop recording' }) : t('call_record', { defaultValue: 'Record your camera' })} className={isRecording ? DANGER : NEUTRAL} onClick={props.onToggleRecording}>
+        <Control label={isRecording ? t('video_stop_recording', { defaultValue: 'Stop recording' }) : t('call_record', { defaultValue: 'Record your camera and mic' })} className={isRecording ? DANGER : NEUTRAL} onClick={props.onToggleRecording}>
           {isRecording ? <Square className="w-4 h-4" aria-hidden="true" /> : <Circle className="w-5 h-5" aria-hidden="true" />}
         </Control>
         <Control label={finishLabel} className={`${DANGER} w-14`} onClick={props.onFinish}>

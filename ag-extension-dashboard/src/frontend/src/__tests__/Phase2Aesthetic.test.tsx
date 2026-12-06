@@ -8,6 +8,7 @@ import { LiveActivityStream, ActivityItem } from '../components/LiveActivityStre
 import { FloatingAIPill } from '../components/FloatingAIPill';
 import { LanguageProvider } from '@/lib/LanguageContext';
 import { useAppStore, type User } from '@/store/useAppStore';
+import { useCallRoomStore } from '@/components/videoCall/callRoomStore';
 
 const { MOCK_ACTIVITIES } = vi.hoisted(() => ({
   MOCK_ACTIVITIES: [
@@ -254,6 +255,7 @@ describe('Phase 2 KnockKnock Aesthetic Component Suite', () => {
     it('lets an extension officer start a video call from the tab, in a new private room', async () => {
       const officer: User = { id: 'officer-1', firstName: 'Daniel', lastName: 'Banda', email: 'daniel@example.com', role: 'extension_officer' };
       useAppStore.setState({ user: officer });
+      useCallRoomStore.setState({ rooms: { 'officer-1:ai-panel': 'tele-00000000000000000000000000000001' } });
       try {
         await renderWithLanguage(<FloatingAIPill />);
         fireEvent.click(screen.getByRole('button', { name: /AI agronomist/i }));
@@ -266,6 +268,9 @@ describe('Phase 2 KnockKnock Aesthetic Component Suite', () => {
         expect(await screen.findByRole('dialog', { name: 'Video call' })).toBeInTheDocument();
         const link = (await screen.findByLabelText('Invite link') as HTMLInputElement).value;
         expect(link).toMatch(/\/tele-call\/tele-[0-9a-f]{32}$/);
+
+        // A room left over from before (a reload before the call was ended) is never reused.
+        expect(link).not.toContain('tele-00000000000000000000000000000001');
 
         // A call from here is not tied to one farmer: closing it ends it, and the next call has a
         // new link, so the first farmer's link never opens the next farmer's call.

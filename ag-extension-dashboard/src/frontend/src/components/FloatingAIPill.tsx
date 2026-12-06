@@ -458,7 +458,7 @@ export const FloatingAIPill: React.FC<FloatingAIPillProps> = ({
     }
   };
 
-  const handleStartCall = () => calls.open(AI_PANEL_CALL);
+  const handleStartCall = () => calls.openNew(AI_PANEL_CALL);
 
   const handleInsertVoiceToChat = () => {
     if (!capturedVoiceNote.trim()) return;

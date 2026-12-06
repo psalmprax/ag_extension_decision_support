@@ -3,7 +3,7 @@ import { Copy, Share2 } from 'lucide-react';
 import { useLanguage } from '@/lib/LanguageContext';
 import { copyWithToast } from '@/lib/copyText';
 import { callInviteLink } from './callLinks';
-import { CALL_MUTED, CALL_PANEL, CALL_SECONDARY, CALL_TEXT } from './callStyles';
+import { CALL_FOCUS, CALL_MUTED, CALL_PANEL, CALL_SECONDARY, CALL_TEXT } from './callStyles';
 
 /** Whether this browser can hand the link to the phone's share sheet (WhatsApp, SMS and the like). */
 const canShare = (): boolean => typeof navigator !== 'undefined' && typeof navigator.share === 'function';
@@ -43,7 +43,7 @@ export function InvitePanel({ roomId }: { roomId: string }) {
         readOnly
         value={link}
         onFocus={event => event.currentTarget.select()}
-        className="w-full h-10 px-3 rounded-lg font-mono text-xs text-slate-700 dark:text-theme-text-secondary bg-white dark:bg-theme-bg-primary border border-slate-900/[0.1] dark:border-white/[0.1] truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70"
+        className={`w-full h-10 px-3 rounded-lg font-mono text-xs text-slate-700 dark:text-theme-text-secondary bg-white dark:bg-theme-bg-primary border border-slate-900/[0.1] dark:border-white/[0.1] truncate ${CALL_FOCUS}`}
       />
       <div className="flex gap-2">
         <button type="button" onClick={copy} className={`${CALL_SECONDARY} flex-1`}>

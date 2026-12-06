@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
+import { useEffect } from 'react';
 
 type Handler = (...args: unknown[]) => unknown;
 
@@ -29,7 +30,7 @@ const io = vi.hoisted(() => {
 
 vi.mock('socket.io-client', () => ({ io: io.factory }));
 
-import { SERVER_ANSWER_TIMEOUT_MS, useWebRTC } from '@/hooks/useWebRTC';
+import { END_CALL_ANSWER_TIMEOUT_MS, SERVER_ANSWER_TIMEOUT_MS, useWebRTC } from '@/hooks/useWebRTC';
 
 class MockRTCPeerConnection {
   static instances: MockRTCPeerConnection[] = [];
@@ -270,14 +271,24 @@ describe('useWebRTC controls', () => {
     expect(io.socket.disconnect).toHaveBeenCalled();
   });
 
-  it('ends the call for everyone before tearing down locally', async () => {
+  it('ends the call for everyone, and disconnects only once the server has answered', async () => {
     const { result } = renderHook(() => useWebRTC());
     await startCall(result);
+    io.socket.disconnect.mockClear();
 
     act(() => result.current.endCall());
 
-    expect(lastEmit('end-call')).not.toHaveLength(0);
+    const [, payload, answered] = lastEmit('end-call') as [string, unknown, () => void];
+    expect(payload).toEqual({ roomId: 'room-1', userId: 'user-1' });
+    expect(io.socket.timeout).toHaveBeenLastCalledWith(END_CALL_ANSWER_TIMEOUT_MS);
     expect(result.current.isInCall).toBe(false);
+    expect(result.current.localStream).toBeNull();
+    // Still connected, so the server is not told to ignore the message.
+    expect(io.socket.disconnect).not.toHaveBeenCalled();
+    expect(lastEmit('leave-room')).toEqual([]);
+
+    answered();
+    expect(io.socket.disconnect).toHaveBeenCalledTimes(1);
   });
 
   it('tears the call down when a remote peer ends it', async () => {
@@ -290,6 +301,25 @@ describe('useWebRTC controls', () => {
 
     expect(result.current.isInCall).toBe(false);
     expect(trackStop).toHaveBeenCalled();
+  });
+
+  it('tells someone who joins that our camera is off, since changes are only sent when they happen', async () => {
+    const { result } = renderHook(() => useWebRTC());
+    await startCall(result);
+    act(() => result.current.toggleVideo());
+    io.socket.emit.mockClear();
+
+    await act(async () => {
+      await io.handlers.get('user-joined')?.({ userId: 'farmer-1', userName: 'Alinafe Kachale' });
+    });
+    expect(lastEmit('toggle-video')).toEqual(['toggle-video', { roomId: 'room-1', userId: 'user-1', enabled: false }]);
+
+    act(() => result.current.toggleVideo());
+    io.socket.emit.mockClear();
+    await act(async () => {
+      await io.handlers.get('user-joined')?.({ userId: 'farmer-2' });
+    });
+    expect(lastEmit('toggle-video')).toEqual([]);
   });
 
   it('learns who joins and leaves, so the host can name their tile', async () => {
@@ -353,6 +383,8 @@ describe('useWebRTC controls', () => {
     expect(io.socket.disconnect).toHaveBeenCalled();
     expect(result.current.localStream).toBeNull();
     expect(result.current.isInCall).toBe(false);
+    expect(result.current.remoteStreams.size).toBe(0);
+    expect(result.current.participants).toEqual([]);
   });
 
   it('ignores the deadline of an earlier attempt once the person has tried again', async () => {
@@ -368,6 +400,85 @@ describe('useWebRTC controls', () => {
 
     expect(result.current.error).toBeNull();
     expect(result.current.isInCall).toBe(true);
+  });
+
+  it('keeps the socket open until the server answers when End is pressed and the window goes in the same click', async () => {
+    // As the call window uses the hook: End calls endCall, then the window is removed at once.
+    const { result, unmount } = renderHook(() => {
+      const call = useWebRTC();
+      const { leaveCall } = call;
+      useEffect(() => () => { leaveCall(); }, [leaveCall]);
+      return call;
+    });
+    await startCall(result);
+    io.socket.connected = true;
+    io.socket.disconnect.mockClear();
+
+    act(() => result.current.endCall());
+    unmount();
+
+    const [, payload, answered] = lastEmit('end-call') as [string, unknown, () => void];
+    expect(payload).toEqual({ roomId: 'room-1', userId: 'user-1' });
+    expect(io.socket.close).not.toHaveBeenCalled();
+    expect(io.socket.disconnect).not.toHaveBeenCalled();
+
+    answered();
+    expect(io.socket.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the call for everyone when a host window closes, and closes the socket only once the server answers', async () => {
+    // As the call window uses the hook: its own unmount teardown calls leaveCall after the hook's.
+    const { result, unmount } = renderHook(() => {
+      const call = useWebRTC({ endOnUnmount: true });
+      const { leaveCall } = call;
+      useEffect(() => () => { leaveCall(); }, [leaveCall]);
+      return call;
+    });
+    await startCall(result);
+    io.socket.connected = true;
+    io.socket.disconnect.mockClear();
+
+    unmount();
+
+    const [, payload, answered] = lastEmit('end-call') as [string, unknown, () => void];
+    expect(payload).toEqual({ roomId: 'room-1', userId: 'user-1' });
+    expect(io.socket.close).not.toHaveBeenCalled();
+    expect(io.socket.disconnect).not.toHaveBeenCalled();
+
+    answered();
+    expect(io.socket.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('only leaves, never ends the call, on an ordinary unmount', async () => {
+    const { result, unmount } = renderHook(() => useWebRTC());
+    await startCall(result);
+    io.socket.connected = true;
+    unmount();
+    expect(lastEmit('end-call')).toEqual([]);
+  });
+
+  it('tracks whose camera is off, so their tile can show it', async () => {
+    const { result } = renderHook(() => useWebRTC());
+    await startCall(result);
+
+    act(() => { io.handlers.get('video-toggled')?.({ userId: 'farmer-1', enabled: false }); });
+    expect(result.current.remoteCameraOff.has('farmer-1')).toBe(true);
+    act(() => { io.handlers.get('video-toggled')?.({ userId: 'farmer-1', enabled: true }); });
+    expect(result.current.remoteCameraOff.has('farmer-1')).toBe(false);
+
+    act(() => { io.handlers.get('video-toggled')?.({ userId: 'farmer-1', enabled: false }); });
+    await act(async () => { await io.handlers.get('user-left')?.({ userId: 'farmer-1' }); });
+    expect(result.current.remoteCameraOff.has('farmer-1')).toBe(false);
+  });
+
+  it('tells a farmer whose link belongs to an ended call that it has ended', async () => {
+    const { result } = renderHook(() => useWebRTC());
+    await act(async () => {
+      await result.current.joinCall('room-1', 'farmer-1', 'Grace');
+    });
+    const respond = lastEmit('join-room')[2] as (timedOut: Error | null, response?: unknown) => void;
+    act(() => respond(null, { success: false, error: 'Call has ended' }));
+    expect(result.current.error).toMatch(/This call has ended/);
   });
 
   it('releases the camera and microphone on unmount without pressing End', async () => {

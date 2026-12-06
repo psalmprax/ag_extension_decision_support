@@ -3,6 +3,7 @@ import { Server, Socket } from 'socket.io';
 import { logger } from '../utils/logger';
 import { v4 as uuidv4 } from 'uuid';
 import { getPrisma } from './prismaService';
+import { effectiveRole } from '@/middleware/authorize';
 
 export interface Room {
     id: string;
@@ -14,6 +15,12 @@ export interface Room {
 
 const ROOM_TTL_MS = 2 * 60 * 60 * 1000; // 2h
 const MAX_ACTIVE_ROOMS = 2000;
+/** How long an ended call's room id stays refused: longer than anyone would keep using a link. */
+const ENDED_ROOM_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** What start and join answer for a room whose call was ended for everyone. */
+export const CALL_ENDED_ERROR = 'Call has ended';
+/** Who may end a call for everyone: staff, by the account they signed in with. A farmer can only leave. */
+const CALL_ENDING_ROLES: ReadonlySet<string> = new Set(['extension_officer', 'regional_manager', 'admin']);
 const MAX_PARTICIPANTS_PER_ROOM = 4;
 
 export interface CallOffer {
@@ -67,6 +74,33 @@ class WebRTCService {
     private io: Server | null = null;
     private userSockets: Map<string, string> = new Map(); // userId -> socketId
     private activeRooms: Map<string, Room> = new Map(); // roomId -> Room
+    /** Room ids whose call was ended for everyone, with when: never revived under the same id. */
+    private endedRooms: Map<string, number> = new Map();
+
+    /**
+     * Mark a room's call as ended, in memory at once and in the shared cache for other instances,
+     * so a link already sent cannot open a new, empty call under the same id.
+     */
+    /** Records the end on this server at once, before anything is awaited; the shared cache follows. */
+    private async markEnded(roomId: string): Promise<void> {
+        this.endedRooms.set(roomId, Date.now());
+        try {
+            const { getCache } = await import('./cacheService');
+            const c = getCache();
+            if (c) await c.setEx(`webrtc:ended:${roomId}`, Math.ceil(ENDED_ROOM_TTL_MS / 1000), '1');
+        } catch (e) { logger.debug(`Ended room ${roomId} cache write skipped:`, e); }
+    }
+
+    private async isEnded(roomId: string): Promise<boolean> {
+        const endedAt = this.endedRooms.get(roomId);
+        if (endedAt !== undefined && Date.now() - endedAt < ENDED_ROOM_TTL_MS) return true;
+        try {
+            const { getCache } = await import('./cacheService');
+            const c = getCache();
+            if (c) return Boolean(await c.get(`webrtc:ended:${roomId}`));
+        } catch (e) { logger.debug(`Ended room ${roomId} cache read skipped:`, e); }
+        return false;
+    }
 
     private async cacheRoom(room: Room): Promise<void> {
         try {
@@ -133,6 +167,9 @@ class WebRTCService {
                     } else void this.cacheRoom(r);
                 }
             }
+            for (const [id, endedAt] of this.endedRooms.entries()) {
+                if (now - endedAt > ENDED_ROOM_TTL_MS) this.endedRooms.delete(id);
+            }
             if (this.activeRooms.size > MAX_ACTIVE_ROOMS) {
                 const sorted = [...this.activeRooms.entries()].sort((a, b) => a[1].createdAt.getTime() - b[1].createdAt.getTime());
                 const drop = this.activeRooms.size - MAX_ACTIVE_ROOMS;
@@ -172,6 +209,10 @@ class WebRTCService {
         socket.on('create-room', async (data: { userId: string; userName: string; roomId?: string }, callback: (response: Record<string, unknown>) => void) => {
             const requestedId = typeof data.roomId === 'string' ? data.roomId.trim() : '';
             const roomId = requestedId && /^[a-zA-Z0-9_-]{3,64}$/.test(requestedId) ? requestedId : uuidv4();
+            if (await this.isEnded(roomId)) {
+                this.respond(callback, { success: false, error: CALL_ENDED_ERROR });
+                return;
+            }
             const participantId = data.userId || uuidv4();
             const participantName = data.userName || 'Extension Officer';
             const participant = { id: participantId, socketId: socket.id, name: participantName };
@@ -197,8 +238,10 @@ class WebRTCService {
             // Safe DB persistence (if valid UUID and user exists in DB)
             await this.persistRoomToDb(roomId, participantId, participant);
 
+            // The roster as it is now: anyone who joined while the room was being saved is included.
+            const others = Array.from(room.participants.values()).filter(p => p.id !== participantId);
             if (typeof callback === 'function') {
-                callback({ roomId, success: true, participants: waiting });
+                callback({ roomId, success: true, participants: others });
             }
         });
 
@@ -210,6 +253,10 @@ class WebRTCService {
             const roomId = data.roomId.trim();
             if (!/^[a-zA-Z0-9_-]{3,64}$/.test(roomId)) {
                 this.respond(callback, { success: false, error: 'Invalid room ID format' });
+                return;
+            }
+            if (await this.isEnded(roomId)) {
+                this.respond(callback, { success: false, error: CALL_ENDED_ERROR });
                 return;
             }
             const participantId = data.userId || uuidv4();
@@ -418,34 +465,39 @@ class WebRTCService {
             socket.to(data.roomId).emit('frame-captured', { userName: sender?.name ?? '', at: new Date().toISOString() });
         });
 
-        socket.on('end-call', async (data: { roomId: string; userId: string }) => {
-            if (!data?.roomId || typeof data.roomId !== 'string') return;
-            const roomId = data.roomId.trim();
+        // Answered once the call is ended and everyone is told, so the caller can disconnect only then:
+        // socket.io ignores a message whose socket disconnected before its handler ran.
+        socket.on('end-call', async (data: { roomId: string; userId: string }, callback?: (response: Record<string, unknown>) => void) => {
+            const roomId = typeof data?.roomId === 'string' ? data.roomId.trim() : '';
+            // Ending is permanent, so only staff in the call may end it, going by the signed-in account
+            // (set by the socket's authentication), never by the id the message carries.
+            const role: unknown = effectiveRole(socket.data?.user?.role);
+            if (!roomId || !socket.rooms.has(roomId) || typeof role !== 'string' || !CALL_ENDING_ROLES.has(role)) {
+                this.respond(callback, { success: false });
+                return;
+            }
+            // Ended here at once; the shared cache write can wait on Redis, so everyone is told first.
+            const recorded = this.markEnded(roomId);
             const room = this.activeRooms.get(roomId);
             if (room) {
                 room.isActive = false;
                 room.participants.clear();
                 void this.cacheRoom(room);
-                void this.delRoomCache(roomId);
-            } else {
-                void this.delRoomCache(roomId);
             }
+            void this.delRoomCache(roomId);
+            void this.syncConsultationStatus(roomId, 'completed');
+            this.io?.to(roomId).emit('call-ended', { userId: data.userId });
+            logger.info(`Call ended in room ${roomId} by ${data.userId}`);
+            this.respond(callback, { success: true });
+            await recorded;
 
             if (isValidUuid(roomId)) {
                 try {
-                    const prisma = getPrisma();
-                    await prisma.webRTCRoom.update({
-                        where: { id: roomId },
-                        data: { isActive: false }
-                    });
-                } catch (_err) {
-                    // ignore
+                    await getPrisma().webRTCRoom.update({ where: { id: roomId }, data: { isActive: false } });
+                } catch (dbError) {
+                    logger.warn(`WebRTC room ${roomId} end not saved:`, dbError);
                 }
             }
-            void this.syncConsultationStatus(roomId, 'completed');
-
-            this.io?.to(roomId).emit('call-ended', { userId: data.userId });
-            logger.info(`Call ended in room ${roomId} by ${data.userId}`);
         });
     }
 

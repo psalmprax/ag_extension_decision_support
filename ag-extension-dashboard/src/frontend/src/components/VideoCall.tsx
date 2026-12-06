@@ -32,13 +32,14 @@ interface VideoCallProps {
 
 /** A video call: the camera check and start or join, then the call itself. */
 export function VideoCall({ roomId, userId, userName, isHost = false, onEnd, farmerId, invite, onInCallChange, endOnUnmount = false }: VideoCallProps) {
-  const call = useWebRTC();
+  const endsOnUnmount = isHost && endOnUnmount;
+  const call = useWebRTC({ endOnUnmount: endsOnUnmount });
   const { t } = useLanguage();
   // Officers and administrators may check crops; farmers are the ones showing them.
   const canCheck = ['extension_officer', 'admin'].includes(useAppStore(s => s.user?.role) ?? '');
   const frameCheck = useFrameCheck(farmerId);
   const [isJoining, setIsJoining] = useState(false);
-  const { leaveCall, endCall, isInCall } = call;
+  const { leaveCall, isInCall } = call;
   // Starting lasts until the server answers: the call's camera is already on by then.
   const starting = isJoining && !isInCall && !call.error;
   // When the call stops, Start or Join is offered again; a farmer whose officer ended it is told so.
@@ -69,13 +70,15 @@ export function VideoCall({ roomId, userId, userName, isHost = false, onEnd, far
   };
 
   // Unmount teardown: dismissing the window without pressing End must still release the
-  // camera/microphone and close the peer connections and signalling socket.
-  const endsOnUnmount = isHost && endOnUnmount;
-  useEffect(() => () => { if (endsOnUnmount) endCall(); else leaveCall(); }, [endsOnUnmount, endCall, leaveCall]);
+  // camera/microphone and close the peer connections. Ending the call for everyone on close
+  // (endOnUnmount) is done by useWebRTC itself, before its signalling socket closes.
+  useEffect(() => () => { leaveCall(); }, [leaveCall]);
 
   useEffect(() => { onInCallChange?.(isInCall); }, [isInCall, onInCallChange]);
 
-  if (call.error) return <CallError error={call.error} onRetry={begin} />;
+  // A call that has ended never starts again under its link: the window that owns it (the officer's,
+  // through onEnd) closes it and gives up the link, so the next call gets a new one.
+  if (call.error) return <CallError error={call.error} onRetry={begin} onClose={onEnd} />;
 
   if (endedByOfficer) return <CallEnded />;
 
@@ -97,6 +100,7 @@ export function VideoCall({ roomId, userId, userName, isHost = false, onEnd, far
               key={peerId}
               stream={stream}
               name={nameOf(peerId)}
+              cameraOn={!call.remoteCameraOff.has(peerId)}
               onCheckFrame={canCheck ? frame => {
                 call.announceFrameCapture();
                 void frameCheck.check(frame);
@@ -119,7 +123,7 @@ export function VideoCall({ roomId, userId, userName, isHost = false, onEnd, far
         />
         {canCheck && call.remoteStreams.size > 0 && <FrameCheckNote />}
         <FrameCheckPanel state={frameCheck.state} onClose={frameCheck.close} />
-        {call.recordedUrl && <RecordingBar recordedUrl={call.recordedUrl} roomId={roomId} />}
+        <RecordingBar recordedUrl={call.recordedUrl} roomId={roomId} />
       </div>
       {/* Until someone joins, the host keeps the link to send at hand. */}
       {isHost && invite && call.remoteStreams.size === 0 && <div className="p-3 sm:p-4">{invite}</div>}

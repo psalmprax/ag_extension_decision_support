@@ -14,6 +14,13 @@ export function isUserRole(value: unknown): value is UserRole {
     return typeof value === 'string' && (USER_ROLES as readonly string[]).includes(value);
 }
 
+const LEGACY_OFFICER_ROLE: unknown = 'agent';
+
+/** The role a token's role acts as: the legacy 'agent' role is an extension officer. */
+export function effectiveRole<T>(role: T): T | 'extension_officer' {
+    return role === LEGACY_OFFICER_ROLE ? 'extension_officer' : role;
+}
+
 // AuthRequest is now a type alias for Request because Request is augmented globally in types.d.ts
 export type AuthRequest = Request;
 
@@ -55,7 +62,7 @@ export const authorize = (allowedRoles: UserRole[]) => {
             }
 
             // Attach user to request (normalize legacy 'agent' role to 'extension_officer')
-            const normalizedRole = decoded.role === ('agent' as unknown as UserRole) ? 'extension_officer' : decoded.role;
+            const normalizedRole = effectiveRole(decoded.role);
             req.user = {
                 userId: decoded.userId,
                 email: decoded.email,
@@ -132,7 +139,7 @@ export const optionalAuth = async (req: Request, _res: Response, next: NextFunct
         req.user = {
             userId: decoded.userId,
             email: decoded.email,
-            role: decoded.role === ('agent' as unknown as UserRole) ? 'extension_officer' : decoded.role,
+            role: effectiveRole(decoded.role),
             isDemo: tokenIsDemo(decoded),
         };
 

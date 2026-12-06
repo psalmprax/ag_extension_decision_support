@@ -16,7 +16,7 @@ export function WaitingForPeer({ isHost }: { isHost: boolean }) {
         </p>
         <p className="text-xs text-slate-300 max-w-xs leading-5">
           {isHost
-            ? t('call_waiting_farmer_hint', { defaultValue: 'They appear here as soon as they open the link.' })
+            ? t('call_waiting_farmer_hint', { defaultValue: 'They appear here once they open the link and press “Join call”.' })
             : t('call_waiting_host_hint', { defaultValue: 'Your officer appears here when they start the call.' })}
         </p>
       </div>
