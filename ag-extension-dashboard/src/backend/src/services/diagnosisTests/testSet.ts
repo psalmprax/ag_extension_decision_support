@@ -83,11 +83,11 @@ export interface ClassRow {
 export async function listClasses(): Promise<ClassRow[]> {
     const { rows } = await query<{
         crop: string; label: string; photos: string; field_confirmed: string;
-        samples: number | null; correct: number | null;
+        samples: number | null; correct: number | null; model: string | null;
     }>(
         `SELECT t.crop, t.label, COUNT(*)::int AS photos,
                 COUNT(*) FILTER (WHERE t.source = 'officer_confirmation')::int AS field_confirmed,
-                s.samples, s.correct
+                s.samples, s.correct, s.model
            FROM diagnosis_test_images t
            JOIN diagnosis_dataset_assets a ON a.diagnosis_test_image_id = t.id
            LEFT JOIN LATERAL (
