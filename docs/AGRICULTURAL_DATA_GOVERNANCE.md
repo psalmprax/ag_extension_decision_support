@@ -14,8 +14,8 @@ Every registered source has distinct permissions for:
 The default state is \`review_required\`, disabled. Ingestion for the commercial service requires the source to be enabled, licence-reviewed and explicitly cleared for commercial use. Training and redistribution require their own explicit permissions. An API being publicly reachable is not a permission grant.
 
 Licence decisions are recorded in an append-only history table. Source entries currently seed:
-- NASA POWER and SoilGrids as approved baseline providers;
-- CHIRPS and Copernicus Sentinel as catalogued sources with connectors not yet enabled;
+- NASA POWER and SoilGrids as initial point-data providers, disabled until an administrator records a licence review;
+- CHIRPS and Copernicus Sentinel as catalogued sources without direct point-ingestion adapters;
 - FAOSTAT, WorldCereal and CABI PlantwisePlus as disabled pending dataset-specific legal review.
 
 FAOSTAT must remain disabled until the applicable database terms and the intended commercial-service and model-training uses are explicitly reviewed. WorldCereal contributions require per-dataset licence review. CABI publication/API rights must be checked before bulk ingestion, embedding, commercial reuse or training.
@@ -32,7 +32,7 @@ Admin API:
 - \`POST /api/v1/agricultural-data/ingestions\`
 - \`GET /api/v1/agricultural-data/ingestions\`
 
-The ingestion endpoint currently accepts only NASA POWER and SoilGrids. CHIRPS, Copernicus and WorldCereal are catalogue entries, not working ingestion pipelines. No claim is made that their datasets are presently being downloaded or used.
+The ingestion endpoint accepts only NASA POWER and SoilGrids, and their source entries are disabled until an administrator records a licence review and enables them. CHIRPS, Copernicus and WorldCereal are catalogue entries, not working ingestion pipelines. No claim is made that their datasets are presently being downloaded or used.
 
 Each run records source, input coordinates, country/region/crop context, received/stored/rejected counts and failures. Records contain a licence snapshot, data-kind, observation/period information, status and stable idempotency key. NASA POWER and SoilGrids values are marked \`modelled\`, not field-measured. All records have \`grounding_allowed=false\`; the ingestion service does not silently promote them into RAG or model training.
 

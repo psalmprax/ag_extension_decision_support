@@ -76,12 +76,12 @@ The API-only data governance and decision-case foundations are documented in
 [DIAGNOSIS_DATASET_AND_EVALUATION.md](./docs/DIAGNOSIS_DATASET_AND_EVALUATION.md)
 and [DECISION_CASE_DESIGN.md](./docs/DECISION_CASE_DESIGN.md).
 
-The agricultural data registry currently has live ingestion adapters for NASA POWER and
-SoilGrids. CHIRPS and Copernicus are registered as catalogued sources but their direct
-ingestion adapters are not yet shipped. FAOSTAT, WorldCereal and CABI remain disabled
-until their dataset-specific legal terms and intended commercial/training uses have been
-reviewed. Ingested data retain a licence snapshot and are not automatically used for
-advisory grounding or AI training.
+The agricultural data registry has point-ingestion adapters for NASA POWER and SoilGrids.
+All source registrations start disabled and require an administrator to record an explicit
+licence review before ingestion. CHIRPS and Copernicus are catalogue entries without direct
+point-ingestion adapters. FAOSTAT, WorldCereal and CABI remain restricted pending
+dataset-specific legal review. Ingested data retain a licence snapshot and are not automatically
+used for advisory grounding or AI training.
 
 A labelled photograph is not automatically a validated dataset item. It must have an
 asset-provenance record, appropriate consent or licence, an independent accepted

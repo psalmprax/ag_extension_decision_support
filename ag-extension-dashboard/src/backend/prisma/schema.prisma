@@ -110,6 +110,14 @@ model User {
 
   @@index([tenantId])
   @@map("users")
+  dataSourcesReviewed DataSourceRegistry[] @relation("DataSourceLicenseOwner")
+  dataSourceLicenseReviews DataSourceLicenseReview[] @relation("DataSourceLicenseReviewer")
+  dataIngestionRunsRequested DataIngestionRun[] @relation("DataIngestionRequester")
+  decisionCasesOpened DecisionCase[] @relation("DecisionCaseOpener")
+  diagnosisDatasetAssetsSubmitted DiagnosisDatasetAsset[] @relation("DiagnosisDatasetSubmitter")
+  diagnosisDatasetAssetsReviewed DiagnosisDatasetAsset[] @relation("DiagnosisDatasetReviewer")
+  diagnosisDatasetAnnotationsReviewed DiagnosisDatasetAnnotation[] @relation("DiagnosisDatasetAnnotationReviewer")
+
 }
 
 model OfflineMutation {
@@ -293,6 +301,8 @@ model Farmer {
   @@map("farmers")
    officerSmsRefs           OfficerSmsRef[]
   alertDeliveries          AlertDelivery[]
+  decisionCases DecisionCase[]
+
 }
 
 model Visit {
@@ -958,6 +968,8 @@ model Field {
 
   @@index([farmerId])
   @@map("fields")
+  decisionCases DecisionCase[]
+
 }
 
 model CropCycle {
@@ -1061,6 +1073,8 @@ model Tenant {
   contentPartnerGrants ContentPartnerGrant[]
 
   @@map("tenants")
+  decisionCases DecisionCase[]
+
 }
 
 model TenantMembership {
@@ -1633,6 +1647,9 @@ model DiagnosisTestImage {
   @@index([crop, label])
   @@index([labelledBy])
   @@map("diagnosis_test_images")
+  datasetAsset DiagnosisDatasetAsset?
+  datasetAnnotations DiagnosisDatasetAnnotation[]
+
 }
 
 /// One run of photo diagnosis over the test set.
@@ -1911,6 +1928,10 @@ model DataSourceRegistry {
   metadata Json @default("{}")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
+  licenseReviewer User? @relation("DataSourceLicenseOwner", fields: [licenseReviewedBy], references: [id], onDelete: SetNull)
+  licenseReviews DataSourceLicenseReview[]
+  ingestionRuns DataIngestionRun[]
+  dataRecords AgriculturalDataRecord[]
   @@map("data_source_registry")
 }
 
@@ -1927,6 +1948,8 @@ model DataSourceLicenseReview {
   attributionText String? @map("attribution_text")
   decisionNote String @map("decision_note")
   reviewedAt DateTime @default(now()) @map("reviewed_at") @db.Timestamp(6)
+  source DataSourceRegistry @relation(fields: [sourceKey], references: [sourceKey], onDelete: Cascade)
+  reviewer User @relation("DataSourceLicenseReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
   @@map("data_source_license_reviews")
 }
 
@@ -1943,6 +1966,9 @@ model DataIngestionRun {
   errorSummary String? @map("error_summary")
   startedAt DateTime @default(now()) @map("started_at") @db.Timestamp(6)
   finishedAt DateTime? @map("finished_at") @db.Timestamp(6)
+  source DataSourceRegistry @relation(fields: [sourceKey], references: [sourceKey], onDelete: Restrict)
+  requester User? @relation("DataIngestionRequester", fields: [requestedBy], references: [id], onDelete: SetNull)
+  records AgriculturalDataRecord[]
   @@map("data_ingestion_runs")
 }
 
@@ -1965,6 +1991,8 @@ model AgriculturalDataRecord {
   licenseSnapshot Json @map("license_snapshot")
   groundingAllowed Boolean @default(false) @map("grounding_allowed")
   ingestedAt DateTime @default(now()) @map("ingested_at") @db.Timestamp(6)
+  source DataSourceRegistry @relation(fields: [sourceKey], references: [sourceKey], onDelete: Restrict)
+  ingestionRun DataIngestionRun? @relation(fields: [ingestionRunId], references: [id], onDelete: SetNull)
   @@map("agricultural_data_records")
 }
 
@@ -1983,6 +2011,11 @@ model DecisionCase {
   openedBy String? @map("opened_by") @db.Uuid
   openedAt DateTime @default(now()) @map("opened_at") @db.Timestamp(6)
   closedAt DateTime? @map("closed_at") @db.Timestamp(6)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  farmer Farmer @relation(fields: [farmerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  field Field? @relation(fields: [fieldId], references: [id], onDelete: SetNull)
+  opener User? @relation("DecisionCaseOpener", fields: [openedBy], references: [id], onDelete: SetNull)
+  events DecisionEvent[]
   @@map("decision_cases")
 }
 
@@ -2000,6 +2033,7 @@ model DecisionEvent {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
   prevHash String? @map("prev_hash") @db.Char(64)
   entryHash String @map("entry_hash") @db.Char(64)
+  case DecisionCase @relation(fields: [caseId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   @@unique([caseId, seq])
   @@map("decision_events")
 }
@@ -2043,6 +2077,9 @@ model DiagnosisDatasetAsset {
   reviewedAt DateTime? @map("reviewed_at") @db.Timestamp(6)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
+  image DiagnosisTestImage @relation(fields: [diagnosisTestImageId], references: [id], onDelete: Cascade)
+  submitter User? @relation("DiagnosisDatasetSubmitter", fields: [submittedBy], references: [id], onDelete: SetNull)
+  reviewer User? @relation("DiagnosisDatasetReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
   @@map("diagnosis_dataset_assets")
 }
 
@@ -2058,5 +2095,7 @@ model DiagnosisDatasetAnnotation {
   disposition String @default("candidate") @db.VarChar(20)
   evidenceReference String? @map("evidence_reference")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  image DiagnosisTestImage @relation(fields: [diagnosisTestImageId], references: [id], onDelete: Cascade)
+  reviewer User @relation("DiagnosisDatasetAnnotationReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
   @@map("diagnosis_dataset_annotations")
 }
