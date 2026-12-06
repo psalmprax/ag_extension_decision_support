@@ -317,8 +317,19 @@ export function assessSourceUse(sourceId: string, use: SourceUse, scale?: 'farm'
 }
 
 export function isHighImpactAgronomicAdvice(question: string, answer: string): boolean {
-  const text = (question + '\n' + answer).normalize('NFKC');
-  return /\b(diagnos\w*|disease|fung\w*|bacter\w*|virus|pest\w*|spray|pesticid\w*|insecticid\w*|fungicid\w*|herbicid\w*|fertili[sz]\w*|dosage|dose|application rate|kg\s*\/\s*ha|ml\s*\/\s*ha|yield loss|toxic|poison)\b/iu.test(text);
+  const q = question.normalize('NFKC');
+  const a = answer.normalize('NFKC');
+  const all = `${q}\n${a}`;
+  const intervention = /\b(apply|spray|mix|dose|treat|treatment|fertili[sz]e|lime|inoculat\w*|eradicate|uproot|burn|destroy|remove infected|cut down|prun\w*)\b/iu.test(a);
+  const agrochemical = /\b(pesticid\w*|insecticid\w*|fungicid\w*|herbicid\w*|acaricid\w*|nematicid\w*|fertili[sz]\w*|lime|mancozeb|glyphosate|chlorpyrifos|cypermethrin|paraquat|atrazine)\b/iu.test(all);
+  const prescriptiveRate = /\b\d+(?:[.,]\d+)?\s*(?:kg|g|ml|m?l|lit(?:er|re)s?)\s*(?:\/|per)\s*(?:ha|hectare|acre|l(?:itre)?|water)\b|\b(?:dose|dosage|application rate|spray volume|mixing rate|pre.harvest interval|re.entry interval)\b/iu.test(a);
+  const diseaseIntervention = intervention &&
+    /\b(disease|pest|fung\w*|bacter\w*|virus|blight|rust|wilt|rot|mosaic|larva|insect|crop|plant|soil|nutrient)\b/iu.test(all);
+  const diagnosisQuestion = /\b(diagnos\w*|identify|what disease|what pest|what is causing|recognis\w*|recogniz\w*)\b/iu.test(q);
+  const definitiveDiagnosis = /\b(this is|you have|the diagnosis is|the cause is|symptoms show|symptoms indicate|most likely is)\b/iu.test(a) &&
+    /\b(disease|pest|fung\w*|bacter\w*|virus|blight|rust|wilt|rot|mosaic|insect)\b/iu.test(a);
+  return prescriptiveRate || (intervention && agrochemical) || diseaseIntervention ||
+    (diagnosisQuestion && definitiveDiagnosis);
 }
 
 export type ClaimSupportStatus =
