@@ -47,6 +47,12 @@ export interface GlobeParams {
 
 const RADIUS = 1;
 const MAX_MARKERS = 2000;
+/** The camera's height above the globe at which markers show at the sizes drawn below. */
+const MARKER_ALTITUDE = 1.1;
+/** Close enough to tell apart farms a few kilometres from each other. */
+export const GLOBE_MIN_DISTANCE = 1.04;
+/** The tip of a farm marker, where its name is shown, at full size. */
+const MARKER_TIP = 0.06;
 
 function cameraFor(lat: number, lon: number, distance: number): Vector3 {
   return new Vector3(...latLonToVector(lat, lon, distance));
@@ -56,13 +62,21 @@ export function createGlobeScene(container: HTMLElement, initial: GlobeParams) {
   const stage = createStage(container, {
     background: initial.dark ? '#0d1a14' : '#f3f6f4',
     cameraPosition: cameraFor(initial.focus.lat, initial.focus.lon, initial.focus.distance).toArray() as [number, number, number],
-    minDistance: 1.15,
+    minDistance: GLOBE_MIN_DISTANCE,
     maxDistance: 6,
     maxPolarAngle: Math.PI,
     shadows: false,
     fov: 35,
   });
   const { scene, camera, controls, renderer, sun, hemisphere } = stage;
+  // A near plane a quarter of the way to the surface (so the closest zoom never cuts it away) and a
+  // far plane that fits the globe, which keeps depth precise for markers just above it.
+  const fitClipping = () => {
+    camera.near = Math.max(0.005, (camera.position.length() - RADIUS) * 0.25);
+    camera.far = 20;
+    camera.updateProjectionMatrix();
+  };
+  fitClipping();
   controls.rotateSpeed = 0.45;
   controls.zoomSpeed = 0.7;
   hemisphere.intensity = 1.6;
@@ -105,13 +119,18 @@ export function createGlobeScene(container: HTMLElement, initial: GlobeParams) {
 
   const holder = new Object3D();
   const origin = new Vector3();
+  // Markers keep their size on screen as the camera comes closer, so farms a few kilometres apart
+  // separate when you zoom in instead of staying one dot (they are drawn in globe units).
+  // Beyond that height they keep their drawn size rather than growing.
+  const markerScale = () => Math.min(1, Math.max(0.01, (camera.position.length() - RADIUS) / MARKER_ALTITUDE));
+  let zoomScale = markerScale();
   const place = (mesh: InstancedMesh, markers: GlobeMarker[], scale: (m: GlobeMarker) => number = () => 1) => {
     const list = markers.slice(0, MAX_MARKERS);
     list.forEach((marker, i) => {
       holder.position.set(...latLonToVector(marker.lat, marker.lon, RADIUS + 0.001));
       holder.lookAt(origin);
       holder.rotateY(Math.PI);
-      const s = scale(marker);
+      const s = scale(marker) * zoomScale;
       holder.scale.set(s, s, s);
       holder.updateMatrix();
       mesh.setMatrixAt(i, holder.matrix);
@@ -149,7 +168,7 @@ export function createGlobeScene(container: HTMLElement, initial: GlobeParams) {
     const key = hit ? (Object.keys(layers) as Array<keyof typeof layers>).find(k => layers[k] === hit.object) : undefined;
     const marker = key && hit?.instanceId !== undefined ? shown[key][hit.instanceId] : undefined;
     if (marker) {
-      labels.set('hover', marker.lines, latLonToVector(marker.lat, marker.lon, RADIUS + 0.06), 1);
+      labels.set('hover', marker.lines, latLonToVector(marker.lat, marker.lon, RADIUS + MARKER_TIP * zoomScale), 1);
     } else {
       labels.setOpacity('hover', 0);
     }
@@ -166,6 +185,16 @@ export function createGlobeScene(container: HTMLElement, initial: GlobeParams) {
 
   apply(initial);
 
+  // Re-size the markers as the camera moves in or out (a change of more than a few percent).
+  const rescale = () => {
+    fitClipping();
+    const next = markerScale();
+    if (Math.abs(next - zoomScale) <= zoomScale * 0.03) return;
+    zoomScale = next;
+    apply(params);
+  };
+  controls.addEventListener('change', rescale);
+
   const controller: SceneController<GlobeParams> = {
     update: next => {
       const refocus = next.focus.lat !== params.focus.lat || next.focus.lon !== params.focus.lon;
@@ -173,9 +202,11 @@ export function createGlobeScene(container: HTMLElement, initial: GlobeParams) {
       if (refocus) {
         camera.position.copy(cameraFor(next.focus.lat, next.focus.lon, next.focus.distance));
         controls.update();
+        rescale();
       }
     },
     dispose: () => {
+      controls.removeEventListener('change', rescale);
       renderer.domElement.removeEventListener('pointermove', onPointer);
       renderer.domElement.removeEventListener('pointerdown', onPointer);
       labels.dispose();

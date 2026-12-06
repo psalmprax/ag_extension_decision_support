@@ -155,3 +155,56 @@ describe('GET /api/worldmonitor/layers — pest swarm status', () => {
     expect(logger.error).toHaveBeenCalledWith('WorldMonitor pest swarm fetch failed:', expect.any(Error));
   });
 });
+
+describe('GET /api/worldmonitor/layers — which farmers are on the map', () => {
+  const farmerRow = { id: 'f-1', lat: '-0.2833', lng: '36.0667', region: 'Rift Valley', district: 'Nakuru', crops: ['maize'] };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockQuery.mockImplementation((sql: string) => {
+      if (sql.includes('COUNT(*) FILTER')) return Promise.resolve({ rows: [{ mapped: '1', unmapped: '3' }] });
+      if (sql.includes('FROM farmers f')) return Promise.resolve({ rows: [farmerRow] });
+      return Promise.resolve({ rows: [] });
+    });
+  });
+
+  it('says how many of the farmers in view have no saved location, so a missing farm is not a missing farmer', async () => {
+    const res = await request(app).get('/api/worldmonitor/layers').set('Authorization', 'Bearer t');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.coverage).toEqual({ mapped: 1, unmapped: 3, shown: 1 });
+  });
+
+  it('counts and draws the officer’s own farmers only, by the rule every farmer list uses, in a fixed order', async () => {
+    await request(app).get('/api/worldmonitor/layers').set('Authorization', 'Bearer t');
+
+    const farmerQueries = mockQuery.mock.calls.filter(([sql]: [string]) => sql.includes('FROM farmers f') && !sql.includes('JOIN'));
+    expect(farmerQueries).toHaveLength(2);
+    for (const [sql, params] of farmerQueries as Array<[string, unknown[]]>) {
+      expect(sql).toMatch(/f\.assigned_officer_id = \$1/);
+      expect(params[0]).toBe('off-1');
+    }
+    const points = farmerQueries.find(([sql]) => sql.includes('LIMIT'));
+    expect(points?.[0]).toMatch(/ORDER BY f\.id\s+LIMIT/);
+  });
+
+  it('leaves erased farmers out of the count, so no one is asked to put their location back', async () => {
+    await request(app).get('/api/worldmonitor/layers').set('Authorization', 'Bearer t');
+
+    const [countSql] = mockQuery.mock.calls.find(([sql]: [string]) => sql.includes('COUNT(*) FILTER')) as [string];
+    expect(countSql).toMatch(/WHERE COALESCE\(f\.is_active, true\) AND /);
+  });
+
+  it('still draws the farms when the count cannot be made', async () => {
+    mockQuery.mockImplementation((sql: string) => {
+      if (sql.includes('COUNT(*) FILTER')) return Promise.reject(new Error('timeout'));
+      if (sql.includes('FROM farmers f')) return Promise.resolve({ rows: [farmerRow] });
+      return Promise.resolve({ rows: [] });
+    });
+
+    const res = await request(app).get('/api/worldmonitor/layers').set('Authorization', 'Bearer t');
+
+    expect(res.body.data.farmers).toHaveLength(1);
+    expect(res.body.data.coverage).toBeNull();
+  });
+});

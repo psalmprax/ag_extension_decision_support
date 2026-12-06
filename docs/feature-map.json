@@ -247,10 +247,12 @@
       "name": "World monitor",
       "menuItem": "worldmonitor",
       "status": "partial",
-      "evidence": "The page opens without failed requests or placeholder content, and who may see it is unit-tested.",
+      "evidence": "The page opens without failed requests or placeholder content, and who may see it is unit-tested. Which farmers it draws (the shared visibility rule, in a fixed order) and how many in view have no saved location are unit-tested. That farms a few kilometres apart show as separate markers was checked by eye in a browser, not by a test.",
       "proof": [
         "ag-extension-dashboard/src/frontend/tests-e2e/menus/every-menu-is-honest.spec.ts",
-        "ag-extension-dashboard/src/frontend/src/__tests__/subscriptionGatingAndAdmin.test.tsx"
+        "ag-extension-dashboard/src/frontend/src/__tests__/subscriptionGatingAndAdmin.test.tsx",
+        "ag-extension-dashboard/src/frontend/src/__tests__/WorldMonitor.coverage.test.tsx",
+        "ag-extension-dashboard/src/backend/src/__tests__/worldmonitor.test.ts"
       ]
     },
     {

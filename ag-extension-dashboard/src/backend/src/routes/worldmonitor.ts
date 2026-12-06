@@ -10,8 +10,7 @@ import { logger } from '@/utils/logger';
 import { SoilGridsService } from '@/services/soilGridsService';
 import { OpenMeteoSoilService } from '@/services/openMeteoSoilService';
 import { clusterPestSightings, type SwarmCluster } from '@/services/pestSwarmRadarService';
-import { demoSql } from '@/services/demoScope';
-import { resolvePrincipalRegion } from '@/services/messageAccessService';
+import { farmerScopeSql, principalOf } from '@/services/access/farmerScope';
 
 const router = Router();
 router.use(authorize(['admin', 'regional_manager', 'extension_officer']));
@@ -37,18 +36,15 @@ router.get('/layers', validate({ query: layersQuery }), async (req: AuthRequest,
     const built = buildFarmerFilters(region, crop, county);
     const { clauses, params } = built;
     let nextIdx = built.nextIdx;
-    // Who may see which farms: an officer their own farmers, a manager their region,
-    // an administrator everyone. Locations are personal data.
-    const role = req.user?.role;
-    if (role === 'extension_officer') {
-      clauses.push(`f.assigned_officer_id = $${nextIdx++}`);
-      params.push(req.user!.userId);
-    } else if (role === 'regional_manager') {
-      clauses.push(`f.region = $${nextIdx++}`);
-      params.push(await resolvePrincipalRegion(req.user!.userId));
-    }
-    // Demo farmers never appear on a real account's map (f is joined in both layers).
-    clauses.push(demoSql('f', req.user));
+    // Who may see which farms: the one rule every farmer list uses (an officer their own farmers,
+    // a manager their region, an administrator everyone; demo records kept apart). Locations are
+    // personal data. f is joined in every layer below, so each is limited the same way.
+    const principal = principalOf(req);
+    if (!principal) return safeError(res, 401, 'Authentication required');
+    const scope = await farmerScopeSql(principal, 'f', nextIdx);
+    clauses.push(scope.sql);
+    params.push(...scope.params);
+    nextIdx += scope.params.length;
 
     // 1. Farmer points (for NDVI/soil anchors) — live from farmers table with lat/lon
     const farmerConditions = ['f.location_lat IS NOT NULL', 'f.location_lng IS NOT NULL', ...clauses];
@@ -62,12 +58,14 @@ router.get('/layers', validate({ query: layersQuery }), async (req: AuthRequest,
       }>(`SELECT f.id, f.location_lat as lat, f.location_lng as lng, f.region, f.district, f.crops
           FROM farmers f
           WHERE ${farmerConditions.join(' AND ')}
+          ORDER BY f.id
           LIMIT $${nextIdx}`, [...params, limit]);
       farmerPoints = rows || [];
     } catch (dbError) {
       logger.warn('WorldMonitor farmer points query failed:', dbError);
     }
 
+    const coverage = await fetchCoverage(clauses, params);
     const soilHorizon = await fetchSoilHorizon(farmerPoints);
     const ndviPoints = await fetchNdviPoints(clauses, params, nextIdx, limit);
     const pestSwarm = await fetchPestSwarm(clauses, params, nextIdx);
@@ -84,12 +82,17 @@ router.get('/layers', validate({ query: layersQuery }), async (req: AuthRequest,
       tracks: [] as unknown[],
     };
 
+    const farmers = farmerPoints
+      .filter(r => r.lat != null && r.lng != null && Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lng)))
+      .map(r => ({ id: r.id, lat: Number(r.lat), lon: Number(r.lng), region: r.region, district: r.district, crops: r.crops }));
+
     return res.json({
       success: true,
       data: {
-        farmers: farmerPoints
-          .filter(r => r.lat != null && r.lng != null && Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lng)))
-          .map(r => ({ id: r.id, lat: Number(r.lat), lon: Number(r.lng), region: r.region, district: r.district, crops: r.crops })),
+        farmers,
+        // How many of the farmers this person may see are on the map, and how many have no saved
+        // location, so a farm missing from the map is never mistaken for a farmer missing from it.
+        coverage: coverage ? { ...coverage, shown: farmers.length } : null,
         soilHorizon,
         ndviPoints,
         pestSwarm,
@@ -127,6 +130,27 @@ function buildFarmerFilters(region: string | undefined, crop: string | undefined
     params.push(crop);
   }
   return { clauses, params, nextIdx: idx };
+}
+
+/**
+ * How many of the farmers in view have a saved location (mapped) and how many do not (unmapped),
+ * by the same filters and scope as the map. Null when the count cannot be made. Inactive farmers are
+ * left out: an erased farmer's location was removed on purpose and must not be asked for again.
+ */
+async function fetchCoverage(clauses: string[], params: unknown[]): Promise<{ mapped: number; unmapped: number } | null> {
+  try {
+    const { rows } = await query<{ mapped: string | number; unmapped: string | number }>(
+      `SELECT COUNT(*) FILTER (WHERE f.location_lat IS NOT NULL AND f.location_lng IS NOT NULL) AS mapped,
+              COUNT(*) FILTER (WHERE f.location_lat IS NULL OR f.location_lng IS NULL) AS unmapped
+         FROM farmers f
+        WHERE COALESCE(f.is_active, true) AND ${clauses.join(' AND ')}`,
+      params,
+    );
+    return { mapped: Number(rows[0]?.mapped ?? 0), unmapped: Number(rows[0]?.unmapped ?? 0) };
+  } catch (error) {
+    logger.warn('WorldMonitor coverage count failed:', error);
+    return null;
+  }
 }
 
 /** 2. SoilGrids horizon — sample the centroid of the filtered cohort (1 live call, not per-farmer). */
