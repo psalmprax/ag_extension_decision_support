@@ -74,11 +74,15 @@
       "name": "Farmers list and registration",
       "menuItem": "portfolio",
       "status": "working",
-      "evidence": "The list holds exactly the officer’s farmers, search narrows it and the CSV matches; registration outside the officer’s region is refused.",
+      "evidence": "The list holds exactly the officer’s farmers, search narrows it and the CSV matches; registration outside the officer’s region is refused. The list and the CSV keep to the person’s own organisation and region and leave out erased farmers (unit-tested, and on the real database in CI), a filter shows the farmers with no saved location, the ones the farm map links to, and a farmer’s record saves the farm’s location from the device’s GPS or typed coordinates (unit-tested).",
       "proof": [
         "ag-extension-dashboard/src/frontend/tests-e2e/menus/officer-menus.spec.ts::Farmers: the list holds exactly my farmers, search narrows it, and the CSV matches",
         "ag-extension-dashboard/src/frontend/tests-e2e/officer-registration.spec.ts::an officer registers a farmer to themselves, in their own region",
-        "ag-extension-dashboard/src/frontend/tests-e2e/farmer-records.spec.ts"
+        "ag-extension-dashboard/src/frontend/tests-e2e/farmer-records.spec.ts",
+        "ag-extension-dashboard/src/backend/src/__tests__/adminDemoRecords.test.ts",
+        "ag-extension-dashboard/src/backend/src/__tests__/farmerScope.integration.test.ts",
+        "ag-extension-dashboard/src/frontend/src/__tests__/PortfolioNoLocation.test.tsx",
+        "ag-extension-dashboard/src/frontend/src/__tests__/FarmLocationSection.test.tsx"
       ]
     },
     {
@@ -109,10 +113,11 @@
       "name": "SMS outreach",
       "menuItem": "sms",
       "status": "partial",
-      "evidence": "The page opens without failed requests or placeholder content. Sending is not driven by a test, because each SMS is paid for.",
+      "evidence": "The page opens without failed requests or placeholder content. Whose SMS history each person reads follows the shared farmer visibility rule, so a manager keeps to their own organisation (unit-tested). Sending is not driven by a test, because each SMS is paid for.",
       "proof": [
         "ag-extension-dashboard/src/frontend/tests-e2e/menus/every-menu-is-honest.spec.ts",
-        "ag-extension-dashboard/src/frontend/src/__tests__/smsParts.test.ts"
+        "ag-extension-dashboard/src/frontend/src/__tests__/smsParts.test.ts",
+        "ag-extension-dashboard/src/backend/src/__tests__/smsHistoryScope.test.ts"
       ]
     },
     {
@@ -247,12 +252,13 @@
       "name": "World monitor",
       "menuItem": "worldmonitor",
       "status": "partial",
-      "evidence": "The page opens without failed requests or placeholder content, and who may see it is unit-tested. Which farmers it draws (the shared visibility rule, in a fixed order) and how many in view have no saved location are unit-tested. That farms a few kilometres apart show as separate markers was checked by eye in a browser, not by a test.",
+      "evidence": "The page opens without failed requests or placeholder content, and who may see it is unit-tested. Which farmers it draws (the shared visibility rule, in a fixed order) and how many in view have no saved location are unit-tested, and on the real database in CI two organisations with the same region name stay apart. That farms a few kilometres apart show as separate markers was checked by eye in a browser, not by a test.",
       "proof": [
         "ag-extension-dashboard/src/frontend/tests-e2e/menus/every-menu-is-honest.spec.ts",
         "ag-extension-dashboard/src/frontend/src/__tests__/subscriptionGatingAndAdmin.test.tsx",
         "ag-extension-dashboard/src/frontend/src/__tests__/WorldMonitor.coverage.test.tsx",
-        "ag-extension-dashboard/src/backend/src/__tests__/worldmonitor.test.ts"
+        "ag-extension-dashboard/src/backend/src/__tests__/worldmonitor.test.ts",
+        "ag-extension-dashboard/src/backend/src/__tests__/farmerScope.integration.test.ts"
       ]
     },
     {

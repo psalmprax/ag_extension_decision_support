@@ -37,24 +37,26 @@ describe('the farm map says whether it shows every farmer', () => {
     useAppStore.setState({
       user: { id: 'rm-1', email: 'rm@example.test', firstName: 'Wanjiru', lastName: 'Kamau', role: 'regional_manager' },
       activeTab: 'worldmonitor',
-    } as never);
+    });
   });
 
-  it('names the farmers in view and how many have no saved location, with a way to add them', async () => {
+  it('names the farmers in total and how many have no saved location, with a way to add them', async () => {
     answer({ mapped: 6, unmapped: 3, shown: 6 });
     render(<WorldMonitor />);
 
-    expect(await screen.findByText('Farmers in view: 9')).toBeInTheDocument();
+    expect(await screen.findByText('Farmers in total: 9')).toBeInTheDocument();
     expect(screen.getByText(/No saved location: 3/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Add a farmer’s location/ }));
     expect(useAppStore.getState().activeTab).toBe('portfolio');
+    // The Farmers page opens showing only the farmers with no saved location.
+    expect(useAppStore.getState().farmersFilter).toBe('no_location');
   });
 
   it('keeps the plain note when every farmer in view is on the map', async () => {
     answer({ mapped: 6, unmapped: 0, shown: 6 });
     render(<WorldMonitor />);
 
-    expect(await screen.findByText('Farmers in view: 6')).toBeInTheDocument();
+    expect(await screen.findByText('Farmers in total: 6')).toBeInTheDocument();
     expect(screen.queryByText(/No saved location/)).toBeNull();
     expect(screen.queryByRole('button', { name: /Add a farmer’s location/ })).toBeNull();
   });
@@ -71,7 +73,7 @@ describe('the farm map says whether it shows every farmer', () => {
     render(<WorldMonitor />);
 
     await screen.findByText('6 farmers on the map');
-    expect(screen.queryByText(/Farmers in view/)).toBeNull();
+    expect(screen.queryByText(/Farmers in total/)).toBeNull();
   });
 });
 

@@ -29,11 +29,11 @@
   "pages/DemoPage.tsx": 384,
   "pages/FarmerChatPage.tsx": 383,
   "pages/Memory.tsx": 484,
-  "pages/PortfolioPage.tsx": 343,
+  "pages/PortfolioPage.tsx": 330,
   "pages/SystemHealth.tsx": 704,
   "pages/UserManagementPage.tsx": 651,
   "pages/diagnostics/SoilDiagnosticsTab.tsx": 409,
-  "pages/landing/sections/FarmerServices.tsx": 324,
+  "pages/landing/sections/FarmerServices.tsx": 317,
   "pages/landing/sections/Hero.tsx": 358,
   "pages/landing/sections/TalkingAssistant.tsx": 1972
 }

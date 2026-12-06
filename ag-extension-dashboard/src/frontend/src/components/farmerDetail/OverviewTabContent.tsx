@@ -8,6 +8,7 @@ import { ScoreMeter } from '@/components/charts/ScoreMeter';
 import { FarmerVisitTimeline } from '../FarmerVisitTimeline';
 import { MessageSquare, Phone, Video, Sprout, Activity, Mail } from 'lucide-react';
 import { isActionEnter } from '@/lib/keyboard';
+import { FarmLocationSection } from './FarmLocationSection';
 
 
 export const CropsSection = ({
@@ -235,6 +236,8 @@ export const OverviewTabContent = ({
         t={t}
       />
     </div>
+    {/* Where the farm is: puts it on the farm map */}
+    <FarmLocationSection key={farmer.id} farmer={farmer} radiusClass={radiusClass} />
     {/* Visit Timeline */}
     <FarmerVisitTimeline
       visits={visits}

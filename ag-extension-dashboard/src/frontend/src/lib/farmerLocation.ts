@@ -21,3 +21,13 @@ function toNumber(value: Coordinate): number | null {
   const n = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(n) ? n : null;
 }
+
+/** Typed coordinates (a comma accepted as the decimal mark) as a place, or null when either is not a number in range. */
+export function parseCoordinates(latText: string, lngText: string): { lat: number; lng: number } | null {
+  if (!latText.trim() || !lngText.trim()) return null;
+  const lat = Number(latText.trim().replace(',', '.'));
+  const lng = Number(lngText.trim().replace(',', '.'));
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat, lng };
+}

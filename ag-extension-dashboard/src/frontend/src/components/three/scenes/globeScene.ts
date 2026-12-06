@@ -23,6 +23,7 @@ import {
 import { createStage } from '../stage';
 import { latLonToVector } from '../math';
 import { createLabelLayer } from './labels';
+import { createHoverLabel } from './globeHover';
 import { drawGlobeTexture, GLOBE_PALETTES } from './globeTexture';
 import { LAYER_COLORS } from './globeColors';
 import type { SceneController } from '../useThreeScene';
@@ -155,7 +156,8 @@ export function createGlobeScene(container: HTMLElement, initial: GlobeParams) {
     stage.invalidate();
   };
 
-  // Hover / tap: name the marker under the pointer.
+  // Hover / tap: name the marker under the pointer, on its tip.
+  const hover = createHoverLabel(labels, marker => latLonToVector(marker.lat, marker.lon, RADIUS + MARKER_TIP * zoomScale));
   const raycaster = new Raycaster();
   const pointer = new Vector2();
   const onPointer = (event: PointerEvent) => {
@@ -167,11 +169,8 @@ export function createGlobeScene(container: HTMLElement, initial: GlobeParams) {
     const hit = hits.find(h => !globeHit || h.distance <= globeHit.distance + 0.02);
     const key = hit ? (Object.keys(layers) as Array<keyof typeof layers>).find(k => layers[k] === hit.object) : undefined;
     const marker = key && hit?.instanceId !== undefined ? shown[key][hit.instanceId] : undefined;
-    if (marker) {
-      labels.set('hover', marker.lines, latLonToVector(marker.lat, marker.lon, RADIUS + MARKER_TIP * zoomScale), 1);
-    } else {
-      labels.setOpacity('hover', 0);
-    }
+    if (marker) hover.show(marker);
+    else hover.clear();
     renderer.domElement.style.cursor = marker ? 'pointer' : 'grab';
     stage.invalidate();
   };
@@ -192,6 +191,7 @@ export function createGlobeScene(container: HTMLElement, initial: GlobeParams) {
     if (Math.abs(next - zoomScale) <= zoomScale * 0.03) return;
     zoomScale = next;
     apply(params);
+    hover.refresh(Object.values(shown).flat());
   };
   controls.addEventListener('change', rescale);
 

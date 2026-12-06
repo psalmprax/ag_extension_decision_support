@@ -34,6 +34,7 @@ const WorldMonitor: React.FC = () => {
   const { isDemo } = useDemoMode();
   const user = useAppStore(s => s.user);
   const setActiveTab = useAppStore(s => s.setActiveTab);
+  const setFarmersFilter = useAppStore(s => s.setFarmersFilter);
   const isStaff = user?.role === 'extension_officer' || user?.role === 'admin' || user?.role === 'regional_manager';
   const [filters, setFilters] = useState<Filters>({});
   const [data, setData] = useState<LayerData | null>(null);
@@ -130,7 +131,7 @@ const WorldMonitor: React.FC = () => {
           label={t('map_tile_farms', { defaultValue: 'Farms mapped' })}
           icon={Layers}
           value={data ? farmerCount : null}
-          note={coverage ? t('map_in_view', { count: coverage.mapped + coverage.unmapped, defaultValue: 'Farmers in view: {count}' }) : undefined}
+          note={coverage ? t('map_in_view', { count: coverage.mapped + coverage.unmapped, defaultValue: 'Farmers in total: {count}' }) : undefined}
         />
         <StatTile label={t('map_tile_stress', { defaultValue: 'Crop stress reports' })} icon={Droplets} value={data ? stressCount : null} note={t('map_last_30', { defaultValue: 'Last 30 days' })} />
         <StatTile
@@ -180,7 +181,7 @@ const WorldMonitor: React.FC = () => {
           {coverage && coverage.unmapped > 0 ? (
             <p className={`${NOTE} pt-1`}>
               {t('map_unmapped', { count: coverage.unmapped, defaultValue: 'No saved location: {count}.' })}{' '}
-              <button type="button" onClick={() => setActiveTab('portfolio')} className="underline underline-offset-2 rounded-sm hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+              <button type="button" onClick={() => { setFarmersFilter('no_location'); setActiveTab('portfolio'); }} className="underline underline-offset-2 rounded-sm hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
                 {t('map_note', { defaultValue: 'Add a farmer’s location to put their farm on the map.' })}
               </button>
             </p>
