@@ -522,7 +522,8 @@ export async function runAskQuestion(
         // A cache entry cannot survive a change in source permissions. If any source
         // is no longer eligible, drop the old generated text and continue through fresh retrieval.
         const cachedSources = await buildAdvisoryEvidence(cachedAnswer.contextUsed, reasonOptions);
-        const sourceRightsChanged = cachedSources.documents.length !== cachedAnswer.contextUsed.length;
+        const cachedDistinctSourceCount = new Set(cachedAnswer.contextUsed.map(source => String(source.id))).size;
+        const sourceRightsChanged = cachedSources.documents.length !== cachedDistinctSourceCount;
         if (!sourceRightsChanged) {
             const checkedCached = await buildFallbackResponse(
                 userId, cleanQueryText, [], cachedAnswer, reasonOptions,
