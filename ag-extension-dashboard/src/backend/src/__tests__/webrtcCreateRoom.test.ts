@@ -13,7 +13,10 @@ type Participant = { id: string; socketId: string; name: string };
 interface RoomInternals {
     activeRooms: Map<string, Room>;
     endedRooms: Map<string, number>;
+    userSockets: Map<string, string>;
+    setupConnectionHandlers(socket: unknown): void;
     setupRoomHandlers(socket: unknown): void;
+    setupSignalingHandlers(socket: unknown): void;
     setupCallControlHandlers(socket: unknown): void;
     cacheRoom(room: Room): Promise<void>;
     syncConsultationStatus(roomId: string, status: VideoConsultation['status']): Promise<void>;
@@ -30,6 +33,7 @@ function fakeSocket(id: string, role: string) {
         data: { user: { userId: `${id}-account`, role } },
         rooms,
         join: (room: string) => { rooms.add(room); },
+        leave: (room: string) => { rooms.delete(room); },
         on: (event: string, handler: Handler) => handlers.set(event, handler),
         to: (room: string) => ({ emit: (event: string, payload: unknown) => sent.push({ room, event, payload }) }),
     };
@@ -40,6 +44,7 @@ function service(rooms: Room[]) {
     const internals = Object.create(Object.getPrototypeOf(webrtcService)) as RoomInternals;
     internals.activeRooms = new Map(rooms.map(room => [room.id, room]));
     internals.endedRooms = new Map();
+    internals.userSockets = new Map();
     jest.spyOn(internals, 'cacheRoom').mockResolvedValue();
     jest.spyOn(internals, 'syncConsultationStatus').mockResolvedValue();
     jest.spyOn(internals, 'persistRoomToDb').mockResolvedValue();
@@ -48,7 +53,9 @@ function service(rooms: Room[]) {
 
 function connect(internals: RoomInternals, id: string, role = id.includes('farmer') ? 'farmer' : 'extension_officer') {
     const fake = fakeSocket(id, role);
+    internals.setupConnectionHandlers(fake.socket);
     internals.setupRoomHandlers(fake.socket);
+    internals.setupSignalingHandlers(fake.socket);
     internals.setupCallControlHandlers(fake.socket);
     return fake;
 }
@@ -75,12 +82,13 @@ describe('an officer starting a call', () => {
         expect(response).toEqual({ roomId: ROOM, success: true, participants: [farmer] });
     });
 
-    it('sends nothing to an empty new room', async () => {
+    it('announces the officer to the room even when no one is listed, for a farmer still connected after the room was dropped', async () => {
         const { handlers, sent } = connect(service([]), 'socket-officer');
 
         const response = await ask(handlers, 'create-room', officer);
 
-        expect(sent).toEqual([]);
+        // socket.io delivers nothing to an empty room; a farmer still in it hears the officer and connects.
+        expect(sent).toEqual([{ room: ROOM, event: 'user-joined', payload: { userId: 'officer-1', userName: 'Daniel Banda' } }]);
         expect(response).toEqual({ roomId: ROOM, success: true, participants: [] });
     });
 
@@ -169,5 +177,87 @@ describe('a call ended for everyone', () => {
         await ask(host.handlers, 'create-room', officer);
 
         expect(await ask(host.handlers, 'end-call', { roomId: ROOM, userId: 'officer-1' })).toEqual({ success: true });
+    });
+});
+
+describe('a participant who reconnects', () => {
+    it('stays in the call when the server notices their old connection is gone only after they rejoined', async () => {
+        const internals = service([]);
+        const host = connect(internals, 'socket-officer');
+        await ask(host.handlers, 'create-room', officer);
+        const before = connect(internals, 'socket-farmer-old');
+        before.handlers.get('register')?.('farmer-1');
+        await ask(before.handlers, 'join-room', farmerJoin);
+
+        const after = connect(internals, 'socket-farmer-new');
+        after.handlers.get('register')?.('farmer-1');
+        await ask(after.handlers, 'join-room', farmerJoin);
+        await before.handlers.get('disconnect')?.(undefined);
+
+        expect(internals.activeRooms.get(ROOM)?.participants.get('farmer-1')?.socketId).toBe('socket-farmer-new');
+        expect(before.sent.filter(m => m.event === 'user-left')).toEqual([]);
+    });
+
+    it('leaves the call when the connection that drops is still theirs', async () => {
+        const internals = service([]);
+        const host = connect(internals, 'socket-officer');
+        await ask(host.handlers, 'create-room', officer);
+        const farmer = connect(internals, 'socket-farmer');
+        farmer.handlers.get('register')?.('farmer-1');
+        await ask(farmer.handlers, 'join-room', farmerJoin);
+
+        await farmer.handlers.get('disconnect')?.(undefined);
+
+        expect(internals.activeRooms.get(ROOM)?.participants.has('farmer-1')).toBe(false);
+        expect(farmer.sent).toContainEqual({ room: ROOM, event: 'user-left', payload: { userId: 'farmer-1' } });
+    });
+});
+
+describe('signalling between two people in a call', () => {
+    const offer = { type: 'offer', sdp: 'v=0' };
+
+    async function threeInACall() {
+        const internals = service([]);
+        const host = connect(internals, 'socket-officer');
+        await ask(host.handlers, 'create-room', officer);
+        await ask(connect(internals, 'socket-farmer').handlers, 'join-room', farmerJoin);
+        await ask(connect(internals, 'socket-expert').handlers, 'join-room', { userId: 'expert-1', userName: 'Wanjiru Kamau', roomId: ROOM });
+        return host;
+    }
+
+    it('goes only to the person it names, so no one else replaces a working connection', async () => {
+        const host = await threeInACall();
+        host.sent.length = 0;
+
+        host.handlers.get('offer')?.({ roomId: ROOM, offer, from: 'officer-1', to: 'farmer-1' });
+        host.handlers.get('ice-candidate')?.({ roomId: ROOM, candidate: { candidate: 'c' }, from: 'officer-1', to: 'expert-1' });
+
+        expect(host.sent).toEqual([
+            { room: 'socket-farmer', event: 'offer', payload: { offer, from: 'officer-1', to: 'farmer-1' } },
+            { room: 'socket-expert', event: 'ice-candidate', payload: { candidate: { candidate: 'c' }, from: 'officer-1', to: 'expert-1' } },
+        ]);
+    });
+
+    it('is not relayed from someone who is not in the call', async () => {
+        const internals = service([]);
+        await ask(connect(internals, 'socket-officer').handlers, 'create-room', officer);
+        const outsider = connect(internals, 'socket-outsider');
+
+        outsider.handlers.get('offer')?.({ roomId: ROOM, offer, from: 'someone', to: 'officer-1' });
+
+        expect(outsider.sent).toEqual([]);
+    });
+
+    it('goes to the room, still naming the person, when this server does not know their connection', async () => {
+        const host = await threeInACall();
+        host.sent.length = 0;
+
+        host.handlers.get('answer')?.({ roomId: ROOM, answer: offer, from: 'officer-1', to: 'someone-on-another-server' });
+        host.handlers.get('answer')?.({ roomId: ROOM, answer: offer, from: 'officer-1' });
+
+        expect(host.sent).toEqual([
+            { room: ROOM, event: 'answer', payload: { answer: offer, from: 'officer-1', to: 'someone-on-another-server' } },
+            { room: ROOM, event: 'answer', payload: { answer: offer, from: 'officer-1' } },
+        ]);
     });
 });

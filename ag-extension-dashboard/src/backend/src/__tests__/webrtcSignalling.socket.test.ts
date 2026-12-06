@@ -12,10 +12,11 @@ import { io as connectClient, type Socket as ClientSocket } from 'socket.io-clie
 import { webrtcService, CALL_ENDED_ERROR } from '../services/webrtcService';
 
 /**
- * Ending a call over a real socket.io connection, with the real call handlers. Unit tests call the
- * handlers directly, so they cannot see what socket.io does with a message: it ignores one whose
- * socket has disconnected by the time its handler runs. These tests drive the server the way the
- * app does (useWebRTC's endForEveryone): send, wait for the answer, then disconnect.
+ * Call signalling over a real socket.io connection, with the real call handlers. Unit tests call
+ * the handlers directly, so they cannot see what socket.io does with timing: it ignores a message
+ * whose socket has disconnected by the time its handler runs, and it may notice a dropped
+ * connection only after its owner has reconnected. These tests drive the server the way the app
+ * does (useWebRTC): an end waits for the answer before disconnecting, and a reconnect rejoins.
  */
 
 const ROOM = 'tele-0123456789abcdef0123456789abcdef';
@@ -95,5 +96,33 @@ describe('ending a call over a real connection', () => {
 
         const another = await signIn('farmer-4', 'farmer');
         expect(await ask(another, 'join-room', { ...room, userId: 'farmer-4', userName: 'Amina Okafor' })).toMatchObject({ success: true });
+    });
+});
+
+describe('rejoining after a dropped connection, over a real connection', () => {
+    it('keeps the farmer in the call when their old connection drops only after they rejoined', async () => {
+        const room = { roomId: `${ROOM}-3` };
+        const officer = await signIn('officer-3', 'extension_officer');
+        await ask(officer, 'create-room', { userId: 'officer-3', userName: 'Daniel Banda', ...room });
+        const before = await signIn('farmer-5', 'farmer');
+        before.emit('register', 'farmer-5');
+        await ask(before, 'join-room', { ...room, userId: 'farmer-5', userName: 'Grace Wanjiku' });
+
+        const left: unknown[] = [];
+        officer.on('user-left', payload => left.push(payload));
+        const rejoined = new Promise<void>(resolve => officer.once('user-joined', () => resolve()));
+        const after = await signIn('farmer-5', 'farmer');
+        after.emit('register', 'farmer-5');
+        expect(await ask(after, 'join-room', { ...room, userId: 'farmer-5', userName: 'Grace Wanjiku' })).toMatchObject({ success: true });
+        await rejoined;
+
+        before.disconnect();
+        await new Promise(resolve => setTimeout(resolve, 200));
+
+        expect(left).toEqual([]);
+        // The rejoined connection is still in the room: a message from it reaches the officer.
+        const heard = new Promise<void>(resolve => officer.once('video-toggled', () => resolve()));
+        after.emit('toggle-video', { ...room, userId: 'farmer-5', enabled: false });
+        await heard;
     });
 });

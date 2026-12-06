@@ -8,6 +8,8 @@ type Handler = (...args: unknown[]) => unknown;
 // handlers can be driven directly, with no real network or timers.
 const io = vi.hoisted(() => {
   const handlers = new Map<string, Handler>();
+  // socket.io's connection manager, which reports reconnects.
+  const managerHandlers = new Map<string, Handler>();
   const emit = vi.fn();
   const connect = vi.fn();
   const disconnect = vi.fn();
@@ -24,8 +26,12 @@ const io = vi.hoisted(() => {
     close,
     // socket.io's per-request deadline: the request is still sent with `emit`.
     timeout: vi.fn(() => socket),
+    io: {
+      on: vi.fn((event: string, cb: Handler) => managerHandlers.set(event, cb)),
+      off: vi.fn((event: string) => managerHandlers.delete(event)),
+    },
   };
-  return { handlers, socket, factory: vi.fn(() => socket) };
+  return { handlers, managerHandlers, socket, factory: vi.fn(() => socket) };
 });
 
 vi.mock('socket.io-client', () => ({ io: io.factory }));
@@ -145,6 +151,110 @@ async function startCall(
   const respond = emitCall[2] as (timedOut: Error | null, response?: unknown) => void;
   act(() => respond(null, { roomId: 'room-1', ...ack }));
 }
+
+/** The request last sent for `event`, answered as the server would. */
+function answer(event: string, response: Record<string, unknown>) {
+  const respond = lastEmit(event)[2] as (timedOut: Error | null, response?: unknown) => void;
+  act(() => respond(null, response));
+}
+
+describe('a dropped connection that comes back', () => {
+  it('rejoins the room the way the officer started it, and starts the peers again', async () => {
+    const { result } = renderHook(() => useWebRTC());
+    await startCall(result);
+    await act(async () => {
+      await io.handlers.get('user-joined')?.({ userId: 'farmer-1', userName: 'Grace Wanjiku' });
+    });
+    const before = MockRTCPeerConnection.instances[0];
+    io.socket.emit.mockClear();
+
+    act(() => { io.managerHandlers.get('reconnect')?.(); });
+
+    expect(before.closed).toBe(true);
+    expect(result.current.participants).toEqual([]);
+    expect(lastEmit('register')[1]).toBe('user-1');
+    expect(lastEmit('create-room')[1]).toEqual({ roomId: 'room-1', userId: 'user-1', userName: 'Officer Amina' });
+    answer('create-room', { success: true, participants: [{ id: 'farmer-1', socketId: '', name: 'Grace Wanjiku' }] });
+    expect(result.current.isInCall).toBe(true);
+    expect(result.current.participants).toEqual([{ id: 'farmer-1', socketId: '', name: 'Grace Wanjiku' }]);
+  });
+
+  it('rejoins as a farmer with join-room, and says again that their camera is off', async () => {
+    const { result } = renderHook(() => useWebRTC());
+    await act(async () => {
+      await result.current.joinCall('room-1', 'farmer-1', 'Grace');
+    });
+    answer('join-room', { success: true, participants: [] });
+    act(() => result.current.toggleVideo());
+    io.socket.emit.mockClear();
+
+    act(() => { io.managerHandlers.get('reconnect')?.(); });
+    expect(lastEmit('join-room')[1]).toEqual({ roomId: 'room-1', userId: 'farmer-1', userName: 'Grace' });
+    answer('join-room', { success: true, participants: [] });
+
+    expect(lastEmit('toggle-video')[1]).toEqual({ roomId: 'room-1', userId: 'farmer-1', enabled: false });
+    expect(result.current.isInCall).toBe(true);
+  });
+
+  it('releases the call and says so when the call ended while the connection was down', async () => {
+    const { result } = renderHook(() => useWebRTC());
+    await act(async () => {
+      await result.current.joinCall('room-1', 'farmer-1', 'Grace');
+    });
+    answer('join-room', { success: true, participants: [] });
+
+    act(() => { io.managerHandlers.get('reconnect')?.(); });
+    answer('join-room', { success: false, error: 'Call has ended' });
+
+    expect(result.current.isInCall).toBe(false);
+    expect(result.current.localStream).toBeNull();
+    expect(result.current.error).toMatch(/This call has ended/);
+  });
+
+  it('releases the call when every reconnect attempt fails', async () => {
+    const { result } = renderHook(() => useWebRTC());
+    await startCall(result);
+
+    act(() => { io.managerHandlers.get('reconnect_failed')?.(); });
+
+    expect(result.current.isInCall).toBe(false);
+    expect(trackStop).toHaveBeenCalled();
+    expect(result.current.error).toMatch(/did not answer/);
+  });
+
+  it('does not send a start again when the first connection only opened after a retry', async () => {
+    const { result } = renderHook(() => useWebRTC());
+    await act(async () => {
+      await result.current.startCall('room-1', 'user-1', 'Officer Amina');
+    });
+
+    // socket.io reports the first successful connection after a failed attempt as a reconnect.
+    act(() => { io.managerHandlers.get('reconnect')?.(); });
+
+    expect(io.socket.emit.mock.calls.filter(([name]) => name === 'create-room')).toHaveLength(1);
+    answer('create-room', { roomId: 'room-1', success: true });
+    expect(result.current.isInCall).toBe(true);
+  });
+
+  it('does nothing when no call is open', () => {
+    renderHook(() => useWebRTC());
+    act(() => { io.managerHandlers.get('reconnect')?.(); });
+    expect(lastEmit('create-room')).toEqual([]);
+    expect(lastEmit('join-room')).toEqual([]);
+  });
+
+  it('closes the old connection to someone when a new one replaces it', async () => {
+    const { result } = renderHook(() => useWebRTC());
+    await startCall(result);
+    await act(async () => {
+      await io.handlers.get('user-joined')?.({ userId: 'farmer-1' });
+      await io.handlers.get('user-joined')?.({ userId: 'farmer-1' });
+    });
+    expect(MockRTCPeerConnection.instances).toHaveLength(2);
+    expect(MockRTCPeerConnection.instances[0].closed).toBe(true);
+    expect(MockRTCPeerConnection.instances[1].closed).toBe(false);
+  });
+});
 
 describe('useWebRTC call setup', () => {
   it('refuses to start without a camera API and explains the HTTPS requirement', async () => {
@@ -503,8 +613,26 @@ describe('useWebRTC peer connections', () => {
     const pc = MockRTCPeerConnection.instances[0];
     expect(pc).toBeDefined();
     expect(pc.addTrack).toHaveBeenCalledTimes(2);
-    expect(lastEmit('offer')[1]).toMatchObject({ from: 'user-1' });
+    expect(lastEmit('offer')[1]).toMatchObject({ from: 'user-1', to: 'peer-1' });
     expect(result.current.isInCall).toBe(true);
+  });
+
+  it('answers only an offer meant for it, so a call of three never replaces a working connection', async () => {
+    const { result } = renderHook(() => useWebRTC());
+    await startCall(result);
+    const offer = { type: 'offer', sdp: 'v=0' };
+
+    await act(async () => {
+      await io.handlers.get('offer')?.({ offer, from: 'peer-1', to: 'someone-else' });
+    });
+    expect(MockRTCPeerConnection.instances).toHaveLength(0);
+    expect(lastEmit('answer')).toEqual([]);
+
+    await act(async () => {
+      await io.handlers.get('offer')?.({ offer, from: 'peer-1', to: 'user-1' });
+    });
+    expect(MockRTCPeerConnection.instances).toHaveLength(1);
+    expect(lastEmit('answer')[1]).toMatchObject({ from: 'user-1', to: 'peer-1' });
   });
 
   it('drops a peer stream when the peer leaves', async () => {

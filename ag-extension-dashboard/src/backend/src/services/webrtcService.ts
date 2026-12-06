@@ -23,22 +23,23 @@ export const CALL_ENDED_ERROR = 'Call has ended';
 const CALL_ENDING_ROLES: ReadonlySet<string> = new Set(['extension_officer', 'regional_manager', 'admin']);
 const MAX_PARTICIPANTS_PER_ROOM = 4;
 
-export interface CallOffer {
+/** Signalling between two people in a call: `to` names the one it is for. */
+interface Addressed {
     roomId: string;
+    from: string;
+    to?: string;
+}
+
+export interface CallOffer extends Addressed {
     offer: Record<string, unknown>;
-    from: string;
 }
 
-export interface CallAnswer {
-    roomId: string;
+export interface CallAnswer extends Addressed {
     answer: Record<string, unknown>;
-    from: string;
 }
 
-export interface IceCandidate {
-    roomId: string;
+export interface IceCandidate extends Addressed {
     candidate: Record<string, unknown>;
-    from: string;
 }
 
 export interface VideoConsultation {
@@ -196,9 +197,11 @@ class WebRTCService {
             const userId = socket.data.userId;
             if (userId) {
                 this.userSockets.delete(userId);
-                // Clean up active in-memory rooms
+                // Leave the rooms this socket is still the participant's connection in. After a
+                // reconnect the participant rejoins on a new socket before the server may notice the
+                // old one is gone; that late disconnect must not take them out of the call again.
                 for (const [roomId, room] of this.activeRooms.entries()) {
-                    if (room.participants.has(userId)) {
+                    if (room.participants.get(userId)?.socketId === socket.id) {
                         await this.handleLeaveRoom(roomId, userId, socket);
                     }
                 }
@@ -223,17 +226,16 @@ class WebRTCService {
                 return;
             }
             const room = resolved.room;
-            const waiting = Array.from(room.participants.values()).filter(p => p.id !== participantId);
 
             socket.join(roomId);
             void this.cacheRoom(room);
             void this.syncConsultationStatus(roomId, 'active');
             logger.info(`WebRTC room ${roomId} ready in memory (host: ${participantId})`);
-            // A farmer who opened the link before the officer started is already in the room:
-            // tell them the officer is here, so their side sends the offer and the call connects.
-            if (waiting.length > 0) {
-                socket.to(roomId).emit('user-joined', { userId: participantId, userName: participantName });
-            }
+            // A farmer who opened the link before the officer started is already in the room: tell
+            // them the officer is here, so their side sends the offer and the call connects. Sent even
+            // when this server has no one listed (it may have dropped the room, say after a long
+            // call, while the farmer is still connected); an empty room hears nothing.
+            socket.to(roomId).emit('user-joined', { userId: participantId, userName: participantName });
 
             // Safe DB persistence (if valid UUID and user exists in DB)
             await this.persistRoomToDb(roomId, participantId, participant);
@@ -428,20 +430,32 @@ class WebRTCService {
         }
     }
 
+    /**
+     * Sends signalling to the person it names, by their connection, when this server knows it; else
+     * to the room, still naming them, so everyone else's app ignores it.
+     */
+    private relay(socket: Socket, data: Addressed, event: string, payload: Record<string, unknown>): void {
+        // Only someone in the call may signal into it, as with frame notices and ending.
+        if (!socket.rooms.has(data.roomId)) return;
+        const to = typeof data.to === 'string' ? data.to : undefined;
+        const target = to ? this.activeRooms.get(data.roomId)?.participants.get(to)?.socketId : undefined;
+        socket.to(target ?? data.roomId).emit(event, { ...payload, from: data.from, ...(to ? { to } : {}) });
+    }
+
     private setupSignalingHandlers(socket: Socket) {
         socket.on('offer', (data: CallOffer) => {
             if (!data?.roomId || !data?.offer) return;
-            socket.to(data.roomId).emit('offer', { offer: data.offer, from: data.from });
+            this.relay(socket, data, 'offer', { offer: data.offer });
         });
 
         socket.on('answer', (data: CallAnswer) => {
             if (!data?.roomId || !data?.answer) return;
-            socket.to(data.roomId).emit('answer', { answer: data.answer, from: data.from });
+            this.relay(socket, data, 'answer', { answer: data.answer });
         });
 
         socket.on('ice-candidate', (data: IceCandidate) => {
             if (!data?.roomId || !data?.candidate) return;
-            socket.to(data.roomId).emit('ice-candidate', { candidate: data.candidate, from: data.from });
+            this.relay(socket, data, 'ice-candidate', { candidate: data.candidate });
         });
     }
 

@@ -87,6 +87,15 @@ export const SERVER_ANSWER_TIMEOUT_MS = 15_000;
 const NO_ANSWER = 'The call server did not answer. Check your connection, then try again.';
 /** The call server's answer for a room whose call was ended for everyone. */
 const CALL_ENDED = 'Call has ended';
+/** What a farmer is told when the call server refuses to let them into a call. */
+function joinRefusal(error: string | undefined): string {
+  if (error === 'Room not found or inactive') {
+    return 'This call is not active yet. Ask your extension officer to start the call, then tap Join again.';
+  }
+  if (error === CALL_ENDED) return 'This call has ended. If your officer calls again, they will send you a new link.';
+  return error || 'Could not join the call. Please try again.';
+}
+
 /** How long ending a call waits for the call server's answer before disconnecting anyway. */
 export const END_CALL_ANSWER_TIMEOUT_MS = 2_000;
 
@@ -131,6 +140,17 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const currentRoomRef = useRef<string | null>(null);
   const currentUserRef = useRef<{ id: string; name: string } | null>(null);
+  /** How this call was entered, so it is entered the same way again after a reconnect. */
+  const roomRequestRef = useRef<'create-room' | 'join-room'>('create-room');
+  /**
+   * The server has answered the start or join: the call is live. Only a live call rejoins after a
+   * reconnect; a start or join still waiting is sent by socket.io itself once the connection opens.
+   */
+  const liveRef = useRef(false);
+  const setLive = useCallback((live: boolean) => {
+    liveRef.current = live;
+    setIsInCall(live);
+  }, []);
 
   /**
    * Mirror of `localStream` for the socket handlers.
@@ -172,13 +192,14 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
         setRemoteStreams(new Map());
         setParticipants([]);
         setStream(null);
+        setLive(false);
         socket.disconnect();
         setError(NO_ANSWER);
         return;
       }
       onAnswer(response);
     });
-  }, []);
+  }, [setLive]);
 
   const buildIceServers = () => {
     const turnUrl = import.meta.env.VITE_TURN_URL as string | undefined;
@@ -229,6 +250,7 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
         roomId: currentRoomRef.current,
         answer,
         from: currentUserRef.current?.id,
+        to: data.from,
       });
     } catch (e) {
       console.warn('Failed to handle offer:', e);
@@ -303,17 +325,67 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
       setRemoteCameraOff(prev => (data.enabled ? withoutPeer(prev, data.userId) : new Set(prev).add(data.userId)));
     });
     socket.on('call-ended', () => leaveCall());
-    socket.on('offer', (data: { offer: RTCSessionDescriptionInit; from: string }) => handleRemoteOffer(socket, data));
-    socket.on('answer', (data: { answer: RTCSessionDescriptionInit; from: string }) => handleRemoteAnswer(data));
-    socket.on('ice-candidate', (data: { candidate: RTCIceCandidateInit; from: string }) => handleRemoteIce(data));
+    // Signalling names the person it is for; in a call of three or four, a message for someone else
+    // must not touch this side's connection to the sender.
+    const forMe = (data: { to?: string }) => !data.to || data.to === currentUserRef.current?.id;
+    socket.on('offer', (data: { offer: RTCSessionDescriptionInit; from: string; to?: string }) => {
+      if (forMe(data)) void handleRemoteOffer(socket, data);
+    });
+    socket.on('answer', (data: { answer: RTCSessionDescriptionInit; from: string; to?: string }) => {
+      if (forMe(data)) void handleRemoteAnswer(data);
+    });
+    socket.on('ice-candidate', (data: { candidate: RTCIceCandidateInit; from: string; to?: string }) => {
+      if (forMe(data)) void handleRemoteIce(data);
+    });
     socket.on('frame-captured', (data: { userName?: string; at?: string }) =>
       setFrameNotice({ userName: data?.userName ?? '', at: data?.at ?? new Date().toISOString() }));
+
+    // When the connection drops, the server takes this socket out of the room and everyone else
+    // closes their connection to it. Once it is back, rejoin the room as it was first entered: the
+    // others are told and connect again, as they do for anyone joining.
+    const rejoinAfterReconnect = () => {
+      const roomId = currentRoomRef.current;
+      const user = currentUserRef.current;
+      if (!liveRef.current || !roomId || !user) return;
+      peerConnectionsRef.current.forEach(pc => pc.close());
+      peerConnectionsRef.current.clear();
+      setRemoteStreams(new Map());
+      setRemoteCameraOff(new Set());
+      setParticipants([]);
+      socket.emit('register', user.id);
+      const request = roomRequestRef.current;
+      askServer<{ success: boolean; participants?: Participant[]; error?: string }>(
+        request,
+        { roomId, userId: user.id, userName: user.name },
+        response => {
+          if (!response.success) {
+            leaveCall();
+            setError(request === 'join-room' ? joinRefusal(response.error) : response.error || NO_ANSWER);
+            return;
+          }
+          setParticipants(response.participants || []);
+          if (localStreamRef.current?.getVideoTracks()[0]?.enabled === false) {
+            socket.emit('toggle-video', { roomId, userId: user.id, enabled: false });
+          }
+        }
+      );
+    };
+    // Every reconnect attempt failed: the call cannot go on, so release it and say why.
+    const giveUpAfterReconnecting = () => {
+      if (!currentRoomRef.current) return;
+      leaveCall();
+      setError(NO_ANSWER);
+    };
+    socket.io.on('reconnect', rejoinAfterReconnect);
+    socket.io.on('reconnect_failed', giveUpAfterReconnecting);
 
     socketRef.current = socket;
     const peerConnections = peerConnectionsRef.current;
 
     return () => {
       isMounted = false;
+      socket.io.off('reconnect', rejoinAfterReconnect);
+      socket.io.off('reconnect_failed', giveUpAfterReconnecting);
 
       // A host whose closing ends the call tells everyone, and this socket closes only once the
       // server has answered. The room is cleared first, so the screen's own leaveCall on unmount
@@ -361,6 +433,7 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
           roomId: currentRoomRef.current,
           candidate: event.candidate.toJSON(),
           from: currentUserRef.current?.id,
+          to: peerId,
         });
       }
     };
@@ -381,6 +454,8 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
       });
     }
 
+    // A new connection to someone replaces the old one, which would otherwise keep running.
+    peerConnectionsRef.current.get(peerId)?.close();
     peerConnectionsRef.current.set(peerId, pc);
 
     if (createOffer) {
@@ -390,6 +465,7 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
         roomId: currentRoomRef.current,
         offer: pc.localDescription,
         from: currentUserRef.current?.id,
+        to: peerId,
       });
     }
 
@@ -403,6 +479,7 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
         setError(null);
         currentRoomRef.current = roomId;
         currentUserRef.current = { id: userId, name: userName };
+        roomRequestRef.current = 'create-room';
 
         if (!navigator.mediaDevices?.getUserMedia) {
           setError(
@@ -431,7 +508,7 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
             if (response.success) {
               // Anyone already waiting (a farmer who opened the link first) is named on their tile.
               setParticipants(response.participants || []);
-              setIsInCall(true);
+              setLive(true);
             } else {
               setError(response.error || 'Could not start the call. Please try again.');
             }
@@ -446,7 +523,7 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
         setError((err as Error).message);
       }
     },
-    [askServer]
+    [askServer, setLive]
   );
 
   const joinCall = useCallback(async (roomId: string, userId: string, userName: string) => {
@@ -455,6 +532,7 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
       setError(null);
       currentRoomRef.current = roomId;
       currentUserRef.current = { id: userId, name: userName };
+      roomRequestRef.current = 'join-room';
 
       if (!navigator.mediaDevices?.getUserMedia) {
         setError(
@@ -482,15 +560,9 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
         response => {
           if (response.success) {
             setParticipants(response.participants || []);
-            setIsInCall(true);
+            setLive(true);
           } else {
-            setError(
-              response.error === 'Room not found or inactive'
-                ? 'This call is not active yet. Ask your extension officer to start the call, then tap Join again.'
-                : response.error === CALL_ENDED
-                  ? 'This call has ended. If your officer calls again, they will send you a new link.'
-                  : response.error || 'Could not join the call. Please try again.'
-            );
+            setError(joinRefusal(response.error));
           }
         }
       );
@@ -502,7 +574,7 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
       }
       setError((err as Error).message);
     }
-  }, [askServer]);
+  }, [askServer, setLive]);
 
   const leaveCall = useCallback(() => {
     attemptRef.current += 1;
@@ -531,9 +603,9 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
     setRemoteStreams(new Map());
     setRemoteCameraOff(new Set());
     setParticipants([]);
-    setIsInCall(false);
+    setLive(false);
     currentRoomRef.current = null;
-  }, []);
+  }, [setLive]);
 
   const toggleAudio = useCallback(() => {
     if (localStream) {
