@@ -1,0 +1,170 @@
+import {
+  adjudicateClaims,
+  assessSourceUse,
+  decidePreDelivery,
+  rankNextObservations,
+  type ClaimEvidenceLink,
+  type ObservationContext,
+} from '@/services/agroDecisionIntelligence';
+
+const claim = { id: 'c1', text: 'A treatment is authorised for this crop', highImpact: true, jurisdiction: 'KE' };
+
+function link(overrides: Partial<ClaimEvidenceLink> = {}): ClaimEvidenceLink {
+  return {
+    claimId: 'c1',
+    sourceId: 'source-a',
+    sourceVersion: '2026.1',
+    relation: 'supports',
+    directClaimMatch: true,
+    licencePermitsUse: true,
+    authority: 'government_research',
+    independenceKey: 'publisher-a',
+    jurisdiction: 'KE',
+    retrievedAt: '2026-12-06T00:00:00.000Z',
+    sourceUrl: 'https://example.org/source',
+    ...overrides,
+  };
+}
+
+const observationContext: ObservationContext = {
+  problemType: 'disease_or_pest',
+  risk: 'medium',
+  known: {
+    photo: false, distribution: false, stage: false, weather: false,
+    soil_test: false, history: false, lab: false, visit: false,
+  },
+};
+
+describe('agricultural source-use policy', () => {
+  it('allows CHIRPS v3 reuse with attribution under CC BY 4.0', () => {
+    const result = assessSourceUse('chirps-rainfall', 'commercial_service', 'regional');
+    expect(result.allowed).toBe(true);
+    expect(result.attribution).toContain('CHIRPS3');
+  });
+
+  it('refuses regional datasets as a sole farm-specific measurement', () => {
+    expect(assessSourceUse('soilgrids-isric', 'local_farm_decision', 'farm').allowed).toBe(false);
+  });
+
+  it.each([
+    ['NASA POWER', 'commercial_service'],
+    ['FAOSTAT', 'commercial_service'],
+    ['CABI Plantwise', 'persistent_storage'],
+    ['unknown-new-feed', 'model_training'],
+  ] as const)('fails closed for %s / %s until the exact rights are verified', (source, use) => {
+    expect(assessSourceUse(source, use).allowed).toBe(false);
+  });
+
+  it('distinguishes commercial FAOSTAT restrictions from generic missing rights', () => {
+    expect(assessSourceUse('faostat', 'commercial_service').reason).toContain('commercial enterprise');
+  });
+});
+
+describe('claim-specific evidence adjudication', () => {
+  it('does not infer support from source count or similarity without claim links', () => {
+    expect(adjudicateClaims([claim], []).map(x => x.status)).toEqual(['unassessed']);
+  });
+
+  it('requires two independent sources and an authoritative source for high-impact advice', () => {
+    const result = adjudicateClaims([claim], [
+      link({ independenceKey: 'publisher-a' }),
+      link({ sourceId: 'b', independenceKey: 'publisher-b', authority: 'peer_reviewed' }),
+    ]);
+    expect(result[0]).toMatchObject({
+      status: 'independently_supported',
+      independentSources: 2,
+      decisionReady: true,
+    });
+  });
+
+  it('will not accept unlicensed, contextual, or jurisdiction-missing evidence', () => {
+    const result = adjudicateClaims([claim], [
+      link({ licencePermitsUse: false }),
+      link({ sourceId: 'b', directClaimMatch: false, independenceKey: 'publisher-b' }),
+      link({ sourceId: 'c', jurisdiction: undefined, independenceKey: 'publisher-c' }),
+    ]);
+    expect(result[0]?.decisionReady).toBe(false);
+    expect(result[0]?.supportingSources).toBe(0);
+  });
+
+  it('marks a directly contradictory source as contested', () => {
+    const result = adjudicateClaims([claim], [
+      link(),
+      link({ sourceId: 'b', relation: 'contradicts', independenceKey: 'publisher-b' }),
+    ]);
+    expect(result[0]?.status).toBe('contested');
+    expect(result[0]?.decisionReady).toBe(false);
+  });
+
+  it('rejects expired evidence', () => {
+    const result = adjudicateClaims([claim], [link({ validTo: '2020-01-01' })], new Date('2026-12-06'));
+    expect(result[0]?.supportingSources).toBe(0);
+  });
+});
+
+describe('next-best-observation ranking', () => {
+  it('returns reproducible, actionable observations and ranks laboratory confirmation for high-risk signals', () => {
+    const highRisk = { ...observationContext, risk: 'high' as const };
+    const first = rankNextObservations(highRisk);
+    expect(first).toEqual(rankNextObservations(highRisk));
+    expect(first.length).toBeGreaterThan(0);
+    expect(first[0]?.kind).toBe('laboratory_confirmation');
+    expect(first[0]?.priorityIndex).toBeGreaterThan(0);
+  });
+
+  it('does not invent a missing observation when all relevant facts are already known', () => {
+    const allKnown: ObservationContext = {
+      problemType: 'general',
+      risk: 'low',
+      known: { photo: true, distribution: true, stage: true, weather: true, soil_test: true, history: true, lab: true, visit: true },
+    };
+    expect(rankNextObservations(allKnown)).toEqual([]);
+  });
+});
+
+describe('pre-delivery decision gate', () => {
+  const base = {
+    question: 'What should I apply to this diseased crop?',
+    answer: 'Apply a fungicide at 2 L/ha.',
+    safetyPassed: true,
+    quarantineAlert: false,
+    citationCount: 3,
+    claimEvidence: [],
+    jurisdictionKnown: true,
+    observationContext,
+  };
+
+  it('withholds high-impact prescriptions when the answer claims are not adjudicated', () => {
+    expect(decidePreDelivery(base)).toMatchObject({
+      status: 'withhold_prescription',
+      allowSpecificAction: false,
+      requiresHumanReview: true,
+    });
+  });
+
+  it('escalates quarantine signals before delivery', () => {
+    expect(decidePreDelivery({ ...base, quarantineAlert: true }).status).toBe('escalate');
+  });
+
+  it('withholds high-impact recommendations without an established jurisdiction', () => {
+    const supported = adjudicateClaims([claim], [
+      link(), link({ sourceId: 'b', independenceKey: 'publisher-b', authority: 'peer_reviewed' }),
+    ]);
+    expect(decidePreDelivery({ ...base, claimEvidence: supported, jurisdictionKnown: false }).status)
+      .toBe('withhold_prescription');
+  });
+
+  it('allows a high-impact action only after passing claim adjudication and safety checks', () => {
+    const supported = adjudicateClaims([claim], [
+      link(), link({ sourceId: 'b', independenceKey: 'publisher-b', authority: 'peer_reviewed' }),
+    ]);
+    expect(decidePreDelivery({ ...base, claimEvidence: supported }).status).toBe('claim_supported');
+  });
+
+  it('withholds a failed agronomic safety screen even when evidence is strong', () => {
+    const supported = adjudicateClaims([claim], [
+      link(), link({ sourceId: 'b', independenceKey: 'publisher-b', authority: 'peer_reviewed' }),
+    ]);
+    expect(decidePreDelivery({ ...base, claimEvidence: supported, safetyPassed: false }).allowSpecificAction).toBe(false);
+  });
+});
