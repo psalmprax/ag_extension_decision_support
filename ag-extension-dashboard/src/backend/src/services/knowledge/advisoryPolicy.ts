@@ -1,6 +1,7 @@
 import type { SearchResult } from '@/services/vectorService';
 import { isQuarantined } from './groundingPolicy';
-import { assessSourceUse, resolveSourcePolicy } from '@/services/agroDecisionIntelligence';
+import { resolveSourcePolicy } from '@/services/agroDecisionIntelligence';
+import { assessSourceUseWithRegistry } from '@/services/dataSourceRegistryService';
 import { aegisShield } from '@/services/security/aegisShield';
 import { ADVISORY_LANGUAGES, getAdvisoryMessages } from './advisoryLanguage';
 
@@ -181,11 +182,8 @@ function matchesSourceCountry(result: SearchResult, country?: string): boolean {
  * the product-level rights. Internally authored/approved material without external
  * provenance remains eligible.
  */
-function sourcePolicyForResult(result: SearchResult) {
+function sourceIdForResult(result: SearchResult): string | null {
     const metadata = result.metadata as Record<string, unknown>;
-    const internalSource = typeof metadata.source === 'string' &&
-        ['internal', 'local', 'manual', 'officer', 'expert_reviewed'].includes(metadata.source.toLowerCase());
-    if (internalSource) return null;
     const candidates = [
         metadata.sourcePolicyId,
         metadata.datasetSourceId,
@@ -196,35 +194,35 @@ function sourcePolicyForResult(result: SearchResult) {
     for (const candidate of candidates) {
         if (typeof candidate !== 'string' || !candidate.trim()) continue;
         const exact = resolveSourcePolicy(candidate);
-        if (exact) return exact;
+        if (exact) return exact.id;
         const normalized = candidate.toLowerCase();
-        if (normalized.includes('faostat') || normalized.includes('giews') || normalized.includes('fpma')) {
-            return resolveSourcePolicy('faostat');
-        }
-        if (normalized.includes('plantwise') || normalized.includes('cabi')) return resolveSourcePolicy('cabi-plantwise');
-        if (normalized.includes('iita') || normalized.includes('cgiar') || normalized.includes('africarice')) return resolveSourcePolicy('cgiar-iita');
-        if (normalized.includes('fews')) return resolveSourcePolicy('fews-net');
+        if (normalized.includes('faostat') || normalized.includes('giews') || normalized.includes('fpma')) return 'faostat';
+        if (normalized.includes('plantwise') || normalized.includes('cabi')) return 'cabi-plantwise';
+        if (normalized.includes('iita') || normalized.includes('cgiar') || normalized.includes('africarice')) return 'cgiar-iita';
+        if (normalized.includes('fews')) return 'fews-net';
+        // An unknown publisher name can be registered by its canonical slug.
+        return normalized.replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || null;
     }
 
     const rawUrl = typeof metadata.sourceUrl === 'string' ? metadata.sourceUrl : undefined;
     if (!rawUrl) return null;
     let host = '';
     try { host = new URL(rawUrl).hostname.toLowerCase(); } catch { return null; }
-    if (host === 'power.larc.nasa.gov') return resolveSourcePolicy('nasa-power');
-    if (host === 'isric.org' || host.endsWith('.isric.org')) return resolveSourcePolicy('soilgrids');
-    if (host === 'chc.ucsb.edu' || host.endsWith('.chc.ucsb.edu')) return resolveSourcePolicy('chirps3');
-    if (host === 'fenixservices.fao.org') return resolveSourcePolicy('faostat');
-    if (host === 'fao.org' || host.endsWith('.fao.org')) return resolveSourcePolicy('fao-crop-guides');
-    if (host === 'cabi.org' || host.endsWith('.cabi.org') || host === 'plantwiseplusknowledgebank.org') return resolveSourcePolicy('cabi-plantwise');
-    if (host === 'iita.org' || host.endsWith('.iita.org') || host === 'cgiar.org' || host.endsWith('.cgiar.org')) return resolveSourcePolicy('cgiar-iita');
-    if (host === 'fews.net' || host.endsWith('.fews.net')) return resolveSourcePolicy('fews-net');
-    if (host === 'dataspace.copernicus.eu' || host.endsWith('.copernicus.eu')) return resolveSourcePolicy('copernicus-sentinel');
-    if (host === 'esa-worldcereal.org' || host.endsWith('.esa-worldcereal.org')) return resolveSourcePolicy('worldcereal');
-    // A source URL means external material. Unknown publishers have no verified licence entry.
-    return undefined;
+    if (host === 'power.larc.nasa.gov') return 'nasa-power';
+    if (host === 'isric.org' || host.endsWith('.isric.org')) return 'soilgrids';
+    if (host === 'chc.ucsb.edu' || host.endsWith('.chc.ucsb.edu')) return 'chirps3';
+    if (host === 'fenixservices.fao.org') return 'faostat';
+    if (host === 'fao.org' || host.endsWith('.fao.org')) return 'fao-crop-guides';
+    if (host === 'cabi.org' || host.endsWith('.cabi.org') || host === 'plantwiseplusknowledgebank.org') return 'cabi-plantwise';
+    if (host === 'iita.org' || host.endsWith('.iita.org') || host === 'cgiar.org' || host.endsWith('.cgiar.org')) return 'cgiar-iita';
+    if (host === 'fews.net' || host.endsWith('.fews.net')) return 'fews-net';
+    if (host === 'dataspace.copernicus.eu' || host.endsWith('.copernicus.eu')) return 'copernicus-sentinel';
+    if (host === 'esa-worldcereal.org' || host.endsWith('.esa-worldcereal.org')) return 'worldcereal';
+    // Unknown domains are themselves the source IDs that an administrator may register.
+    return host.slice(0, 80) || null;
 }
 
-function externalSourceMayGround(result: SearchResult): { allowed: boolean; attribution?: string } {
+async function externalSourceMayGround(result: SearchResult): Promise<{ allowed: boolean; attribution?: string }> {
     const metadata = result.metadata as Record<string, unknown>;
     if (typeof metadata.source === 'string' &&
         ['internal', 'local', 'manual', 'officer', 'expert_reviewed'].includes(metadata.source.toLowerCase())) {
@@ -240,9 +238,9 @@ function externalSourceMayGround(result: SearchResult): { allowed: boolean; attr
         typeof metadata.datasetSourceId === 'string' ||
         typeof metadata.licenceSourceId === 'string';
     if (!external) return { allowed: true };
-    const policy = sourcePolicyForResult(result);
-    if (!policy) return { allowed: false };
-    const decision = assessSourceUse(policy.id, 'advisory_context', 'regional');
+    const sourceId = sourceIdForResult(result);
+    if (!sourceId) return { allowed: false };
+    const decision = await assessSourceUseWithRegistry(sourceId, 'advisory_context', 'regional');
     return { allowed: decision.allowed, attribution: decision.allowed ? decision.attribution ?? undefined : undefined };
 }
 
@@ -264,15 +262,21 @@ function combineSourceChunks(results: SearchResult[]): SearchResult[] {
 }
 
 /** Keep unknown geography as general evidence, never as local authorization. */
-export function buildAdvisoryEvidence(results: SearchResult[], context: AdvisoryContext = {}) {
+export async function buildAdvisoryEvidence(results: SearchResult[], context: AdvisoryContext = {}) {
     const country = context.country ? countryName(context.country).toLowerCase() : undefined;
-    const eligible = results.filter(result => {
-        if (!result.content?.trim() || isQuarantined(result)) return false;
-        if (!externalSourceMayGround(result).allowed) return false;
+    const eligible: SearchResult[] = [];
+    const sourceAttributions = new Map<string, string | undefined>();
+    for (const result of results) {
+        if (!result.content?.trim() || isQuarantined(result)) continue;
+        const rights = await externalSourceMayGround(result);
+        if (!rights.allowed) continue;
         const screen = aegisShield.sanitizeToolResult(`${result.metadata.title || ''}\n${result.content}`);
-        if (['high', 'critical'].includes(screen.severity)) return false;
-        return matchesSourceCountry(result, country);
-    });
+        if (['high', 'critical'].includes(screen.severity)) continue;
+        if (!matchesSourceCountry(result, country)) continue;
+        eligible.push(result);
+        sourceAttributions.set(String(result.id), rights.attribution);
+    }
+
     const documents = combineSourceChunks(eligible);
     const citations: AdvisoryCitation[] = documents.map(result => ({
         sourceId: String(result.id),
@@ -281,7 +285,7 @@ export function buildAdvisoryEvidence(results: SearchResult[], context: Advisory
         excerpt: safeText(result.content, 4000),
         score: Number.isFinite(result.score) ? result.score : 0,
         sourceUrl: sourceUrl(result.metadata.sourceUrl),
-        attribution: externalSourceMayGround(result).attribution,
+        attribution: sourceAttributions.get(String(result.id)),
     }));
     const evidence = documents.map((result, index) => {
         const citation = citations[index]!;
