@@ -55,8 +55,8 @@ async function appendEvent(
     reference?: { table: string; id: string };
   },
 ) {
-  const current = await client.query<{ status: string }>(
-    'SELECT status FROM decision_cases WHERE id = $1 FOR UPDATE',
+  const current = await client.query<{ status: string; opened_at: Date }>(
+    'SELECT status, opened_at FROM decision_cases WHERE id = $1 FOR UPDATE',
     [params.caseId],
   );
   if (!current.rows[0]) throw new Error('Decision case not found');
@@ -73,7 +73,26 @@ async function appendEvent(
     reference = params.reference;
   }
 
-  const detail = params.detail ?? {};
+  const detail: Record<string, unknown> = { ...(params.detail ?? {}) };
+  let outcomeVisitVerified = false;
+  if (params.kind === 'outcome') {
+    if (reference?.table === 'visits') {
+      const visit = await client.query<{ location_check: string | null; completed_at: Date | null }>(
+        'SELECT location_check, completed_at FROM visits WHERE id = $1 AND farmer_id = $2',
+        [reference.id, params.farmerId],
+      );
+      const row = visit.rows[0];
+      outcomeVisitVerified = Boolean(
+        row && row.location_check === 'on_farm' && row.completed_at
+          && new Date(row.completed_at).getTime() >= new Date(current.rows[0].opened_at).getTime()
+      );
+      detail.verificationLevel = outcomeVisitVerified ? 'on_farm_visit' : 'unverified_visit';
+    } else {
+      detail.verificationLevel = reference?.table === 'recommendation_outcomes'
+        ? 'recorded_outcome'
+        : 'reported_unverified';
+    }
+  }
   const transition = params.kind === 'opened'
     ? { status, closed: false }
     : transitionDecisionCase(status, params.kind, detail);
@@ -103,7 +122,9 @@ async function appendEvent(
   );
 
   if (transition.status !== status || transition.closed) {
-    const outcomeVisitId = params.kind === 'outcome' && reference?.table === 'visits' ? reference.id : null;
+    const outcomeVisitId = params.kind === 'outcome' && outcomeVisitVerified && reference?.table === 'visits'
+      ? reference.id
+      : null;
     await client.query(
       `UPDATE decision_cases
           SET status = $2,
