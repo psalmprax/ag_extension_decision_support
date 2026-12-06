@@ -1,5 +1,6 @@
 import type { SearchResult } from '@/services/vectorService';
 import { isQuarantined } from './groundingPolicy';
+import { assessSourceUse, resolveSourcePolicy } from '@/services/agroDecisionIntelligence';
 import { aegisShield } from '@/services/security/aegisShield';
 import { ADVISORY_LANGUAGES, getAdvisoryMessages } from './advisoryLanguage';
 
@@ -22,6 +23,7 @@ export interface AdvisoryCitation {
     excerpt: string;
     score: number;
     sourceUrl?: string;
+    attribution?: string;
 }
 
 function countryName(value: string): string {
@@ -173,6 +175,68 @@ function matchesSourceCountry(result: SearchResult, country?: string): boolean {
     return knownCountries.length === 0 || knownCountries.some(region => region.toLowerCase() === country);
 }
 
+/**
+ * Identify externally sourced material by its explicit registry id or publisher URL.
+ * Unknown third-party material is not grounded into an advisory until an admin records
+ * the product-level rights. Internally authored/approved material without external
+ * provenance remains eligible.
+ */
+function sourcePolicyForResult(result: SearchResult) {
+    const metadata = result.metadata as Record<string, unknown>;
+    const candidates = [
+        metadata.sourcePolicyId,
+        metadata.datasetSourceId,
+        metadata.licenceSourceId,
+        metadata.source,
+        metadata.provider,
+    ];
+    for (const candidate of candidates) {
+        if (typeof candidate !== 'string' || !candidate.trim()) continue;
+        const exact = resolveSourcePolicy(candidate);
+        if (exact) return exact;
+        const normalized = candidate.toLowerCase();
+        if (normalized.includes('faostat') || normalized.includes('giews') || normalized.includes('fpma')) {
+            return resolveSourcePolicy('faostat');
+        }
+        if (normalized.includes('plantwise') || normalized.includes('cabi')) return resolveSourcePolicy('cabi-plantwise');
+        if (normalized.includes('iita') || normalized.includes('cgiar') || normalized.includes('africarice')) return resolveSourcePolicy('cgiar-iita');
+        if (normalized.includes('fews')) return resolveSourcePolicy('fews-net');
+    }
+
+    const rawUrl = typeof metadata.sourceUrl === 'string' ? metadata.sourceUrl : undefined;
+    if (!rawUrl) return null;
+    let host = '';
+    try { host = new URL(rawUrl).hostname.toLowerCase(); } catch { return null; }
+    if (host === 'power.larc.nasa.gov') return resolveSourcePolicy('nasa-power');
+    if (host === 'isric.org' || host.endsWith('.isric.org')) return resolveSourcePolicy('soilgrids');
+    if (host === 'chc.ucsb.edu' || host.endsWith('.chc.ucsb.edu')) return resolveSourcePolicy('chirps3');
+    if (host === 'fenixservices.fao.org') return resolveSourcePolicy('faostat');
+    if (host === 'fao.org' || host.endsWith('.fao.org')) return resolveSourcePolicy('fao-crop-guides');
+    if (host === 'cabi.org' || host.endsWith('.cabi.org') || host === 'plantwiseplusknowledgebank.org') return resolveSourcePolicy('cabi-plantwise');
+    if (host === 'iita.org' || host.endsWith('.iita.org') || host === 'cgiar.org' || host.endsWith('.cgiar.org')) return resolveSourcePolicy('cgiar-iita');
+    if (host === 'fews.net' || host.endsWith('.fews.net')) return resolveSourcePolicy('fews-net');
+    if (host === 'dataspace.copernicus.eu' || host.endsWith('.copernicus.eu')) return resolveSourcePolicy('copernicus-sentinel');
+    if (host === 'esa-worldcereal.org' || host.endsWith('.esa-worldcereal.org')) return resolveSourcePolicy('worldcereal');
+    // A source URL means external material. Unknown publishers have no verified licence entry.
+    return undefined;
+}
+
+function externalSourceMayGround(result: SearchResult): { allowed: boolean; attribution?: string } {
+    const metadata = result.metadata as Record<string, unknown>;
+    const external = metadata.contentOrigin === 'external' ||
+        metadata.external === true ||
+        metadata.isExternal === true ||
+        typeof metadata.sourceUrl === 'string' ||
+        typeof metadata.sourcePolicyId === 'string' ||
+        typeof metadata.datasetSourceId === 'string' ||
+        typeof metadata.licenceSourceId === 'string';
+    if (!external) return { allowed: true };
+    const policy = sourcePolicyForResult(result);
+    if (!policy) return { allowed: false };
+    const decision = assessSourceUse(policy.id, 'advisory_context', 'regional');
+    return { allowed: decision.allowed, attribution: decision.allowed ? decision.attribution ?? undefined : undefined };
+}
+
 function combineSourceChunks(results: SearchResult[]): SearchResult[] {
     const grouped = new Map<string, SearchResult>();
     const chunks = new Map<string, Set<string>>();
@@ -195,6 +259,7 @@ export function buildAdvisoryEvidence(results: SearchResult[], context: Advisory
     const country = context.country ? countryName(context.country).toLowerCase() : undefined;
     const eligible = results.filter(result => {
         if (!result.content?.trim() || isQuarantined(result)) return false;
+        if (!externalSourceMayGround(result).allowed) return false;
         const screen = aegisShield.sanitizeToolResult(`${result.metadata.title || ''}\n${result.content}`);
         if (['high', 'critical'].includes(screen.severity)) return false;
         return matchesSourceCountry(result, country);
@@ -207,12 +272,14 @@ export function buildAdvisoryEvidence(results: SearchResult[], context: Advisory
         excerpt: safeText(result.content, 4000),
         score: Number.isFinite(result.score) ? result.score : 0,
         sourceUrl: sourceUrl(result.metadata.sourceUrl),
+        attribution: externalSourceMayGround(result).attribution,
     }));
     const evidence = documents.map((result, index) => {
         const citation = citations[index]!;
         const jurisdiction = safeText(result.metadata.country ?? result.metadata.jurisdiction ?? 'not established', 100);
         const date = safeText(result.metadata.publishedDate ?? 'not established', 100);
-        return `[${index + 1}] ${citation.title}\nJurisdiction: ${jurisdiction}; source date: ${date}; URL: ${citation.sourceUrl || 'not supplied'}\n${citation.excerpt}`;
+        const attribution = citation.attribution ? `; attribution: ${citation.attribution}` : '';
+        return `[${index + 1}] ${citation.title}\nJurisdiction: ${jurisdiction}; source date: ${date}; URL: ${citation.sourceUrl || 'not supplied'}${attribution}\n${citation.excerpt}`;
     }).join('\n\n');
     return {
         documents,
