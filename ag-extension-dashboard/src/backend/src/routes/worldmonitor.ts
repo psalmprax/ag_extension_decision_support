@@ -51,6 +51,8 @@ router.get('/layers', validate({ query: layersQuery }), async (req: AuthRequest,
     let farmerPoints: Array<{
       id: string; lat: string | null; lng: string | null; region: string | null; district: string | null; crops: string[] | null;
     }> = [];
+    // Without the points, "shown" would read 0 beside a full count: the count is only given with them.
+    let pointsLoaded = false;
 
     try {
       const { rows } = await query<{
@@ -61,11 +63,12 @@ router.get('/layers', validate({ query: layersQuery }), async (req: AuthRequest,
           ORDER BY f.id
           LIMIT $${nextIdx}`, [...params, limit]);
       farmerPoints = rows || [];
+      pointsLoaded = true;
     } catch (dbError) {
       logger.warn('WorldMonitor farmer points query failed:', dbError);
     }
 
-    const coverage = await fetchCoverage(clauses, params);
+    const coverage = pointsLoaded ? await fetchCoverage(clauses, params) : null;
     const soilHorizon = await fetchSoilHorizon(farmerPoints);
     const ndviPoints = await fetchNdviPoints(clauses, params, nextIdx, limit);
     const pestSwarm = await fetchPestSwarm(clauses, params, nextIdx);
@@ -137,7 +140,7 @@ function buildFarmerFilters(region: string | undefined, crop: string | undefined
  * by the same filters and scope as the map. Null when the count cannot be made. Inactive farmers are
  * left out: an erased farmer's location was removed on purpose and must not be asked for again.
  */
-async function fetchCoverage(clauses: string[], params: unknown[]): Promise<{ mapped: number; unmapped: number } | null> {
+export async function fetchCoverage(clauses: string[], params: unknown[]): Promise<{ mapped: number; unmapped: number } | null> {
   try {
     const { rows } = await query<{ mapped: string | number; unmapped: string | number }>(
       `SELECT COUNT(*) FILTER (WHERE f.location_lat IS NOT NULL AND f.location_lng IS NOT NULL) AS mapped,

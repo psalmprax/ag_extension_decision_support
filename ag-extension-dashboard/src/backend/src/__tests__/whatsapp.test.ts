@@ -189,7 +189,7 @@ describe('WhatsApp Route — Mapper-before-response: mapWhatsAppMessageRows + ma
         expect(params).toEqual(['off-1', 10, 0]);
     });
 
-    it('GET /messages scopes regional managers to farmers in their region', async () => {
+    it('GET /messages scopes regional managers to farmers in their region and organisation, by the shared rule', async () => {
         testUserRole = 'regional_manager';
         testUserId = 'mgr-1';
         // First query: region lookup for the manager; second: the scoped list.
@@ -203,13 +203,16 @@ describe('WhatsApp Route — Mapper-before-response: mapWhatsAppMessageRows + ma
 
         expect(response.status).toBe(200);
         const [sql, params] = mockQuery.mock.calls[1];
-        expect(sql).toContain('farmers WHERE region = $1');
-        expect(sql).not.toContain('assigned_officer_id');
-        // manager region, then LIMIT $2 and OFFSET $3
-        expect(params).toEqual(['Central', 10, 0]);
+        expect(sql).toContain('sf.region = $1');
+        // A region name is not unique to one organisation.
+        expect(sql).toContain('sf.tenant_id = (SELECT org_u.tenant_id FROM users org_u WHERE org_u.id = $2');
+        // Scoped by region, not by officer.
+        expect(sql).not.toContain('sf.assigned_officer_id = ');
+        // manager region, the manager (for their organisation), then LIMIT $3 and OFFSET $4
+        expect(params).toEqual(['Central', 'mgr-1', 10, 0]);
     });
 
-    it('GET /stats scopes regional managers to farmers in their region', async () => {
+    it('GET /stats scopes regional managers to farmers in their region and organisation', async () => {
         testUserRole = 'regional_manager';
         testUserId = 'mgr-1';
         mockQuery.mockResolvedValueOnce({ rows: [{ region: 'Central' }], rowCount: 1 });
@@ -224,9 +227,25 @@ describe('WhatsApp Route — Mapper-before-response: mapWhatsAppMessageRows + ma
         expect(response.body.data.inbound).toBe(5);
         expect(response.body.data.outbound).toBe(2);
         const [, statsParams] = mockQuery.mock.calls[1];
-        expect(statsParams).toEqual(['Central']);
-        expect(mockQuery.mock.calls[1][0]).toContain('farmers WHERE region = $1');
-        expect(mockQuery.mock.calls[2][0]).toContain('farmers WHERE region = $1');
+        expect(statsParams).toEqual(['Central', 'mgr-1']);
+        for (const [sql] of mockQuery.mock.calls.slice(1, 3) as Array<[string]>) {
+            expect(sql).toContain('sf.region = $1');
+            expect(sql).toContain('org_u.id = $2');
+        }
+    });
+
+    it('GET /stats counts nothing for a manager with no region on record, instead of every message', async () => {
+        testUserRole = 'regional_manager';
+        testUserId = 'mgr-2';
+        mockQuery.mockResolvedValueOnce({ rows: [{ region: null }], rowCount: 1 });
+        mockQuery.mockResolvedValue({ rows: [{ count: '0' }], rowCount: 1 });
+
+        await request(app).get('/api/v1/whatsapp/stats').set('Authorization', `Bearer ${officerToken}`);
+
+        const [sql, params] = mockQuery.mock.calls[1] as [string, unknown[]];
+        // NULL matches no region, so no farmer and none of their messages.
+        expect(sql).toContain('sf.region = $1');
+        expect(params[0]).toBeNull();
     });
 
     it('GET /messages returns empty for a manager with no region set', async () => {
@@ -240,8 +259,10 @@ describe('WhatsApp Route — Mapper-before-response: mapWhatsAppMessageRows + ma
             .set('Authorization', `Bearer ${officerToken}`);
 
         expect(response.status).toBe(200);
-        // The scoped query is `WHERE 1=0` — nothing can leak.
-        expect(mockQuery.mock.calls[1][0]).toContain('WHERE 1=0');
+        // NULL matches no region, so the scoped list holds nothing.
+        const [sql, params] = mockQuery.mock.calls[1] as [string, unknown[]];
+        expect(sql).toContain('sf.region = $1');
+        expect(params[0]).toBeNull();
     });
 });
 

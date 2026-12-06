@@ -2,36 +2,48 @@
  * Moving farmers to another officer in bulk (when an officer leaves) follows the same rule as
  * the first assignment: only a manager or an administrator, only to an active, real officer,
  * and a manager only to an officer of their own region. Nothing else may be set in bulk except
- * the fields the bulk update form offers.
+ * the fields the bulk update form offers. A farmer stays in their officer's organisation: a region
+ * name is not unique to one organisation.
  */
-const users: Record<string, { id: string; role: string; region: string | null; isActive: boolean; isDemo: boolean }> = {
-    'manager-nakuru': { id: 'manager-nakuru', role: 'regional_manager', region: 'Rift Valley', isActive: true, isDemo: false },
-    'officer-nakuru': { id: 'officer-nakuru', role: 'extension_officer', region: 'Rift Valley', isActive: true, isDemo: false },
-    'officer-left': { id: 'officer-left', role: 'extension_officer', region: 'Rift Valley', isActive: false, isDemo: false },
-    'officer-gone': { id: 'officer-gone', role: 'extension_officer', region: 'Rift Valley', isActive: false, isDemo: false },
-    'officer-mzuzu': { id: 'officer-mzuzu', role: 'extension_officer', region: 'Northern Region (Mzuzu)', isActive: true, isDemo: false },
+type Account = { id: string; role: string; region: string | null; isActive: boolean; isDemo: boolean; tenantId: string | null };
+const users: Record<string, Account> = {
+    'admin-1': { id: 'admin-1', role: 'admin', region: null, isActive: true, isDemo: false, tenantId: 't1' },
+    'manager-nakuru': { id: 'manager-nakuru', role: 'regional_manager', region: 'Rift Valley', isActive: true, isDemo: false, tenantId: 't1' },
+    'officer-nakuru': { id: 'officer-nakuru', role: 'extension_officer', region: 'Rift Valley', isActive: true, isDemo: false, tenantId: 't1' },
+    'officer-left': { id: 'officer-left', role: 'extension_officer', region: 'Rift Valley', isActive: false, isDemo: false, tenantId: 't1' },
+    'officer-gone': { id: 'officer-gone', role: 'extension_officer', region: 'Rift Valley', isActive: false, isDemo: false, tenantId: 't1' },
+    'officer-mzuzu': { id: 'officer-mzuzu', role: 'extension_officer', region: 'Northern Region (Mzuzu)', isActive: true, isDemo: false, tenantId: 't1' },
+    // Another organisation, whose region has the same name.
+    'manager-other-org': { id: 'manager-other-org', role: 'regional_manager', region: 'Rift Valley', isActive: true, isDemo: false, tenantId: 't2' },
+    'officer-other-org': { id: 'officer-other-org', role: 'extension_officer', region: 'Rift Valley', isActive: true, isDemo: false, tenantId: 't2' },
 };
+/** f1 is organisation t1's; f-legacy predates organisations and has none. */
+const farmerTenant = (id: string) => (id === 'f-legacy' ? null : 't1');
 const updated: Array<{ id: string; data: Record<string, unknown> }> = [];
 const history: Array<Record<string, unknown>> = [];
+const deleted: string[] = [];
 
 jest.mock('../services/prismaService', () => ({
     getPrisma: () => ({
         $transaction: async (fn: (tx: unknown) => Promise<void>) => {
             const pendingUpdates: typeof updated = [];
             const pendingHistory: typeof history = [];
+            const pendingDeletes: string[] = [];
             const tx = {
                 user: { findUnique: async ({ where }: { where: { id: string } }) => users[where.id] ?? null },
                 farmer: {
                     findUnique: async ({ where }: { where: { id: string } }) => ({
-                        id: where.id, assignedOfficerId: 'officer-left', userId: null, region: 'Rift Valley', tenantId: 't1',
+                        id: where.id, assignedOfficerId: 'officer-left', userId: null, region: 'Rift Valley', tenantId: farmerTenant(where.id),
                     }),
                     update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => { pendingUpdates.push({ id: where.id, data }); },
+                    delete: async ({ where }: { where: { id: string } }) => { pendingDeletes.push(where.id); },
                 },
                 farmerAssignmentHistory: { create: async ({ data }: { data: Record<string, unknown> }) => { pendingHistory.push(data); } },
             };
             await fn(tx);
             updated.push(...pendingUpdates);
             history.push(...pendingHistory);
+            deleted.push(...pendingDeletes);
         },
     }),
 }));
@@ -45,6 +57,7 @@ describe('bulkUpdateFarmers: moving farmers to another officer', () => {
     beforeEach(() => {
         updated.splice(0);
         history.splice(0);
+        deleted.splice(0);
     });
 
     it('lets a manager hand a farmer to an active officer of their region, and records it', async () => {
@@ -56,6 +69,7 @@ describe('bulkUpdateFarmers: moving farmers to another officer', () => {
 
     it.each([
         ['an officer of another region', 'officer-mzuzu', 'own region'],
+        ['an officer of another organisation, in a region of the same name', 'officer-other-org', 'another organisation'],
         ['an officer whose account was switched off', 'officer-gone', 'not available'],
         ['someone who is not an officer', 'manager-nakuru', 'not available'],
     ])('refuses a manager handing a farmer to %s', async (_who, officerId, message) => {
@@ -64,6 +78,56 @@ describe('bulkUpdateFarmers: moving farmers to another officer', () => {
         expect(result.errors[0]).toContain(message);
         expect(updated).toHaveLength(0);
         expect(history).toHaveLength(0);
+    });
+
+    it('refuses an administrator moving a farmer to an officer of another organisation', async () => {
+        const result = await bulkOperationsService.bulkUpdateFarmers({ ids: ['f1'], updates: { assignedOfficerId: 'officer-other-org' } }, 'admin-1', 'admin');
+        expect(result.errors[0]).toContain('another organisation');
+        expect(updated).toHaveLength(0);
+    });
+
+    it('lets an administrator move a farmer to another organisation and an officer there in one update', async () => {
+        const result = await bulkOperationsService.bulkUpdateFarmers({ ids: ['f1'], updates: { tenantId: 't2', assignedOfficerId: 'officer-other-org' } }, 'admin-1', 'admin');
+        expect(result).toMatchObject({ success: true });
+        expect(updated[0]!.data).toMatchObject({ tenantId: 't2', assignedOfficerId: 'officer-other-org' });
+    });
+
+    it('refuses an administrator moving a farmer to another organisation while keeping their officer there', async () => {
+        const result = await bulkOperationsService.bulkUpdateFarmers({ ids: ['f1'], updates: { tenantId: 't2' } }, 'admin-1', 'admin');
+        expect(result.errors[0]).toContain('works for another organisation');
+        expect(updated).toHaveLength(0);
+    });
+
+    it('refuses an administrator moving a real farmer straight into the test organisation, which each reset empties', async () => {
+        const result = await bulkOperationsService.bulkUpdateFarmers({ ids: ['f-legacy'], updates: { tenantId: 'e0000000-0000-4000-8000-000000000001' } }, 'admin-1', 'admin');
+        expect(result.errors[0]).toContain('test organisation');
+        expect(updated).toHaveLength(0);
+    });
+
+    it('gives a farmer with no organisation their new officer\'s', async () => {
+        const result = await bulkOperationsService.bulkUpdateFarmers({ ids: ['f-legacy'], updates: { assignedOfficerId: 'officer-other-org' } }, 'admin-1', 'admin');
+        expect(result).toMatchObject({ success: true });
+        expect(updated[0]!.data).toMatchObject({ tenantId: 't2', assignedOfficerId: 'officer-other-org' });
+    });
+
+    it('keeps a farmer\'s organisation when other fields change', async () => {
+        await bulkOperationsService.bulkUpdateFarmers({ ids: ['f1'], updates: { crops: ['maize'] } }, 'manager-nakuru', 'regional_manager');
+        expect(updated[0]!.data).toMatchObject({ tenantId: 't1' });
+    });
+
+    it('refuses a manager of another organisation changing or deleting farmers in a region of the same name', async () => {
+        const update = await bulkOperationsService.bulkUpdateFarmers({ ids: ['f1'], updates: { crops: ['maize'] } }, 'manager-other-org', 'regional_manager');
+        const removal = await bulkOperationsService.bulkDeleteFarmers({ ids: ['f1'] }, 'manager-other-org', 'regional_manager');
+        expect(update.errors[0]).toContain('Access denied');
+        expect(removal.errors[0]).toContain('Access denied');
+        expect(updated).toHaveLength(0);
+        expect(deleted).toHaveLength(0);
+    });
+
+    it('lets a manager delete a farmer of their own region and organisation', async () => {
+        const removal = await bulkOperationsService.bulkDeleteFarmers({ ids: ['f1'] }, 'manager-nakuru', 'regional_manager');
+        expect(removal).toMatchObject({ success: true, processed: 1 });
+        expect(deleted).toEqual(['f1']);
     });
 
     it('refuses an officer reassigning their own farmer', async () => {

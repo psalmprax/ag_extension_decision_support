@@ -19,7 +19,7 @@ describe('demo scope helpers', () => {
     expect(demoWhere()).toEqual({ isDemo: false });
     expect(demoSql('f')).toBe('COALESCE(f.is_demo, false) = false');
     expect(demoSql('f', { isDemo: true })).toBe('COALESCE(f.is_demo, false) = true');
-    expect(linkedDemoSql('v')).toBe('NOT EXISTS (SELECT 1 FROM farmers demo_f WHERE demo_f.id = v.farmer_id AND demo_f.is_demo = true)');
+    expect(linkedDemoSql('v')).toBe('NOT EXISTS (SELECT 1 FROM farmers demo_f WHERE demo_f.id = v.farmer_id AND (demo_f.is_demo = true OR EXISTS (SELECT 1 FROM users demo_u WHERE demo_u.id IN (demo_f.user_id, demo_f.assigned_officer_id) AND demo_u.is_demo = true)))');
     expect(linkedDemoSql('v', { isDemo: true }, 'owner_farmer_id')).toContain('EXISTS (SELECT 1 FROM farmers demo_f WHERE demo_f.id = v.owner_farmer_id');
   });
 

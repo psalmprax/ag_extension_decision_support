@@ -29,6 +29,13 @@ jest.mock('../services/cacheService', () => ({
     }))
 }));
 
+const mockFarmerCreate = jest.fn((params: { data: Record<string, unknown> }) => Promise.resolve({
+    id: 'new-id',
+    ...params.data,
+    createdAt: new Date(),
+    updatedAt: new Date()
+}));
+
 jest.mock('../services/prismaService', () => ({
     getPrisma: jest.fn(() => ({
         systemConfig: {
@@ -39,7 +46,7 @@ jest.mock('../services/prismaService', () => ({
             // The admin test below names this officer; creation checks it is a real, active officer.
             findUnique: jest.fn(({ where }: { where: { id: string } }) => Promise.resolve(
                 where.id === '11111111-1111-4111-8111-111111111111'
-                    ? { id: where.id, role: 'extension_officer', region: 'Central', isActive: true, isDemo: false }
+                    ? { id: where.id, role: 'extension_officer', region: 'Central', isActive: true, isDemo: false, tenantId: 'tenant-of-officer' }
                     : null
             )),
         },
@@ -47,12 +54,8 @@ jest.mock('../services/prismaService', () => ({
             create: jest.fn().mockResolvedValue({ id: 'hist-1' })
         },
         farmer: {
-            create: jest.fn((params) => Promise.resolve({
-                id: 'new-id',
-                ...params.data,
-                createdAt: new Date(),
-                updatedAt: new Date()
-            })),
+            // Read when called: getPrisma() runs while modules load, before this file's constants exist.
+            create: (params: { data: Record<string, unknown> }) => mockFarmerCreate(params),
             findMany: jest.fn(() => Promise.resolve([
                 {
                     id: '1',
@@ -146,6 +149,26 @@ describe('Extended Farmers API Tests', () => {
         expect(response.status).toBe(201);
         expect(response.body.success).toBe(true);
         expect(response.body.data.assignedOfficerId).toBe('11111111-1111-4111-8111-111111111111');
+        // The farmer joins the officer's organisation, so the officer can see them.
+        expect(mockFarmerCreate).toHaveBeenLastCalledWith({ data: expect.objectContaining({ tenantId: 'tenant-of-officer' }) });
+    });
+
+    it('refuses an administrator who belongs to no organisation registering a farmer with no officer, who no one could see', async () => {
+        const adminToken = jwt.sign(
+            { userId: 'admin-1', role: 'admin', email: 'admin@example.com' },
+            config.jwt.secret,
+            { expiresIn: '1h' }
+        );
+        mockFarmerCreate.mockClear();
+
+        const response = await request(app)
+            .post('/api/v1/farmers')
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ firstName: 'Grace', lastName: 'Wanjiku', region: 'Central', village: 'Village D', farmSize: 1.5, crops: ['beans'] });
+
+        expect(response.status).toBe(400);
+        expect(response.body.code).toBe('FARMER_WITHOUT_ORGANISATION');
+        expect(mockFarmerCreate).not.toHaveBeenCalled();
     });
 
     it('should return the new fields in farmer details', async () => {

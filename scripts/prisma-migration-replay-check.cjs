@@ -41,7 +41,7 @@ const STRICT = process.env.MIGRATION_CHECK_STRICT === '1';
 const DB_URL = process.env.MIGRATION_CHECK_DATABASE_URL
   || 'postgres://migration_gate:gate@localhost:5432/migration_gate';
 
-// Raw-SQL tables schema.prisma intentionally does not manage.
+// Raw-SQL tables schema.prisma intentionally does not manage (the drift check uses this list too).
 const ALLOW_TABLES = new Set([
   'agent_tasks',
   'tenant_channel_configs',
@@ -56,6 +56,8 @@ const ALLOW_TABLES = new Set([
   'email_approvals',
   'support_tickets',
   'scheduled_notifications',
+  // Which farmers 20261210100000_farmer_tenant_from_officer gave an organisation, and why.
+  'farmer_tenant_backfill',
 ]);
 
 const MARKER_RE = /^-- ([A-Za-z]+)$/;

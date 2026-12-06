@@ -1,5 +1,5 @@
 import { query } from '@/services/databaseService';
-import { demoSql, type DemoViewer } from '@/services/demoScope';
+import { demoFarmerSql, viewerIsDemo, type DemoViewer } from '@/services/demoScope';
 import { resolvePrincipalRegion } from '@/services/messageAccessService';
 import { isUuid } from '@/utils/uuid';
 
@@ -13,8 +13,12 @@ export interface ScopePrincipal extends DemoViewer {
 /**
  * The one rule for whose farmers a person may see, as SQL on the farmers table:
  * an administrator everyone, a regional manager their region, an officer the farmers
- * assigned to them, a farmer only themselves; anyone else no one. Demo records are
- * kept apart from real ones either way. Parameters are numbered from `firstParam`.
+ * assigned to them, a farmer only themselves; anyone else no one. Managers and officers
+ * see only their own organisation's farmers, as the Farmers list does: a region name is
+ * not unique to one organisation, and someone with no organisation on record sees none.
+ * Demo records are kept apart from real ones either way, by the Farmers list's rule (a
+ * real farmer linked to a demo account or officer counts as demo). Parameters are
+ * numbered from `firstParam`.
  *
  * Every list that returns farmer data (or rows that belong to farmers) filters with
  * this, so the rule cannot drift between pages. The access test in
@@ -25,11 +29,17 @@ export async function farmerScopeSql(
     alias = 'f',
     firstParam = 1,
 ): Promise<{ sql: string; params: unknown[] }> {
-    const conditions = [demoSql(alias, principal)];
+    const conditions = [demoFarmerSql(alias, principal)];
     const params: unknown[] = [];
     const next = (value: unknown) => {
         params.push(value);
         return `$${firstParam + params.length - 1}`;
+    };
+    // The organisation of the account whose id is in `accountParam`, for staff on real accounts.
+    // (Demo sessions see demo records only, which belong to no organisation.)
+    const ownOrganisation = (accountParam: string) => {
+        if (viewerIsDemo(principal)) return;
+        conditions.push(`${alias}.tenant_id = (SELECT org_u.tenant_id FROM users org_u WHERE org_u.id = ${accountParam} AND org_u.is_active = true)`);
     };
     switch (principal.role) {
         case 'admin':
@@ -37,10 +47,14 @@ export async function farmerScopeSql(
         case 'regional_manager':
             // A manager with no region on record sees no farmers (NULL matches nothing).
             conditions.push(`${alias}.region = ${next(await resolvePrincipalRegion(principal.userId))}`);
+            ownOrganisation(next(principal.userId));
             break;
-        case 'extension_officer':
-            conditions.push(`${alias}.assigned_officer_id = ${next(principal.userId)}`);
+        case 'extension_officer': {
+            const officer = next(principal.userId);
+            conditions.push(`${alias}.assigned_officer_id = ${officer}`);
+            ownOrganisation(officer);
             break;
+        }
         case 'farmer':
             conditions.push(`${alias}.user_id = ${next(principal.userId)}`);
             break;

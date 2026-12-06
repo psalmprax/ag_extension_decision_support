@@ -208,4 +208,18 @@ describe('GET /api/worldmonitor/layers — which farmers are on the map', () => 
     expect(res.body.data.farmers).toHaveLength(1);
     expect(res.body.data.coverage).toBeNull();
   });
+
+  it('gives no count when the farms themselves could not be loaded, rather than "0 shown" beside a full count', async () => {
+    mockQuery.mockImplementation((sql: string) => {
+      if (sql.includes('COUNT(*) FILTER')) return Promise.resolve({ rows: [{ mapped: '1', unmapped: '3' }] });
+      if (sql.includes('FROM farmers f') && sql.includes('ORDER BY f.id')) return Promise.reject(new Error('timeout'));
+      return Promise.resolve({ rows: [] });
+    });
+
+    const res = await request(app).get('/api/worldmonitor/layers').set('Authorization', 'Bearer t');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.farmers).toHaveLength(0);
+    expect(res.body.data.coverage).toBeNull();
+  });
 });

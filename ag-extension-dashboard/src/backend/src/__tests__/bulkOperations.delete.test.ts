@@ -5,8 +5,11 @@
 const committed: string[] = [];
 // (Postgres semantics are modelled in the fake $transaction below.)
 
+const imported: Array<{ firstName: string; tenantId: unknown }> = [];
+
 jest.mock('../services/prismaService', () => ({
     getPrisma: () => ({
+        user: { findUnique: async () => ({ tenantId: 'tenant-of-importer' }) },
         $transaction: async (fn: (tx: unknown) => Promise<void>) => {
             const pending: string[] = [];
             let aborted = false;
@@ -21,13 +24,14 @@ jest.mock('../services/prismaService', () => ({
                         }
                         pending.push(where.id);
                     },
-                    create: async ({ data }: { data: { firstName: string; phone?: string } }) => {
+                    create: async ({ data }: { data: { firstName: string; phone?: string; tenantId?: unknown } }) => {
                         if (aborted) throw new Error('current transaction is aborted, commands ignored until end of transaction block');
                         if (data.phone === '+254700000002') {
                             aborted = true;
                             throw new Error('duplicate key value violates unique constraint "farmers_phone_key"');
                         }
                         pending.push(data.firstName);
+                        imported.push({ firstName: data.firstName, tenantId: data.tenantId });
                     },
                 },
             };
@@ -70,5 +74,11 @@ describe('importFarmersFromCSV', () => {
         expect(committed).toEqual(['Wanjiru', 'Achieng']);
         expect(result).toMatchObject({ imported: 2, skipped: 1 });
         expect(result.errors[0]).toMatch(/^Row 3: duplicate key/);
+    });
+
+    it('gives every imported farmer the importer’s organisation, so the importer’s own list shows them', async () => {
+        imported.splice(0);
+        await bulkOperationsService.importFarmersFromCSV(['First Name,Last Name', 'Wanjiru,Kamau'].join('\n'), 'manager-1', 'admin');
+        expect(imported).toEqual([{ firstName: 'Wanjiru', tenantId: 'tenant-of-importer' }]);
     });
 });
