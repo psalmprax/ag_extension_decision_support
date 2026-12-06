@@ -341,7 +341,7 @@ router.post('/cases/:caseId/outcome', async (req: Request, res: Response) => {
     const outcomeEvent = await withTransaction(async client => {
       const locked = await client.query<CaseRow>(
         `SELECT dc.*, f.is_active, f.is_demo FROM decision_cases dc
-          JOIN farmers f ON f.id = dc.farmer_id WHERE dc.id = $1 FOR UPDATE OF dc`,
+          JOIN farmers f ON f.id = dc.farmer_id WHERE dc.id = $1 FOR UPDATE OF dc, f`,
         [caseId],
       );
       const current = locked.rows[0];
@@ -417,7 +417,7 @@ router.post('/cases/:caseId/abandon', async (req: Request, res: Response) => {
     await withTransaction(async client => {
       const locked = await client.query<CaseRow>(
         `SELECT dc.*, f.is_active, f.is_demo FROM decision_cases dc
-          JOIN farmers f ON f.id = dc.farmer_id WHERE dc.id = $1 FOR UPDATE OF dc`,
+          JOIN farmers f ON f.id = dc.farmer_id WHERE dc.id = $1 FOR UPDATE OF dc, f`,
         [caseId],
       );
       const current = locked.rows[0];
