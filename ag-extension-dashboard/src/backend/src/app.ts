@@ -66,6 +66,7 @@ import languageRoutes from './routes/language';
 import aiRoutes from './routes/ai';
 import uploadRoutes from './routes/upload';
 import dataRightsRoutes from './routes/dataRights';
+import decisionCasesRoutes from './routes/decisionCases';
 import organizationsRoutes from './routes/organizations';
 import recommendationReviewRoutes from './routes/recommendationReviews';
 import notificationRoutes from './routes/notifications';
@@ -610,6 +611,7 @@ export const routeMounts: RouteMount[] = [
   { path: '/language', router: languageRoutes },
   { path: '/upload', router: uploadRoutes },
   { path: '/data-rights', router: dataRightsRoutes },
+  { path: '/decision-cases', router: decisionCasesRoutes },
   { path: '/organizations', router: organizationsRoutes },
   { path: '/ai/reviews', router: recommendationReviewRoutes },
   { path: '/notifications', router: notificationRoutes },
