@@ -91,8 +91,18 @@ describe('Agricultural advisory quality policy', () => {
         expect(result.citations[0]?.sourceId).toBe('local');
     });
 
+    it('enforces product-level source rights before grounding external material', () => {
+        const evidence = buildAdvisoryEvidence([
+            source('chirps', { sourcePolicyId: 'chirps3', sourceUrl: 'https://chc.ucsb.edu/data/chirps3' }),
+            source('faostat', { source: 'FAOSTAT API', sourceUrl: 'https://fenixservices.fao.org/faostat/api/v1/en/data/QCL' }),
+            source('unknown', { sourceUrl: 'https://unknown.example/data' }),
+        ]);
+        expect(evidence.documents.map(item => item.id)).toEqual(['chirps']);
+        expect(evidence.citations[0]?.attribution).toContain('CHIRPS3');
+    });
+
     it('does not attach fabricated source numbers or links to an answer', () => {
-        const evidence = buildAdvisoryEvidence([source('local', { sourceUrl: 'https://example.org/guide' })]);
+        const evidence = buildAdvisoryEvidence([source('local', { sourcePolicyId: 'chirps3', sourceUrl: 'https://chc.ucsb.edu/data/chirps3' })]);
         const result = validateAdvisoryCitations(
             'Scout first [1]. A guaranteed cure [99]: https://invented.example/cure',
             evidence.citations
