@@ -1661,11 +1661,13 @@ model DiagnosisEvalResult {
   predicted  String?            @db.VarChar(200)
   confidence Float?
   correct    Boolean
+  model      String?            @db.VarChar(200)
   run        DiagnosisEvalRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
   image      DiagnosisTestImage @relation(fields: [imageId], references: [id], onDelete: Cascade)
 
   @@id([runId, imageId])
   @@index([imageId])
+  @@index([model])
   @@map("diagnosis_eval_results")
 }
 

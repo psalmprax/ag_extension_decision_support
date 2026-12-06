@@ -90,9 +90,11 @@ export async function withValidation<T extends PlantImageAnalysis>(analysis: T, 
         try {
             const { rows } = await query<ClassStatusRow>(
                 `WITH latest_run AS (
-                    SELECT id FROM diagnosis_eval_runs
-                     WHERE status = 'finished' AND model = $2
-                     ORDER BY finished_at DESC NULLS LAST, started_at DESC
+                    SELECT r.run_id AS id
+                      FROM diagnosis_eval_results r
+                      JOIN diagnosis_eval_runs e ON e.id = r.run_id
+                     WHERE e.status = 'finished' AND r.model = $2
+                     ORDER BY e.finished_at DESC NULLS LAST, e.started_at DESC
                      LIMIT 1
                   )
                   SELECT t.label,
@@ -100,7 +102,7 @@ export async function withValidation<T extends PlantImageAnalysis>(analysis: T, 
                          COUNT(*) FILTER (WHERE r.correct)::int AS correct,
                          COUNT(DISTINCT COALESCE(u.farmer_id::text, 'dataset:' || a.dataset_key))::int AS independent_units
                     FROM latest_run lr
-                    JOIN diagnosis_eval_results r ON r.run_id = lr.id
+                    JOIN diagnosis_eval_results r ON r.run_id = lr.id AND r.model = $2
                     JOIN diagnosis_test_images t ON t.id = r.image_id
                     JOIN diagnosis_dataset_assets a ON a.diagnosis_test_image_id = t.id
                     JOIN upload_records u ON u.id = t.upload_id

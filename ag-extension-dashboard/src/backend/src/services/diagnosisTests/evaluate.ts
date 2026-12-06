@@ -76,24 +76,31 @@ export const isNamedModel = (model: string | null): model is string => Boolean(m
  * Replace the per-class results with this run's and record the model they were measured on, in one
  * transaction: the class results never point at a run whose model is not yet recorded.
  */
-async function recordClassStatus(runId: string, model: string): Promise<void> {
+async function recordClassStatus(runId: string, runModelSummary: string | null): Promise<void> {
     await withTransaction(async client => {
-        await client.query('DELETE FROM diagnosis_class_status WHERE model = $1', [model]);
+        await client.query(
+            `DELETE FROM diagnosis_class_status
+              WHERE model IN (
+                SELECT DISTINCT model FROM diagnosis_eval_results
+                 WHERE run_id = $1 AND model IS NOT NULL AND model LIKE '%/%'
+              )`,
+            [runId],
+        );
         await client.query(
             `INSERT INTO diagnosis_class_status (crop, label, samples, correct, run_id, model, independent_units)
-             SELECT t.crop, t.label, COUNT(*), COUNT(*) FILTER (WHERE r.correct), $1, $2,
+             SELECT t.crop, t.label, COUNT(*)::int, COUNT(*) FILTER (WHERE r.correct)::int, $1, r.model,
                     COUNT(DISTINCT COALESCE(u.farmer_id::text, 'dataset:' || a.dataset_key))::int
                FROM diagnosis_eval_results r
                JOIN diagnosis_test_images t ON t.id = r.image_id
                JOIN diagnosis_dataset_assets a ON a.diagnosis_test_image_id = t.id
                JOIN upload_records u ON u.id = t.upload_id
-              WHERE r.run_id = $1
-              GROUP BY t.crop, t.label`,
-            [runId, model],
+              WHERE r.run_id = $1 AND r.model IS NOT NULL AND r.model LIKE '%/%'
+              GROUP BY t.crop, t.label, r.model`,
+            [runId],
         );
         await client.query(
             `UPDATE diagnosis_eval_runs SET status = 'finished', finished_at = NOW(), model = $2 WHERE id = $1`,
-            [runId, model],
+            [runId, runModelSummary],
         );
     });
 }
@@ -119,9 +126,9 @@ export async function runEvaluation(runId: string, photos: TestPhoto[]): Promise
             if (result) {
                 models.push(result.model);
                 await query(
-                    `INSERT INTO diagnosis_eval_results (run_id, image_id, predicted, confidence, correct)
-                     VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
-                    [runId, photo.id, result.predicted, result.confidence, result.correct],
+                    `INSERT INTO diagnosis_eval_results (run_id, image_id, predicted, confidence, correct, model)
+                     VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
+                    [runId, photo.id, result.predicted, result.confidence, result.correct, result.model],
                 );
             }
             await query(
@@ -130,16 +137,9 @@ export async function runEvaluation(runId: string, photos: TestPhoto[]): Promise
             );
         }
         const model = measuredModel(models);
-        if (isNamedModel(model)) {
-            await recordClassStatus(runId, model);
-        } else {
-            // A run no single named model answered (a fallback mid-run) vouches for none, so the
-            // results of the last good run stay in force rather than being wiped.
-            logger.warn(`Diagnosis test run ${runId} was answered by ${model ?? 'no model'}; the earlier results are kept.`);
-            await query(
-                `UPDATE diagnosis_eval_runs SET status = 'finished', finished_at = NOW(), model = $2 WHERE id = $1`,
-                [runId, model],
-            );
+        await recordClassStatus(runId, model);
+        if (!isNamedModel(model)) {
+            logger.warn(`Diagnosis test run ${runId} used ${model ?? 'no identifiable model'}; no aggregate is attributed to a single provider/model.`);
         }
     } catch (error) {
         logger.error(`Diagnosis test run ${runId} failed:`, error);
@@ -215,17 +215,17 @@ export async function runReport(runId: string) {
     );
     if (!run.rows[0]) return null;
     const classes = await query<{
-        crop: string; label: string; samples: number; correct: number; independent_units: number;
+        crop: string; label: string; model: string; samples: number; correct: number; independent_units: number;
     }>(
-        `SELECT t.crop, t.label, COUNT(*)::int AS samples,
+        `SELECT t.crop, t.label, r.model, COUNT(*)::int AS samples,
                 COUNT(*) FILTER (WHERE r.correct)::int AS correct,
                 COUNT(DISTINCT COALESCE(u.farmer_id::text, 'dataset:' || a.dataset_key))::int AS independent_units
            FROM diagnosis_eval_results r
            JOIN diagnosis_test_images t ON t.id = r.image_id
            JOIN diagnosis_dataset_assets a ON a.diagnosis_test_image_id = t.id
            JOIN upload_records u ON u.id = t.upload_id
-          WHERE r.run_id = $1
-          GROUP BY t.crop, t.label ORDER BY t.crop, t.label`,
+          WHERE r.run_id = $1 AND r.model IS NOT NULL AND r.model LIKE '%/%'
+          GROUP BY t.crop, t.label, r.model ORDER BY t.crop, t.label, r.model`,
         [runId],
     );
     const perClass = classes.rows.map(row => {
@@ -233,7 +233,7 @@ export async function runReport(runId: string) {
         const correct = Number(row.correct);
         const accuracy = samples > 0 ? correct / samples : null;
         return {
-            crop: row.crop, label: row.label, samples, correct,
+            crop: row.crop, label: row.label, model: row.model, samples, correct,
             independentUnits: Number(row.independent_units), accuracy,
             accuracyLower95: samples > 0 ? wilsonLowerBound(correct, samples) : null,
         };

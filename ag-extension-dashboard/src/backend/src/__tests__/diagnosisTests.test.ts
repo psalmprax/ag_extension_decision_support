@@ -180,6 +180,7 @@ describe('a test run', () => {
         ]);
         const results = mockQuery.mock.calls.filter(call => String(call[0]).includes('INSERT INTO diagnosis_eval_results'));
         expect(results.map(call => call[1][4])).toEqual([true, false]);
+        expect(results.map(call => call[1][5])).toEqual(['AIMixHub/gemini-3.5-flash', 'AIMixHub/gemini-3.5-flash']);
         const sql = mockQuery.mock.calls.map(call => String(call[0]));
         expect(sql.some(s => s.includes('INSERT INTO diagnosis_class_status'))).toBe(true);
         expect(sql.some(s => s.includes("status = 'finished'"))).toBe(true);
@@ -190,7 +191,7 @@ describe('a test run', () => {
         expect(withTransaction).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps the earlier results when a fallback answered part of the run', async () => {
+    it('records separate model-level scores when a fallback answers part of the run', async () => {
         (plantDiseaseService.analyzeImage as jest.Mock)
             .mockResolvedValueOnce({ overallHealth: 'diseased', diseases: [{ disease: 'Northern Leaf Blight', confidence: 80 }], provenance: answeredBy })
             .mockResolvedValueOnce({ overallHealth: 'diseased', diseases: [{ disease: 'Northern Leaf Blight', confidence: 60 }], provenance: { provider: 'OpenRouter', model: 'llava' } });
@@ -200,10 +201,15 @@ describe('a test run', () => {
             { id: 'p2', crop: 'maize', label: 'northern leaf blight', storage_key: 'b.jpg', sha256: 'b'.repeat(64) },
         ]);
         const sql = mockQuery.mock.calls.map(call => String(call[0]));
-        expect(sql.some(s => s.includes('DELETE FROM diagnosis_class_status'))).toBe(false);
-        expect(sql.some(s => s.includes('INSERT INTO diagnosis_class_status'))).toBe(false);
+        expect(sql.some(s => s.includes('DELETE FROM diagnosis_class_status'))).toBe(true);
+        expect(sql.some(s => s.includes('INSERT INTO diagnosis_class_status'))).toBe(true);
+        expect(sql.some(s => s.includes('GROUP BY t.crop, t.label, r.model'))).toBe(true);
         const finished = mockQuery.mock.calls.find(call => String(call[0]).includes("status = 'finished'"));
         expect(finished?.[1]).toEqual(['run-2', 'more than one model']);
+        const perPhotoModels = mockQuery.mock.calls
+            .filter(call => String(call[0]).includes('INSERT INTO diagnosis_eval_results'))
+            .map(call => call[1][5]);
+        expect(perPhotoModels).toEqual(['AIMixHub/gemini-3.5-flash', 'OpenRouter/llava']);
     });
 
     it('vouches for no model when its photos were answered by more than one, or by an unnamed one', () => {
@@ -241,6 +247,6 @@ describe('the test set as the administrator sees it', () => {
         expect(sql).toMatch(/JOIN diagnosis_dataset_assets a/);
         expect(sql).toMatch(/n\.disposition = 'accepted'/);
         expect(sql).toMatch(/a\.split = 'test'/);
-        expect(rows).toEqual([{ crop: 'maize', label: 'common rust', photos: 24, fieldConfirmed: 3, tested: 24, correct: 22 }]);
+        expect(rows).toEqual([{ crop: 'maize', label: 'common rust', photos: 24, fieldConfirmed: 3, tested: 24, correct: 22, model: 'AIMixHub/gemini-3.5-flash' }]);
     });
 });

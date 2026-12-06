@@ -76,6 +76,7 @@ export interface ClassRow {
     /** From the latest finished run; null before any run covered the class. */
     tested: number | null;
     correct: number | null;
+    model: string | null;
 }
 
 /** Each crop and label in the test set, with its latest result. */
@@ -84,13 +85,13 @@ export async function listClasses(): Promise<ClassRow[]> {
         crop: string; label: string; photos: string; field_confirmed: string;
         samples: number | null; correct: number | null;
     }>(
-        \`SELECT t.crop, t.label, COUNT(*)::int AS photos,
+        `SELECT t.crop, t.label, COUNT(*)::int AS photos,
                 COUNT(*) FILTER (WHERE t.source = 'officer_confirmation')::int AS field_confirmed,
                 s.samples, s.correct
            FROM diagnosis_test_images t
            JOIN diagnosis_dataset_assets a ON a.diagnosis_test_image_id = t.id
            LEFT JOIN LATERAL (
-             SELECT cs.samples, cs.correct
+             SELECT cs.samples, cs.correct, cs.model
                FROM diagnosis_class_status cs
               WHERE cs.crop = t.crop AND cs.label = t.label
               ORDER BY cs.updated_at DESC LIMIT 1
@@ -108,10 +109,10 @@ export async function listClasses(): Promise<ClassRow[]> {
             AND EXISTS (SELECT 1 FROM diagnosis_dataset_annotations n
                          WHERE n.diagnosis_test_image_id = t.id AND n.disposition = 'accepted')
           GROUP BY t.crop, t.label, s.samples, s.correct
-          ORDER BY t.crop, t.label\`,
+          ORDER BY t.crop, t.label`,
     );
     return rows.map(row => ({
         crop: row.crop, label: row.label, photos: Number(row.photos), fieldConfirmed: Number(row.field_confirmed),
-        tested: row.samples, correct: row.correct,
+        tested: row.samples, correct: row.correct, model: row.model,
     }));
 }
