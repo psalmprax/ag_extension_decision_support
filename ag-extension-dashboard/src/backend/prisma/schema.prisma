@@ -1678,6 +1678,7 @@ model DiagnosisClassStatus {
   label     String   @db.VarChar(160)
   samples   Int
   correct   Int
+  distinctFarmers Int @default(0) @map("distinct_farmers")
   runId     String   @map("run_id") @db.Uuid
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
 
