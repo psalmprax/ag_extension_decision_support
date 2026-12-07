@@ -19,3 +19,9 @@ export const CANNED_AI = /fertili[sz]er rate|apply \d+(\.\d+)?\s*(kg|l|t)\/ha|co
 
 /** The honest message when the AI is down, which is acceptable instead of an answer. */
 export const AI_UNAVAILABLE = /not available right now|could not answer|try again later/i;
+
+/**
+ * CI runs the backend against a stand-in AI (scripts/stand-in-ai.cjs, see playwright.e2e.config.ts):
+ * there the AI always answers, so "it did not answer" is a failure, not an acceptable outcome.
+ */
+export const STAND_IN_AI = process.env.E2E_STAND_IN_AI === '1';

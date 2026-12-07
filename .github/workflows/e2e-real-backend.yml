@@ -117,6 +117,10 @@ jobs:
       - name: Run the officer–farmer journeys
         working-directory: ag-extension-dashboard/src/frontend
         run: npm run test:e2e:real
+        env:
+          # The backend answers from scripts/stand-in-ai.cjs (fixed replies on Ollama's port), so the
+          # tests of what the AI may say (a withheld treatment rate, a Swahili answer) check the answer.
+          E2E_STAND_IN_AI: '1'
 
       - name: Show backend errors behind failed requests
         if: failure()

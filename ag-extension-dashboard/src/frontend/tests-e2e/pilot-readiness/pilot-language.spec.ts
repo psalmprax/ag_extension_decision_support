@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { SEEDED } from '../helpers/auth';
 import { openMenu, signedIn } from '../helpers/journey';
-import { AI_UNAVAILABLE } from '../menus/menuStories';
+import { AI_UNAVAILABLE, STAND_IN_AI } from '../menus/menuStories';
 
 /**
  * The Kenyan pilot works in Kiswahili. An officer and a farmer switch the app to Swahili:
@@ -59,6 +59,7 @@ test('a farmer asks in Swahili and is answered in Swahili', async ({ browser }) 
   const refusal = page.getByRole('alert').filter({ hasText: new RegExp(`${AI_UNAVAILABLE.source}|haikuweza|imeshindwa|umetumia`, 'i') });
   await expect(answer.or(refusal).first()).toBeVisible({ timeout: 120_000 });
   if (!(await answer.isVisible())) {
+    expect(STAND_IN_AI, 'the stand-in AI always answers, so this answer must be checked').toBe(false);
     test.info().annotations.push({ type: 'ai', description: 'The AI did not answer on this site.' });
     await context.close();
     return;

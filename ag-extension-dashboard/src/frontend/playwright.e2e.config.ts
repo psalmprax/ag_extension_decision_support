@@ -22,6 +22,16 @@ const FRONTEND_URL = 'http://127.0.0.1:5173';
 const BACKEND_URL = process.env.E2E_BACKEND_URL ?? 'http://127.0.0.1:3001';
 const DATABASE_URL =
   process.env.DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:7501/ag_extension';
+/**
+ * E2E_STAND_IN_AI=1 (CI sets it) starts scripts/stand-in-ai.cjs, a fixed-reply AI on Ollama's port, so
+ * the tests of what the AI may say check the backend's answer path instead of ending at "the AI did
+ * not answer". Without it the backend has no AI, as before.
+ */
+const STAND_IN_AI = process.env.E2E_STAND_IN_AI === '1';
+const STAND_IN_AI_URL = 'http://127.0.0.1:11434';
+const standInAi = STAND_IN_AI
+  ? [{ command: 'node ../../../scripts/stand-in-ai.cjs 11434', url: `${STAND_IN_AI_URL}/api/tags`, reuseExistingServer: false, timeout: 30 * 1000 }]
+  : [];
 
 export default defineConfig({
   testDir: './tests-e2e',
@@ -77,6 +87,7 @@ export default defineConfig({
     },
   ],
   webServer: [
+    ...standInAi,
     {
       command: 'npm run dev',
       cwd: '../backend',
@@ -89,6 +100,7 @@ export default defineConfig({
         // default port is 3000. Listen on 3001 here so the health gate and the
         // Vite proxy agree with the compose convention.
         PORT: '3001',
+        ...(STAND_IN_AI ? { OLLAMA_HOST: STAND_IN_AI_URL } : {}),
       },
     },
     {
