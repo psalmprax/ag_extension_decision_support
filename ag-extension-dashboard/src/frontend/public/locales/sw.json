@@ -3566,5 +3566,6 @@
     "decision_check_visit_request": "Ona shamba mwenyewe na uandike unachokiona.",
     "upload_scan_reason_unremoved": "Ilipatikana na virusi ({signature}), lakini faili yake haikuweza kuondolewa kwenye hifadhi. Iondoe kwa mkono.",
     "decision_case_step_diagnosis": "Utambuzi",
-    "decision_case_step_review": "Mapitio"
+    "decision_case_step_review": "Mapitio",
+    "sms_status_suppressed": "Haikutumwa: ni namba ya majaribio au ya maonyesho"
 }

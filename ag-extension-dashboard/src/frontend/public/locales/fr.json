@@ -3566,5 +3566,6 @@
     "decision_check_visit_request": "Voyez le champ vous-même et notez ce que vous constatez.",
     "upload_scan_reason_unremoved": "Infecté ({signature}), mais son fichier n'a pas pu être supprimé du stockage. Supprimez-le à la main.",
     "decision_case_step_diagnosis": "Diagnostic",
-    "decision_case_step_review": "Revue"
+    "decision_case_step_review": "Revue",
+    "sms_status_suppressed": "Non envoyé : numéro de test ou de démonstration"
 }

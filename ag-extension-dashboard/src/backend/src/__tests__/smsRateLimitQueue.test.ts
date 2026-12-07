@@ -14,10 +14,10 @@ describe('messages over the SMS provider’s per-minute limit', () => {
             const service = smsService as unknown as { sendViaAfricaTalking: () => Promise<boolean> };
             jest.spyOn(service, 'sendViaAfricaTalking').mockResolvedValue(true);
 
-            expect(await smsService.deliver({ to: '+254712345678', message: 'first' })).toBe('sent');
-            expect(await smsService.deliver({ to: '+254712345679', message: 'second' })).toBe('deferred');
+            expect(await smsService.deliver({ to: '+254722345678', message: 'first' })).toBe('sent');
+            expect(await smsService.deliver({ to: '+254722345679', message: 'second' })).toBe('deferred');
             const [job, delay] = (addScheduledSmsJob as jest.Mock).mock.calls[0];
-            expect(job).toMatchObject({ to: '+254712345679', message: 'second' });
+            expect(job).toMatchObject({ to: '+254722345679', message: 'second' });
             expect(delay).toBeGreaterThan(0);
             expect(delay).toBeLessThanOrEqual(65_000);
         });

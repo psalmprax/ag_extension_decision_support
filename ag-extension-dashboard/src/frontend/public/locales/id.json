@@ -3566,5 +3566,6 @@
     "decision_check_visit_request": "See the field yourself and record what you find.",
     "upload_scan_reason_unremoved": "Found infected ({signature}), but its file could not be removed from storage. Remove it by hand.",
     "decision_case_step_diagnosis": "Diagnosis",
-    "decision_case_step_review": "Review"
+    "decision_case_step_review": "Review",
+    "sms_status_suppressed": "Not sent: a test or demo number"
 }

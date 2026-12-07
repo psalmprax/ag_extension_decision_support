@@ -8,7 +8,8 @@ import { logger } from '@/utils/logger';
  * any of them. No SMS or WhatsApp message may reach them, whichever feature sends it: this
  * is the last check before a message leaves, in smsService and whatsappService.
  *
- * A number is reserved when it is one of the seeded fixture numbers, or belongs to a farmer
+ * A number is reserved when it falls in one of the number blocks the test and demo seeds use
+ * (and the user stories draw new numbers from), or belongs to a farmer
  * or account in the fixture tenant, a demo farmer or account, a farmer whose own account or
  * officer is one of those, or an account on the fixture email domain.
  */
@@ -16,10 +17,22 @@ import { logger } from '@/utils/logger';
 /** The number as dialled internationally: digits only, without a leading 00. */
 const digitsOf = (phone: string): string => phone.replace(/\D/g, '').replace(/^00/, '');
 
+/**
+ * The blocks the fixture seed (+254 711 000 xxx, +265 991 000 xxx) and the demo seed
+ * (+254 712 345 6xx) number people from. The user stories create people inside them too, so a
+ * message to anyone a test made is refused whatever path sends it and however new the record
+ * is. A real person who owns one of these numbers gets no message from the platform; the
+ * message is recorded as not sent.
+ */
+export const RESERVED_NUMBER_BLOCKS: readonly string[] = ['254711000', '265991000', '2547123456'];
+
 const SEEDED_NUMBERS: ReadonlySet<string> = new Set(
   REAL_WORLD_REGIONS.flatMap(region => [region.manager.phone, region.officer.phone, ...region.farmers.map(f => f.phone)])
     .map(digitsOf)
 );
+
+const inReservedBlock = (digits: string): boolean =>
+  SEEDED_NUMBERS.has(digits) || RESERVED_NUMBER_BLOCKS.some(block => digits.startsWith(block) && digits.length <= block.length + 4);
 
 const RESERVED_NUMBERS_SQL = `
   WITH reserved_accounts AS (
@@ -80,7 +93,7 @@ async function reservedNumbers(): Promise<ReadonlySet<string>> {
  */
 export async function isReservedRecipient(phone: string, farmerId?: string | null): Promise<boolean> {
   const digits = digitsOf(phone);
-  if (SEEDED_NUMBERS.has(digits)) return true;
+  if (inReservedBlock(digits)) return true;
   try {
     if ((await reservedNumbers()).has(digits)) return true;
     if (farmerId && UUID.test(farmerId)) {

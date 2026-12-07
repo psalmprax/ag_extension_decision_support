@@ -44,6 +44,16 @@ describe('isReservedRecipient', () => {
     expect(mockQuery).not.toHaveBeenCalled();
   });
 
+  it('refuses any number in the test and demo blocks, such as one a user story just created', async () => {
+    database();
+    expect(await isReservedRecipient('+254711000555')).toBe(true);
+    expect(await isReservedRecipient('+265991000987')).toBe(true);
+    expect(await isReservedRecipient('+254712345699')).toBe(true);
+    expect(mockQuery).not.toHaveBeenCalled();
+    expect(await isReservedRecipient('+254711001555')).toBe(false);
+    expect(await isReservedRecipient('+254712345700')).toBe(false);
+  });
+
   it('refuses a number held by a test or demo person in the database, and lets a real farmer through', async () => {
     database({ reserved: [DEMO_FARMER] });
     expect(await isReservedRecipient('254 712 345 601')).toBe(true);
@@ -115,6 +125,14 @@ describe('every send point checks it', () => {
 
     await smsService.deliver({ to: REAL_FARMER, message: 'Rain expected' });
     expect(mockPost).toHaveBeenCalledTimes(1);
+  });
+
+  it('a bulk send counts test and demo numbers as not sent, not as failures', async () => {
+    database();
+    mockPost.mockResolvedValue({ data: { SMSMessageData: { Recipients: [{ status: 'Success', statusCode: 101 }] } }, status: 201 });
+    const { smsService } = await import('@/services/smsService');
+    const result = await smsService.sendBulkSMS({ recipients: [FIXTURE_FARMER_PHONE, REAL_FARMER], message: 'Rain expected' });
+    expect(result).toMatchObject({ sent: 1, failed: 0, suppressed: 1 });
   });
 
   it('WhatsApp: a fixture farmer is not messaged; a real farmer is', async () => {

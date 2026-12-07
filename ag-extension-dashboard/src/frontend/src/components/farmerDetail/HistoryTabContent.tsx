@@ -1,7 +1,13 @@
 import React from 'react';
 import { History, Loader2 } from 'lucide-react';
 import { getLogContent, getLogTypeColor } from '../farmerLogFormat';
+import { useLanguage } from '@/lib/LanguageContext';
 
+/** A message the platform refused to send, because the number belongs to the test or demo population, says so. */
+function StatusLabel({ status }: { status: string }) {
+  const { t } = useLanguage();
+  return <>{status === 'suppressed' ? t('sms_status_suppressed', { defaultValue: 'Not sent: a test or demo number' }) : status}</>;
+}
 
 export const HistoryTabContent = ({
   interactions,
@@ -42,7 +48,7 @@ export const HistoryTabContent = ({
                 <span className="text-xxs text-gray-400">{log.date as string}</span>
               </div>
               <span className="text-xs font-medium text-emerald-500">
-                {log.status as string}
+                <StatusLabel status={log.status as string} />
               </span>
             </div>
             <p className="text-xs text-gray-600 dark:text-theme-text-secondary leading-relaxed">

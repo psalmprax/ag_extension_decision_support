@@ -114,6 +114,21 @@ describe('seasonalAdvisoryService.evaluateDistrict', () => {
         expect(mockSend.mock.calls[0][0].to).toBe('+265999111222');
     });
 
+    it('names the farmer on an SMS advisory, so the send can check whose number it is', async () => {
+        mockGetDaily.mockResolvedValue(monthOfWetDays());
+        mockQuery.mockImplementation((sql: string) => Promise.resolve(
+            sql.includes('ON CONFLICT (dedupe_hash) DO NOTHING') ? { rows: [{ id: 'd1' }], rowCount: 1 } : { rows: [], rowCount: 0 },
+        ));
+        const { smsService } = await import('../services/smsService');
+        const sendSms = smsService.sendSMS as jest.Mock;
+        sendSms.mockClear();
+        await seasonalAdvisoryService.evaluateDistrict('Lilongwe', [{
+            farmer_id: 'f-sms', phone: '+265999111333', channels: ['sms'],
+            categories: ['planting_window'], lat: -13.9, lng: 33.7,
+        }], '2026-08-24');
+        expect(sendSms).toHaveBeenCalledWith(expect.objectContaining({ to: '+265999111333', farmerId: 'f-sms' }));
+    });
+
     it('skips farmers whose categories exclude the fired rule', async () => {
         mockGetDaily.mockResolvedValue(monthOfWetDays());
         mockQuery.mockImplementation((sql: string) => {

@@ -3566,5 +3566,6 @@
     "decision_check_visit_request": "Vea el campo usted mismo y anote lo que encuentre.",
     "upload_scan_reason_unremoved": "Infectado ({signature}), pero no se pudo eliminar su archivo del almacenamiento. Elimínelo a mano.",
     "decision_case_step_diagnosis": "Diagnóstico",
-    "decision_case_step_review": "Revisión"
+    "decision_case_step_review": "Revisión",
+    "sms_status_suppressed": "No enviado: número de prueba o de demostración"
 }

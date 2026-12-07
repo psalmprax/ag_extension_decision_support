@@ -90,6 +90,19 @@ describe('voice advisories', () => {
         expect(select[1]).toEqual(['sw', 'p1', []]);
     });
 
+    it('never ring a test or demo number, and count it as skipped', async () => {
+        mockQuery
+            .mockResolvedValueOnce({ rows: [{ language: 'sw' }] })
+            .mockResolvedValueOnce({ rows: [{ count: '0' }] })
+            .mockResolvedValueOnce({ rows: [{ id: 'f1', phone: '+254711000455' }, { id: 'f2', phone: '+254712000222' }] })
+            .mockResolvedValue({ rows: [] });
+        (axios.post as jest.Mock).mockClear().mockResolvedValue({ data: { entries: [{ status: 'Queued' }] } });
+        await expect(callFarmers('m1', 'clip-sw', { pilotId: 'p1' })).resolves.toEqual({ queued: 1, skipped: 1 });
+        expect(axios.post).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify((axios.post as jest.Mock).mock.calls[0])).toContain('254712000222');
+        expect(mockQuery.mock.calls.filter(([sql]) => /INSERT INTO voice_calls/.test(sql)).map(([, params]) => params[1])).toEqual(['f2']);
+    });
+
     it('are refused when calling is not set up on the server', async () => {
         delete process.env.VOICE_LINE_NUMBER;
         await expect(callFarmers('m1', 'clip-sw', { pilotId: 'p1' })).rejects.toThrow(/not set up/);

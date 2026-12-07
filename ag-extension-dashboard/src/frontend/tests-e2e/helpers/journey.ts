@@ -162,8 +162,18 @@ export function daysFromNow(days: number): { date: string; dateTimeLocal: string
 }
 
 /** A phone number no other farmer has. */
+/**
+ * A new phone number for someone a test creates, inside the test number block the platform
+ * never texts, calls or messages (+254 711 000 4xx–9xx, +265 991 000 4xx–9xx; the seed uses the
+ * lower numbers). Numbers follow on from a start picked per run, so one run never repeats one.
+ */
+const RESERVED_BLOCK: Record<string, string> = { '+254': '+254711000', '+265': '+265991000' };
+let nextPhone = 400 + (Date.now() % 600);
 export function uniquePhone(countryCode = '+254'): string {
-  return `${countryCode}7${String(Date.now()).slice(-8)}`;
+  const block = RESERVED_BLOCK[countryCode];
+  if (!block) throw new Error(`No test number block for ${countryCode}`);
+  const number = 400 + ((nextPhone++ - 400) % 600);
+  return `${block}${number}`;
 }
 
 /** Width and height of a PNG or JPEG, given as bytes, base64 or a data URL. */
