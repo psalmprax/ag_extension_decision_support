@@ -322,9 +322,11 @@
       "id": "photo-storage",
       "name": "Photo storage",
       "status": "working",
-      "evidence": "Through the API on a real backend: a photo comes back exactly as uploaded, only to people who may see it, and survives a site update.",
+      "evidence": "On a real backend: a photo comes back exactly as uploaded, and only to people who may see it (through the API), and every photo on the farmer's conversation page opens (in a browser). That photos survive a site update is checked only on a live site, by the live user stories, which fail while uploads are kept on the app container's own disk; it is not proven in CI.",
       "proof": [
-        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/photos-are-kept.spec.ts::a photo comes back exactly as uploaded, and only to people who may see it"
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/photos-are-kept.spec.ts::a photo comes back exactly as uploaded, and only to people who may see it",
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/photos-are-kept.spec.ts::every photo on the farmer’s conversation page opens",
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/photos-are-kept.spec.ts::on a live site, photos are kept where an update of the site does not remove them"
       ]
     },
     {
