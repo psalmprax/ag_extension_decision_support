@@ -36,6 +36,23 @@ export async function recordContentOrigin(articleId: string, origin: ContentOrig
     await query('UPDATE knowledge_articles SET content_origin = $2 WHERE id = $1', [articleId, origin]);
 }
 
+/**
+ * Of these partner-recording articles, the ones whose partner has granted its library to this
+ * organisation (content_partner_grants). Approval and licence expiry are checked where the origin is
+ * read (currentContentOriginColumn); a recording licensed to one organisation does not answer another's.
+ */
+export async function partnerRecordingsGrantedTo(articleIds: string[], tenantId: string | null | undefined): Promise<Set<string>> {
+    if (!articleIds.length || !tenantId) return new Set();
+    const { rows } = await query<{ id: string }>(
+        `SELECT r.knowledge_article_id AS id
+           FROM partner_recordings r
+           JOIN content_partner_grants g ON g.partner_id = r.partner_id AND g.tenant_id = $2
+          WHERE r.knowledge_article_id = ANY($1::uuid[])`,
+        [articleIds, tenantId],
+    );
+    return new Set(rows.map(row => row.id));
+}
+
 export async function getCurrentContentOrigins(articleIds: string[]): Promise<Map<string, ContentOrigin | null>> {
     if (!articleIds.length) return new Map();
     const { rows } = await query<{ id: string; content_origin: string | null }>(

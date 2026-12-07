@@ -1,3 +1,8 @@
+const mockGranted = jest.fn(async (ids: string[], tenantId?: string | null) => new Set(tenantId === 'tenant-with-grant' ? ids : []));
+jest.mock('@/services/knowledge/contentOrigin', () => ({
+    ...jest.requireActual('@/services/knowledge/contentOrigin'),
+    partnerRecordingsGrantedTo: (ids: string[], tenantId?: string | null) => mockGranted(ids, tenantId),
+}));
 jest.mock('@/services/dataSourceRegistryService', () => ({
     assessSourceUseWithRegistry: jest.fn(async (sourceId: string, use: string, scale?: string) =>
         jest.requireActual('@/services/agroDecisionIntelligence').assessSourceUse(sourceId, use, scale)),
@@ -347,18 +352,28 @@ describe('which registered source an external item is checked against', () => {
 describe('content whose rights the organisation holds grounds answers without a rights record', () => {
     // contentOrigin is what the search legs read back from knowledge_articles.content_origin
     // (the round trip on a real database: ragRetrievalPipeline.integration.test).
-    const grounded = async (metadata: Record<string, unknown>) =>
-        (await buildAdvisoryEvidence([source('doc', { contentOrigin: undefined, ...metadata })])).citations.length;
+    const grounded = async (metadata: Record<string, unknown>, context: { tenantId?: string | null } = {}) =>
+        (await buildAdvisoryEvidence([source('doc', { contentOrigin: undefined, ...metadata })], context)).citations.length;
 
     it('uses an article recorded as the organisation\'s, even one that names a publisher', async () => {
         expect(await grounded({ contentOrigin: 'organisation', source: 'Adapted from a CABI factsheet', sourceUrl: 'https://plantwiseplusknowledgebank.org/a' })).toBe(1);
     });
 
-    it('uses a partner recording recorded as approved under the partner\'s licence', async () => {
-        expect(await grounded({
-            contentOrigin: 'partner_recording', source: 'Kilimo Radio · Grace', contentType: 'audio_transcript',
-            sourceUrl: 'https://app.gpexts.com/api/v1/partner-recordings/rec-1/audio',
-        })).toBe(1);
+    const partnerRecording = {
+        contentOrigin: 'partner_recording', source: 'Kilimo Radio · Grace', contentType: 'audio_transcript',
+        sourceUrl: 'https://app.gpexts.com/api/v1/partner-recordings/rec-1/audio',
+    };
+
+    it('uses a partner recording, approved under its licence, for an organisation the partner granted it to', async () => {
+        expect(await grounded(partnerRecording, { tenantId: 'tenant-with-grant' })).toBe(1);
+        expect(mockGranted).toHaveBeenLastCalledWith(['doc'], 'tenant-with-grant');
+    });
+
+    it.each([
+        ['an organisation the partner did not grant it to', { tenantId: 'another-organisation' }],
+        ['an asker whose organisation is not known', {}],
+    ])('does not use a partner recording for %s', async (_case, context) => {
+        expect(await grounded(partnerRecording, context)).toBe(0);
     });
 
     it.each([

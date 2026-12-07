@@ -5,6 +5,7 @@ import { VectorService, type SearchResult } from '@/services/vectorService';
 import { createHash } from 'crypto';
 import { cacheSet } from '@/services/cacheService';
 import { logger } from '@/utils/logger';
+import { getPrincipalTenantId } from '@/services/dataGovernanceService';
 import { extractAgronomicIntakeContext, normalizeAgronomicQuery, isAgronomicContent } from '@/utils/agronomicQueryNormalizer';
 import { checkExactCachesOnly } from '@/services/knowledge/cacheLookup';
 import { enrichContextWithWebFallbacks } from '@/services/knowledge/webEnrichment';
@@ -52,7 +53,7 @@ async function resolveAggregatedContext(
     queryText: string,
     queryCategories: string[],
     initialContextResults: SearchResult[],
-    userContext: UserLocation
+    userContext: UserLocation & { tenantId?: string | null }
 ): Promise<{ contextResults: SearchResult[]; contextText: string }> {
     const isAgriQuery = queryCategories.length === 0 || isAgronomicContent(queryText) || queryCategories.some(c =>
         ['pest_and_disease', 'agronomy_and_yield', 'climate_and_weather', 'market_prices'].includes(c)
@@ -461,6 +462,17 @@ function resolveLocationContext(
     };
 }
 
+/** The asker's organisation, or none when it cannot be read: then no partner recording grounds the answer. */
+async function askerTenantSafely(userId: string): Promise<string | null> {
+    if (!userId) return null;
+    try {
+        return await getPrincipalTenantId(userId);
+    } catch (error) {
+        logger.warn('Could not read the asker\'s organisation; partner recordings will not ground this answer:', error);
+        return null;
+    }
+}
+
 async function resolveUserContextSafely(userId: string, queryText: string): Promise<UserLocation> {
     try {
         return await withAdvisoryTimeout(
@@ -554,10 +566,11 @@ export async function runAskQuestion(
     const cleanQueryText = normalizeAgronomicQuery(extractedQuery.query);
     logger.info(`Getting RAG-based answer for query: "${queryText}" (normalized: "${cleanQueryText}", User: ${userId}, Attachments: ${attachments?.length || 0}, PreferredProvider: ${options?.preferredProvider || 'default'}, BypassCache: ${Boolean(options?.bypassCache)})`);
 
-    const userContext = await resolveUserContextSafely(userId, cleanQueryText);
+    const userContext: UserLocation & { tenantId?: string | null } = await resolveUserContextSafely(userId, cleanQueryText);
     const locationContext = resolveLocationContext(cleanQueryText, options, extractedQuery.context, userContext);
-    Object.assign(userContext, locationContext);
-    const reasonOptions: ReasonOptions = { ...options, ...extractedQuery.context, ...locationContext };
+    const tenantId = await askerTenantSafely(userId);
+    Object.assign(userContext, locationContext, { tenantId });
+    const reasonOptions: ReasonOptions = { ...options, ...extractedQuery.context, ...locationContext, tenantId };
     const scope = createHash('sha256').update(JSON.stringify({
         userId, query: cleanQueryText, country: userContext.country,
         region: reasonOptions.region, language: options?.language,

@@ -4,7 +4,7 @@ import { resolveSourcePolicy } from '@/services/agroDecisionIntelligence';
 import { assessSourceUseWithRegistry } from '@/services/dataSourceRegistryService';
 import { aegisShield } from '@/services/security/aegisShield';
 import { ADVISORY_LANGUAGES, getAdvisoryMessages } from './advisoryLanguage';
-import { isRightsHeldOrigin } from './contentOrigin';
+import { isRightsHeldOrigin, partnerRecordingsGrantedTo } from './contentOrigin';
 
 export interface AdvisoryContext {
     country?: string;
@@ -16,6 +16,8 @@ export interface AdvisoryContext {
     goal?: string;
     /** Crops the farmer grows: a ranking hint for retrieval, never evidence. */
     crops?: string[];
+    /** The asker's organisation: a partner recording grounds an answer only where it holds the partner's grant. */
+    tenantId?: string | null;
 }
 
 export interface AdvisoryCitation {
@@ -307,12 +309,31 @@ function combineSourceChunks(results: SearchResult[]): SearchResult[] {
     return [...grouped.values()];
 }
 
+/**
+ * A partner recording counts as content the organisation may use only for the organisations the partner
+ * granted its library to; for anyone else it loses that origin and is judged as a third party's.
+ */
+async function withPartnerGrants(results: SearchResult[], tenantId: string | null | undefined): Promise<SearchResult[]> {
+    const ids = results
+        .filter(result => (result.metadata as Record<string, unknown>).contentOrigin === 'partner_recording')
+        .map(result => String((result as SearchResult & { articleId?: string }).articleId ?? result.id));
+    if (!ids.length) return results;
+    const granted = await partnerRecordingsGrantedTo([...new Set(ids)], tenantId);
+    return results.map(result => {
+        const metadata = result.metadata as Record<string, unknown>;
+        if (metadata.contentOrigin !== 'partner_recording') return result;
+        if (granted.has(String((result as SearchResult & { articleId?: string }).articleId ?? result.id))) return result;
+        return { ...result, metadata: { ...result.metadata, contentOrigin: undefined } };
+    });
+}
+
 /** Keep unknown geography as general evidence, never as local authorization. */
 export async function buildAdvisoryEvidence(results: SearchResult[], context: AdvisoryContext = {}) {
     const country = context.country ? countryName(context.country).toLowerCase() : undefined;
     const eligible: SearchResult[] = [];
     const sourceAttributions = new Map<string, string | undefined>();
-    const candidates = results.filter(result => result.content?.trim() && !isQuarantined(result));
+    const scoped = await withPartnerGrants(results, context.tenantId);
+    const candidates = scoped.filter(result => result.content?.trim() && !isQuarantined(result));
     const rightsResults = await Promise.all(candidates.map(result => externalSourceMayGround(result)));
     for (let index = 0; index < candidates.length; index += 1) {
         const result = candidates[index]!;

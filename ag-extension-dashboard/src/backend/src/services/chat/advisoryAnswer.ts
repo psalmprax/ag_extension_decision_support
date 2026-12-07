@@ -7,6 +7,7 @@
  * Used by POST /chatbot/completions and by the turn-taking job that answers a
  * farmer when their officer has not replied in time.
  */
+import { getPrincipalTenantId } from '@/services/dataGovernanceService';
 import { AIRouter } from '@/services/aiProvider/aiProvider';
 import { query } from '@/services/databaseService';
 import type { ChatMessageRow } from '@/types/rowTypes';
@@ -214,7 +215,7 @@ const runAssistantTurn = async (systemPrompt: string, message: string, tools: Ch
 };
 
 
-async function loadAdvisoryContext(userId: string, message: string, conversationId?: string, countryHint?: string, language?: string) {
+export async function loadAdvisoryContext(userId: string, message: string, conversationId?: string, countryHint?: string, language?: string) {
   const profile = await resolveUserContext(userId, message);
   let farmerCrops: string[] | undefined = profile.crop ? [profile.crop] : undefined;
   if (conversationId) {
@@ -235,6 +236,11 @@ async function loadAdvisoryContext(userId: string, message: string, conversation
     region: countryHint || country !== profile.country ? undefined : profile.region,
     language,
     crops: farmerCrops,
+    // Partner recordings ground answers only for organisations the partner granted its library to.
+    tenantId: await getPrincipalTenantId(userId).catch(error => {
+      logger.warn('Could not read the asker\'s organisation; partner recordings will not ground this answer:', error);
+      return null;
+    }),
   };
 }
 

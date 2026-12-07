@@ -53,11 +53,14 @@ jest.mock('@/utils/logger', () => ({
 const QUESTION = 'How do I control fall armyworm in maize?';
 const REVISION = { articleIds: [ARTICLE], fingerprint: 'as-retrieved' };
 const mockQuery = jest.mocked(query);
+const TENANT = 'a1000000-0000-4000-8000-000000000001';
 
 describe('answers shared between users', () => {
     beforeEach(() => {
         jest.clearAllMocks();
-        mockQuery.mockResolvedValue({ rows: [{ id: ARTICLE, content_origin: 'organisation' }], rowCount: 1 });
+        mockQuery.mockImplementation(async (sql: string) => (/FROM users/.test(sql)
+            ? { rows: [{ tenant_id: TENANT }], rowCount: 1 }
+            : { rows: [{ id: ARTICLE, content_origin: 'organisation' }], rowCount: 1 }) as never);
         jest.mocked(VectorService.hybridSearch).mockResolvedValue([{
             id: ARTICLE,
             content: 'Scout maize weekly for fall armyworm; record fresh damage and live larvae before deciding on control.',
@@ -98,7 +101,9 @@ describe('answers shared between users', () => {
     });
 
     it('discards a cached answer when a partner recording licence has expired', async () => {
-        mockQuery.mockResolvedValueOnce({ rows: [{ id: ARTICLE, content_origin: null }], rowCount: 1 });
+        mockQuery.mockImplementation(async (sql: string) => (/FROM users/.test(sql)
+            ? { rows: [{ tenant_id: TENANT }], rowCount: 1 }
+            : { rows: [{ id: ARTICLE, content_origin: null }], rowCount: 1 }) as never);
         jest.mocked(findSharedAnswer).mockResolvedValueOnce({
             answer: ANSWER,
             reasoning: 'From the partner recording.',
@@ -116,6 +121,42 @@ describe('answers shared between users', () => {
         expect(result.cached).not.toBe(true);
         expect(VectorService.hybridSearch).toHaveBeenCalled();
         expect(callReasoningAgentic).toHaveBeenCalled();
+    });
+
+    describe('a cached answer grounded on a partner recording', () => {
+        const partnerAnswer = () => ({
+            answer: ANSWER,
+            reasoning: 'From the partner recording.',
+            contextUsed: [{
+                id: ARTICLE,
+                content: 'Partner transcript about scouting maize for fall armyworm.',
+                metadata: { title: 'Partner guide', country: 'Kenya', contentOrigin: 'partner_recording' },
+                score: 0.9,
+            }],
+            cached: true,
+        } as FinalAnswer);
+        const answeringWith = (grantedTo: string | null) => mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
+            if (/FROM users/.test(sql)) return { rows: [{ tenant_id: TENANT }], rowCount: 1 } as never;
+            if (/content_partner_grants/.test(sql)) {
+                return { rows: params?.[1] === grantedTo ? [{ id: ARTICLE }] : [], rowCount: 1 } as never;
+            }
+            return { rows: [{ id: ARTICLE, content_origin: 'partner_recording' }], rowCount: 1 } as never;
+        });
+
+        it('is reused by someone whose organisation holds the partner\'s grant', async () => {
+            answeringWith(TENANT);
+            jest.mocked(findSharedAnswer).mockResolvedValueOnce(partnerAnswer());
+            const result = await runAskQuestion('user-2', QUESTION, undefined, { language: 'en' });
+            expect(VectorService.hybridSearch).not.toHaveBeenCalled();
+            expect(result.answer).toContain(ANSWER.slice(0, 20));
+        });
+
+        it('is not reused by someone whose organisation has no grant from that partner', async () => {
+            answeringWith('another-organisation');
+            jest.mocked(findSharedAnswer).mockResolvedValueOnce(partnerAnswer());
+            await runAskQuestion('user-2', QUESTION, undefined, { language: 'en' });
+            expect(VectorService.hybridSearch).toHaveBeenCalled();
+        });
     });
 
     it('queues a cached high-impact answer and exposes its pending review state', async () => {
