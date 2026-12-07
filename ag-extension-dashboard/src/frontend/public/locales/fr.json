@@ -3637,11 +3637,11 @@
     "kb_ownership_failed": "Cela n'a pas pu être enregistré. Réessayez.",
     "kb_ownership_now_ours": "Marqué comme texte propre de votre organisation. Il peut maintenant répondre aux questions.",
     "kb_ownership_now_not_ours": "Marqué comme texte d'un autre éditeur. Il ne répond aux questions qu'une fois les droits de cet éditeur enregistrés.",
-    "kb_ownership_used_own": "Utilisé dans les réponses, comme votre propre texte",
-    "kb_ownership_used_internal": "Utilisé dans les réponses : rédigé dans l'application",
-    "kb_ownership_used_rights": "Utilisé dans les réponses : les droits de son éditeur ({publisher}) sont enregistrés",
-    "kb_ownership_unused_rights": "Non utilisé dans les réponses : aucun droit n'est enregistré pour son éditeur ({publisher})",
-    "kb_ownership_unused_unknown": "Non utilisé dans les réponses : sa source n'est pas connue",
+    "kb_ownership_used_own": "Autorisé dans les réponses, comme votre propre texte",
+    "kb_ownership_used_internal": "Autorisé dans les réponses : rédigé dans l'application",
+    "kb_ownership_used_rights": "Autorisé dans les réponses : les droits de son éditeur ({publisher}) sont enregistrés",
+    "kb_ownership_unused_rights": "Non autorisé dans les réponses : aucun droit n'est enregistré pour son éditeur ({publisher})",
+    "kb_ownership_unused_unknown": "Non autorisé dans les réponses : sa source n'est pas connue",
     "kb_ownership_not_publishers": "Ceci vient de {site}. C'est mon organisation qui l'a rédigé, pas {site}.",
-    "kb_ownership_still_used": "Il restera utilisé dans les réponses : il a été rédigé dans l'application, ou les droits de son éditeur sont enregistrés."
+    "kb_ownership_still_used": "Il restera autorisé dans les réponses : il a été rédigé dans l'application, ou les droits de son éditeur sont enregistrés."
 }

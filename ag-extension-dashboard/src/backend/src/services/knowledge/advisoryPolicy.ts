@@ -315,6 +315,17 @@ export function knownPublisherHost(address: unknown): string | null {
     return PUBLISHER_HOSTS.some(([match]) => hostMatches(host, match)) ? host : null;
 }
 
+/** A known publisher an article names, by its site or by its source's name ("CABI", "FAOSTAT"), or null. */
+export function knownPublisherOf(article: { source?: unknown; sourceUrl?: unknown }): string | null {
+    const host = knownPublisherHost(article.sourceUrl);
+    if (host) return host;
+    if (typeof article.source !== 'string' || isInternalSource(article.source)) return null;
+    const exact = resolveSourcePolicy(article.source);
+    if (exact) return exact.name;
+    const normalized = article.source.toLowerCase();
+    return PUBLISHER_NAMES.some(([words]) => words.some(word => normalized.includes(word))) ? article.source : null;
+}
+
 function combineSourceChunks(results: SearchResult[]): SearchResult[] {
     const grouped = new Map<string, SearchResult>();
     const chunks = new Map<string, Set<string>>();

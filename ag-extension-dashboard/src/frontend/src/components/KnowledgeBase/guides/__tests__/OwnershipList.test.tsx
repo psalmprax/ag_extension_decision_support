@@ -29,10 +29,10 @@ describe('whose text each guide is', () => {
     const list = await screen.findByRole('list', { name: 'Guides in use' });
     const [manual, leaflet] = within(list).getAllByRole('listitem');
     expect(manual).toHaveTextContent('Another publisher’s text');
-    expect(manual).toHaveTextContent('Not used in answers: no rights are recorded for its publisher (dynamic-ingestion)');
+    expect(manual).toHaveTextContent('Not allowed in answers: no rights are recorded for its publisher (dynamic-ingestion)');
     expect(within(manual).getByRole('button', { name: 'Mark as our own text' })).toBeInTheDocument();
     expect(leaflet).toHaveTextContent('Your organisation’s own text');
-    expect(leaflet).toHaveTextContent('Used in answers, as your own text');
+    expect(leaflet).toHaveTextContent('Allowed in answers, as your own text');
     expect(within(leaflet).getByRole('button', { name: 'Not our text' })).toBeInTheDocument();
   });
 
@@ -49,7 +49,7 @@ describe('whose text each guide is', () => {
     fireEvent.click(submit);
     await waitFor(() => expect(setArticleOwnership).toHaveBeenCalledWith('a1', true, REASON, false));
     // The list is read again: what the answers do now comes from the server.
-    await waitFor(() => expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Used in answers, as your own text'));
+    await waitFor(() => expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Allowed in answers, as your own text'));
     expect(within(screen.getAllByRole('listitem')[0]).queryByRole('form')).not.toBeInTheDocument();
   });
 
@@ -94,7 +94,7 @@ describe('whose text each guide is', () => {
     render(<OwnershipList refreshKey={0} />);
     const item = (await screen.findAllByRole('listitem'))[0];
     fireEvent.click(within(item).getByRole('button', { name: 'Not our text' }));
-    expect(within(item).getByRole('note')).toHaveTextContent('It will still be used in answers');
+    expect(within(item).getByRole('note')).toHaveTextContent('It will still be allowed in answers');
   });
 
   it('searches by title', async () => {

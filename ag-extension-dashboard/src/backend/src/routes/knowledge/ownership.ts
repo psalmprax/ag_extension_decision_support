@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { authorize } from '@/middleware/authorize';
 import { requireSystemAdmin } from '@/middleware/requireSystemAdmin';
-import { knownPublisherHost, sourceGrounding, type GroundingDecision } from '@/services/knowledge/advisoryPolicy';
+import { knownPublisherOf, sourceGrounding, type GroundingDecision } from '@/services/knowledge/advisoryPolicy';
 import { query, withTransaction } from '@/services/databaseService';
 import { appendChainedAuditEntry } from '@/services/audit/auditChain';
 import { isUuid } from '@/utils/uuid';
@@ -76,7 +76,7 @@ router.get('/ownership', ...systemAdmin, async (req: Request, res: Response) => 
         basis: now.basis,
         publisher: now.sourceId ?? ifNotOurs.sourceId ?? null,
         usedIfNotOurs: ifNotOurs.allowed,
-        knownPublisherHost: knownPublisherHost(row.source_url),
+        knownPublisherHost: knownPublisherOf({ source: row.source, sourceUrl: row.source_url }),
       };
     }));
     return res.json({ success: true, data });
@@ -102,15 +102,15 @@ router.post('/ownership/:id', ...systemAdmin, async (req: Request, res: Response
     }
 
     const outcome = await withTransaction(async client => {
-      const { rows } = await client.query<{ content_origin: string | null; source_url: string | null }>(
-        'SELECT content_origin, source_url FROM knowledge_articles WHERE id = $1 FOR UPDATE',
+      const { rows } = await client.query<{ content_origin: string | null; source: string | null; source_url: string | null }>(
+        'SELECT content_origin, source, source_url FROM knowledge_articles WHERE id = $1 FOR UPDATE',
         [id],
       );
       if (!rows[0]) return { status: 404 as const };
       const before = rows[0].content_origin;
       if (before === 'partner_recording') return { status: 409 as const };
       // Text taken from a known publisher's site is theirs unless the administrator says otherwise, explicitly.
-      const publisher = knownPublisherHost(rows[0].source_url);
+      const publisher = knownPublisherOf({ source: rows[0].source, sourceUrl: rows[0].source_url });
       if (ours && before !== 'organisation' && publisher && notThePublishersText !== true) return { status: 428 as const, publisher };
       const after = ours ? 'organisation' : null;
       if (before === after) return { status: 200 as const, changed: false, ours };

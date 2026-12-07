@@ -132,6 +132,17 @@ describe('whose text an article is', () => {
         expect(appendChainedAuditEntry).toHaveBeenCalledTimes(1);
     });
 
+    it('asks it too for text that names a known publisher only by its source', async () => {
+        mockClientQuery.mockImplementation(async (sql: string) => (/SELECT content_origin/.test(sql)
+            ? { rows: [{ content_origin: null, source: 'CABI Plantwise factsheet', source_url: null }] }
+            : { rows: [], rowCount: 1 }));
+        const refused = await request(app).post(`/knowledge/ownership/${ARTICLE}`).send({ ours: true, reason: REASON }).expect(409);
+        expect(refused.body).toMatchObject({ code: 'KNOWN_PUBLISHER', publisher: 'CABI Plantwise factsheet' });
+        // An upload names no publisher: no extra word needed.
+        articleIs(null, '/uploads/manual.txt');
+        await request(app).post(`/knowledge/ownership/${ARTICLE}`).send({ ours: true, reason: REASON }).expect(200);
+    });
+
     it('is the system administrator’s alone: not another administrator, a manager, or the demo administrator', async () => {
         mockSystemAdmin = false;
         await request(app).post(`/knowledge/ownership/${ARTICLE}`).send({ ours: true, reason: REASON }).expect(403);

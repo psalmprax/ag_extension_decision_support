@@ -14,11 +14,11 @@ type Translate = ReturnType<typeof useLanguage>['t'];
 /** Whether the answers use the guide now, and why, as the answers themselves decide it. */
 function answerUse(article: Pick<ArticleOwnership, 'basis' | 'publisher'>, t: Translate): string {
   switch (article.basis) {
-    case 'own_text': return t('kb_ownership_used_own', { defaultValue: 'Used in answers, as your own text' });
-    case 'internal_source': return t('kb_ownership_used_internal', { defaultValue: 'Used in answers: written in the app' });
-    case 'publisher_rights': return t('kb_ownership_used_rights', { defaultValue: 'Used in answers: the rights of its publisher ({publisher}) are recorded', publisher: article.publisher ?? '' });
-    case 'no_rights': return t('kb_ownership_unused_rights', { defaultValue: 'Not used in answers: no rights are recorded for its publisher ({publisher})', publisher: article.publisher ?? '' });
-    default: return t('kb_ownership_unused_unknown', { defaultValue: 'Not used in answers: its source is not known' });
+    case 'own_text': return t('kb_ownership_used_own', { defaultValue: 'Allowed in answers, as your own text' });
+    case 'internal_source': return t('kb_ownership_used_internal', { defaultValue: 'Allowed in answers: written in the app' });
+    case 'publisher_rights': return t('kb_ownership_used_rights', { defaultValue: 'Allowed in answers: the rights of its publisher ({publisher}) are recorded', publisher: article.publisher ?? '' });
+    case 'no_rights': return t('kb_ownership_unused_rights', { defaultValue: 'Not allowed in answers: no rights are recorded for its publisher ({publisher})', publisher: article.publisher ?? '' });
+    default: return t('kb_ownership_unused_unknown', { defaultValue: 'Not allowed in answers: its source is not known' });
   }
 }
 
@@ -56,7 +56,7 @@ function ReasonForm({ article, onDone, onCancel }: { article: ArticleOwnership; 
       )}
       {!makingOurs && article.usedIfNotOurs && (
         <p role="note" className={NOTE}>
-          {t('kb_ownership_still_used', { defaultValue: 'It will still be used in answers: it was written in the app, or its publisher’s rights are recorded.' })}
+          {t('kb_ownership_still_used', { defaultValue: 'It will still be allowed in answers: it was written in the app, or its publisher’s rights are recorded.' })}
         </p>
       )}
       <label htmlFor={id} className="block text-sm font-medium text-slate-800 dark:text-theme-text-primary">
