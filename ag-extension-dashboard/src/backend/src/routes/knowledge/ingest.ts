@@ -15,7 +15,6 @@ import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
 import { findCountry } from '@/shared-api/countries';
 import { countryOfUser } from '@/services/country/countryContext';
-import { recordContentOrigin } from '@/services/knowledge/contentOrigin';
 
 const router = Router();
 const knowledgeAdminRoles: UserRole[] = ['admin', 'regional_manager', 'extension_officer'];
@@ -139,9 +138,6 @@ async function processKnowledgeIngestion(req: Request, res: Response) {
             sourceUrl: `/uploads/${req.file.filename}`
         }
     });
-    // A document staff uploaded: the organisation's own.
-    await recordContentOrigin(article.id, 'organisation');
-
     await upsertVector(article);
 
     return res.status(201).json({

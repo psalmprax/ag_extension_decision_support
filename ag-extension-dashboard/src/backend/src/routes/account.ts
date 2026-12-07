@@ -259,6 +259,14 @@ router.delete('/', anyUser, validate(deleteSchema), auditMiddleware('account.del
 
       await eraseOwnDecisionCases(client, userId, user.role);
 
+      await client.query(
+        `UPDATE recommendation_reviews
+            SET recommendation = '[deleted]', disposition = NULL
+          WHERE created_by = $1
+             OR farmer_id IN (SELECT id FROM farmers WHERE user_id = $1)`,
+        [userId]
+      );
+
       for (const [table, col] of ERASE_DELETE) {
         if (await tableExists(table)) await client.query(`DELETE FROM ${table} WHERE ${col} = $1`, [userId]);
       }

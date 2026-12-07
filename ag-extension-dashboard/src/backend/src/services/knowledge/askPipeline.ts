@@ -29,6 +29,7 @@ import {
 import type { AskOptions, FinalAnswer, KnowledgeAttachment, ReasonOptions } from '@/services/knowledge/types';
 import { AdvisoryTimeoutError, withAdvisoryTimeout } from './advisoryRuntime';
 import { selectEvidence } from './relevanceGate';
+import { getCurrentContentOrigins } from './contentOrigin';
 import {
     ADVISORY_CACHE_VERSION,
     findSharedAnswer,
@@ -87,6 +88,40 @@ async function resolveAggregatedContext(
     const contextText = evidence.context + quarantineDisclosure(withheld);
 
     return { contextResults, contextText };
+}
+
+async function revalidateCachedSources(
+    cachedAnswer: FinalAnswer,
+    reasonOptions: ReasonOptions,
+): Promise<SearchResult[] | null> {
+    const articleIds = [...new Set(cachedAnswer.contextUsed
+        .filter(source => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(source.id)))
+        .map(source => String(source.id)))];
+    let currentOrigins = new Map<string, string | null>();
+    if (articleIds.length) {
+        try {
+            currentOrigins = await getCurrentContentOrigins(articleIds);
+        } catch (error) {
+            logger.warn('Could not revalidate cached article origins; discarding cached advisory.', error);
+            return null;
+        }
+    }
+
+    const sources = cachedAnswer.contextUsed.map(source => {
+        const id = String(source.id);
+        if (!articleIds.includes(id)) return source;
+        const metadata = source.metadata as Record<string, unknown>;
+        if (typeof metadata.contentOrigin === 'string' && !currentOrigins.has(id)) return null;
+        return { ...source, metadata: { ...metadata, contentOrigin: currentOrigins.get(id) ?? undefined } };
+    });
+    if (sources.some(source => source === null)) return null;
+    const evidence = await buildAdvisoryEvidence(
+        sources.filter((source): source is SearchResult => source !== null),
+        reasonOptions,
+    );
+    return evidence.documents.length === new Set(cachedAnswer.contextUsed.map(source => String(source.id))).size
+        ? sources.filter((source): source is SearchResult => source !== null)
+        : null;
 }
 
 function preDeliveryAnswer(
@@ -547,12 +582,10 @@ export async function runAskQuestion(
         logger.info(`Answer cache HIT (pre-categorization) for query: "${cleanQueryText}"`);
         // A cache entry cannot survive a change in source permissions. If any source
         // is no longer eligible, drop the old generated text and continue through fresh retrieval.
-        const cachedSources = await buildAdvisoryEvidence(cachedAnswer.contextUsed, reasonOptions);
-        const cachedDistinctSourceCount = new Set(cachedAnswer.contextUsed.map(source => String(source.id))).size;
-        const sourceRightsChanged = cachedSources.documents.length !== cachedDistinctSourceCount;
-        if (!sourceRightsChanged) {
+        const currentSources = await revalidateCachedSources(cachedAnswer, reasonOptions);
+        if (currentSources) {
             return await buildFallbackResponse(
-                userId, cleanQueryText, [], cachedAnswer, reasonOptions,
+                userId, cleanQueryText, [], { ...cachedAnswer, contextUsed: currentSources }, reasonOptions,
             );
         }
         logger.warn('Discarding cached advisory because one or more sources no longer pass current rights review.');

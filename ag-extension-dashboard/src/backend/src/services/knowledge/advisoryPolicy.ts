@@ -240,7 +240,6 @@ const PUBLISHER_HOSTS: ReadonlyArray<[match: HostMatch, sourceId: string]> = [
     [{ domain: 'iita.org' }, 'cgiar-iita'],
     [{ domain: 'cgiar.org' }, 'cgiar-iita'],
     [{ domain: 'fews.net' }, 'fews-net'],
-    [{ subdomainOf: 'copernicus.eu' }, 'copernicus-sentinel'],
     [{ domain: 'esa-worldcereal.org' }, 'worldcereal'],
 ];
 

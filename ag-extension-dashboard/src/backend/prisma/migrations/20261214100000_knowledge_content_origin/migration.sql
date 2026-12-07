@@ -1,5 +1,5 @@
 -- Who holds the rights to an article's text, set only by the app's own writers:
---   organisation       written in the knowledge editor, uploaded by staff, or advice two staff approved
+--   organisation       written in the knowledge editor or advice two staff approved
 --   partner_recording  a partner's recording, approved under the partner's licence
 -- NULL is a third party's text (crawled, synced, seeded or curated from the web): it grounds
 -- answers only once its publisher's rights are recorded in data_source_policies.

@@ -3,7 +3,7 @@ import { query } from '@/services/databaseService';
 /**
  * Who holds the rights to an article's text, recorded in knowledge_articles.content_origin by the
  * app's own writers only:
- * - organisation: written in the knowledge editor, uploaded by staff, or advice two staff approved;
+ * - organisation: written in the knowledge editor or advice two staff approved;
  * - partner_recording: a partner's recording, approved under the partner's licence.
  * No origin means a third party's text (crawled, synced, seeded or curated from the web): it may
  * ground answers only once that publisher's rights are recorded (knowledge/advisoryPolicy).
@@ -34,4 +34,16 @@ export function currentContentOriginColumn(table = 'knowledge_articles'): string
  */
 export async function recordContentOrigin(articleId: string, origin: ContentOrigin): Promise<void> {
     await query('UPDATE knowledge_articles SET content_origin = $2 WHERE id = $1', [articleId, origin]);
+}
+
+export async function getCurrentContentOrigins(articleIds: string[]): Promise<Map<string, ContentOrigin | null>> {
+    if (!articleIds.length) return new Map();
+    const { rows } = await query<{ id: string; content_origin: string | null }>(
+        `SELECT id, ${currentContentOriginColumn()} FROM knowledge_articles WHERE id = ANY($1::uuid[])`,
+        [articleIds],
+    );
+    return new Map(rows.map(row => [
+        row.id,
+        isRightsHeldOrigin(row.content_origin) ? row.content_origin : null,
+    ]));
 }

@@ -1,4 +1,4 @@
-import { enqueueAdvisoryReview, reviewTriggerFor } from '../services/knowledge/reviewQueue';
+import { enqueueAdvisoryReview, enqueueKnowledgeReview, reviewTriggerFor } from '../services/knowledge/reviewQueue';
 import { query } from '../services/databaseService';
 
 jest.mock('../services/databaseService', () => ({ query: jest.fn() }));
@@ -38,6 +38,19 @@ describe('enqueueAdvisoryReview', () => {
         const [sql, params] = mockQuery.mock.calls[0];
         expect(sql).toContain('JOIN farmers f ON f.id = cv.farmer_id');
         expect(params).toEqual(['c1', 'u1', 'advice', 'no_sources']);
+    });
+
+    describe('enqueueKnowledgeReview', () => {
+        beforeEach(() => mockQuery.mockReset());
+
+        it('only queues answers for users with an active, linked farmer profile', async () => {
+            mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+            await expect(enqueueKnowledgeReview({
+                userId: 'u1', question: 'Private question', recommendation: 'Answer', trigger: 'no_sources',
+            })).resolves.toBeNull();
+            expect(mockQuery.mock.calls[0]?.[0]).toContain('JOIN LATERAL');
+            expect(mockQuery.mock.calls[0]?.[0]).not.toContain('LEFT JOIN LATERAL');
+        });
     });
 
     it('queues nothing for a conversation without a farmer', async () => {

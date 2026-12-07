@@ -3,6 +3,7 @@ import { authorize } from '@/middleware/authorize';
 import { withTransaction } from '@/services/databaseService';
 import { appendChainedAuditEntry } from '@/services/audit/auditChain';
 import { listRegisteredSourcePolicies } from '@/services/dataSourceRegistryService';
+import { resolveSourcePolicy } from '@/services/agroDecisionIntelligence';
 import { safeError } from '@/utils/safeResponse';
 import { logger } from '@/utils/logger';
 import type { SourceUse, SourcePolicy } from '@/services/agroDecisionIntelligence';
@@ -75,7 +76,8 @@ router.post('/policies', async (req: Request, res: Response) => {
       restrictions, maximumDecisionScale, reviewNotes, expiresAt,
     } = body;
 
-    const canonicalSourceId = typeof sourceId === 'string' ? sourceId.trim().toLowerCase() : '';
+    const rawSourceId = typeof sourceId === 'string' ? sourceId.trim().toLowerCase() : '';
+    const canonicalSourceId = resolveSourcePolicy(rawSourceId)?.id ?? rawSourceId;
     if (!/^[a-z0-9][a-z0-9._-]{1,79}$/.test(canonicalSourceId) ||
         !boundedText(sourceName, 200) || !boundedText(productVersion, 120) ||
         !boundedText(licence, 160) || !httpsUrl(licenceUrl) || !httpsUrl(sourceUrl) ||
@@ -155,7 +157,8 @@ router.post('/policies/:sourceId/revoke', async (req: Request, res: Response) =>
     const user = userOf(req);
     if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
     if (user.isDemo) return res.status(403).json({ success: false, error: 'Demo accounts cannot revoke data-source rights' });
-    const sourceId = req.params.sourceId.trim().toLowerCase();
+    const rawSourceId = req.params.sourceId.trim().toLowerCase();
+    const sourceId = resolveSourcePolicy(rawSourceId)?.id ?? rawSourceId;
     if (!/^[a-z0-9][a-z0-9._-]{1,79}$/.test(sourceId)) {
       return res.status(400).json({ success: false, error: 'Invalid source ID' });
     }

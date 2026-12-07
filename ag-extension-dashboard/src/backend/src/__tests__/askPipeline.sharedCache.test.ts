@@ -1,4 +1,5 @@
 import { runAskQuestion } from '@/services/knowledge/askPipeline';
+import { query } from '@/services/databaseService';
 import { checkExactCachesOnly } from '@/services/knowledge/cacheLookup';
 import { callReasoningAgentic } from '@/services/knowledge/reasoning';
 import { logSearch } from '@/services/knowledge/searchLog';
@@ -14,6 +15,7 @@ const ANSWER = 'Scout 20 plants in a W pattern each week and record the share wi
     + 'Hand-pick egg masses where practical and keep field margins free of grassy weeds [1]. Ask your local extension office to confirm the action threshold for your maize growth stage.';
 
 jest.mock('@/services/cacheService', () => ({ cacheSet: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('@/services/databaseService', () => ({ query: jest.fn() }));
 jest.mock('@/services/knowledge/cacheLookup', () => ({ checkExactCachesOnly: jest.fn().mockResolvedValue(null) }));
 jest.mock('@/services/knowledge/sharedAnswerCache', () => ({
     ...jest.requireActual('@/services/knowledge/sharedAnswerCache'),
@@ -50,10 +52,12 @@ jest.mock('@/utils/logger', () => ({
 
 const QUESTION = 'How do I control fall armyworm in maize?';
 const REVISION = { articleIds: [ARTICLE], fingerprint: 'as-retrieved' };
+const mockQuery = jest.mocked(query);
 
 describe('answers shared between users', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        mockQuery.mockResolvedValue({ rows: [{ id: ARTICLE, content_origin: 'organisation' }], rowCount: 1 });
         jest.mocked(VectorService.hybridSearch).mockResolvedValue([{
             id: ARTICLE,
             content: 'Scout maize weekly for fall armyworm; record fresh damage and live larvae before deciding on control.',
@@ -91,6 +95,27 @@ describe('answers shared between users', () => {
         expect(VectorService.hybridSearch).not.toHaveBeenCalled();
         expect(callReasoningAgentic).not.toHaveBeenCalled();
         expect(logSearch).toHaveBeenCalledTimes(1);
+    });
+
+    it('discards a cached answer when a partner recording licence has expired', async () => {
+        mockQuery.mockResolvedValueOnce({ rows: [{ id: ARTICLE, content_origin: null }], rowCount: 1 });
+        jest.mocked(findSharedAnswer).mockResolvedValueOnce({
+            answer: ANSWER,
+            reasoning: 'From the partner recording.',
+            contextUsed: [{
+                id: ARTICLE,
+                content: 'Partner transcript.',
+                metadata: { title: 'Guide', contentOrigin: 'partner_recording' },
+                score: 0.9,
+            }],
+            cached: true,
+        } as FinalAnswer);
+
+        const result = await runAskQuestion('user-2', QUESTION, undefined, { language: 'en' });
+
+        expect(result.cached).not.toBe(true);
+        expect(VectorService.hybridSearch).toHaveBeenCalled();
+        expect(callReasoningAgentic).toHaveBeenCalled();
     });
 
     it('queues a cached high-impact answer and exposes its pending review state', async () => {

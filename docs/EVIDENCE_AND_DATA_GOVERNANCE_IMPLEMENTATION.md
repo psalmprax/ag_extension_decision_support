@@ -114,7 +114,10 @@ estimate. It needs prospective evaluation with extension officers and farmers.
 ## Deployment sequence
 
 1. Merge only after branch CI and code review pass.
-2. Run Prisma validation and deploy both migrations on a staging database with a rollback/backup plan.
+2. Run Prisma validation and deploy all four migrations on a staging database with a rollback/backup plan:
+   `20261211100000_decision_cases`, `20261212120000_data_source_policy_registry`,
+   `20261213100000_diagnosis_validation_farm_diversity`, and
+   `20261214100000_knowledge_content_origin`.
 3. Build the backend image with `gdal-bin`; confirm `gdal_translate --version` in the deployed container.
 4. Configure `DECISION_CASES_ENABLED=false` initially. Run the PostgreSQL integrity and data-rights suites.
 5. Administrators must enter and review exact source/product rights and permissions. Do not copy generic

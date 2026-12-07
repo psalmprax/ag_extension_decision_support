@@ -4,7 +4,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { jest } from '@jest/globals';
 import bcrypt from 'bcryptjs';
 import accountRouter from '@/routes/account';
-import { query } from '@/services/databaseService';
+import { getPool, query } from '@/services/databaseService';
 import { verifyPassword } from '@/utils/password';
 import { passwordProblems } from '@/utils/passwordPolicy';
 import { revokeAllUserSessions } from '@/services/sessionService';
@@ -31,6 +31,8 @@ jest.mock('@/middleware/auditMiddleware', () => ({
 }));
 
 const mockQuery = query as jest.MockedFunction<typeof query>;
+const mockGetPool = getPool as unknown as { mockReturnValue(value: unknown): void };
+let mockTransactionQuery: jest.Mock = jest.fn();
 const mockVerifyPassword = verifyPassword as jest.MockedFunction<typeof verifyPassword>;
 const mockPasswordProblems = passwordProblems as jest.MockedFunction<typeof passwordProblems>;
 const mockRevokeAllUserSessions = revokeAllUserSessions as jest.MockedFunction<typeof revokeAllUserSessions>;
@@ -43,6 +45,37 @@ describe('POST /api/v1/account/password', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         mockPasswordProblems.mockReturnValue([]);
+    });
+
+    describe('DELETE /api/v1/account', () => {
+        beforeEach(() => {
+            jest.clearAllMocks();
+            mockTransactionQuery = jest.fn(async () => ({ rows: [], rowCount: 0 }));
+            const client = {
+                query: mockTransactionQuery,
+                release: jest.fn(),
+            };
+            mockGetPool.mockReturnValue({ connect: async () => client } as never);
+            mockQuery.mockResolvedValue({ rows: [], rowCount: 0 });
+            mockQuery.mockResolvedValueOnce({
+                rows: [{ password_hash: null, role: 'extension_officer', email: 'user@example.com' }],
+                rowCount: 1,
+            });
+        });
+
+        it('redacts recommendation text for the erased user and their farmer profiles', async () => {
+            await request(app)
+                .delete('/api/v1/account')
+                .send({ confirm: 'DELETE MY ACCOUNT' })
+                .expect(200);
+
+            const redaction = mockTransactionQuery.mock.calls.find(([sql]) =>
+                String(sql).includes('UPDATE recommendation_reviews'),
+            );
+            expect(redaction?.[0]).toContain("recommendation = '[deleted]'");
+            expect(redaction?.[0]).toContain('WHERE created_by = $1');
+            expect(redaction?.[0]).toContain('farmer_id IN (SELECT id FROM farmers WHERE user_id = $1)');
+        });
     });
 
     it('updates the password only after verifying the current password and revokes sessions', async () => {

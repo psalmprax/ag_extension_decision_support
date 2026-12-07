@@ -79,6 +79,9 @@ describe('DELETE /data-rights/farmers/:farmerId', () => {
     expect(JSON.parse((params as string[])[1])).toMatchObject({ deletedBy: 'officer-1', erasure: true });
     expect(auditDataAction).toHaveBeenCalledWith(expect.anything(), 'farmer_data_deleted', expect.objectContaining({ erasedMessages: 3, purgedUploads: 1 }));
     expect(transactionStatement('DELETE FROM decision_cases')).toBeTruthy();
+    expect(transactionStatement('UPDATE recommendation_reviews')).toBeTruthy();
+    expect(String(transactionStatement('UPDATE recommendation_reviews')?.[0])).toContain("recommendation = '[deleted]'");
+    expect(String(transactionStatement('UPDATE recommendation_reviews')?.[0])).toContain('WHERE farmer_id = $1');
     expect(appendChainedAuditEntry).toHaveBeenCalledWith(
       expect.arrayContaining(['farmer_decision_cases_erased', 'decision_case_erasure', 'farmer-1', 200, null]),
       expect.anything(),

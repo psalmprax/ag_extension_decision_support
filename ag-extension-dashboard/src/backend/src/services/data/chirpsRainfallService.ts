@@ -134,7 +134,7 @@ export class ChirpsRainfallService {
         location: { latitude, longitude },
         resolution: '0.05 degrees (~5.5 km at the equator)',
         sourceUrl,
-        attribution: 'CHIRPS version 3, Climate Hazards Center, University of California, Santa Barbara; CC BY 4.0. Identify modifications and cite the source URL.',
+        attribution: rights.attribution ?? '',
         interpretation: 'Estimated accumulated precipitation for the grid cell covering this coordinate. It is not a farm rain-gauge reading or a stand-alone basis for an input prescription.',
       };
     } catch (error) {
@@ -152,7 +152,7 @@ export class ChirpsRainfallService {
         location: { latitude, longitude },
         resolution: '0.05 degrees (~5.5 km at the equator)',
         sourceUrl,
-        attribution: 'CHIRPS version 3, Climate Hazards Center, University of California, Santa Barbara; CC BY 4.0.',
+        attribution: rights.attribution ?? '',
         interpretation: 'A gridded monthly rainfall estimate, not a local rain-gauge observation.',
         reason: 'The requested monthly raster is not published yet or could not be sampled.',
       };

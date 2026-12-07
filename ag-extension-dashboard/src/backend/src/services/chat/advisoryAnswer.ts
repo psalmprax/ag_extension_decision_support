@@ -21,7 +21,7 @@ import { callAdvisoryTool, getAdvisoryTools } from '@/services/knowledge/advisor
 import { AdvisoryTimeoutError, withAdvisoryTimeout } from '@/services/knowledge/advisoryRuntime';
 import { agronomicSafetyGuard } from '@/services/security/agronomicSafetyGuard';
 import { getAdvisoryMessages } from '@/services/knowledge/advisoryLanguage';
-import { decidePreDelivery, type ObservationContext, type PreDeliveryDecision } from '@/services/agroDecisionIntelligence';
+import { buildObservationContext, decidePreDelivery, type PreDeliveryDecision } from '@/services/agroDecisionIntelligence';
 import { getRealtimeServer } from '@/services/realtimeHub';
 import { linkAttachments, listAttachments, type AttachmentDto } from '@/services/uploadAttachments';
 import { recordContentGap } from '@/services/content/contentGaps';
@@ -290,28 +290,6 @@ export interface AdvisoryAnswer {
   storedMessageId: string | null;
 }
 
-function observationContextFor(question: string, answer: string): ObservationContext {
-  const text = `${question}\n${answer}`.normalize('NFKC').toLowerCase();
-  const problemType: ObservationContext['problemType'] =
-    /\b(fertili[sz]|nutrient|soil ph|soil test|liming|nitrogen|phosphorus|potassium)\b/u.test(text)
-      ? 'soil_or_nutrition'
-      : /\b(weather|rainfall|drought|dry spell|irrigat|water stress|flood)\b/u.test(text)
-        ? 'weather_or_water'
-        : /\b(disease|pest|symptom|leaf|blight|rust|wilt|rot|mosaic|fungus|virus|insect|armyworm)\b/u.test(text)
-          ? 'disease_or_pest'
-          : 'general';
-  const highRisk = /\b(quarantine|outbreak|locust|lethal|poison|toxic|banned)\b/u.test(text);
-  return {
-    problemType,
-    risk: highRisk ? 'high' : problemType === 'general' ? 'low' : 'medium',
-    // No structured observations are inferred from natural-language mentions.
-    known: {
-      photo: false, distribution: false, stage: false, weather: false,
-      soil_test: false, history: false, lab: false, visit: false,
-    },
-  };
-}
-
 const SMS_BREVITY =
   '\nThis answer is sent by SMS: reply in plain text (no markdown, no lists), in at most 300 characters. ' +
   'If more detail is needed, say the officer will follow up.';
@@ -339,7 +317,7 @@ export async function generateAdvisoryAnswer(req: AdvisoryAnswerRequest): Promis
 
   const { text: guardedText, boundaryCheck } = agronomicSafetyGuard.guardAndEnrichAdvice(assistantText, req.language);
   const validated = validateAdvisoryCitations(guardedText, ragResult.citations, req.language);
-  const observationContext = observationContextFor(req.message, assistantText);
+  const observationContext = buildObservationContext(`${req.message}\n${assistantText}`);
   // A citation count or retrieval score never supplies claim-specific evidence.
   // Keep this empty until claim-to-source links have passed independent review.
   const deliveryDecision = decidePreDelivery({

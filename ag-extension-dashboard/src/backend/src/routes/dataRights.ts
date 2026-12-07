@@ -197,6 +197,13 @@ router.delete('/farmers/:farmerId', async (req: Request, res: Response) => {
         }
       }
 
+      await client.query(
+        `UPDATE recommendation_reviews
+            SET recommendation = '[deleted]', disposition = NULL
+          WHERE farmer_id = $1`,
+        [farmerId]
+      );
+
       const anonymised = await client.query<{ id: string; is_active: boolean | null }>(
         `UPDATE farmers
          SET is_active = false, first_name = 'Deleted', last_name = 'Farmer', phone = NULL,

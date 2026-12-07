@@ -276,7 +276,6 @@ const SOURCE_ALIASES: Readonly<Record<string, string>> = {
   iita_agronomy: 'cgiar-iita',
   africarice: 'cgiar-iita',
   fewsnet: 'fews-net',
-  sentinel: 'copernicus-sentinel',
   giews: 'giews-fpma',
   fpma: 'giews-fpma',
 };
@@ -338,13 +337,16 @@ export function isHighImpactAgronomicAdvice(question: string, answer: string): b
   const a = answer.normalize('NFKC');
   const answerText = a.replace(/\b(?:not a verified field diagnosis or locally authorized treatment)\b/iu, '');
   const all = `${q}\n${a}`;
-  const intervention = /\b(apply|spray|mix|dose|treat|treatment|fertili[sz]e|lime|inoculat\w*|eradicate|uproot|burn|destroy|remove infected|cut down|prun\w*|pulvéris\w*|trait\w*|appliqu\w*|mélang\w*|fertiliz\w*|fertilis\w*|fumig\w*|elimin\w*|arranc\w*|rocí\w*|pulveriz\w*|aplic\w*|mistur\w*|combater|remov\w*)\b/iu.test(answerText);
+  const intervention = /\b(apply|spray|mix|dose|treat|treatment|fertili[sz]e|lime|inoculat\w*|eradicate|uproot|burn|destroy|remove infected|remove and destroy|cut down|prun\w*|pulvéris\w*|trait\w*|appliqu\w*|mélang\w*|fertiliz\w*|fertilis\w*|fumig\w*|elimin\w*|arranc\w*|rocí\w*|pulveriz\w*|aplic\w*|mistur\w*|combater|remov\w*)\b/iu.test(answerText) ||
+    /(?:ondoa|nyunyiza|tibu|tumia|teketeza|ng'oa|喷洒|施用|治疗|清除|拔除|销毁)/iu.test(answerText);
   const agrochemical = /\b(pesticid\w*|insecticid\w*|fungicid\w*|fongicid\w*|herbicid\w*|acaricid\w*|nematicid\w*|fertili[sz]\w*|lime|mancozeb|glyphosate|chlorpyrifos|cypermethrin|paraquat|atrazine)\b/iu.test(all);
   const prescriptiveRate = /\b\d+(?:[.,]\d+)?\s*(?:kg|g|ml|m?l|lit(?:er|re)s?)\s*(?:\/|per)\s*(?:ha|hectare|acre|l(?:itre)?|water)\b|\b(?:dose|dosage|application rate|spray volume|mixing rate|pre.harvest interval|re.entry interval)\b/iu.test(a);
-  const diseaseIntervention = intervention &&
-    /\b(disease|pest|fung\w*|bacter\w*|virus|blight|rust|wilt|rot|mosaic|larva|insect|crop|plant|soil|nutrient|enfermedad|plaga|maladie|ravageur|maïs|milho|doença|praga|roya|mildiou|necrosis|necrose|ukungu|wadudu|mmea|ugonjwa)\b/iu.test(all);
-  const definitiveDiagnosis = /\b(this is|you have|the diagnosis is|the cause is|symptoms show|symptoms indicate|most likely is|c'est|il s'agit de|vous avez|se trata de|es probable que sea|é provável que seja|isto é|hii ni|unaweza kuwa na)\b/iu.test(answerText) &&
-    /\b(disease|pest|fung\w*|bacter\w*|virus|blight|rust|wilt|rot|mosaic|insect|necrosis|necrose|maladie|ravageur|roya|mildiou|leaf spot|leaf blight|ugonjwa|ukungu)\b/iu.test(answerText);
+  const diseaseTerm = /\b(disease|pest|fung\w*|bacter\w*|virus|blight|rust|wilt|rot|mosaic|larva|insect|crop|plant|soil|nutrient|enfermedad|plaga|maladie|ravageur|maïs|milho|doença|praga|roya|mildiou|necrosis|necrose|ukungu|wadudu|mmea|ugonjwa)\b/iu.test(all) ||
+    /(?:magonjwa|kutu|vimelea|wadudu|mimea|病害|病虫害|锈病|枯萎病|腐病|霉病|病毒|真菌|叶斑)/u.test(all);
+  const diseaseIntervention = intervention && diseaseTerm;
+  const definitiveDiagnosis = /\b(this is|you have|the diagnosis is|the cause is|symptoms show|symptoms indicate|most likely is|has|have|c'est|il s'agit de|vous avez|se trata de|es probable que sea|é provável que seja|isto é|hii ni|unaweza kuwa na)\b/iu.test(answerText) &&
+    (/\b(disease|pest|fung\w*|bacter\w*|virus|blight|rust|wilt|rot|mosaic|insect|necrosis|necrose|maladie|ravageur|roya|mildiou|leaf spot|leaf blight|ugonjwa|ukungu)\b/iu.test(answerText) ||
+      /(?:magonjwa|kutu|vimelea|wadudu|病害|病虫害|锈病|枯萎病|腐病|霉病|病毒|真菌|叶斑)/u.test(answerText));
   return [prescriptiveRate, intervention && agrochemical, diseaseIntervention, definitiveDiagnosis]
     .some(Boolean);
 }
@@ -511,9 +513,9 @@ function claimStatus({ linked, contradictions, supporters, independentKeys, auth
 export function buildObservationContext(problem: string, recordedKinds: ObservationKind[] = []): ObservationContext {
   const text = problem.normalize('NFKC').toLowerCase();
   const problemType: ObservationContext['problemType'] =
-    /\b(fertili[sz]|nutrient|soil ph|soil test|liming|nitrogen|phosphorus|potassium)\b/u.test(text)
+    /\b(fertili[sz]\w*|nutrient|soil ph|soil test|liming|nitrogen|phosphorus|potassium)\b/u.test(text)
       ? 'soil_or_nutrition'
-      : /\b(weather|rainfall|drought|dry spell|irrigat|water stress|flood)\b/u.test(text)
+      : /\b(weather|rainfall|drought|dry spell|irrigat\w*|water stress|flood)\b/u.test(text)
         ? 'weather_or_water'
         : /\b(disease|pest|symptom|leaf|blight|rust|wilt|rot|mosaic|fungus|virus|insect|armyworm|locust)\b/u.test(text)
           ? 'disease_or_pest'

@@ -325,8 +325,9 @@ describe('which registered source an external item is checked against', () => {
         [{ sourceUrl: 'https://plantwiseplusknowledgebank.org/doi/10' }, 'cabi-plantwise'],
         [{ sourceUrl: 'https://www.cgiar.org/research' }, 'cgiar-iita'],
         [{ sourceUrl: 'https://fews.net/east-africa' }, 'fews-net'],
-        [{ sourceUrl: 'https://browser.dataspace.copernicus.eu/' }, 'copernicus-sentinel'],
-        // Only Copernicus's subdomains are its data services; the bare domain is checked as itself.
+        [{ sourceUrl: 'https://browser.dataspace.copernicus.eu/' }, 'browser.dataspace.copernicus.eu'],
+        [{ sourcePolicyId: 'copernicus-sentinel', sourceUrl: 'https://browser.dataspace.copernicus.eu/' }, 'copernicus-sentinel'],
+        // A Copernicus portal URL alone is not proof of Sentinel product provenance.
         [{ sourceUrl: 'https://copernicus.eu/en' }, 'copernicus.eu'],
         // A bare NASA domain is not the POWER service.
         [{ sourceUrl: 'https://nasa.gov/data' }, 'nasa.gov'],

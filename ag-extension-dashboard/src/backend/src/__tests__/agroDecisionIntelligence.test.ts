@@ -39,8 +39,9 @@ describe('agricultural source-use policy', () => {
     expect(result.attribution).toContain('NASA Langley');
   });
   it('allows Copernicus Sentinel product reuse but not unsupported plot-level treatment decisions', () => {
-    expect(assessSourceUse('sentinel', 'commercial_service').allowed).toBe(true);
-    expect(assessSourceUse('sentinel', 'local_farm_decision', 'farm').allowed).toBe(false);
+    expect(assessSourceUse('copernicus-sentinel', 'commercial_service').allowed).toBe(true);
+    expect(assessSourceUse('copernicus-sentinel', 'local_farm_decision', 'farm').allowed).toBe(false);
+    expect(assessSourceUse('sentinel', 'commercial_service').allowed).toBe(false);
   });
   it('keeps GIEWS FPMA blocked until its own product-level rights are reviewed', () => {
     const result = assessSourceUse('giews-fpma', 'commercial_service');
@@ -137,6 +138,25 @@ describe('high-impact advice classification', () => {
       'Que faire pour les feuilles malades ?',
       'Pulvérisez un fongicide sur les feuilles malades.',
     )).toBe(true);
+  });
+  it.each([
+    ['What should I do about cassava disease?', 'Remove and destroy infected plants to stop spread.'],
+    ['What is wrong with the plant?', 'The plant has leaf rust.'],
+    ['Nifanye nini kuhusu ugonjwa wa mimea?', 'Tibu ugonjwa wa ukungu kwenye mimea.'],
+    ['如何处理叶锈病？', '给叶锈病喷洒杀菌剂。'],
+  ])('conservatively flags diagnosis or dose-free treatment: %s / %s', (question, answer) => {
+    expect(isHighImpactAgronomicAdvice(question, answer)).toBe(true);
+    expect(decidePreDelivery({
+      question, answer, safetyPassed: true, quarantineAlert: false, citationCount: 0,
+      claimEvidence: [], jurisdictionKnown: true, observationContext,
+    })).toMatchObject({ status: 'withhold_prescription', requiresHumanReview: true });
+  });
+  it.each([
+    ['fertilizer for maize', 'irrigation for maize'],
+    ['fertiliser for maize', 'irrigating maize'],
+  ])('classifies complete fertilizer and irrigation terms', (soilTerm, waterTerm) => {
+    expect(buildObservationContext(soilTerm).problemType).toBe('soil_or_nutrition');
+    expect(buildObservationContext(waterTerm).problemType).toBe('weather_or_water');
   });
   it('classifies the generated answer before its appended no-evidence notice', () => {
     const { validateAdvisoryCitations } = jest.requireActual('@/services/knowledge/advisoryPolicy') as typeof import('@/services/knowledge/advisoryPolicy');
