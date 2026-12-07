@@ -165,10 +165,11 @@ export function daysFromNow(days: number): { date: string; dateTimeLocal: string
 /**
  * A new phone number for someone a test creates, inside the test number block the platform
  * never texts, calls or messages (+254 711 000 4xx–9xx, +265 991 000 4xx–9xx; the seed uses the
- * lower numbers). Numbers follow on from a start picked per run, so one run never repeats one.
+ * lower numbers). Numbers follow on from a start picked once per run (global setup), moved along for
+ * each worker, so a worker that replaces a failed one does not repeat its numbers.
  */
 const RESERVED_BLOCK: Record<string, string> = { '+254': '+254711000', '+265': '+265991000' };
-let nextPhone = 400 + (Date.now() % 600);
+let nextPhone = 400 + Number(process.env.E2E_PHONE_SEED ?? Date.now() % 600) + 50 * Number(process.env.TEST_WORKER_INDEX ?? 0);
 export function uniquePhone(countryCode = '+254'): string {
   const block = RESERVED_BLOCK[countryCode];
   if (!block) throw new Error(`No test number block for ${countryCode}`);

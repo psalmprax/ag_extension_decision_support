@@ -21,6 +21,8 @@ export default function globalSetup(): void {
   if (process.env.E2E_SKIP_RESEED !== '1') {
     execFileSync('npm', ['run', 'seed:realworld', '--', '--reset'], { cwd: backendDir, stdio: 'inherit', env });
   }
+  // Where this run's new test phone numbers start (helpers/journey.ts uniquePhone); workers inherit it.
+  process.env.E2E_PHONE_SEED = String(Date.now() % 600);
   process.env.E2E_SYSTEM_ADMIN_PASSWORD = randomBytes(24).toString('base64url');
   execFileSync('npm', ['run', '-s', 'seed:e2e-system-admin'], {
     cwd: backendDir,

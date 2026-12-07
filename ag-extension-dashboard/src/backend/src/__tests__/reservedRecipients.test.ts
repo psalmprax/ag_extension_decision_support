@@ -50,7 +50,13 @@ describe('isReservedRecipient', () => {
     expect(await isReservedRecipient('+265991000987')).toBe(true);
     expect(await isReservedRecipient('+254712345699')).toBe(true);
     expect(mockQuery).not.toHaveBeenCalled();
+    // As dialled locally, too (a call or notification may be given a local number).
+    expect(await isReservedRecipient('0711000555')).toBe(true);
+    expect(await isReservedRecipient('0991000400')).toBe(true);
+    expect(mockQuery).not.toHaveBeenCalled();
     expect(await isReservedRecipient('+254711001555')).toBe(false);
+    // Only a whole number in a block: a longer string that merely starts like one is not.
+    expect(await isReservedRecipient('+2547110005551')).toBe(false);
     expect(await isReservedRecipient('+254712345700')).toBe(false);
   });
 

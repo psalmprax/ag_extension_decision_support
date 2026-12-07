@@ -31,8 +31,17 @@ const SEEDED_NUMBERS: ReadonlySet<string> = new Set(
     .map(digitsOf)
 );
 
-const inReservedBlock = (digits: string): boolean =>
-  SEEDED_NUMBERS.has(digits) || RESERVED_NUMBER_BLOCKS.some(block => digits.startsWith(block) && digits.length <= block.length + 4);
+/** Kenya and Malawi, the countries of the blocks: 12 digits internationally, 0 + 9 digits locally. */
+const BLOCK_COUNTRY_CODES = ['254', '265'];
+
+/** The number in international form, and, for a local 0… number, as it would be in each block's country. */
+function internationalForms(digits: string): string[] {
+  if (digits.length === 10 && digits.startsWith('0')) return BLOCK_COUNTRY_CODES.map(code => `${code}${digits.slice(1)}`);
+  return [digits];
+}
+
+const inReservedBlock = (digits: string): boolean => internationalForms(digits).some(number =>
+  SEEDED_NUMBERS.has(number) || (number.length === 12 && RESERVED_NUMBER_BLOCKS.some(block => number.startsWith(block))));
 
 const RESERVED_NUMBERS_SQL = `
   WITH reserved_accounts AS (
