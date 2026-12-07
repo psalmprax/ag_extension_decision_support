@@ -6,6 +6,7 @@ import { getPoolStats } from '@/services/databaseService';
 import { getEmbeddingCacheStats } from '@/services/embeddingCache';
 import { credentialVault } from '@/services/security/credentialVault';
 import { safeError } from '@/utils/safeResponse';
+import { uploadScanSummary } from '@/services/uploadRescan';
 
 const router = Router();
 
@@ -50,6 +51,16 @@ router.get('/components', authorize(['admin']), async (req: Request, res: Respon
     } catch (error) {
         logger.error('Failed to get health checks:', error);
         safeError(res, 500, 'Failed to get health checks');
+    }
+});
+
+// Uploads accepted while the virus scanner was down, and any found infected afterwards
+router.get('/uploads', authorize(['admin']), async (_req: Request, res: Response) => {
+    try {
+        res.json({ success: true, data: await uploadScanSummary() });
+    } catch (error) {
+        logger.error('Failed to get the upload scan summary:', error);
+        safeError(res, 500, 'Failed to get the upload scan summary');
     }
 });
 

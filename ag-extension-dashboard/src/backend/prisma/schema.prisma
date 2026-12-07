@@ -1136,6 +1136,8 @@ model UploadRecord {
   sizeBytes    Int       @map("size_bytes")
   sha256       String    @db.Char(64)
   status       String    @default("active") @db.VarChar(20)
+  /// clean | pending (scanner unreachable, scanned later) | skipped (no scanner) | infected; NULL before it was recorded
+  scanStatus   String?   @map("scan_status") @db.VarChar(20)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(6)
   owner        User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
@@ -1151,6 +1153,7 @@ model UploadRecord {
   partnerRecordings      PartnerRecording[]
 
   @@index([tenantId])
+  @@index([scanStatus])
   @@map("upload_records")
 }
 

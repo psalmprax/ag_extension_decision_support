@@ -88,6 +88,7 @@ let pilotTimer: NodeJS.Timeout | null = null;
 // Hourly removal of AI telemetry past its retention window, leader-gated.
 let telemetryPruneTimer: NodeJS.Timeout | null = null;
 let partnerTranscribeTimer: NodeJS.Timeout | null = null;
+let uploadRescanTimer: NodeJS.Timeout | null = null;
 
 // Runs a startup step with uniform error handling: logs a success line on
 // completion, or a failure line (warn-only for optional services) on error.
@@ -195,6 +196,13 @@ async function startScheduledSms() {
                 .catch(e => logger.warn('Partner transcription tick failed:', e));
         }, 10 * 60_000);
         partnerTranscribeTimer.unref?.();
+        // Uploads accepted while the virus scanner was down are scanned once it answers again.
+        const { rescanPendingUploads } = await import('./services/uploadRescan');
+        uploadRescanTimer = setInterval(() => {
+            runIfLeader('upload-rescan', () => rescanPendingUploads())
+                .catch(e => logger.warn('Upload rescan tick failed:', e));
+        }, 10 * 60_000);
+        uploadRescanTimer.unref?.();
     } catch (error) {
         logger.error('Scheduled SMS polling startup failed:', error);
     }
@@ -396,6 +404,10 @@ async function stopIntervalWorkers() {
     if (telemetryPruneTimer) {
         clearInterval(telemetryPruneTimer);
         telemetryPruneTimer = null;
+    }
+    if (uploadRescanTimer) {
+        clearInterval(uploadRescanTimer);
+        uploadRescanTimer = null;
     }
     if (partnerTranscribeTimer) {
         clearInterval(partnerTranscribeTimer);

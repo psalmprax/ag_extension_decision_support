@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import path from 'path';
 import { query } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
-import { assertNotMalicious } from '@/services/malwareScanService';
+import { scanForStorage, type StoredScanStatus } from '@/services/malwareScanService';
 import { objectStorage } from '@/services/objectStorageService';
 import { detectVideoContainer } from '@/services/videoContainer';
 
@@ -183,8 +183,8 @@ export async function saveUpload(input: UploadInput): Promise<UploadResult> {
   // Quota check before writing or scanning
   if (!input.quotaExempt) await checkStorageQuota(input.ownerUserId, input.buffer.length);
 
-  // Malware scan (ClamAV via CLAMD_HOST when configured)
-  await assertNotMalicious(input.buffer);
+  // Malware scan (ClamAV via CLAMD_HOST when configured); 'pending' is scanned when clamd answers again.
+  const scanStatus = await scanForStorage(input.buffer);
 
   const storageKey = `${crypto.randomUUID()}${UPLOAD_TYPES[mimeType]}`;
   const sha256 = crypto.createHash('sha256').update(input.buffer).digest('hex');
@@ -204,8 +204,8 @@ export async function saveUpload(input: UploadInput): Promise<UploadResult> {
   try {
     const result = await query<{ id: string; tenant_id: string | null }>(
       `INSERT INTO upload_records
-        (tenant_id, owner_user_id, farmer_id, storage_key, original_name, mime_type, size_bytes, sha256)
-       SELECT u.tenant_id, $1, $2, $3, $4, $5, $6, $7
+        (tenant_id, owner_user_id, farmer_id, storage_key, original_name, mime_type, size_bytes, sha256, scan_status)
+       SELECT u.tenant_id, $1, $2, $3, $4, $5, $6, $7, $8
        FROM users u WHERE u.id = $1
        RETURNING id, tenant_id`,
       [
@@ -216,6 +216,7 @@ export async function saveUpload(input: UploadInput): Promise<UploadResult> {
         mimeType,
         input.buffer.length,
         sha256,
+        scanStatus,
       ]
     );
 
@@ -313,12 +314,51 @@ export async function createDirectUploadPresign(params: {
   return { uploadUrl, storageKey, publicUrl };
 }
 
+/** A direct upload that failed its checks: its file is removed and its record closed. */
+async function discardDirectUpload(storageKey: string, ownerUserId: string): Promise<void> {
+  await objectStorage.deleteObject(storageKey);
+  await query(
+    `UPDATE upload_records SET status = 'deleted', deleted_at = NOW()
+      WHERE storage_key = $1 AND owner_user_id = $2 AND status = 'pending'`,
+    [storageKey, ownerUserId]
+  );
+}
+
+/**
+ * Activates a file the client put in object storage itself. It gets the checks a file sent
+ * through the API gets: the declared size and type, and the malware scan. Without them a direct
+ * upload would bypass all three.
+ */
 export async function confirmDirectUpload(storageKey: string, ownerUserId: string): Promise<UploadResult> {
   const cleanKey = path.basename(storageKey);
+  const pending = await query<{ mime_type: string; size_bytes: number }>(
+    `SELECT mime_type, size_bytes FROM upload_records
+      WHERE storage_key = $1 AND owner_user_id = $2 AND status = 'pending'`,
+    [cleanKey, ownerUserId]
+  );
+  const record = pending.rows[0];
+  if (!record) {
+    throw new Error('Upload record not found or not owned by user');
+  }
   const exists = await objectStorage.hasObject(cleanKey);
   if (!exists) {
     throw new Error('Object not found in storage. Ensure direct upload finished before confirming.');
   }
+
+  const buffer = await objectStorage.getObject(cleanKey);
+  const mimeType = normalizeMimeType(record.mime_type);
+  let scanStatus: StoredScanStatus;
+  try {
+    if (buffer.length !== Number(record.size_bytes)) throw new Error('File size does not match the declared size');
+    if (!signatureMatches(buffer, mimeType)) throw new Error('File content does not match the declared type');
+    scanStatus = await scanForStorage(buffer);
+  } catch (error) {
+    // Unless the scanner was only unavailable (the client may confirm again), the file is not kept.
+    const retryable = error instanceof Error && /scanner unavailable/.test(error.message);
+    if (!retryable) await discardDirectUpload(cleanKey, ownerUserId);
+    throw error;
+  }
+  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
 
   const result = await query<{
     id: string;
@@ -328,10 +368,10 @@ export async function confirmDirectUpload(storageKey: string, ownerUserId: strin
     sha256: string;
   }>(
     `UPDATE upload_records
-     SET status = 'active'
-     WHERE storage_key = $1 AND owner_user_id = $2
+     SET status = 'active', sha256 = $3, scan_status = $4
+     WHERE storage_key = $1 AND owner_user_id = $2 AND status = 'pending'
      RETURNING id, original_name, mime_type, size_bytes, sha256`,
-    [cleanKey, ownerUserId]
+    [cleanKey, ownerUserId, sha256, scanStatus]
   );
 
   const row = result.rows[0];
