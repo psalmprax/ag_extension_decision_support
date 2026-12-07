@@ -108,37 +108,24 @@ function setupConversationHandlers(socket: Socket, io: SocketServer) {
     });
 }
 
-function setupUtilityHandlers(socket: Socket, io: SocketServer) {
-    socket.on('location_update', (data: { userId: string; lat: number; lng: number }) => {
-        if (!checkRateLimit(socket.id)) return;
-        socket.to('admins').emit('officer_location', data);
-    });
-
-    socket.on('alert', (data: { type: string; message: string; data?: Record<string, unknown> }) => {
-        if (!checkRateLimit(socket.id)) return;
-        if (socket.data.user?.role === 'admin') {
-            io.emit('notification', data);
-        }
-    });
-
+/**
+ * No client sends 'alert' or 'location_update', and both were unsafe: any admin socket could push
+ * an arbitrary notification to every user of every organisation, and any socket could report any
+ * officer's location to the admins. They are not handled; notifications go through the API.
+ */
+function setupUtilityHandlers(socket: Socket) {
     socket.on('disconnect', () => {
         socketRateLimits.delete(socket.id);
         logger.info(`Socket disconnected: ${socket.id}`);
     });
 }
 
+/** Each socket joins its own user's room only: nothing is sent to rooms by role. */
 function handleUserJoinRooms(socket: Socket) {
     const user = socket.data.user;
     if (user) {
         socket.join(`user:${user.userId}`);
-        if (user.role === 'extension_officer') {
-            socket.join('officers');
-        } else if (user.role === 'farmer') {
-            socket.join('farmers');
-        } else if (user.role === 'admin') {
-            socket.join('admins');
-        }
-        logger.info(`User ${user.userId} joined as ${user.role}`);
+        logger.info(`User ${user.userId} joined as ${user.role}${user.isDemo ? ' (demo)' : ''}`);
     }
 }
 
@@ -173,15 +160,17 @@ export function initializeSocketHandlers(io: SocketServer): void {
 
             // Honor session revocation: a logged-out/killed JWT must not keep a
             // live socket after reconnect.
-            const { isSessionValid } = await import('./sessionService');
-            if (!(await isSessionValid(token))) {
+            const { sessionStatus } = await import('./sessionService');
+            const session = await sessionStatus(token);
+            if (!session.valid) {
                 return next(new Error('Session has been revoked'));
             }
 
             socket.data.user = {
                 userId: decoded.userId,
                 role: decoded.role,
-                isDemo: tokenIsDemo(decoded),
+                // The account's demo flag, as on HTTP requests: tokens carry no demo claim.
+                isDemo: tokenIsDemo(decoded) || session.isDemo,
             };
             
             next();
@@ -196,7 +185,7 @@ export function initializeSocketHandlers(io: SocketServer): void {
 
         handleUserJoinRooms(socket);
         setupConversationHandlers(socket, io);
-        setupUtilityHandlers(socket, io);
+        setupUtilityHandlers(socket);
     });
 
     // Clean up expired rate limit entries every minute
