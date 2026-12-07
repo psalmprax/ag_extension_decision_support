@@ -570,7 +570,8 @@ export function buildObservationContext(problem: string, recordedKinds: Observat
       ? 'soil_or_nutrition'
       : /\b(weather|rainfall|drought|dry spell|irrigat\w*|water stress|flood)\b/u.test(text)
         ? 'weather_or_water'
-        : /\b(disease|pest|symptom|leaf|blight|rust|wilt|rot|mosaic|fungus|virus|insect|armyworm|locust)\b/u.test(text)
+        // Plurals count too: "yellow leaves" or "pests on the cobs" describe a plant-health problem.
+        : /\b(diseases?|pests?|symptoms?|leaf|leaves|blights?|rusts?|wilt\w*|rot|rots|rotting|mosaic|fung(?:us|i|al)|virus(?:es)?|insects?|armyworms?|locusts?)\b/u.test(text)
           ? 'disease_or_pest'
           : 'general';
   const known = {

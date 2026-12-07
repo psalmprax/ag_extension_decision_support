@@ -152,6 +152,20 @@ describe('high-impact advice classification', () => {
     })).toMatchObject({ status: 'withhold_prescription', requiresHumanReview: true });
   });
   it.each([
+    'Yellow leaves spreading from the field edge',
+    'Pests on the young cobs',
+    'Symptoms seen on three farms',
+    'Insects eating the beans',
+    'Armyworms in the maize',
+    'Plants wilting after rain',
+  ])('classifies a plant-health problem in the plural as one: %s', problem => {
+    expect(buildObservationContext(problem).problemType).toBe('disease_or_pest');
+    expect(rankNextObservations(buildObservationContext(problem)).map(check => check.kind)).toContain('field_photo');
+  });
+  it('still calls a problem with no plant-health word general', () => {
+    expect(buildObservationContext('Farmer asks about selling the harvest').problemType).toBe('general');
+  });
+  it.each([
     ['fertilizer for maize', 'irrigation for maize'],
     ['fertiliser for maize', 'irrigating maize'],
   ])('classifies complete fertilizer and irrigation terms', (soilTerm, waterTerm) => {
