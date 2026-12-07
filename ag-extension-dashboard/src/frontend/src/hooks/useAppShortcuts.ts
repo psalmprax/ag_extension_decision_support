@@ -76,6 +76,10 @@ const handleAppKeyDown = (e: KeyboardEvent, options: ShortcutOptions) => {
   }
 
   if (e.key === 'Escape') {
+    // A modal dialog (the call window, say) closes itself on Escape; what sits behind it stays open.
+    // Its own handler may run first (this listener is added again on every render) and close it
+    // before this one runs, so an Escape it has already handled counts too.
+    if (e.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
     executeEscapeHandlers(options);
   }
 };

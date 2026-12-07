@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Dialog as HeadlessDialog } from '@headlessui/react';
+import { FocusSafeDialogRoot } from '@/components/ui/Dialog';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ShieldCheck, X, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import apiClient from '@/api/client';
@@ -158,7 +159,7 @@ export function UserAccessModal({
   };
 
   return (
-    <HeadlessDialog open={Boolean(user)} onClose={onClose} className="relative z-50">
+    <FocusSafeDialogRoot open={Boolean(user)} onClose={onClose} className="relative z-50">
       <div className="fixed inset-0 bg-black/70 backdrop-blur-md" aria-hidden="true" />
       <div className="fixed inset-0 flex items-center justify-center p-4 overflow-y-auto">
         <HeadlessDialog.Panel className="backdrop-blur-2xl bg-slate-900/95 border border-white/10 rounded-xl shadow-2xl w-full max-w-md p-6 space-y-5 text-white">
@@ -288,6 +289,6 @@ export function UserAccessModal({
           </form>
         </HeadlessDialog.Panel>
       </div>
-    </HeadlessDialog>
+    </FocusSafeDialogRoot>
   );
 }
