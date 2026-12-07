@@ -23,7 +23,11 @@ esac
 exit 0
 `,
   ss: `#!/bin/sh
-cat "$STUB_DIR/ss" 2>/dev/null
+case "$*" in
+  *":80"*) cat "$STUB_DIR/ss_80" 2>/dev/null || cat "$STUB_DIR/ss" 2>/dev/null ;;
+  *":443"*) cat "$STUB_DIR/ss_443" 2>/dev/null || cat "$STUB_DIR/ss" 2>/dev/null ;;
+  *) cat "$STUB_DIR/ss" 2>/dev/null ;;
+esac
 exit 0
 `,
   systemctl: `#!/bin/sh
@@ -50,7 +54,9 @@ exec "$@"
 };
 
 const PROXY_LINE = 'LISTEN 0 4096 0.0.0.0:80 0.0.0.0:* users:(("docker-proxy",pid=4242,fd=4))\n';
+const PROXY_443_LINE = 'LISTEN 0 4096 0.0.0.0:443 0.0.0.0:* users:(("docker-proxy",pid=4243,fd=4))\n';
 const CADDY_LINE = 'LISTEN 0 4096 0.0.0.0:80 0.0.0.0:* users:(("caddy",pid=77,fd=3))\n';
+const TRAEFIK_PUBLISHER = 'ag-traefik (project: ag-extension-dashboard)\n';
 
 function run(state = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fwp-'));
@@ -69,13 +75,54 @@ function run(state = {}) {
   return { status: res.status, out: res.stdout + res.stderr, calls };
 }
 
-test('leaves our running traefik serving: removes nothing, stops nothing', () => {
-  const r = run({ traefik_running: 'true\n', ss: PROXY_LINE, active_nginx: '' });
+test('leaves our correctly bound running traefik serving: removes nothing, stops nothing', () => {
+  const r = run({
+    traefik_running: 'true\n',
+    ss_80: PROXY_LINE,
+    ss_443: PROXY_443_LINE,
+    pub_80: TRAEFIK_PUBLISHER,
+    pub_443: TRAEFIK_PUBLISHER,
+    active_nginx: '',
+  });
   assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /leaving it up/);
+  assert.match(r.out, /correctly bound to ports 80\/443; leaving it up/);
   assert.doesNotMatch(r.calls, /docker rm/);
   assert.doesNotMatch(r.calls, /systemctl stop/);
   assert.doesNotMatch(r.calls, /pkill/);
+});
+
+test('rejects running traefik when HTTPS is not bound', () => {
+  const r = run({ traefik_running: 'true\n', ss_80: PROXY_LINE, pub_80: TRAEFIK_PUBLISHER });
+  assert.equal(r.status, 1);
+  assert.match(r.out, /host port 443 is not listening/);
+  assert.doesNotMatch(r.calls, /docker rm|systemctl stop|pkill/);
+});
+
+test('rejects a foreign process holding HTTPS while traefik is running', () => {
+  const r = run({
+    traefik_running: 'true\n',
+    ss_80: PROXY_LINE,
+    ss_443: 'LISTEN 0 4096 0.0.0.0:443 0.0.0.0:* users:(("caddy",pid=77,fd=3))\n',
+    pub_80: TRAEFIK_PUBLISHER,
+    pub_443: TRAEFIK_PUBLISHER,
+  });
+  assert.equal(r.status, 1);
+  assert.match(r.out, /host port 443 is also held by a process/);
+  assert.match(r.out, /caddy/);
+  assert.doesNotMatch(r.calls, /docker rm|systemctl stop|pkill/);
+});
+
+test('rejects another container publishing HTTPS while traefik is running', () => {
+  const r = run({
+    traefik_running: 'true\n',
+    ss_80: PROXY_LINE,
+    ss_443: PROXY_443_LINE,
+    pub_80: TRAEFIK_PUBLISHER,
+    pub_443: `${TRAEFIK_PUBLISHER}caddy (project: other-project)\n`,
+  });
+  assert.equal(r.status, 1);
+  assert.match(r.out, /host port 443 is also published by another container/);
+  assert.match(r.out, /caddy \(project: other-project\)/);
 });
 
 test('free ports: removes our traefik, kills nothing', () => {

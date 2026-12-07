@@ -41,7 +41,7 @@ function reply(body) {
   const user = messages.filter(m => m?.role === 'user').map(m => textOf(m.content)).join('\n');
   const all = `${system}\n${user}`;
 
-  if (/^Classify the following agricultural query/m.test(user)) return '[{"label":"pest_disease","score":0.9}]';
+  if (/^Classify the following agricultural query/m.test(user)) return '[{"label":"pest_and_disease","score":0.9}]';
   if (/You rate search results/.test(all)) {
     const count = (user.match(/^\[\d+\] /gm) ?? []).length;
     return JSON.stringify(Array.from({ length: count }, (_, idx) => ({ idx, score: Math.max(1, 8 - idx) })));

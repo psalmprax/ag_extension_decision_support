@@ -39,7 +39,7 @@ test('a translation request gets the question back unchanged', () => {
 
 test('classification and reranking get well-formed JSON', () => {
   const labels = JSON.parse(reply({ messages: [{ role: 'user', content: 'Classify the following agricultural query into one of these categories: a, b.' }] }));
-  assert.equal(labels[0].label, 'pest_disease');
+  assert.equal(labels[0].label, 'pest_and_disease');
   const rerank = 'You rate search results for an agricultural advisory service.\nQuestion: "q"\n\nPassages:\n[0] "a"\n[1] "b"\n[2] "c"';
   assert.deepEqual(JSON.parse(reply({ messages: [{ role: 'user', content: rerank }] })).map(s => s.idx), [0, 1, 2]);
 });

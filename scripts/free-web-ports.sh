@@ -28,6 +28,7 @@ SS_FILTER='( sport = :80 or sport = :443 )'
 SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO="sudo -n"
 
 listeners() { ss -Htlnp "$SS_FILTER" 2>/dev/null; }
+port_listeners() { ss -Htlnp "sport = :$1" 2>/dev/null; }
 publishers() {
   # Running containers publishing 80/443, as "name (project label)" lines.
   local p
@@ -42,7 +43,36 @@ echo "Freeing ports 80/443 for project '$PROJECT'..."
 # Our own Traefik, running, already holds the ports: leave it serving. Removing it here left the site
 # unreachable until the deploy's cutover; compose recreates it only when its settings or image change.
 if [ "$(docker inspect -f '{{.State.Running}}' ag-traefik 2>/dev/null)" = "true" ]; then
-  echo "  this project's Traefik is running and holds them; leaving it up"
+  for p in $PORTS; do
+    held="$(port_listeners "$p")"
+    if [ -z "$held" ]; then
+      echo "FATAL: ag-traefik is running but host port $p is not listening" >&2
+      exit 1
+    fi
+
+    published="$(docker ps --filter "publish=$p" \
+      --format '{{.Names}} (project: {{.Label "com.docker.compose.project"}})' 2>/dev/null)"
+    if ! echo "$published" | grep -q '^ag-traefik (project:'; then
+      echo "FATAL: ag-traefik is running but does not publish required host port $p" >&2
+      [ -z "$published" ] || echo "$published" | sed 's/^/  /' >&2
+      exit 1
+    fi
+
+    foreign="$(echo "$published" | grep -v '^ag-traefik (project:' || true)"
+    if [ -n "$foreign" ]; then
+      echo "FATAL: host port $p is also published by another container:" >&2
+      echo "$foreign" | sed 's/^/  /' >&2
+      exit 1
+    fi
+
+    holders="$(echo "$held" | grep -o 'users:(("[^"]*"' | sed 's/users:(("//; s/"$//' | sort -u)"
+    if [ "$holders" != "docker-proxy" ]; then
+      echo "FATAL: host port $p is also held by a process this deploy does not own:" >&2
+      echo "$held" | sed 's/^/  /' >&2
+      exit 1
+    fi
+  done
+  echo "  this project's Traefik is correctly bound to ports 80/443; leaving it up"
   exit 0
 fi
 docker rm -f ag-traefik >/dev/null 2>&1 || true
