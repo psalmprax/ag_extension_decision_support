@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { SEEDED } from '../helpers/auth';
-import { MY_OFFICER_MENU, apiAs, openMenu, signedIn } from '../helpers/journey';
+import { MY_OFFICER_MENU, answerBelow, apiAs, openMenu, signedIn } from '../helpers/journey';
 import { AI_UNAVAILABLE, STAND_IN_AI } from '../menus/menuStories';
 
 /**
@@ -42,7 +42,7 @@ test('a treatment rate never reaches the farmer, and an agronomist sees what was
   await page.getByRole('button', { name: 'Ask AI', exact: true }).click();
   await expect(page.getByRole('group', { name: 'You message' }).filter({ hasText: `(${RUN})` })).toBeVisible();
 
-  const answer = page.getByRole('group', { name: 'AI advisory message' }).last();
+  const answer = answerBelow(page, `(${RUN})`);
   const refusal = page.getByRole('alert').filter({ hasText: AI_UNAVAILABLE });
   const usedUp = page.getByText('You have used your AI answers for now. Your officer will reply.');
   await expect(answer.or(refusal).or(usedUp).first()).toBeVisible({ timeout: 120_000 });

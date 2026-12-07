@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { SEEDED } from '../helpers/auth';
 import { JOURNEY, apiAs, expectPaymentsSwitchedOff, openMenu, signedIn } from '../helpers/journey';
-import { AI_UNAVAILABLE, CANNED_AI, apiData, statTile } from './menuStories';
+import { AI_UNAVAILABLE, CANNED_AI, STAND_IN_AI, apiData, statTile } from './menuStories';
 
 /** What a farmer expects from each page in their menu, against the real backend. */
 test.describe('a farmer works through every menu page', () => {
@@ -70,6 +70,8 @@ test.describe('a farmer works through every menu page', () => {
     await composer.fill('My beans have yellow leaves after heavy rain. What should I check first?');
     await composer.press('Enter');
     const response = await reply;
+    // With the stand-in AI (CI) there is always an answer to check.
+    if (STAND_IN_AI) expect(response.ok(), `the AI answered: ${response.status()}`).toBe(true);
     if (response.ok()) {
       const answer: string = (await response.json()).data.messages.at(-1).content;
       await expect(page.getByText(answer.slice(0, 40)).first()).toBeVisible();

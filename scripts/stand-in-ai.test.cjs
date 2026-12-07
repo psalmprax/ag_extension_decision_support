@@ -19,6 +19,19 @@ test('otherwise a neutral answer that sends the farmer to their officer', () => 
   assert.match(NEUTRAL_REPLY, /officer/);
 });
 
+test('in the knowledge path the directive comes first: only the question decides the reply', () => {
+  const directive = 'Use generic knapsack conversions only from the sources. Respond in English (en).';
+  const prompt = `${directive}\n\nSources: ...\nQuestion: My beans have yellow leaves after heavy rain.`;
+  assert.equal(reply({ messages: [{ role: 'system', content: 'You are an analyst.' }, { role: 'user', content: prompt }] }), NEUTRAL_REPLY);
+  const swahili = 'Respond in Swahili (sw), even when the sources are in another language.\nQuestion: Majani yana madoa.';
+  assert.equal(reply({ messages: [{ role: 'user', content: swahili }] }), SWAHILI_REPLY);
+});
+
+test('a translation request with an escape JSON does not allow still gets an answer', () => {
+  const prompt = 'Translate this farmer\'s question into English.\n\nQuestion: "bad \\q escape"';
+  assert.equal(typeof reply({ messages: [{ role: 'user', content: prompt }] }), 'string');
+});
+
 test('a translation request gets the question back unchanged', () => {
   const prompt = 'Translate this farmer\'s question into English for a search engine.\nReply with only the English question on one line.\n\nQuestion: "Majani ya mahindi \\"yangu\\""';
   assert.equal(reply({ messages: [{ role: 'user', content: prompt }] }), 'Majani ya mahindi "yangu"');

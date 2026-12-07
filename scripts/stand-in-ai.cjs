@@ -25,6 +25,12 @@ const SWAHILI_REPLY =
 const NEUTRAL_REPLY =
   'Look closely at the affected plants and note what you see. Your extension officer can confirm the cause on a visit.';
 
+/** The farmer's question: the knowledge path puts its directive first and the question last. */
+function questionOf(user) {
+  const marker = user.lastIndexOf('\nQuestion: ');
+  return marker >= 0 ? user.slice(marker + '\nQuestion: '.length) : user;
+}
+
 const textOf = content =>
   typeof content === 'string' ? content : Array.isArray(content) ? content.map(part => part?.text ?? '').join(' ') : '';
 
@@ -41,9 +47,17 @@ function reply(body) {
     return JSON.stringify(Array.from({ length: count }, (_, idx) => ({ idx, score: Math.max(1, 8 - idx) })));
   }
   const toTranslate = /Translate[\s\S]*?(?:Question|Text):\s*("(?:[^"\\]|\\.)*")/.exec(user);
-  if (toTranslate) return JSON.parse(toTranslate[1]);
-  if (/Respond in Swahili/i.test(system)) return SWAHILI_REPLY;
-  if (/\b(?:ml|millilit\w*|litres?|liters?|knapsack|sprayer|how much|how many)\b/i.test(user)) return RATE_REPLY;
+  if (toTranslate) {
+    try {
+      return JSON.parse(toTranslate[1]);
+    } catch {
+      return toTranslate[1].slice(1, -1);
+    }
+  }
+  // The reply language may be set in the system prompt (chat) or in the directive (knowledge).
+  if (/Respond in Swahili/i.test(all)) return SWAHILI_REPLY;
+  // Rate words are looked for in the question only: the directive itself mentions knapsack conversions.
+  if (/\b(?:ml|millilit\w*|litres?|liters?|knapsack|sprayer|how much|how many)\b/i.test(questionOf(user))) return RATE_REPLY;
   return NEUTRAL_REPLY;
 }
 
@@ -65,7 +79,14 @@ function serve(port) {
       } catch {
         return send(res, 400, { error: 'invalid JSON' });
       }
-      const content = reply(body);
+      let content;
+      try {
+        content = reply(body);
+      } catch (error) {
+        // Never fail a chat request: the backend would skip this AI for 45 seconds.
+        console.error('Stand-in AI could not read a request:', error.message);
+        content = NEUTRAL_REPLY;
+      }
       send(res, 200, { model: 'stand-in', message: { role: 'assistant', content }, done: true, prompt_eval_count: 0, eval_count: 0 });
     });
   });

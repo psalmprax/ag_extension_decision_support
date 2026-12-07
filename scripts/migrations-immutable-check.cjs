@@ -13,9 +13,11 @@
  *    HEAD with identical bytes;
  *  - --history (for pushes to stage and master, which deploy): no commit on HEAD's first-parent line
  *    since this guard was added may change or remove an existing migration.sql. Unlike comparing with
- *    the previous push, this still fails on the next push, and when a run is cancelled. A commit a
- *    person has reviewed (a revert of such an edit, say) can be listed, with the reason, in
- *    scripts/migrations-immutable-acknowledged.json.
+ *    the previous push, this still fails on the next push, and when a run is cancelled. An edit a
+ *    person has reviewed (a revert, say) is listed in scripts/migrations-immutable-acknowledged.json
+ *    as { migration, blob, reason }: the migration's name and the blob id it was changed to (from
+ *    `git rev-parse <commit>:<path>`), so it holds on stage and on the master merge that brings it.
+ *    A migration added and then edited before it was pushed is still flagged: squash the two first.
  *
  * Usage: node scripts/migrations-immutable-check.cjs [--history] [ref ...]
  *   (default refs: origin/master origin/stage; --history needs the branch's history, not a shallow clone)
@@ -76,27 +78,30 @@ function compareWithRefs(refs) {
   return { problems, checked };
 }
 
-function acknowledgedCommits() {
+/** "<migration name> <blob id>" for each acknowledged edit. */
+function acknowledgedEdits() {
   if (!fs.existsSync(ACKNOWLEDGED)) return new Set();
   const entries = JSON.parse(fs.readFileSync(ACKNOWLEDGED, 'utf8'));
-  return new Set(entries.map(entry => git(['rev-parse', `${entry.commit}^{commit}`])));
+  return new Set(entries.map(entry => `${entry.migration} ${entry.blob}`));
 }
 
 function checkHistory() {
   const added = git(['log', '--diff-filter=A', '--format=%H', '--', GUARD]).split('\n').filter(Boolean);
   if (!added.length) return { problems: [], checked: false, error: `cannot find the commit that added ${GUARD}; this check needs the branch's history` };
   const since = added[added.length - 1];
-  const acknowledged = acknowledgedCommits();
+  const acknowledged = acknowledgedEdits();
   const problems = [];
   for (const commit of git(['rev-list', '--first-parent', `${since}..HEAD`]).split('\n').filter(Boolean)) {
-    if (acknowledged.has(commit)) continue;
     const parent = git(['rev-list', '--max-count=1', '--skip=1', '--first-parent', commit]);
     if (!parent) continue;
-    for (const line of git(['diff-tree', '-r', '--no-commit-id', '--name-status', parent, commit, '--', MIGRATIONS]).split('\n')) {
-      const [status, file] = line.split('\t');
-      if (!file || !isMigrationFile(file)) continue;
-      if (status === 'M') problems.push(`${migrationName(file)}: changed by ${commit.slice(0, 8)}`);
-      if (status === 'D') problems.push(`${migrationName(file)}: removed by ${commit.slice(0, 8)}`);
+    // Raw lines: ":<old mode> <new mode> <old blob> <new blob> <status>\t<path>".
+    for (const line of git(['diff-tree', '-r', '--no-commit-id', '--no-abbrev', '--raw', parent, commit, '--', MIGRATIONS]).split('\n')) {
+      const match = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) ([A-Z])\d*\t(.+)$/.exec(line);
+      if (!match || !isMigrationFile(match[3])) continue;
+      const [, blob, status, file] = match;
+      const name = migrationName(file);
+      if (status === 'M' && !acknowledged.has(`${name} ${blob}`)) problems.push(`${name}: changed by ${commit.slice(0, 8)} (to blob ${blob})`);
+      if (status === 'D') problems.push(`${name}: removed by ${commit.slice(0, 8)}`);
     }
   }
   return { problems, checked: true, since };

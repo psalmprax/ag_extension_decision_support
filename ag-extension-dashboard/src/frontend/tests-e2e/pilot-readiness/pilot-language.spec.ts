@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { SEEDED } from '../helpers/auth';
-import { openMenu, signedIn } from '../helpers/journey';
+import { answerBelow, openMenu, signedIn } from '../helpers/journey';
 import { AI_UNAVAILABLE, STAND_IN_AI } from '../menus/menuStories';
 
 /**
@@ -54,7 +54,7 @@ test('a farmer asks in Swahili and is answered in Swahili', async ({ browser }) 
   await page.getByRole('button', { name: 'Uliza AI', exact: true }).click();
   expect((await sent).postDataJSON().language, 'the question is saved as Swahili').toBe('sw');
 
-  const answer = page.locator('[data-sender="assistant"] [role="group"]').last();
+  const answer = answerBelow(page, `(${RUN})`);
   // Locally there is no AI provider: the farmer is then told plainly that it did not answer.
   const refusal = page.getByRole('alert').filter({ hasText: new RegExp(`${AI_UNAVAILABLE.source}|haikuweza|imeshindwa|umetumia`, 'i') });
   await expect(answer.or(refusal).first()).toBeVisible({ timeout: 120_000 });
@@ -65,6 +65,8 @@ test('a farmer asks in Swahili and is answered in Swahili', async ({ browser }) 
     return;
   }
   const text = await answer.locator('[data-message]').innerText();
+  // The stand-in AI's own Swahili answer, not a built-in Swahili message about not answering.
+  if (STAND_IN_AI) expect(text).toContain('Madoa ya njano');
   const swahili = countOf(text, SWAHILI_WORDS);
   const english = countOf(text, ENGLISH_WORDS);
   expect(swahili, `the answer reads as Swahili (Swahili words ${swahili}, English words ${english}): ${text.slice(0, 200)}`).toBeGreaterThan(english);

@@ -93,6 +93,15 @@ export async function openMenu(page: Page, label: string | RegExp): Promise<void
 /** The officer's chat with farmers ("Farmer chat" in the side menu), with or without its unread badge. */
 export const FARMER_CHAT_MENU = /^Farmer (direct )?chat( \d+ unread messages?)?$/i;
 
+/**
+ * The AI's answer to the farmer's question that contains `marker`: the first answer below that
+ * question, never an earlier answer already in the thread (those are on screen at once).
+ */
+export function answerBelow(page: Page, marker: string): Locator {
+  return page.getByRole('group', { name: 'You message' }).filter({ hasText: marker })
+    .locator('xpath=following::div[@data-sender="assistant"][1]').getByRole('group');
+}
+
 /** The farmer's chat with their officer ("My officer"), with or without its unread badge. */
 export const MY_OFFICER_MENU = /^My officer( \d+ unread messages?)?$/;
 

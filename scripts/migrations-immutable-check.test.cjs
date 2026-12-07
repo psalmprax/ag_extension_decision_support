@@ -107,13 +107,13 @@ test('history: new migrations are fine, and edits before the guard was added are
   assert.strictEqual(result.status, 0, result.stderr);
 });
 
-test('history: a commit a person acknowledged, with a reason, is let through', () => {
+test('history: an edit a person acknowledged (migration and new blob, with a reason) is let through', () => {
   const { root, git } = repoWithGuard();
   fs.appendFileSync(path.join(root, DIR, '20260101000000_first', 'migration.sql'), 'SELECT 9;\n');
   git('commit', '-q', '-am', 'edit');
-  const edit = git('rev-parse', 'HEAD').trim();
+  const blob = git('rev-parse', `HEAD:${DIR}/20260101000000_first/migration.sql`).trim();
   fs.writeFileSync(path.join(root, 'scripts', 'migrations-immutable-acknowledged.json'),
-    JSON.stringify([{ commit: edit, reason: 'reverted before any database ran it' }]));
+    JSON.stringify([{ migration: '20260101000000_first', blob, reason: 'reverted before any database ran it' }]));
   git('add', '.');
   git('commit', '-q', '-m', 'acknowledge');
   const result = run(root, '--history', 'HEAD');
