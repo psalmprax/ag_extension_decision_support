@@ -37,7 +37,7 @@ function app() {
     const server = express();
     server.use((req, _res, next) => {
         const userId = req.header('x-user');
-        if (userId) Object.assign(req, { user: { userId, role: req.header('x-role') ?? 'farmer' } });
+        if (userId) Object.assign(req, { user: { userId, role: req.header('x-role') ?? 'farmer', isDemo: req.header('x-demo') === 'true' } });
         next();
     });
     server.use('/knowledge', searchRouter, metaRouter, articlesRouter);
@@ -105,6 +105,12 @@ describe('a system administrator', () => {
         const admin = await request(app()).get('/knowledge/search').set('x-user', OTHER).set('x-role', 'admin');
         expect(titles(admin.body)).toEqual(['Kilimo Radio on armyworm', 'Our scouting guide']);
         expect((await request(app()).get(`/knowledge/${RECORDING}`).set('x-user', OTHER).set('x-role', 'admin')).status).toBe(200);
+    });
+
+    it('but not the demo administrator, whose password is public', async () => {
+        const demo = await request(app()).get('/knowledge/search').set('x-user', OTHER).set('x-role', 'admin').set('x-demo', 'true');
+        expect(titles(demo.body)).toEqual(['Our scouting guide']);
+        expect((await request(app()).get(`/knowledge/${RECORDING}`).set('x-user', OTHER).set('x-role', 'admin').set('x-demo', 'true')).status).toBe(404);
     });
 });
 

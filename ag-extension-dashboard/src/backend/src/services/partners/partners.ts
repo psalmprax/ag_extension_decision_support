@@ -31,7 +31,8 @@ export interface PartnerInput { name: string; website?: string | null; contactEm
  * administrator, otherwise those granted to their organisation. Parameters from `$first`.
  */
 export async function partnerScope(principal: Principal, first: number): Promise<{ sql: string; params: unknown[] }> {
-    if (principal.role === 'admin') return { sql: 'TRUE', params: [] };
+    // The demo administrator shares a public password: it sees only what its organisation was granted.
+    if (principal.role === 'admin' && !principal.isDemo) return { sql: 'TRUE', params: [] };
     const tenantId = await getPrincipalTenantId(principal.userId);
     if (!tenantId) return { sql: 'FALSE', params: [] };
     return {

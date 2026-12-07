@@ -138,7 +138,7 @@ router.get('/search', validate({ query: knowledgeSearchQuery }), async (req: Req
         const isV2 = v2 === 'true' || v2 === true;
         const user = (req as Request & { user?: Record<string, unknown> }).user;
         const userId = (user?.userId || user?.id) as string | undefined;
-        const reader: Reader = { userId, role: user?.role as string | undefined };
+        const reader: Reader = { userId, role: user?.role as string | undefined, isDemo: user?.isDemo === true };
         // The cache is shared by everyone: partner recordings are filtered per reader, on every request.
         const forThisReader = async (page: { success: boolean; data: { articles: SearchResult[]; total: number; limit: number; offset: number } }) => {
             const articles = await readableByUser(page.data.articles, reader);

@@ -333,7 +333,8 @@ export function assessSourceUse(sourceId: string, use: SourceUse, scale?: 'farm'
 }
 
 /** Fertiliser words, verbs and nouns alike: fertiliser, fertilise, fertilizante, fertilisé, fertilice, urea… */
-const FERTILISER_WORD = /\b(?:fertili[sz]\w*|fertilic\w*|urea|npk|dap|sul(?:ph|f)ate of ammonia|ammonium sul(?:ph|f)ate)\b/iu;
+/** Fertiliser words: English and Romance roots, and the plain word in the pilot languages (engrais, mbolea, abono, adubo). */
+const FERTILISER_WORD = /\b(?:fertili[sz]\w*|fertilic\w*|engrais|mbolea|abonos?|adubos?|urea|npk|dap|sul(?:ph|f)ate of ammonia|ammonium sul(?:ph|f)ate)\b/iu;
 /** Fertiliser abbreviations, matched in capitals only: "can" is also a verb. */
 const FERTILISER_ABBREVIATION = /\b(?:CAN|SSP|TSP|MOP)\b/u;
 const mentionsFertiliser = (text: string) => FERTILISER_WORD.test(text) || FERTILISER_ABBREVIATION.test(text);
@@ -341,8 +342,13 @@ const mentionsFertiliser = (text: string) => FERTILISER_WORD.test(text) || FERTI
 /** Buying, selling or paying for an input. */
 const PRICE_CUE = /\b(?:costs?|costing|price[sd]?|pricing|kes|ksh|usd|ngn|ugx|tzs|ghs|shillings?|naira|cedis?|dollars?|subsid\w*|vouchers?|portal|agro-?dealers?|stockists?|shops?|depots?|buy\w*|bought|sell\w*|sold|markets?|afford\w*)\b|\$\s?\d/iu;
 
-/** Putting an input on a field: an application verb, or an amount for an area or a plant. */
-const APPLICATION_CUE = /\b(?:appl(?:y|ies|ied|ying)|add\w*|us(?:e|es|ed|ing)|put\w*|spread\w*|broadcast\w*|sprinkl\w*|scatter\w*|plac(?:e|es|ed|ing)|drop\w*|dig\w*|work(?:s|ed|ing)? in|feed\w*|band\w*|split\w*|top[- ]?dress\w*|side[- ]?dress\w*|incorporat\w*|giv(?:e|es|en|ing)|mix\w*|fertili[sz](?:e|es|ed|ing))\b|\b(?:per|each|every|an?)\s+(?:acre|ha|hectare|plant|hole|planting hole|stand|row|square met(?:re|er))s?\b|\bat planting\b/iu;
+/** Putting an input on a field. Endings are closed so that "additional", "prices dropped" or "digital" are not verbs here. */
+const APPLICATION_VERB = /\b(?:appl(?:y|ies|ied|ying)|add(?:s|ed|ing)?|us(?:e|es|ed|ing)|put(?:s|ting)?|spread(?:s|ing)?|broadcast(?:s|ing)?|sprinkl(?:e|es|ed|ing)|scatter(?:s|ed|ing)?|plac(?:e|es|ed|ing)|drop(?:s|ping)?|dig(?:s|ging)?|work(?:s|ed|ing)? in|feed(?:s|ing)?|band(?:s|ed|ing)?|split(?:s|ting)?|top[- ]?dress\w*|side[- ]?dress\w*|incorporat(?:e|es|ed|ing)|giv(?:e|es|en|ing)|mix(?:es|ed|ing)?|fertili[sz](?:e|es|ed|ing))\b/iu;
+/** An amount for an area or a plant: the shape of a rate, whatever the words around it. */
+const AREA_AMOUNT_CUE = /\b(?:per|each|every|for each|for every|an?)\s+(?:acre|ha|hectare|plant|hole|planting hole|stand|row|square met(?:re|er))s?\b|\bat planting\b/iu;
+const APPLICATION_CUE = { test: (text: string) => APPLICATION_VERB.test(text) || AREA_AMOUNT_CUE.test(text) };
+/** What a sentence after the fertiliser's name applies: "it", "them", "some", or a measure ("one bottle top"). */
+const REFERRED_AMOUNT = /\b(?:it|them|some|this|that|these|those)\b|\b(?:a|an|one|two|three|four|five|half(?: a)?|\d+(?:[.,]\d+)?)\s*(?:handfuls?|bottle ?tops?|tea ?spoons?|table ?spoons?|cups?|spoons?|kgs?|g|grams?|bags?|sacks?|tins?|pinch(?:es)?)\b/iu;
 
 /** Named active ingredients: telling a farmer to use one is a prescription, with or without a rate. */
 const PESTICIDE_PRODUCT = /\b(?:mancozeb|glyphosate|chlorpyrifos|cypermethrin|paraquat|atrazine|lambda-?cyhalothrin|imidacloprid|emamectin|metalaxyl|copper oxychloride|dimethoate)\b/iu;
@@ -360,9 +366,18 @@ const sentencesOf = (text: string) => text.split(/(?<=[.!?;])\s+|\n+/u).filter(s
  */
 function instructsInputUse(answerText: string, language?: string): boolean {
   if (!isEnglish(language)) return mentionsFertiliser(answerText);
-  return sentencesOf(answerText).some(sentence =>
-    (mentionsFertiliser(sentence) && (APPLICATION_CUE.test(sentence) || !PRICE_CUE.test(sentence))) ||
-    (PESTICIDE_PRODUCT.test(sentence) && APPLICATION_CUE.test(sentence)));
+  const sentences = sentencesOf(answerText);
+  const aboutFertiliser = mentionsFertiliser(answerText);
+  return sentences.some((sentence, index) => {
+    if (PESTICIDE_PRODUCT.test(sentence) && APPLICATION_CUE.test(sentence)) return true;
+    if (!aboutFertiliser) return false;
+    if (mentionsFertiliser(sentence)) return APPLICATION_CUE.test(sentence) || !PRICE_CUE.test(sentence);
+    // In an answer about fertiliser, a rate needs no name: "Two bottle tops for each plant is enough."
+    if (AREA_AMOUNT_CUE.test(sentence)) return true;
+    // The sentence after the name may apply it: "Buy DAP from the agro-dealer. Then sprinkle it around the plants."
+    const previous = sentences[index - 1];
+    return previous !== undefined && mentionsFertiliser(previous) && APPLICATION_VERB.test(sentence) && REFERRED_AMOUNT.test(sentence);
+  });
 }
 
 /**
@@ -379,7 +394,7 @@ export function isHighImpactAgronomicAdvice(question: string, answer: string, la
     /(?:ondoa|nyunyiza|tibu|tumia|teketeza|ng'oa|喷洒|施用|治疗|清除|拔除|销毁)/iu.test(answerText);
   const agrochemical = /\b(pesticid\w*|insecticid\w*|fungicid\w*|fongicid\w*|herbicid\w*|acaricid\w*|nematicid\w*|lime)\b/iu.test(all) ||
     mentionsFertiliser(all) || PESTICIDE_PRODUCT.test(all);
-  const prescriptiveRate = /\b\d+(?:[.,]\d+)?\s*(?:kg|g|ml|m?l|lit(?:er|re)s?)\s*(?:\/|per)\s*(?:ha|hectare|acre|l(?:itre)?|water)\b|\b(?:dose|dosage|application rate|spray volume|mixing rate|pre.harvest interval|re.entry interval)\b/iu.test(a);
+  const prescriptiveRate = /\b\d+(?:[.,]\d+)?\s*(?:kg|g|ml|m?l|lit(?:er|re)s?)\s*(?:\/|per|par|por|kwa)\s*(?:ha|hectare|hectárea|acre|ekari|l(?:itre)?|litro|lita|water|maji)\b|\b(?:dose|dosage|application rate|spray volume|mixing rate|pre.harvest interval|re.entry interval)\b/iu.test(a);
   const diseaseTerm = /\b(disease|pest|fung\w*|bacter\w*|virus|blight|rust|wilt|rot|mosaic|larva|insect|crop|plant|soil|nutrient|enfermedad|plaga|maladie|ravageur|maïs|milho|doença|praga|roya|mildiou|necrosis|necrose|ukungu|wadudu|mmea|ugonjwa)\b/iu.test(all) ||
     /(?:magonjwa|kutu|vimelea|wadudu|mimea|病害|病虫害|锈病|枯萎病|腐病|霉病|病毒|真菌|叶斑)/u.test(all);
   const diseaseIntervention = intervention && diseaseTerm;

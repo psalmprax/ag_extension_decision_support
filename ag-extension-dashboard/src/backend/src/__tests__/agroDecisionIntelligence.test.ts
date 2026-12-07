@@ -167,6 +167,7 @@ describe('high-impact advice classification', () => {
       'Ask at your agro-dealer whether the CAN subsidy voucher is still open.',
       // Sentence by sentence: "use" in another sentence does not make the price an instruction.
       'DAP costs KES 3,500 a bag at the depot. Use a clean panga when you weed.',
+      'DAP prices dropped to KES 3,200 this month; NCPB depots have additional stock.',
     ])('an English answer that is only about buying fertiliser is not withheld: %s', answer => {
       expect(isHighImpactAgronomicAdvice('What does fertiliser cost in Nakuru?', answer, 'en-GB')).toBe(false);
     });
@@ -199,6 +200,11 @@ describe('high-impact advice classification', () => {
       // Price words beside an application verb: still an instruction.
       'Sprinkle the subsidised fertiliser around the young plants.',
       'Dig the fertiliser you bought into the ridges.',
+      // A price sentence, then the rate in a sentence that does not name the fertiliser.
+      'Fertiliser costs KES 3,500 a bag at the depot. Put one bottle top in every planting hole.',
+      'DAP is sold at KES 3,500 per bag; at planting, put one bottle top in each hole.',
+      'Subsidised fertiliser is at the NCPB depot. Two bottle tops for each plant is enough.',
+      'Buy DAP from the agro-dealer. Then sprinkle it around the plants.',
     ])('an English fertiliser or product instruction is still held for evidence: %s', answer => {
       expect(isHighImpactAgronomicAdvice('How should I feed my maize?', answer, 'en')).toBe(true);
     });
@@ -207,6 +213,14 @@ describe('high-impact advice classification', () => {
       ['fr', 'Fertilisez le maïs après la pluie.'],
       ['es', 'Fertilice el maíz después de la lluvia.'],
       ['pt', 'É preciso fertilizar o milho depois da chuva.'],
+      ['fr', "Appliquez 50 kg d'engrais par hectare au semis."],
+      ['sw', 'Weka mbolea gramu 5 kila shimo wakati wa kupanda.'],
+      ['es', 'Use 2 sacos de abono por hectárea.'],
+      ['pt', 'Coloque adubo ao redor de cada planta.'],
+      // A rate with "per" in the answer's own language.
+      ['fr', 'Comptez 20 ml par litre.'],
+      ['es', 'Son 20 ml por litro.'],
+      ['sw', 'Changanya 20 ml kwa lita moja.'],
     ])('fertilising written in %s is an instruction: %s', (language, answer) => {
       expect(isHighImpactAgronomicAdvice('?', answer, language)).toBe(true);
     });
