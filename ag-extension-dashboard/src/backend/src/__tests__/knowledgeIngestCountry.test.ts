@@ -51,7 +51,8 @@ describe('adding a guide to the knowledge base', () => {
 
     it('leaves uploaded documents unclassified until their ownership or reuse rights are verified', async () => {
         upsertDocument.mockRejectedValue(new Error('no embedding provider'));
-        await upload('regional_manager');
+        // Saved, and said so: with no embedding provider the guide is found by its words until the backfill.
+        expect((await upload('regional_manager')).status).toBe(201);
         const id = create.mock.calls[0][0].data.id;
         expect(create.mock.calls[0][0].data.sourceUrl).toContain('/uploads/');
         expect(upsertDocument).toHaveBeenCalledWith(id, expect.any(String), expect.any(Object));

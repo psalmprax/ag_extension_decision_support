@@ -40,6 +40,11 @@ const errorStatusMap: Record<string, number> = {
     'REORDER_FAILED': 400
 };
 
+/**
+ * Index the article for search by meaning. It is already saved: when no embedding provider answers,
+ * it is found by its words until the embedding backfill indexes it, and the save is not reported as
+ * failed (which would invite a duplicate).
+ */
 async function upsertVector(article: KnowledgeArticleForVector): Promise<void> {
     await VectorService.upsertDocument(article.id, article.content, {
         title: article.title,
@@ -50,6 +55,8 @@ async function upsertVector(article: KnowledgeArticleForVector): Promise<void> {
         source: article.source,
         sourceUrl: article.sourceUrl,
         contentType: article.contentType,
+    }).catch((error: unknown) => {
+        logger.warn(`Article ${article.id} saved without its embedding; the backfill will index it`, error);
     });
 }
 
