@@ -5,15 +5,15 @@ import { collapseHubs, menuItemIsActive } from '@/config/navHubs';
 const forRole = (role: string) => getNavItems().filter(item => item.roles.includes(role));
 
 describe('menu hubs', () => {
-  it('shows an admin one System entry and one Outreach entry instead of seven pages', () => {
+  it('shows an admin one System entry and one Outreach entry instead of eight pages', () => {
     const items = forRole('admin');
     const menu = collapseHubs(items);
     const ids = menu.map(item => item.id);
 
-    expect(menu.length).toBe(items.length - 5);
+    expect(menu.length).toBe(items.length - 6);
     expect(menu.filter(item => item.label === 'System')).toHaveLength(1);
     expect(menu.filter(item => item.label === 'Outreach')).toHaveLength(1);
-    for (const merged of ['telemetry', 'agents', 'memory', 'mcp_tools', 'email_workflows']) {
+    for (const merged of ['data_sources', 'telemetry', 'agents', 'memory', 'mcp_tools', 'email_workflows']) {
       expect(ids).not.toContain(merged);
     }
   });

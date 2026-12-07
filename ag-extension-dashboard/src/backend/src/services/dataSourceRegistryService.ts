@@ -8,7 +8,7 @@ import {
 } from '@/services/agroDecisionIntelligence';
 import { logger } from '@/utils/logger';
 
-const USES: readonly SourceUse[] = [
+export const SOURCE_USES: readonly SourceUse[] = [
   'commercial_service',
   'advisory_context',
   'local_farm_decision',
@@ -68,7 +68,7 @@ function toPolicy(row: RegisteredPolicyRow): SourcePolicy {
     licenceUrl: row.licence_url,
     sourceUrl: row.source_url,
     rightsVerified: row.rights_verified,
-    allowed: Object.fromEntries(USES.map(use => [use, permitted.has(use)])) as Record<SourceUse, boolean>,
+    allowed: Object.fromEntries(SOURCE_USES.map(use => [use, permitted.has(use)])) as Record<SourceUse, boolean>,
     attribution: row.attribution,
     restrictions,
     maximumDecisionScale: row.maximum_decision_scale,

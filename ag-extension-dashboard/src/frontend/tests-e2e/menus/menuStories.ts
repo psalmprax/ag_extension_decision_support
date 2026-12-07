@@ -28,4 +28,8 @@ export const AI_UNAVAILABLE = /not available right now|could not answer|try agai
 export const STAND_IN_SCANNER = process.env.E2E_STAND_IN_SCANNER === '1';
 export const SCANNER_CONTROL = 'http://127.0.0.1:3311';
 
+/** The FAOSTAT stand-in runs (CI): invented test producer prices, and a count of the requests it got. */
+export const STAND_IN_FAOSTAT = process.env.E2E_STAND_IN_FAOSTAT === '1';
+export const FAOSTAT_STAND_IN = 'http://127.0.0.1:3320';
+
 export const STAND_IN_AI = process.env.E2E_STAND_IN_AI === '1';

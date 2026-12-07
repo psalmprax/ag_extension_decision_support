@@ -122,6 +122,7 @@ jobs:
           # tests of what the AI may say (a withheld treatment rate, a Swahili answer) check the answer.
           E2E_STAND_IN_AI: '1'
           E2E_STAND_IN_SCANNER: '1'
+          E2E_STAND_IN_FAOSTAT: '1'
 
       - name: Show backend errors behind failed requests
         if: failure()

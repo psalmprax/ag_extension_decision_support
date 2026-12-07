@@ -23,6 +23,7 @@ export const TAB_TO_PATH: Record<string, string> = {
   memory: '/memory',
   email_workflows: '/email-workflows',
   mcp_tools: '/mcp-tools',
+  data_sources: '/data-sources',
   user_management: '/user-management',
   advisory_studio: '/advisory-studio',
 };

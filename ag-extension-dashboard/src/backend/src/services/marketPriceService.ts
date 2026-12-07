@@ -190,6 +190,15 @@ interface FaostatPriceRow {
   flag: string;
 }
 
+/**
+ * FAOSTAT's data API. FAOSTAT_API_BASE_URL points it elsewhere only for the real-backend
+ * browser tests, which run a stand-in (scripts/stand-in-faostat.cjs) instead of calling FAO.
+ */
+function faostatDataUrl(domain: 'PP' | 'FP'): string {
+  const base = (process.env.FAOSTAT_API_BASE_URL || 'https://fenixservices.fao.org/faostat/api/v1/en/data').replace(/\/+$/, '');
+  return `${base}/${domain}`;
+}
+
 async function fetchFaostatProducerPrices(
   areaCode: string,
   itemCodes: string[],
@@ -203,8 +212,7 @@ async function fetchFaostatProducerPrices(
   const cacheKey = `pp:${areaCode}:${itemCodes.slice(0, 3).join(',')}:${year}`;
   try {
     return await rateLimitedFetch<FaostatPriceRow[]>('faostat', cacheKey, async () => {
-      const baseUrl = 'https://fenixservices.fao.org/faostat/api/v1/en/data/PP';
-      const response = await axios.get<{ data: FaostatPriceRow[] }>(baseUrl, {
+      const response = await axios.get<{ data: FaostatPriceRow[] }>(faostatDataUrl('PP'), {
         params: {
           area: areaCode,
           item: itemCodes.join(','),
@@ -246,7 +254,7 @@ async function fetchGiewsPrices(country: string, cropFilter: string[]): Promise<
   const cacheKey = `fp:${areaCd}:${cropFilter.slice(0, 3).join(',')}`;
   try {
     return await rateLimitedFetch<GiewsPricePoint[]>('giews', cacheKey, async () => {
-      const response = await axios.get('https://fenixservices.fao.org/faostat/api/v1/en/data/FP', {
+      const response = await axios.get(faostatDataUrl('FP'), {
         params: { area: areaCd, item: cropFilter.join(','), format: 'json' },
         timeout: 8000,
       });

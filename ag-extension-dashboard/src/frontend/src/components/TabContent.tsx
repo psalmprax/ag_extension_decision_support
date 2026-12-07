@@ -36,9 +36,7 @@ const VisitSynthesisForm = React.lazy(() =>
   import('@/components/forms/VisitSynthesisForm').then(m => ({ default: m.VisitSynthesisForm }))
 );
 const FarmerRegistrationForm = React.lazy(() =>
-  import('@/components/forms/FarmerRegistrationForm').then(m => ({
-    default: m.FarmerRegistrationForm,
-  }))
+  import('@/components/forms/FarmerRegistrationForm').then(m => ({ default: m.FarmerRegistrationForm }))
 );
 const Telemetry = React.lazy(() => import('@/pages/Telemetry'));
 const Agents = React.lazy(() => import('@/pages/Agents'));
@@ -49,6 +47,7 @@ const DiseaseDiagnosisPage = React.lazy(() =>
 const Memory = React.lazy(() => import('@/pages/Memory'));
 const EmailWorkflows = React.lazy(() => import('@/pages/EmailWorkflows'));
 const MCPTools = React.lazy(() => import('@/pages/MCPTools'));
+const DataSources = React.lazy(() => import('@/pages/DataSources'));
 const SMSPage = React.lazy(() => import('@/pages/SMS').then(m => ({ default: m.SMSPage })));
 const AlphaAI = React.lazy(() => import('@/components/Cyber/AlphaAI'));
 const KnowledgeBase = React.lazy(() =>
@@ -282,6 +281,8 @@ export function TabContent(props: TabContentProps) {
       );
     case 'mcp_tools':
       return <MCPTools />;
+    case 'data_sources':
+      return <DataSources />;
     case 'user_management':
       return <UserManagementPage />;
     case 'worldmonitor':

@@ -43,6 +43,16 @@ const standInScanner = STAND_IN_SCANNER
   ? [{ command: 'node ../../../scripts/stand-in-scanner.cjs 3310 3311', url: 'http://127.0.0.1:3311/state', reuseExistingServer: false, timeout: 30 * 1000 }]
   : [];
 
+/**
+ * E2E_STAND_IN_FAOSTAT=1 (CI sets it) starts scripts/stand-in-faostat.cjs, which answers FAOSTAT's
+ * data API with invented test prices, so the publisher-rights story can show producer prices appear
+ * and disappear without calling FAO. Without it the backend would call FAO itself.
+ */
+const STAND_IN_FAOSTAT = process.env.E2E_STAND_IN_FAOSTAT === '1';
+const standInFaostat = STAND_IN_FAOSTAT
+  ? [{ command: 'node ../../../scripts/stand-in-faostat.cjs 3320', url: 'http://127.0.0.1:3320/requests', reuseExistingServer: false, timeout: 30 * 1000 }]
+  : [];
+
 export default defineConfig({
   testDir: './tests-e2e',
   /* Reset and re-seed the real-world fixtures, so every run starts from the same data. */
@@ -99,6 +109,7 @@ export default defineConfig({
   webServer: [
     ...standInAi,
     ...standInScanner,
+    ...standInFaostat,
     {
       command: 'npm run dev',
       cwd: '../backend',
@@ -116,6 +127,7 @@ export default defineConfig({
         ...(STAND_IN_AI ? { OLLAMA_HOST: STAND_IN_AI_URL } : {}),
         // Accepted while the scanner is down, as the deployed sites are configured, and scanned later.
         ...(STAND_IN_SCANNER ? { CLAMD_HOST: '127.0.0.1', CLAMD_PORT: '3310', CLAMD_FAIL_OPEN: 'true', CLAMD_TIMEOUT_MS: '5000' } : {}),
+        ...(STAND_IN_FAOSTAT ? { FAOSTAT_API_BASE_URL: 'http://127.0.0.1:3320/faostat/api/v1/en/data' } : {}),
       },
     },
     {

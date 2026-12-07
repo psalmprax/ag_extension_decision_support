@@ -2,8 +2,8 @@ import { Router, Request, Response } from 'express';
 import { authorize } from '@/middleware/authorize';
 import { withTransaction } from '@/services/databaseService';
 import { appendChainedAuditEntry } from '@/services/audit/auditChain';
-import { listRegisteredSourcePolicies } from '@/services/dataSourceRegistryService';
-import { resolveSourcePolicy } from '@/services/agroDecisionIntelligence';
+import { assessSourceUseWithRegistry, listRegisteredSourcePolicies, SOURCE_USES, type RegisteredPolicyRow } from '@/services/dataSourceRegistryService';
+import { resolveSourcePolicy, SOURCE_POLICIES } from '@/services/agroDecisionIntelligence';
 import { safeError } from '@/utils/safeResponse';
 import { logger } from '@/utils/logger';
 import type { SourceUse, SourcePolicy } from '@/services/agroDecisionIntelligence';
@@ -53,6 +53,86 @@ router.get('/policies', async (req: Request, res: Response) => {
   } catch (error) {
     logger.error('List data-source policies failed:', error);
     return safeError(res, 500, 'Failed to load data-source policies');
+  }
+});
+
+/** One source as the administrator screen shows it: what the platform may do with it now, and why. */
+interface SourceOverview {
+  id: string;
+  name: string;
+  licence: string;
+  licenceUrl: string;
+  sourceUrl: string;
+  attribution: string;
+  maximumDecisionScale: SourcePolicy['maximumDecisionScale'];
+  /** The decision every feature gets for each use, from the same check the features make. */
+  uses: Array<{ use: SourceUse; allowed: boolean; reason: string }>;
+  /** The newest recorded rights version, if any (active, superseded, revoked or expired). */
+  latest: {
+    productVersion: string;
+    status: string;
+    reviewedAt: string;
+    expiresAt: string | null;
+    publisherPermissionReference: string;
+    rightsVerified: boolean;
+    permittedUses: string[];
+  } | null;
+  versions: number;
+}
+
+function latestOf(rows: RegisteredPolicyRow[]): SourceOverview['latest'] {
+  const row = rows[0];
+  if (!row) return null;
+  const permitted = Array.isArray(row.permitted_uses) ? row.permitted_uses.filter((use): use is string => typeof use === 'string') : [];
+  return {
+    productVersion: row.product_version,
+    status: row.status,
+    reviewedAt: new Date(row.reviewed_at).toISOString(),
+    expiresAt: row.expires_at ? new Date(row.expires_at).toISOString() : null,
+    publisherPermissionReference: row.publisher_permission_reference,
+    rightsVerified: row.rights_verified,
+    permittedUses: permitted,
+  };
+}
+
+/**
+ * GET /data-source-policies/sources
+ * Every source the platform knows (the built-in catalogue and any recorded only here), with
+ * the decision each use gets right now and the newest recorded rights version.
+ */
+router.get('/sources', async (req: Request, res: Response) => {
+  try {
+    const user = userOf(req);
+    if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
+    if (user.isDemo) return res.status(403).json({ success: false, error: 'Demo accounts cannot review data-source rights' });
+    const registered = await listRegisteredSourcePolicies();
+    const bySource = new Map<string, RegisteredPolicyRow[]>();
+    for (const row of registered) bySource.set(row.source_id, [...(bySource.get(row.source_id) ?? []), row]);
+
+    const catalogue = SOURCE_POLICIES.map(policy => ({
+      id: policy.id, name: policy.name, licence: policy.licence, licenceUrl: policy.licenceUrl,
+      sourceUrl: policy.sourceUrl, attribution: policy.attribution, maximumDecisionScale: policy.maximumDecisionScale,
+    }));
+    const recordedOnly = [...bySource.entries()]
+      .filter(([id]) => !SOURCE_POLICIES.some(policy => policy.id === id))
+      .map(([id, rows]) => ({
+        id, name: rows[0].source_name, licence: rows[0].licence, licenceUrl: rows[0].licence_url,
+        sourceUrl: rows[0].source_url, attribution: rows[0].attribution, maximumDecisionScale: rows[0].maximum_decision_scale,
+      }));
+
+    const data: SourceOverview[] = [];
+    for (const source of [...catalogue, ...recordedOnly]) {
+      const uses = await Promise.all(SOURCE_USES.map(async use => {
+        const decision = await assessSourceUseWithRegistry(source.id, use);
+        return { use, allowed: decision.allowed, reason: decision.reason };
+      }));
+      const rows = bySource.get(source.id) ?? [];
+      data.push({ ...source, uses, latest: latestOf(rows), versions: rows.length });
+    }
+    return res.json({ success: true, data });
+  } catch (error) {
+    logger.error('List data sources failed:', error);
+    return safeError(res, 500, 'Failed to load data sources');
   }
 });
 
