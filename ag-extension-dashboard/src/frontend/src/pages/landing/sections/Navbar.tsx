@@ -75,14 +75,16 @@ export function Navbar() {
       )}
       <nav aria-label={t('landing_nav_main', { defaultValue: 'Main' })}
         className={`fixed top-0 start-0 end-0 ${menuOpen ? 'z-[70]' : 'z-50'} bg-[#0d1a14]/90 backdrop-blur border-b border-white/[0.08]`}>
-        <div className="max-w-6xl w-full mx-auto px-6 h-16 flex items-center justify-between">
+        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="flex items-center gap-2.5 text-start rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            aria-label={t('app_title')}
+            className="flex shrink-0 items-center gap-2.5 text-start rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
             <img src={LOGO_ICON_SRC} alt="" width={28} height={28} className="w-7 h-7 object-contain" />
-            <span className="text-base font-medium text-white">{t('app_title')}</span>
+            {/* Below 360px the logo alone, so the sign-up button keeps its label on one line. */}
+            <span className="hidden min-[360px]:inline whitespace-nowrap text-base font-medium text-white">{t('app_title')}</span>
           </button>
 
           <div className="hidden xl:flex items-center gap-6 min-w-0">
@@ -98,7 +100,7 @@ export function Navbar() {
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-1 sm:gap-2">
             <LanguageSwitcher compact />
             <button
               type="button"
@@ -110,7 +112,7 @@ export function Navbar() {
             <button
               type="button"
               onClick={() => navigate('/register')}
-              className="h-9 px-4 text-sm font-medium bg-emerald-600 hover:bg-emerald-700 text-white rounded-md transition-colors"
+              className="h-9 shrink-0 whitespace-nowrap px-3 sm:px-4 text-sm font-medium bg-emerald-600 hover:bg-emerald-700 text-white rounded-md transition-colors"
             >
               {t('ui_demo_page_get_started')}
             </button>
