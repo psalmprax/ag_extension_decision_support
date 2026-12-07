@@ -63,8 +63,9 @@
       "name": "Knowledge guides",
       "menuItem": "knowledge",
       "status": "partial",
-      "evidence": "Approved advice waits for a second person before it answers questions, driven through Reports; the Knowledge page itself is tested only against stubbed responses.",
+      "evidence": "In a browser on a real backend: an officer adds a guide, a manager approves it and is told it does not answer questions yet, and the system administrator marks it as the organisation's own text, with the reason in the audit log (a manager cannot). Approved advice waits for a second person before it answers questions, driven through Reports. A knowledge search shows its sources or says none matched. Asking the assistant on the Knowledge page is tested only against stubbed responses.",
       "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/guide-ownership.spec.ts::an officer adds a guide, a manager approves it, and the administrator marks it as the organisation’s own text",
         "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/reviewed-advice-to-knowledge.spec.ts",
         "ag-extension-dashboard/src/frontend/tests/knowledge-base.spec.ts"
       ]

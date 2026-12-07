@@ -42,3 +42,24 @@ export async function fetchContentGaps(days = 90): Promise<ContentGapGroup[]> {
   const { data } = await apiClient.get('/knowledge/content-gaps', { params: { days } });
   return (data?.data?.groups ?? []) as ContentGapGroup[];
 }
+
+/** An article in use, and whether it is the organisation's own text (a guide it wrote) or another publisher's. */
+export interface ArticleOwnership {
+  id: string;
+  title: string;
+  source: string | null;
+  sourceUrl: string | null;
+  ours: boolean;
+  updatedAt: string;
+}
+
+/** The 50 most recently changed articles in use, optionally only those whose title contains `title`. */
+export async function listArticleOwnership(title = ''): Promise<ArticleOwnership[]> {
+  const { data } = await apiClient.get('/knowledge/ownership', { params: title ? { q: title } : {} });
+  return (data?.data ?? []) as ArticleOwnership[];
+}
+
+/** Says whether an article is the organisation's own text; the reason goes into the audit log. */
+export async function setArticleOwnership(id: string, ours: boolean, reason: string): Promise<void> {
+  await apiClient.post(`/knowledge/ownership/${id}`, { ours, reason });
+}

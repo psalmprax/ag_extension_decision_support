@@ -9,6 +9,7 @@ import articlesRouter from './articles';
 import ingestRouter from './ingest';
 import quarantineRouter from './quarantine';
 import contentGapsRouter from './contentGaps';
+import ownershipRouter from './ownership';
 import { createShareRoute } from '../shareRouteFactory';
 
 const router = Router();
@@ -55,9 +56,10 @@ router.use(metaRouter);
 // Share a knowledge article
 router.use(createShareRoute('knowledge'));
 
-// Before articles: its GET /:id would otherwise take /quarantine and /content-gaps as ids.
+// Before articles: its GET /:id would otherwise take /quarantine, /content-gaps and /ownership as ids.
 router.use(quarantineRouter);
 router.use(contentGapsRouter);
+router.use(ownershipRouter);
 router.use(articlesRouter);
 router.use(ingestRouter);
 

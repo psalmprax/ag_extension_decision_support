@@ -105,6 +105,7 @@
   "/api/v1/knowledge/meta/categories",
   "/api/v1/knowledge/meta/crops",
   "/api/v1/knowledge/offline-pack",
+  "/api/v1/knowledge/ownership",
   "/api/v1/knowledge/quarantine",
   "/api/v1/knowledge/quota",
   "/api/v1/knowledge/search",
