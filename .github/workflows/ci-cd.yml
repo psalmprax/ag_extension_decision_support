@@ -326,6 +326,14 @@ jobs:
         env:
           MIGRATION_CHECK_DATABASE_URL: postgres://migration_gate:gate@localhost:5432/migration_gate
 
+      # The replayed database is the migrated schema, so pull requests into stage also get the check
+      # that stage's real-backend run makes: Postgres prepares every raw SQL statement against it.
+      - name: Check every SQL statement against the replayed schema
+        working-directory: ag-extension-dashboard/src/backend
+        run: npm run check:sql
+        env:
+          DATABASE_URL: postgres://migration_gate:gate@localhost:5432/migration_gate
+
   rag-integrity:
     if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest

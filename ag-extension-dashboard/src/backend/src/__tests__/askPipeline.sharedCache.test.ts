@@ -2,6 +2,7 @@ import { runAskQuestion } from '@/services/knowledge/askPipeline';
 import { checkExactCachesOnly } from '@/services/knowledge/cacheLookup';
 import { callReasoningAgentic } from '@/services/knowledge/reasoning';
 import { logSearch } from '@/services/knowledge/searchLog';
+import { enqueueKnowledgeReview } from '@/services/knowledge/reviewQueue';
 import { VectorService } from '@/services/vectorService';
 import { findSharedAnswer, knowledgeSourcesRevision, saveSharedAnswer, KNOWLEDGE_BASE_DAYS } from '@/services/knowledge/sharedAnswerCache';
 import type { SearchResult } from '@/services/vectorService';
@@ -39,6 +40,10 @@ jest.mock('@/services/knowledge/visuals', () => ({
     postProcessResponse: jest.fn(async (result: ReasoningResult) => ({ visuals: result.visuals, audio: 'spoken-answer' })),
 }));
 jest.mock('@/services/knowledge/searchLog', () => ({ logSearch: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('@/services/knowledge/reviewQueue', () => ({
+    enqueueKnowledgeReview: jest.fn().mockResolvedValue('review-1'),
+    reviewTriggerFor: jest.requireActual('@/services/knowledge/reviewQueue').reviewTriggerFor,
+}));
 jest.mock('@/utils/logger', () => ({
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
@@ -52,7 +57,7 @@ describe('answers shared between users', () => {
         jest.mocked(VectorService.hybridSearch).mockResolvedValue([{
             id: ARTICLE,
             content: 'Scout maize weekly for fall armyworm; record fresh damage and live larvae before deciding on control.',
-            metadata: { retrieval: { vectorSimilarity: 0.8 }, title: 'Fall armyworm scouting guide', country: 'Kenya' },
+            metadata: { retrieval: { vectorSimilarity: 0.8 }, title: 'Fall armyworm scouting guide', country: 'Kenya', contentOrigin: 'internal' },
             score: 0.9,
         }]);
         jest.mocked(callReasoningAgentic).mockResolvedValue({ answer: ANSWER, reasoning: 'From the scouting guide.' });
@@ -76,16 +81,56 @@ describe('answers shared between users', () => {
     it('answers from the shared cache without searching or calling the AI, and records the question once', async () => {
         const stored: FinalAnswer = {
             answer: ANSWER, reasoning: 'From the scouting guide.', answerMode: 'generated',
-            contextUsed: [{ id: ARTICLE, content: 'Guide', metadata: { title: 'Guide' }, score: 0.9 }], cached: true,
+            contextUsed: [{ id: ARTICLE, content: 'Guide', metadata: { title: 'Guide', contentOrigin: 'internal' }, score: 0.9 }], cached: true,
         };
         jest.mocked(findSharedAnswer).mockResolvedValueOnce(stored);
 
         const result = await runAskQuestion('user-2', QUESTION, undefined, { language: 'en' });
 
-        expect(result).toBe(stored);
+        expect(result).toMatchObject({ cached: true, reviewStatus: 'not_required' });
         expect(VectorService.hybridSearch).not.toHaveBeenCalled();
         expect(callReasoningAgentic).not.toHaveBeenCalled();
         expect(logSearch).toHaveBeenCalledTimes(1);
+    });
+
+    it('queues a cached high-impact answer and exposes its pending review state', async () => {
+        jest.mocked(findSharedAnswer).mockResolvedValueOnce({
+            answer: 'Apply a fungicide at 2 ml per litre of water.',
+            reasoning: 'Treatment suggestion.',
+            contextUsed: [{
+                id: ARTICLE,
+                content: 'A locally relevant guide.',
+                metadata: { title: 'Guide', contentOrigin: 'internal' },
+                score: 0.9,
+            }],
+            cached: true,
+        } as FinalAnswer);
+
+        const result = await runAskQuestion('user-2', 'How should I treat maize leaf rust?', undefined, { language: 'en' });
+
+        expect(result.reviewStatus).toBe('pending');
+        expect(enqueueKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({
+            userId: 'user-2',
+            question: 'How should I treat maize leaf rust?',
+            trigger: expect.any(String),
+        }));
+        expect(logSearch).toHaveBeenCalledTimes(1);
+    });
+
+    it('queues a generated high-impact answer and returns its pending review state', async () => {
+        jest.mocked(callReasoningAgentic).mockResolvedValueOnce({
+            answer: 'Apply a fungicide at 2 ml per litre of water.',
+            reasoning: 'Treatment suggestion.',
+        });
+
+        const result = await runAskQuestion('user-1', 'How should I treat maize leaf rust?', undefined, { language: 'en' });
+
+        expect(result.reviewStatus).toBe('pending');
+        expect(enqueueKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({
+            userId: 'user-1',
+            question: 'How should I treat maize leaf rust?',
+            trigger: expect.any(String),
+        }));
     });
 
     it("prefers the user's own cached answer over a shared one", async () => {

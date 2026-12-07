@@ -4,6 +4,13 @@ import { SoilGridsService } from '../services/data/soilGridsService';
 import { FaostatService } from '../services/data/faostatService';
 import { marketPriceService } from '../services/marketPriceService';
 
+// These tests cover price handling once each source's licence rights are recorded in the registry
+// (data_source_policies); without them the prices are withheld (see the landing test).
+jest.mock('../services/dataSourceRegistryService', () => ({
+    assessSourceUseWithRegistry: jest.fn(async (sourceId: string, use: string) => ({
+        sourceId, use, allowed: true, policy: null, reason: 'Rights recorded for this test.', attribution: null,
+    })),
+}));
 jest.mock('axios');
 jest.mock('../services/databaseService', () => ({
   query: jest.fn(),

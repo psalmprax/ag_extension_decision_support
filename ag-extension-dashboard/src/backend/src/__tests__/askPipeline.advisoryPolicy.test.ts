@@ -1,3 +1,4 @@
+import { getAdvisoryMessages } from '@/services/knowledge/advisoryLanguage';
 import { runAskQuestion } from '@/services/knowledge/askPipeline';
 import { checkExactCachesOnly } from '@/services/knowledge/cacheLookup';
 import { resolveUserContext } from '@/services/knowledge/userContext';
@@ -13,6 +14,11 @@ import type { ReasoningResult } from '@/services/aiProvider/aiProvider';
 
 const HISTORY_WRITE_TIMEOUT_MS = 2000;
 
+// As deployed before any licence rights are recorded: the built-in source catalogue decides.
+jest.mock('@/services/dataSourceRegistryService', () => ({
+    assessSourceUseWithRegistry: jest.fn(async (sourceId: string, use: string, scale?: string) =>
+        jest.requireActual('@/services/agroDecisionIntelligence').assessSourceUse(sourceId, use, scale)),
+}));
 jest.mock('@/services/cacheService', () => ({ cacheSet: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('@/services/knowledge/cacheLookup', () => ({ checkExactCachesOnly: jest.fn().mockResolvedValue(null) }));
 jest.mock('@/services/knowledge/userContext', () => ({
@@ -30,7 +36,7 @@ jest.mock('@/services/aiProvider/aiProvider', () => ({
 }));
 jest.mock('@/services/vectorService', () => ({
     VectorService: { hybridSearch: jest.fn().mockResolvedValue([
-        { id: 'source-1', content: 'Scout before selecting a treatment.', metadata: { retrieval: { vectorSimilarity: 0.8 }, title: 'Extension guidance' }, score: 0.9 },
+        { id: 'source-1', content: 'Scout before selecting a treatment.', metadata: { contentOrigin: 'organisation', retrieval: { vectorSimilarity: 0.8 }, title: 'Extension guidance' }, score: 0.9 },
     ]) },
 }));
 jest.mock('@/services/knowledge/webEnrichment', () => ({
@@ -75,7 +81,7 @@ describe('Knowledge advisory policy integration', () => {
         jest.mocked(VectorService.hybridSearch).mockResolvedValueOnce([{
             id: 'threshold-source',
             content: answer,
-            metadata: { retrieval: { vectorSimilarity: 0.8 }, title: 'Example scouting guidance', country: 'Kenya' },
+            metadata: { contentOrigin: 'organisation', retrieval: { vectorSimilarity: 0.8 }, title: 'Example scouting guidance', country: 'Kenya' },
             score: 0.9,
         }]);
         jest.mocked(callReasoningAgentic).mockResolvedValueOnce({
@@ -220,11 +226,11 @@ describe('Knowledge advisory policy integration', () => {
         jest.mocked(VectorService.hybridSearch).mockResolvedValueOnce([
             {
                 id: 'quarantined', content: 'Unreviewed source content.',
-                metadata: { retrieval: { vectorSimilarity: 0.8 }, quarantine: true }, score: 0.99,
+                metadata: { contentOrigin: 'organisation', retrieval: { vectorSimilarity: 0.8 }, quarantine: true }, score: 0.99,
             },
             {
                 id: 'foreign', content: 'Foreign-country source content.',
-                metadata: { retrieval: { vectorSimilarity: 0.8 }, country: 'India' }, score: 0.99,
+                metadata: { contentOrigin: 'organisation', retrieval: { vectorSimilarity: 0.8 }, country: 'India' }, score: 0.99,
             },
         ]);
         jest.mocked(callReasoningAgentic).mockRejectedValueOnce(new Error('Provider unavailable'));
@@ -246,8 +252,10 @@ describe('Knowledge advisory policy integration', () => {
         expect(result.cached).toBe(true);
         expect(callReasoningAgentic).not.toHaveBeenCalled();
         expect(logSearch).toHaveBeenCalledTimes(1);
+        // Recorded as delivered: a cached answer with no eligible source carries the evidence note.
         expect(logSearch).toHaveBeenCalledWith(
-            'user-1', 'Maize advice', undefined, undefined, 'Cached guidance.', '', undefined
+            'user-1', 'Maize advice', undefined, undefined,
+            `Cached guidance.\n\n${getAdvisoryMessages('en').noEvidence}`, '', undefined
         );
     });
 

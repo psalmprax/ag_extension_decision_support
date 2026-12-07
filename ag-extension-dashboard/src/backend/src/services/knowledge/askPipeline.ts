@@ -16,6 +16,9 @@ import { splitQuarantined, quarantineDisclosure } from '@/services/knowledge/gro
 import { postProcessResponse } from '@/services/knowledge/visuals';
 import { logSearch } from '@/services/knowledge/searchLog';
 import { agronomicSafetyGuard } from '@/services/security/agronomicSafetyGuard';
+import { buildObservationContext, decidePreDelivery } from '@/services/agroDecisionIntelligence';
+import { getAdvisoryMessages } from '@/services/knowledge/advisoryLanguage';
+import { enqueueKnowledgeReview, reviewTriggerFor, type ReviewTrigger } from '@/services/knowledge/reviewQueue';
 import {
     buildAdvisoryEvidence,
     hasExplicitAdvisoryGeography,
@@ -79,11 +82,58 @@ async function resolveAggregatedContext(
     const { groundable, withheld } = splitQuarantined(contextResults);
     contextResults = groundable;
 
-    const evidence = buildAdvisoryEvidence(contextResults, userContext);
+    const evidence = await buildAdvisoryEvidence(contextResults, userContext);
     contextResults = evidence.documents;
     const contextText = evidence.context + quarantineDisclosure(withheld);
 
     return { contextResults, contextText };
+}
+
+function preDeliveryAnswer(
+    question: string,
+    answer: string,
+    safetyPassed: boolean,
+    quarantineAlert: boolean,
+    citationCount: number,
+    jurisdictionKnown: boolean,
+) {
+    return decidePreDelivery({
+        question,
+        answer,
+        safetyPassed,
+        quarantineAlert,
+        citationCount,
+        // The current repository does not yet have reviewed claim-to-source links.
+        // Never infer claim support from the number of retrieved documents.
+        claimEvidence: [],
+        jurisdictionKnown,
+        observationContext: buildObservationContext(question),
+    });
+}
+
+function answerAfterPreDelivery(
+    answer: string,
+    decision: ReturnType<typeof preDeliveryAnswer>,
+    language?: string,
+): string {
+    if (decision.status !== 'withhold_prescription' && decision.status !== 'escalate') return answer;
+    const messages = getAdvisoryMessages(language);
+    return `${messages.treatment}\n\n${messages.noEvidence}`;
+}
+
+async function queueKnowledgeReview(
+    userId: string,
+    question: string,
+    recommendation: string,
+    evidence: ReturnType<typeof validateAdvisoryCitations>['evidence'],
+    safetyPassed: boolean,
+    deliveryDecision: ReturnType<typeof preDeliveryAnswer>,
+): Promise<FinalAnswer['reviewStatus']> {
+    const trigger: ReviewTrigger | null = reviewTriggerFor(evidence, safetyPassed) ??
+        (deliveryDecision.requiresHumanReview ? 'claim_not_adjudicated' : null);
+    if (!trigger) return 'not_required';
+    const reviewId = await enqueueKnowledgeReview({ userId, question, recommendation, trigger });
+    return reviewId ? 'pending' : 'unavailable';
 }
 
 const HISTORY_WRITE_TIMEOUT_MS = 2000;
@@ -190,26 +240,32 @@ async function finalizeAnswer(
     attachments: KnowledgeAttachment[] | undefined,
     options?: ReasonOptions
 ): Promise<FinalAnswer> {
-    const evidence = buildAdvisoryEvidence(contextResults, options);
+    const evidence = await buildAdvisoryEvidence(contextResults, options);
     if (typeof reasoningResult?.answer !== 'string' || !reasoningResult.answer.trim()) {
         throw new Error('Knowledge advisory provider returned no answer');
     }
     const guarded = agronomicSafetyGuard.guardAndEnrichAdvice(reasoningResult.answer, options?.language);
     const validated = validateAdvisoryCitations(guarded.text, evidence.citations, options?.language);
+    const deliveryDecision = preDeliveryAnswer(
+        queryText, validated.classificationText, guarded.boundaryCheck.safe,
+        guarded.boundaryCheck.quarantineAlert, evidence.citations.length, Boolean(options?.country),
+    );
+    const deliveryAnswer = answerAfterPreDelivery(validated.answer, deliveryDecision, options?.language);
+    const deliveryWithheld = deliveryDecision.status === 'withhold_prescription' || deliveryDecision.status === 'escalate';
     const reasoningUnsafe = agronomicSafetyGuard.scanGeneratedAdvice(reasoningResult.reasoning || '').violations.length > 0;
     const visualsUnsafe = agronomicSafetyGuard.scanGeneratedAdvice(JSON.stringify(reasoningResult.visuals || {})).violations.length > 0;
-    // Generate any audio from the guarded answer, never the original prescription.
+    // Generate any audio from the guarded, pre-delivery-approved answer, never the original prescription.
     const safeReasoning = {
         ...reasoningResult,
-        answer: validated.answer,
-        reasoning: guarded.boundaryCheck.violations.length > 0 || reasoningUnsafe
-            ? 'Treatment details withheld pending current local label or soil-test verification.'
+        answer: deliveryAnswer,
+        reasoning: guarded.boundaryCheck.violations.length > 0 || deliveryWithheld || reasoningUnsafe
+            ? 'Treatment details withheld pending current local evidence and independent review.'
             : reasoningResult.reasoning,
         toolCalls: undefined,
         toolsUsed: undefined,
         audio: undefined,
         confidence: undefined,
-        visuals: guarded.boundaryCheck.violations.length > 0 || visualsUnsafe ? undefined : reasoningResult.visuals,
+        visuals: guarded.boundaryCheck.violations.length > 0 || deliveryWithheld || visualsUnsafe ? undefined : reasoningResult.visuals,
     };
     const { visuals, audio } = await postProcessResponse(safeReasoning, queryText, options?.language);
 
@@ -221,8 +277,13 @@ async function finalizeAnswer(
         contextUsed: evidence.documents,
         advisoryQuality: validated.evidence,
         safety: guarded.boundaryCheck,
+        deliveryDecision,
         cached: false
     };
+    response.reviewStatus = await queueKnowledgeReview(
+        userId, queryText, deliveryAnswer, validated.evidence,
+        guarded.boundaryCheck.safe, deliveryDecision,
+    );
 
     await cacheAndLogResponse(userId, queryText, attachments, keys.redisKey, queryCategories, response);
     shareIfSafe(keys, { response, categories: queryCategories, attachments, toolsUsed: reasoningResult.toolsUsed });
@@ -400,36 +461,50 @@ async function fetchInitialContext(
     return { queryCategories, results };
 }
 
-function buildFallbackResponse(
+async function buildFallbackResponse(
     userId: string,
     queryText: string,
     queryCategories: string[],
     fallback: FinalAnswer,
     reasonOptions: ReasonOptions
-): FinalAnswer {
+): Promise<FinalAnswer> {
     const guarded = agronomicSafetyGuard.guardAndEnrichAdvice(fallback.answer, reasonOptions.language);
+    const fallbackEvidence = await buildAdvisoryEvidence(fallback.contextUsed, reasonOptions);
     const validated = validateAdvisoryCitations(
         guarded.text,
-        buildAdvisoryEvidence(fallback.contextUsed, reasonOptions).citations,
+        fallbackEvidence.citations,
         reasonOptions.language
     );
+    const deliveryDecision = preDeliveryAnswer(
+        queryText, validated.classificationText, guarded.boundaryCheck.safe,
+        guarded.boundaryCheck.quarantineAlert, fallbackEvidence.citations.length, Boolean(reasonOptions.country),
+    );
+    const deliveryAnswer = answerAfterPreDelivery(validated.answer, deliveryDecision, reasonOptions.language);
+    const deliveryWithheld = deliveryDecision.status === 'withhold_prescription' || deliveryDecision.status === 'escalate';
     const reasoningUnsafe = agronomicSafetyGuard.scanGeneratedAdvice(fallback.reasoning || '').violations.length > 0;
     const visualsUnsafe = agronomicSafetyGuard.scanGeneratedAdvice(JSON.stringify(fallback.visuals || {})).violations.length > 0;
     const response: FinalAnswer = {
         ...fallback,
-        answer: validated.answer,
+        answer: deliveryAnswer,
         confidence: undefined,
-        reasoning: guarded.boundaryCheck.violations.length > 0 || reasoningUnsafe
-            ? 'Treatment details withheld pending current local label or soil-test verification.'
+        reasoning: guarded.boundaryCheck.violations.length > 0 || deliveryWithheld || reasoningUnsafe
+            ? 'Treatment details withheld pending current local evidence and independent review.'
             : fallback.reasoning,
         audio: undefined,
         toolCalls: undefined,
-        visuals: guarded.boundaryCheck.violations.length > 0 || visualsUnsafe ? undefined : fallback.visuals,
+        visuals: guarded.boundaryCheck.violations.length > 0 || deliveryWithheld || visualsUnsafe ? undefined : fallback.visuals,
         advisoryQuality: validated.evidence,
         safety: guarded.boundaryCheck,
+        deliveryDecision,
     };
     if (response.answerMode !== 'unavailable') {
+        response.reviewStatus = await queueKnowledgeReview(
+            userId, queryText, response.answer, validated.evidence,
+            guarded.boundaryCheck.safe, deliveryDecision,
+        );
         logSearchWithTimeout(userId, queryText, queryCategories[0], undefined, response.answer, response.reasoning, response.visuals);
+    } else {
+        response.reviewStatus = 'not_required';
     }
     return response;
 }
@@ -470,8 +545,18 @@ export async function runAskQuestion(
         await lookupCachedAnswer(() => findSharedAnswer(sharedKey), 'Shared answer cache', attachments, options);
     if (cachedAnswer) {
         logger.info(`Answer cache HIT (pre-categorization) for query: "${cleanQueryText}"`);
-        logSearchWithTimeout(userId, cleanQueryText, undefined, undefined, cachedAnswer.answer, cachedAnswer.reasoning, cachedAnswer.visuals);
-        return cachedAnswer;
+        // A cache entry cannot survive a change in source permissions. If any source
+        // is no longer eligible, drop the old generated text and continue through fresh retrieval.
+        const cachedSources = await buildAdvisoryEvidence(cachedAnswer.contextUsed, reasonOptions);
+        const cachedDistinctSourceCount = new Set(cachedAnswer.contextUsed.map(source => String(source.id))).size;
+        const sourceRightsChanged = cachedSources.documents.length !== cachedDistinctSourceCount;
+        if (!sourceRightsChanged) {
+            return await buildFallbackResponse(
+                userId, cleanQueryText, [], cachedAnswer, reasonOptions,
+            );
+        }
+        logger.warn('Discarding cached advisory because one or more sources no longer pass current rights review.');
+    
     }
 
     // Parallelize categorization and retrieval after resolving location scope.
@@ -494,6 +579,6 @@ export async function runAskQuestion(
         return await finalizeAnswer(userId, cleanQueryText, { redisKey, sharedKey, sourcesRevision }, queryCategories, contextResults, reasoningResult, attachments, reasonOptions);
     } catch (error) {
         const fallback = handleAskQuestionFallback(cleanQueryText, contextResults, error);
-        return buildFallbackResponse(userId, cleanQueryText, queryCategories, fallback, reasonOptions);
+        return await buildFallbackResponse(userId, cleanQueryText, queryCategories, fallback, reasonOptions);
     }
 }

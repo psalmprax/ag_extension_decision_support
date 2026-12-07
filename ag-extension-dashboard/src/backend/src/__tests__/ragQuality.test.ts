@@ -1,3 +1,8 @@
+// As deployed before any licence rights are recorded: the built-in source catalogue decides.
+jest.mock('@/services/dataSourceRegistryService', () => ({
+    assessSourceUseWithRegistry: jest.fn(async (sourceId: string, use: string, scale?: string) =>
+        jest.requireActual('@/services/agroDecisionIntelligence').assessSourceUse(sourceId, use, scale)),
+}));
 jest.mock('@/services/aiProvider/aiProvider', () => ({ AIRouter: { routeRequest: jest.fn() } }));
 jest.mock('@/services/ragV2Service', () => ({ RAGV2Service: { retrieveCandidates: jest.fn(), rerank: jest.fn() } }));
 jest.mock('@/utils/logger', () => ({
@@ -19,8 +24,9 @@ import type { RetrievalSignals } from '@/services/vector/rrfFusion';
 const routeRequest = jest.mocked(AIRouter.routeRequest);
 const thresholds = { minVectorSimilarity: 0.35, minRerankScore: 0.4 };
 
+/** A knowledge-base article written by staff, which may ground answers (knowledge/advisoryPolicy). */
 function hit(id: string, retrieval: RetrievalSignals, extra: Record<string, unknown> = {}, score = 0.03): RankedResult {
-    return { id, articleId: id, content: `content ${id}`, metadata: { title: `Title ${id}`, retrieval, ...extra }, score, citation: id };
+    return { id, articleId: id, content: `content ${id}`, metadata: { title: `Title ${id}`, contentOrigin: 'organisation', retrieval, ...extra }, score, citation: id };
 }
 
 beforeEach(() => {

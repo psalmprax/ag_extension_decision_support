@@ -11,7 +11,7 @@ import { query, withTransaction } from '@/services/databaseService';
 import { plantDiseaseService, type DiagnosticProvenance, type PlantImageAnalysis } from '@/services/plantDiseaseService';
 import { canSeeFarmer } from '@/services/access/farmerScope';
 import { matchesLabel, normaliseLabel, topPrediction } from '@/services/diagnosisTests/matching';
-import { modelIdentity, validationFor, withValidation, MIN_SAMPLES } from '@/services/diagnosisTests/gate';
+import { modelIdentity, validationFor, wilsonLowerBound, withValidation, MIN_SAMPLES, MIN_ACCURACY, MIN_DISTINCT_FARMS, MIN_WILSON_LOWER_BOUND } from '@/services/diagnosisTests/gate';
 import { measuredModel, runEvaluation } from '@/services/diagnosisTests/evaluate';
 import { addTestImage, listClasses, TestSetError } from '@/services/diagnosisTests/testSet';
 
@@ -60,7 +60,7 @@ describe('matching a diagnosis to the label', () => {
 });
 
 describe('what a farmer is told', () => {
-    const passing = { label: 'northern leaf blight', samples: MIN_SAMPLES, correct: MIN_SAMPLES };
+    const passing = { label: 'northern leaf blight', samples: MIN_SAMPLES, correct: MIN_SAMPLES, distinct_farmers: MIN_DISTINCT_FARMS };
 
     it('marks a diagnosis tested only with enough photos, enough of them right', () => {
         expect(validationFor('Northern Leaf Blight', [passing]).status).toBe('tested');
@@ -70,19 +70,24 @@ describe('what a farmer is told', () => {
     });
 
     it('judges a diagnosis on the most specific matching class, whatever order the rows come in', () => {
-        const loose = { label: 'rust', samples: MIN_SAMPLES, correct: MIN_SAMPLES };
-        const exact = { label: 'leaf rust', samples: 5, correct: 2 };
+        const loose = { label: 'rust', samples: MIN_SAMPLES, correct: MIN_SAMPLES, distinct_farmers: MIN_DISTINCT_FARMS };
+        const exact = { label: 'leaf rust', samples: 5, correct: 2, distinct_farmers: MIN_DISTINCT_FARMS };
         for (const rows of [[loose, exact], [exact, loose]]) {
-            expect(validationFor('Leaf Rust', rows)).toEqual({ status: 'below_threshold', samples: 5, accuracy: 0.4 });
+            expect(validationFor('Leaf Rust', rows)).toMatchObject({
+                status: 'below_threshold', samples: 5, accuracy: 0.4, distinctFarms: MIN_DISTINCT_FARMS,
+            });
         }
     });
 
     it('adds up classes that name the same problem under two names', () => {
         const half = Math.ceil(MIN_SAMPLES / 2);
-        const stripe = { label: 'stripe rust', samples: half, correct: half };
-        const yellow = { label: 'yellow rust', samples: String(half) as unknown as number, correct: half };
+        const stripe = { label: 'stripe rust', samples: half, correct: half, distinct_farmers: MIN_DISTINCT_FARMS };
+        const yellow = { label: 'yellow rust', samples: String(half) as unknown as number, correct: half, distinct_farmers: MIN_DISTINCT_FARMS };
         for (const rows of [[stripe, yellow], [yellow, stripe]]) {
-            expect(validationFor('Yellow Rust (Puccinia striiformis)', rows)).toEqual({ status: 'tested', samples: 2 * half, accuracy: 1 });
+            expect(validationFor('Yellow Rust (Puccinia striiformis)', rows)).toMatchObject({
+                status: 'tested', samples: 2 * half, accuracy: 1,
+                distinctFarms: MIN_DISTINCT_FARMS,
+            });
         }
     });
 
@@ -105,11 +110,32 @@ describe('what a farmer is told', () => {
         mockQuery.mockResolvedValueOnce({ rows: [] });
         const result = await withValidation(rustAnalysis({ provider: 'AIMixHub', model: 'gemini-3.5-flash' }), 'Maize');
         expect(result.reviewStatus).toBe('needs_expert_review');
-        expect(result.validation).toEqual({ status: 'not_tested', samples: 0, accuracy: null });
+        expect(result.validation).toEqual({
+            status: 'not_tested', samples: 0, accuracy: null, wilsonLowerBound: null, distinctFarms: 0,
+        });
+    });
+
+    it('withholds a perfect score when all samples come from too few farms', () => {
+        const result = validationFor('Northern Leaf Blight', [{
+            label: 'northern leaf blight', samples: MIN_SAMPLES, correct: MIN_SAMPLES,
+            distinct_farmers: MIN_DISTINCT_FARMS - 1,
+        }]);
+        expect(result.status).toBe('below_threshold');
+    });
+
+    it('requires a strong confidence lower bound, not only point accuracy', () => {
+        expect(wilsonLowerBound(50, 50)).not.toBeNull();
+        expect(wilsonLowerBound(0, 50)).toBe(0);
+        const result = validationFor('Northern Leaf Blight', [{
+            label: 'northern leaf blight', samples: MIN_SAMPLES, correct: Math.ceil(MIN_SAMPLES * MIN_ACCURACY),
+            distinct_farmers: MIN_DISTINCT_FARMS,
+        }]);
+        expect(result.wilsonLowerBound).not.toBeNull();
+        expect(result.wilsonLowerBound!).toBeGreaterThanOrEqual(MIN_WILSON_LOWER_BOUND);
     });
 
     it('judges a diagnosis only on test results from the model that gave it', async () => {
-        mockQuery.mockResolvedValueOnce({ rows: [{ label: 'common rust', samples: MIN_SAMPLES, correct: MIN_SAMPLES }] });
+        mockQuery.mockResolvedValueOnce({ rows: [{ label: 'common rust', samples: MIN_SAMPLES, correct: MIN_SAMPLES, distinct_farmers: MIN_DISTINCT_FARMS }] });
         const result = await withValidation(rustAnalysis({ provider: 'AIMixHub', model: 'gemini-3.5-flash' }), 'Maize');
 
         const [sql, params] = mockQuery.mock.calls[0];
@@ -165,6 +191,9 @@ describe('a test run', () => {
         expect(finished?.[1]).toEqual(['run-1', 'AIMixHub/gemini-3.5-flash']);
         // The class results and the model they were measured on are written together.
         expect(withTransaction).toHaveBeenCalledTimes(1);
+        const classInsert = mockQuery.mock.calls.find(call => String(call[0]).includes('INSERT INTO diagnosis_class_status'));
+        expect(String(classInsert?.[0])).toContain('COUNT(DISTINCT u.farmer_id)');
+        expect(String(classInsert?.[0])).toContain('distinct_farmers');
     });
 
     it('keeps the earlier results when a fallback answered part of the run', async () => {
@@ -212,11 +241,11 @@ describe('labelling photos', () => {
 
 describe('the test set as the administrator sees it', () => {
     it('counts a class as tested only on results measured on a named model, as farmers are told', async () => {
-        mockQuery.mockResolvedValueOnce({ rows: [{ crop: 'maize', label: 'common rust', photos: '24', field_confirmed: '3', samples: 24, correct: 22 }] });
+        mockQuery.mockResolvedValueOnce({ rows: [{ crop: 'maize', label: 'common rust', photos: '24', field_confirmed: '3', samples: 24, correct: 22, distinct_farmers: 6 }] });
         const rows = await listClasses();
         const sql = String(mockQuery.mock.calls[0][0]);
         expect(sql).toMatch(/JOIN diagnosis_class_status s/);
         expect(sql).toMatch(/r\.id = s\.run_id AND r\.model LIKE '%\/%'/);
-        expect(rows).toEqual([{ crop: 'maize', label: 'common rust', photos: 24, fieldConfirmed: 3, tested: 24, correct: 22 }]);
+        expect(rows).toEqual([{ crop: 'maize', label: 'common rust', photos: 24, fieldConfirmed: 3, tested: 24, correct: 22, independentFarms: 6 }]);
     });
 });

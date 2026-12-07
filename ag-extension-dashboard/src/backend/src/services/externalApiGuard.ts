@@ -82,6 +82,13 @@ const API_CONFIGS: Record<string, ExternalApiConfig> = {
     cacheTtlSeconds: 12 * 3600,    // 12h (soil baselines are static)
     cacheKeyPrefix: 'ext:soilgrids:',
   },
+  chirps: {
+    domain: 'data.chc.ucsb.edu',
+    maxTokens: 12,
+    refillRate: 0.2,       // 12 requests/minute per application instance/shared Redis window
+    cacheTtlSeconds: 30 * 24 * 3600, // final monthly rainfall rasters are versioned
+    cacheKeyPrefix: 'ext:chirps:',
+  },
   soilMoisture: {
     domain: 'api.open-meteo.com',
     maxTokens: 100,

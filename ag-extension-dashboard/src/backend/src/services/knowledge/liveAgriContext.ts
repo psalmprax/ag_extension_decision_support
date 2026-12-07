@@ -101,14 +101,34 @@ async function fetchSoilPropertiesContext(queryCategories: string[], lat: number
 }
 
 function priceContextResults(prices: MarketPrice[], country: string, crop?: string): SearchResult[] {
-    const faostatPrices = prices.filter(p => p.source === 'faostat_producer_prices' || p.source === 'giews_fpma');
-    const otherPrices = prices.filter(p => p.source !== 'faostat_producer_prices' && p.source !== 'giews_fpma');
-    return [otherPrices, faostatPrices].flatMap((group, index) => group.length ? [{
-        id: `live-market-prices-${index}-${Date.now()}`,
-        content: `Reported price snapshots for ${country} (not a current local retail or farm-gate quote):\n${group.map((p: MarketPrice) => `- ${p.crop}: ${p.price}; source: ${p.source}; fetched: ${p.fetchedAt}`).join('\n')}`,
-        metadata: { title: `Reported Price Snapshots (${country})`, country, category: 'Market Prices', crop: crop || 'All', contentType: 'text', ...(index === 1 ? { source: 'FAOSTAT API' } : {}) },
+    const policyIds: Record<MarketPrice['source'], string> = {
+        faostat_producer_prices: 'faostat',
+        giews_fpma: 'giews-fpma',
+        usda_fas_psd: 'usda-fas-psd',
+        fewsnet: 'fews-net',
+        wfp: 'wfp',
+    };
+    const groups = new Map<MarketPrice['source'], MarketPrice[]>();
+    for (const price of prices) {
+        const group = groups.get(price.source) || [];
+        group.push(price);
+        groups.set(price.source, group);
+    }
+    return [...groups].map(([source, group]) => ({
+        id: `live-market-prices-${source}-${Date.now()}`,
+        content: `Reported price snapshots for ${country} (not a current local retail or farm-gate quote):\n${group.map(price => `- ${price.crop}: ${price.price}; source: ${price.source}; fetched: ${price.fetchedAt}`).join('\n')}`,
+        metadata: {
+            title: `Reported Price Snapshots (${country})`,
+            country,
+            category: 'Market Prices',
+            crop: crop || 'All',
+            contentType: 'text',
+            contentOrigin: 'external',
+            sourcePolicyId: policyIds[source],
+            source,
+        },
         score: 1.0,
-    }] : []);
+    }));
 }
 
 async function fetchMarketPricesContext(queryCategories: string[], crop: string | undefined, country?: string): Promise<SearchResult[]> {

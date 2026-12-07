@@ -84,9 +84,9 @@ export async function rankAdvisoryEvidence(question: string, context: AdvisoryCo
 export async function retrieveAdvisoryEvidence(question: string, context: AdvisoryContext = {}) {
     try {
         const { relevant } = await rankAdvisoryEvidence(question, context);
-        return buildAdvisoryEvidence(relevant, context);
+        return await buildAdvisoryEvidence(relevant, context);
     } catch (error) {
         logger.warn('Advisory retrieval unavailable; returning explicitly ungrounded guidance:', error);
-        return buildAdvisoryEvidence([], context);
+        return await buildAdvisoryEvidence([], context);
     }
 }

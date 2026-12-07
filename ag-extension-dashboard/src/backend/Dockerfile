@@ -95,7 +95,7 @@ RUN npm run build
 # ============================================================
 FROM node-base AS development
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates curl ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates curl ffmpeg gdal-bin && rm -rf /var/lib/apt/lists/*
 
 # Install dependencies with devDeps for ts-node-dev
 ENV npm_config_fetch_retries=5 \
@@ -140,7 +140,7 @@ CMD ["npm", "run", "dev"]
 FROM node-base AS production
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates tini curl ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates tini curl ffmpeg gdal-bin && rm -rf /var/lib/apt/lists/*
 
 # Files are copied in already owned by the app user. A `chown -R /app` afterwards
 # rewrote every file of node_modules into a second layer: about 4.5 minutes on the

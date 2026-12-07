@@ -2,6 +2,11 @@ import { getKnowledgeEvidenceStatus, KnowledgeService } from '../services/knowle
 
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 
+// As deployed before any licence rights are recorded: the built-in source catalogue decides.
+jest.mock('@/services/dataSourceRegistryService', () => ({
+    assessSourceUseWithRegistry: jest.fn(async (sourceId: string, use: string, scale?: string) =>
+        jest.requireActual('@/services/agroDecisionIntelligence').assessSourceUse(sourceId, use, scale)),
+}));
 jest.mock('../services/aiProvider/aiProvider', () => ({
     AIRouter: {
         routeRequest: jest.fn(),
@@ -59,6 +64,7 @@ jest.mock('../utils/logger', () => ({
     },
 }));
 
+import { assessSourceUseWithRegistry } from '@/services/dataSourceRegistryService';
 import { AIRouter } from '../services/aiProvider/aiProvider';
 import { logger } from '../utils/logger';
 import { VectorService } from '../services/vectorService';
@@ -159,17 +165,27 @@ describe('KnowledgeService.categorizeQuery — timeout wrapper (10s)', () => {
 
 // ─── askQuestion reasoning timeout wrapper tests ─────────────────────────────
 
+/** For a test about handling third-party material: every publisher's rights are recorded. */
+function rightsRecordedForEverySource(): void {
+    jest.mocked(assessSourceUseWithRegistry).mockImplementation(async (sourceId, use) => ({
+        sourceId, use, allowed: true, policy: null, reason: 'Rights recorded for this test.', attribution: null,
+    }));
+}
+
 describe('KnowledgeService.askQuestion — reasoning timeout wrapper (60s)', () => {
 
     beforeEach(() => {
         jest.clearAllMocks();
+        // Back to a deployment with no recorded rights: the built-in source catalogue decides.
+        jest.mocked(assessSourceUseWithRegistry).mockImplementation(async (sourceId, use, scale) =>
+            jest.requireActual('@/services/agroDecisionIntelligence').assessSourceUse(sourceId, use, scale));
 
         // Default mocks for supporting services
         (VectorService.hybridSearch as jest.Mock).mockResolvedValue([
             {
                 id: 'doc-1',
                 content: 'Maize requires well-drained soil and regular rainfall of 500-1000mm annually.',
-                metadata: { retrieval: { vectorSimilarity: 0.8 }, title: 'Maize Growing Guide', category: 'Agronomy', crop: 'maize', sourceUrl: 'https://example.com', contentType: 'text' },
+                metadata: { contentOrigin: 'organisation', retrieval: { vectorSimilarity: 0.8 }, title: 'Maize Growing Guide', category: 'Agronomy', crop: 'maize', sourceUrl: 'https://example.com', contentType: 'text' },
                 score: 0.85,
             },
         ]);
@@ -260,6 +276,8 @@ describe('KnowledgeService.askQuestion — reasoning timeout wrapper (60s)', () 
     });
 
     it('sanitizes noisy crawler context, excludes title metadata from takeaways, and injects cooperative formation roadmap', async () => {
+        // A crawled third-party page grounds answers only once its publisher's rights are recorded.
+        rightsRecordedForEverySource();
         (VectorService.hybridSearch as jest.Mock).mockResolvedValue([
             {
                 id: 'coop-1',
@@ -317,7 +335,7 @@ describe('KnowledgeService.askQuestion — reasoning timeout wrapper (60s)', () 
             {
                 id: 'allcaps-1',
                 content: `### HOW DO COOPERATIVES ADAPT TO MARKET CHANGES?\n\nJOINING A FARMER COOPERATIVE BOOSTS BARGAINING POWER AND INCOME STABILITY FOR ALL PRODUCERS.`,
-                metadata: {retrieval: { vectorSimilarity: 0.8 }, 
+                metadata: {contentOrigin: 'organisation', retrieval: { vectorSimilarity: 0.8 }, 
                     title: 'FARMER COOPERATIVES AND COLLECTIVE MARKETING',
                     category: 'cooperatives',
                     crop: 'all',
@@ -419,6 +437,8 @@ describe('KnowledgeService.askQuestion — reasoning timeout wrapper (60s)', () 
     });
 
     it('filters out non-agronomic web search results like tailor measurements', async () => {
+        // Web results ground answers only once their publishers' rights are recorded.
+        rightsRecordedForEverySource();
         const { tavilyService } = await import('../services/tavilyService');
         (tavilyService.search as jest.Mock).mockResolvedValue({
             results: [
@@ -431,7 +451,8 @@ describe('KnowledgeService.askQuestion — reasoning timeout wrapper (60s)', () 
                 {
                     title: 'Challenges of Smallholder Grain Farmers in Nigeria',
                     url: 'https://example.com/agri',
-                    content: 'Smallholder crop farmers face severe post-harvest storage losses and high fertilizer costs during planting season across multiple agricultural belts in Nigeria.',
+                    // No input named: the safety screen withholds unverified fertilizer and pesticide advice.
+                    content: 'Smallholder crop farmers face severe post-harvest storage losses and poor road access to markets during harvest season across multiple agricultural belts in Nigeria.',
                     score: 0.85,
                 }
             ]
@@ -450,7 +471,7 @@ describe('KnowledgeService.askQuestion — reasoning timeout wrapper (60s)', () 
         expect(result.answer).not.toContain('tailors');
         expect(result.answer).not.toContain('Record customer measurements');
         // Agricultural content must be preserved
-        expect(result.answer).toContain('post-harvest storage losses and high fertilizer costs');
+        expect(result.answer).toContain('post-harvest storage losses and poor road access to markets');
         expect(result.answer).toContain('external agricultural research sources');
     });
 });

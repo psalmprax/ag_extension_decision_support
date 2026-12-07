@@ -4,6 +4,7 @@ import { authorize, AuthRequest } from '@/middleware/authorize';
 import { validate } from '@/middleware/validate';
 import { query } from '@/services/databaseService';
 import { SoilGridsService } from '@/services/soilGridsService';
+import { ChirpsRainfallService } from '@/services/data/chirpsRainfallService';
 import { OpenMeteoSoilService } from '@/services/openMeteoSoilService';
 import { soilLabService } from '@/services/soilLabService';
 import { safeError } from '@/utils/safeResponse';
@@ -20,6 +21,10 @@ const latLonSchema = z.object({
     lon: z.string().transform(Number).pipe(z.number().min(-180).max(180)),
 });
 
+const chirpsMonthlySchema = latLonSchema.extend({
+    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'month must be YYYY-MM'),
+});
+
 /**
  * GET /api/v1/soil/grid?lat=&lon=
  * Real regional baseline from ISRIC SoilGrids v2.0 (250m).
@@ -32,6 +37,25 @@ router.get('/grid', validate({ query: latLonSchema }), async (req: Request, res:
     } catch (error) {
         logger.error('SoilGrids fetch failed:', error);
         return safeError(res, 502, error instanceof Error ? error.message : 'SoilGrids fetch failed');
+    }
+});
+
+/**
+ * GET /api/v1/soil/rainfall/chirps/monthly?lat=&lon=&month=YYYY-MM
+ * Direct publisher-hosted CHIRPS v3 Africa GeoTIFF sample; a regional estimate, not a gauge.
+ */
+router.get('/rainfall/chirps/monthly', validate({ query: chirpsMonthlySchema }), async (req: Request, res: Response) => {
+    try {
+        const { lat, lon, month } = req.query as unknown as { lat: number; lon: number; month: string };
+        const data = await ChirpsRainfallService.getMonthly(lat, lon, month);
+        return res.json({ success: true, data });
+    } catch (error) {
+        const message = error instanceof Error ? error.message : 'CHIRPS rainfall lookup failed';
+        if (/coordinates within|month must be|Future months/i.test(message)) {
+            return res.status(400).json({ success: false, error: message });
+        }
+        logger.error('CHIRPS rainfall lookup failed:', error);
+        return safeError(res, 502, 'CHIRPS rainfall is unavailable');
     }
 });
 

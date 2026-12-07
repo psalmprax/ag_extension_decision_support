@@ -1,3 +1,8 @@
+jest.mock('@/services/dataSourceRegistryService', () => ({
+    assessSourceUseWithRegistry: jest.fn(async (sourceId: string, use: string, scale?: string) =>
+        jest.requireActual('@/services/agroDecisionIntelligence').assessSourceUse(sourceId, use, scale)),
+}));
+
 import {
     answerLanguage,
     buildAdvisoryDirective,
@@ -11,11 +16,12 @@ import {
 import { agronomicSafetyGuard } from '@/services/security/agronomicSafetyGuard';
 import { ADVISORY_LANGUAGES, getAdvisoryMessages } from '@/services/knowledge/advisoryLanguage';
 import type { SearchResult } from '@/services/vectorService';
+import { assessSourceUseWithRegistry } from '@/services/dataSourceRegistryService';
 
 function source(id: string, metadata: Record<string, unknown> = {}): SearchResult {
     return {
         id, content: 'Scout the crop and confirm the pest before choosing a treatment.',
-        score: 0.99, metadata: { title: 'Extension guidance', ...metadata },
+        score: 0.99, metadata: { title: 'Extension guidance', contentOrigin: 'internal', ...metadata },
     };
 }
 
@@ -65,17 +71,17 @@ describe('Agricultural advisory quality policy', () => {
         expect(resolveAdvisoryCountry('Compare Kenya and India', 'Kenya', ['India'])).toBeUndefined();
     });
 
-    it('keeps distinct chunks of an article under one citation', () => {
+    it('keeps distinct chunks of an article under one citation', async () => {
         const first = source('article', { country: 'Kenya' });
         const second = { ...first, content: 'Inspect the underside of leaves for eggs.' };
-        const evidence = buildAdvisoryEvidence([first, second, first], { country: 'Kenya' });
+        const evidence = await buildAdvisoryEvidence([first, second, first], { country: 'Kenya' });
         expect(evidence.citations).toHaveLength(1);
         expect(evidence.context).toContain(first.content);
         expect(evidence.context).toContain(second.content);
     });
 
-    it('excludes quarantined, foreign-jurisdiction and duplicate sources', () => {
-        const result = buildAdvisoryEvidence([
+    it('excludes quarantined, foreign-jurisdiction and duplicate sources', async () => {
+        const result = await buildAdvisoryEvidence([
             source('local', { jurisdiction: 'KE' }),
             source('local', { jurisdiction: 'KE' }),
             source('foreign', { country: 'India' }),
@@ -91,8 +97,43 @@ describe('Agricultural advisory quality policy', () => {
         expect(result.citations[0]?.sourceId).toBe('local');
     });
 
-    it('does not attach fabricated source numbers or links to an answer', () => {
-        const evidence = buildAdvisoryEvidence([source('local', { sourceUrl: 'https://example.org/guide' })]);
+    it('enforces product-level source rights before grounding external material', async () => {
+        const evidence = await buildAdvisoryEvidence([
+            source('chirps', { sourcePolicyId: 'chirps3', sourceUrl: 'https://chc.ucsb.edu/data/chirps3' }),
+            source('faostat', { source: 'FAOSTAT API', sourceUrl: 'https://fenixservices.fao.org/faostat/api/v1/en/data/QCL' }),
+            source('unknown', { sourceUrl: 'https://unknown.example/data' }),
+        ]);
+        expect(evidence.documents.map(item => item.id)).toEqual(['chirps']);
+        expect(evidence.citations[0]?.attribution).toContain('CHIRPS3');
+    });
+
+    it('checks external provenance before accepting an internal-looking source label', async () => {
+        const evidence = await buildAdvisoryEvidence([
+            source('manual-cabi', { source: 'manual', sourceUrl: 'https://plantwiseplusknowledgebank.org/article' }),
+        ]);
+        expect(evidence.documents).toHaveLength(0);
+    });
+
+    it('requires explicit internal provenance when an item has no external source metadata', async () => {
+        const evidence = await buildAdvisoryEvidence([{
+            id: 'missing-origin',
+            content: 'An item with no provenance.',
+            score: 1,
+            metadata: { title: 'Unattributed' },
+        }]);
+        expect(evidence.documents).toHaveLength(0);
+    });
+
+    it('recognizes the live SoilGrids host and the established app-authored seed source', async () => {
+        const evidence = await buildAdvisoryEvidence([
+            source('soilgrids', { contentOrigin: 'external', sourceUrl: 'https://soilgrids.org/' }),
+            source('seed', { source: 'Background note by the app team (not a published guide)' }),
+        ]);
+        expect(evidence.documents.map(item => item.id)).toEqual(['soilgrids', 'seed']);
+    });
+
+    it('does not attach fabricated source numbers or links to an answer', async () => {
+        const evidence = await buildAdvisoryEvidence([source('local', { sourcePolicyId: 'chirps3', sourceUrl: 'https://chc.ucsb.edu/data/chirps3' })]);
         const result = validateAdvisoryCitations(
             'Scout first [1]. A guaranteed cure [99]: https://invented.example/cure',
             evidence.citations
@@ -256,5 +297,76 @@ describe('Agricultural advisory quality policy', () => {
         const guarded = agronomicSafetyGuard.guardAndEnrichAdvice('每升水加入3毫升杀虫剂并喷洒。', 'zh-CN');
         expect(guarded.text).toContain('请勿使用未经核实的剂量');
         expect(validateAdvisoryCitations(guarded.text, [], 'zh-CN').answer).toContain('未检索到适用来源');
+    });
+});
+
+describe('which registered source an external item is checked against', () => {
+    const checkedAs = async (metadata: Record<string, unknown>) => {
+        jest.mocked(assessSourceUseWithRegistry).mockClear();
+        await buildAdvisoryEvidence([source('item', { contentOrigin: 'external', ...metadata })]);
+        return jest.mocked(assessSourceUseWithRegistry).mock.calls.map(([sourceId]) => sourceId);
+    };
+
+    it.each([
+        // By the publisher named in the item.
+        [{ source: 'GIEWS FPMA price feed' }, 'giews-fpma'],
+        [{ provider: 'FAOSTAT bulk download' }, 'faostat'],
+        [{ source: 'CABI Plantwise factsheet' }, 'cabi-plantwise'],
+        [{ source: 'AfricaRice brief' }, 'cgiar-iita'],
+        [{ source: 'FEWS NET outlook' }, 'fews-net'],
+        [{ source: 'Some New Publisher!' }, 'some-new-publisher'],
+        // By the publisher's web address, when no name is given.
+        [{ sourceUrl: 'https://power.larc.nasa.gov/api/temporal' }, 'nasa-power'],
+        [{ sourceUrl: 'https://files.isric.org/soilgrids' }, 'soilgrids'],
+        [{ sourceUrl: 'https://data.chc.ucsb.edu/products/CHIRPS' }, 'chirps3'],
+        // FAOSTAT's own pages are quarantined before this check; the rest of its host still maps to it.
+        [{ sourceUrl: 'https://fenixservices.fao.org/metadata' }, 'faostat'],
+        [{ sourceUrl: 'https://www.fao.org/crop-guide' }, 'fao-crop-guides'],
+        [{ sourceUrl: 'https://plantwiseplusknowledgebank.org/doi/10' }, 'cabi-plantwise'],
+        [{ sourceUrl: 'https://www.cgiar.org/research' }, 'cgiar-iita'],
+        [{ sourceUrl: 'https://fews.net/east-africa' }, 'fews-net'],
+        [{ sourceUrl: 'https://browser.dataspace.copernicus.eu/' }, 'copernicus-sentinel'],
+        // Only Copernicus's subdomains are its data services; the bare domain is checked as itself.
+        [{ sourceUrl: 'https://copernicus.eu/en' }, 'copernicus.eu'],
+        // A bare NASA domain is not the POWER service.
+        [{ sourceUrl: 'https://nasa.gov/data' }, 'nasa.gov'],
+        [{ sourceUrl: 'https://esa-worldcereal.org/en' }, 'worldcereal'],
+        [{ sourceUrl: 'https://unknown.example/data' }, 'unknown.example'],
+        // An internal-looking label does not hide the external address.
+        [{ source: 'manual', sourceUrl: 'https://www.fao.org/crop-guide' }, 'fao-crop-guides'],
+    ])('%j is checked as %s', async (metadata, sourceId) => {
+        expect(await checkedAs(metadata)).toEqual([sourceId]);
+    });
+
+    it('checks nothing, and grounds nothing, for an external item with no usable publisher or address', async () => {
+        expect(await checkedAs({ sourceUrl: 'not a web address' })).toEqual([]);
+    });
+});
+
+describe('content whose rights the organisation holds grounds answers without a rights record', () => {
+    // contentOrigin is what the search legs read back from knowledge_articles.content_origin
+    // (the round trip on a real database: ragRetrievalPipeline.integration.test).
+    const grounded = async (metadata: Record<string, unknown>) =>
+        (await buildAdvisoryEvidence([source('doc', { contentOrigin: undefined, ...metadata })])).citations.length;
+
+    it('uses an article recorded as the organisation\'s, even one that names a publisher', async () => {
+        expect(await grounded({ contentOrigin: 'organisation', source: 'Adapted from a CABI factsheet', sourceUrl: 'https://plantwiseplusknowledgebank.org/a' })).toBe(1);
+    });
+
+    it('uses a partner recording recorded as approved under the partner\'s licence', async () => {
+        expect(await grounded({
+            contentOrigin: 'partner_recording', source: 'Kilimo Radio · Grace', contentType: 'audio_transcript',
+            sourceUrl: 'https://app.gpexts.com/api/v1/partner-recordings/rec-1/audio',
+        })).toBe(1);
+    });
+
+    it.each([
+        ['an upload address with no recorded origin', { sourceUrl: '/uploads/maize-guide-123.pdf' }],
+        ['a partner recording address with no recorded origin', { contentType: 'audio_transcript', sourceUrl: 'https://app.gpexts.com/api/v1/partner-recordings/rec-1/audio' }],
+        ['an origin the app never records', { contentOrigin: 'organization', sourceUrl: 'https://example.org/guide' }],
+        ['the organisation\'s own upload still awaiting a manager\'s review', { contentOrigin: 'organisation', tags: ['pending_review'] }],
+        ['an article recorded as the organisation\'s but flagged external', { contentOrigin: 'organisation', external: true, sourceUrl: 'https://example.org/guide' }],
+    ])('does not use %s', async (_case, metadata) => {
+        expect(await grounded(metadata)).toBe(0);
     });
 });

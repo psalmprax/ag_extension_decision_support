@@ -8,10 +8,11 @@ import { logger } from '@/utils/logger';
  *   - no_sources:         nothing was retrieved, so the answer is the model's own
  *   - farmer_request:     the farmer asked for a human to check it
  *   - officer_edit:       the officer corrected the AI's draft reply before sending it
+ *   - claim_not_adjudicated: a high-impact claim had no independent, claim-specific evidence review
  */
-export type ReviewTrigger = 'safety_boundary' | 'invalid_references' | 'no_sources' | 'farmer_request' | 'officer_edit';
+export type ReviewTrigger = 'safety_boundary' | 'invalid_references' | 'no_sources' | 'farmer_request' | 'officer_edit' | 'claim_not_adjudicated';
 
-export const REVIEW_TRIGGERS: readonly ReviewTrigger[] = ['safety_boundary', 'invalid_references', 'no_sources', 'farmer_request', 'officer_edit'];
+export const REVIEW_TRIGGERS: readonly ReviewTrigger[] = ['safety_boundary', 'invalid_references', 'no_sources', 'farmer_request', 'officer_edit', 'claim_not_adjudicated'];
 
 export interface AdvisoryEvidenceSummary {
     status: string;
@@ -58,6 +59,42 @@ export async function enqueueAdvisoryReview(params: {
         return id;
     } catch (error) {
         logger.warn('Could not queue AI recommendation for review:', error);
+        return null;
+    }
+}
+
+/** Queue a knowledge answer for a user-scoped human review, including cached answers. */
+export async function enqueueKnowledgeReview(params: {
+    userId: string;
+    question: string;
+    recommendation: string;
+    trigger: ReviewTrigger;
+}): Promise<string | null> {
+    try {
+        const result = await query<{ id: string }>(
+            `INSERT INTO recommendation_reviews
+               (tenant_id, farmer_id, created_by, recommendation, evidence_status, trigger)
+             SELECT COALESCE(f.tenant_id, u.tenant_id), f.id, u.id, $2, 'no_verified_source', $3
+               FROM users u
+               LEFT JOIN LATERAL (
+                 SELECT id, tenant_id FROM farmers
+                  WHERE user_id = u.id AND is_active IS NOT FALSE
+                  ORDER BY created_at DESC
+                  LIMIT 1
+               ) f ON true
+              WHERE u.id = $1
+             RETURNING id`,
+            [
+                params.userId,
+                `Question:\n${params.question}\n\nAnswer:\n${params.recommendation}`.slice(0, 10000),
+                params.trigger,
+            ],
+        );
+        const id = result.rows[0]?.id ?? null;
+        if (id) logger.info(`Queued knowledge answer ${id} for agronomic review (${params.trigger})`);
+        return id;
+    } catch (error) {
+        logger.warn('Could not queue knowledge answer for review:', error);
         return null;
     }
 }

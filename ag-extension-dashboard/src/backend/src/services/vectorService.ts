@@ -1,3 +1,4 @@
+import { currentContentOriginColumn } from '@/services/knowledge/contentOrigin';
 import { query } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
 import { getEmbedding } from '@/services/embeddingCache';
@@ -146,7 +147,7 @@ export class VectorService {
         // "+ 0" keeps the planner off the index and filters apply first.
         const nearest = (exact: boolean) => query(`
             SELECT * FROM (
-                SELECT id, title, content, category, crops, tags, regions, updated_at, source, source_url, content_type,
+                SELECT id, title, content, category, crops, tags, regions, updated_at, source, source_url, content_type, ${currentContentOriginColumn()},
                        1 - (${cosineDistance('embedding', 1)}) AS score
                 FROM knowledge_articles
                 WHERE ${where.join(' AND ')}
