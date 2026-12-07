@@ -119,3 +119,39 @@ test('history: an edit a person acknowledged (migration and new blob, with a rea
   const result = run(root, '--history', 'HEAD');
   assert.strictEqual(result.status, 0, result.stderr);
 });
+
+test('history: an edit made in the commit that adds the guard counts', () => {
+  const { root, git } = repoWithShippedMigrations();
+  fs.appendFileSync(path.join(root, DIR, '20260101000000_first', 'migration.sql'), 'SELECT 9;\n');
+  fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'scripts', 'migrations-immutable-check.cjs'), '// guard\n');
+  git('add', '.');
+  git('commit', '-q', '-m', 'guard, and an edit to a shipped migration');
+  const result = run(root, '--history', 'HEAD');
+  assert.strictEqual(result.status, 1);
+  assert.match(result.stderr, /20260101000000_first: changed by [0-9a-f]{8}/);
+});
+
+test('history: when the guard comes in by a merge, mainline edits from before the merge are not counted', () => {
+  const { root, git } = repoWithShippedMigrations();
+  const main = git('rev-parse', '--abbrev-ref', 'HEAD').trim();
+  // The guard is written on a topic branch, early.
+  git('checkout', '-q', '-b', 'topic');
+  fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'scripts', 'migrations-immutable-check.cjs'), '// guard\n');
+  git('add', '.');
+  git('commit', '-q', '-m', 'guard, on a topic branch');
+  // Meanwhile the main line edits a migration: before the guard reached it.
+  git('checkout', '-q', main);
+  fs.appendFileSync(path.join(root, DIR, '20260102000000_second', 'migration.sql'), 'SELECT 8;\n');
+  git('commit', '-q', '-am', 'an old edit on the main line');
+  git('merge', '-q', '--no-ff', '-m', 'bring in the guard', 'topic');
+  assert.strictEqual(run(root, '--history', 'HEAD').status, 0);
+  // After the merge, an edit counts.
+  fs.appendFileSync(path.join(root, DIR, '20260101000000_first', 'migration.sql'), 'SELECT 9;\n');
+  git('commit', '-q', '-am', 'an edit after the guard');
+  const result = run(root, '--history', 'HEAD');
+  assert.strictEqual(result.status, 1);
+  assert.match(result.stderr, /20260101000000_first: changed by/);
+  assert.doesNotMatch(result.stderr, /20260102000000_second/);
+});

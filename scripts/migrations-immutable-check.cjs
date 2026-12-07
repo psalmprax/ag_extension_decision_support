@@ -86,12 +86,17 @@ function acknowledgedEdits() {
 }
 
 function checkHistory() {
-  const added = git(['log', '--diff-filter=A', '--format=%H', '--', GUARD]).split('\n').filter(Boolean);
+  // The commit on HEAD's own line (first parents) that brought the guard in: for a branch merged in,
+  // the merge, not the topic branch's commit, so mainline edits from before the guard are not counted.
+  const added = git(['log', '--first-parent', '--diff-merges=first-parent', '--diff-filter=A', '-s', '--format=%H', '--', GUARD])
+    .split('\n').filter(Boolean);
   if (!added.length) return { problems: [], checked: false, error: `cannot find the commit that added ${GUARD}; this check needs the branch's history` };
   const since = added[added.length - 1];
+  // That commit is checked too: an edit made alongside the guard counts.
+  const before = git(['rev-list', '--max-count=1', '--skip=1', '--first-parent', since]);
   const acknowledged = acknowledgedEdits();
   const problems = [];
-  for (const commit of git(['rev-list', '--first-parent', `${since}..HEAD`]).split('\n').filter(Boolean)) {
+  for (const commit of git(['rev-list', '--first-parent', before ? `${before}..HEAD` : 'HEAD']).split('\n').filter(Boolean)) {
     const parent = git(['rev-list', '--max-count=1', '--skip=1', '--first-parent', commit]);
     if (!parent) continue;
     // Raw lines: ":<old mode> <new mode> <old blob> <new blob> <status>\t<path>".

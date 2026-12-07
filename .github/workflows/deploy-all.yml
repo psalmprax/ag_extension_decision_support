@@ -65,6 +65,15 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          # The whole history, for the shipped-migrations check below.
+          fetch-depth: 0
+
+      # A migration that has run on a server never changes: Prisma does not re-apply it. Nothing is
+      # deployed while this revision edits or removes one, compared with master or on this branch's
+      # own line since the guard was added (ci-cd.yml runs the same check; a deploy waits for none).
+      - name: Shipped migrations are unchanged
+        run: node scripts/migrations-immutable-check.cjs --history origin/master
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
