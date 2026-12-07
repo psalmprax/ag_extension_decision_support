@@ -142,6 +142,7 @@
   "/api/v1/system/health/components",
   "/api/v1/system/health/metrics",
   "/api/v1/system/health/recovery-log",
+  "/api/v1/system/health/uploads",
   "/api/v1/system/health/vault",
   "/api/v1/upload/info",
   "/api/v1/users",

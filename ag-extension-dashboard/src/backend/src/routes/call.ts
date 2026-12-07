@@ -6,6 +6,7 @@ import { checkMessageAccess } from '@/services/messageAccessService';
 import { logger } from '@/utils/logger';
 import { safeError } from '@/utils/safeResponse';
 import { outboundSignal } from '@/utils/outboundTimeout';
+import { isReservedRecipient } from '@/services/notify/reservedRecipients';
 
 const router = Router();
 router.use(authorize(['admin', 'regional_manager', 'extension_officer']));
@@ -27,6 +28,11 @@ router.post('/pstn', validate({ body: pstnSchema }), async (req: AuthRequest, re
     const from = process.env.TWILIO_PHONE_NUMBER;
     if (!sid || !token || !from) {
       return res.status(503).json({ success: false, error: 'PSTN provider not configured' });
+    }
+
+    // A test or demo number may belong to a stranger: never ring it.
+    if (await isReservedRecipient(to, farmerId)) {
+      return res.status(409).json({ success: false, code: 'RESERVED_RECIPIENT', error: 'This is a test or demo number; no call was made' });
     }
 
     const twiml = message

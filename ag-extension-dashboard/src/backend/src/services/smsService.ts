@@ -11,6 +11,7 @@ function axiosErrorMessage(error: unknown): unknown {
 import { query } from './databaseService';
 import { toSmsText } from './sms/smsText';
 import { toE164 } from '@/services/country/phone';
+import { isReservedRecipient } from '@/services/notify/reservedRecipients';
 import { OUTBOUND_TIMEOUT_MS } from '@/utils/outboundTimeout';
 
 export interface SMSOptions {
@@ -155,14 +156,16 @@ class SMSService {
 
     /** Sends one SMS; true when it was sent or queued to go out once the provider allows. */
     async sendSMS(options: SMSOptions): Promise<boolean> {
-        return (await this.deliver(options)) !== 'failed';
+        const outcome = await this.deliver(options);
+        return outcome === 'sent' || outcome === 'deferred';
     }
 
     /**
      * Sends one SMS. Above the provider's per-minute limit the message is not dropped:
-     * it is queued for the next minute ('deferred') and goes out then.
+     * it is queued for the next minute ('deferred') and goes out then. A message to a test or
+     * demo number is never sent ('suppressed', recorded as such).
      */
-    async deliver(options: SMSOptions): Promise<'sent' | 'deferred' | 'failed'> {
+    async deliver(options: SMSOptions): Promise<'sent' | 'deferred' | 'failed' | 'suppressed'> {
         const { to } = options;
         // GSM-7 only: one emoji or curly quote would make every part of the message
         // UCS-2 (70 characters instead of 160) and multiply its cost.
@@ -180,6 +183,11 @@ class SMSService {
         if (!this.africaTalkingApiKey && !this.twilioAccountSid) {
             logger.error('SMS provider not configured — cannot send message');
             return 'failed';
+        }
+        if (await isReservedRecipient(formattedPhone, options.farmerId)) {
+            logger.info(`SMS to ${formattedPhone} not sent: a test or demo number`);
+            await this.persistSMS({ ...options, to: formattedPhone, provider: 'none' }, 'suppressed');
+            return 'suppressed';
         }
         const provider = this.africaTalkingApiKey ? 'africa_talking' : 'twilio';
         const waitMs = this.providerWaitMs(provider);

@@ -1,4 +1,7 @@
-jest.mock('@/services/databaseService', () => ({ query: jest.fn(async () => ({ rows: [{ id: 'sched-1' }], rowCount: 1 })) }));
+// The reserved-number list (no test or demo numbers here); every other statement inserts a row.
+jest.mock('@/services/databaseService', () => ({
+    query: jest.fn(async (sql: string) => (/reserved_accounts/.test(sql) ? { rows: [] } : { rows: [{ id: 'sched-1' }], rowCount: 1 })),
+}));
 jest.mock('@/queues/scheduledSmsQueue', () => ({ addScheduledSmsJob: jest.fn(async () => undefined) }));
 
 describe('messages over the SMS provider’s per-minute limit', () => {

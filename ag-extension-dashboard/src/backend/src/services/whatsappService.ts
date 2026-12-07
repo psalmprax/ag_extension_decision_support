@@ -3,6 +3,7 @@ import axios from 'axios';
 import { logger } from '../utils/logger';
 import { query } from './databaseService';
 import { OUTBOUND_TIMEOUT_MS } from '@/utils/outboundTimeout';
+import { isReservedRecipient } from '@/services/notify/reservedRecipients';
 
 export interface WhatsAppOptions {
     to?: string;
@@ -15,7 +16,7 @@ export interface WhatsAppOptions {
     isVoiceNote?: boolean;
 }
 
-export type WhatsAppDeliveryStatus = 'not_configured' | 'queued' | 'sent' | 'logged' | 'failed';
+export type WhatsAppDeliveryStatus = 'not_configured' | 'queued' | 'sent' | 'logged' | 'failed' | 'suppressed';
 
 export interface WhatsAppDeliveryResult {
     success: boolean;
@@ -93,7 +94,13 @@ class WhatsAppService {
         options: WhatsAppOptions & { to: string },
         content?: { sid: string; variables: string[] }
     ): Promise<WhatsAppDeliveryResult> {
+        // A test or demo number may belong to a stranger: never message it.
         const toWhatsApp = `whatsapp:+${this.formatWhatsAppId(options.to)}`;
+        if (await isReservedRecipient(`+${this.formatWhatsAppId(options.to)}`, options.farmerId)) {
+            logger.info(`WhatsApp message to ${options.to} not sent: a test or demo number`);
+            await this.persistMessage(options, 'suppressed');
+            return { success: false, status: 'suppressed', provider: 'none', error: 'Test or demo number: not sent' };
+        }
         const fromWhatsApp = `whatsapp:${this.twilioWhatsAppNumber}`;
 
         const url = `https://api.twilio.com/2010-04-01/Accounts/${this.twilioAccountSid}/Messages.json`;
