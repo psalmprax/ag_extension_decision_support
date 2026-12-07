@@ -3503,8 +3503,12 @@
     "upload_scan_quarantined_note": "A rí kòkòrò àìrí nínú fáìlì {count} lẹ́yìn tí a gbà wọ́n. A ti yọ wọ́n kúrò, a kò sì fi wọ́n hàn tàbí pèsè wọn mọ́.",
     "upload_scan_now": "Ṣàyẹ̀wò àwọn fáìlì tó ń dúró báyìí",
     "upload_scan_now_running": "Ń ṣàyẹ̀wò…",
-    "upload_scan_now_done": "A ti ṣàyẹ̀wò fáìlì {count}.",
+    "upload_scan_now_done": "A ti ṣàyẹ̀wò: {scanned}. Ní kòkòrò: {infected}. A kò lè ṣàyẹ̀wò: {failed}.",
     "upload_scan_now_unavailable": "Ẹ̀rọ àyẹ̀wò kò dáhùn, nítorí náà a kò ṣàyẹ̀wò nǹkan kan. Gbìyànjú lẹ́ẹ̀kan sí i nígbà tí ó bá padà.",
     "upload_scan_now_failed": "Àyẹ̀wò náà kò lè ṣiṣẹ́. Gbìyànjú lẹ́ẹ̀kan sí i.",
-    "upload_scan_failed_note": "A kò lè ṣàyẹ̀wò fáìlì {count} lẹ́yìn ìgbìyànjú púpọ̀, fún àpẹẹrẹ nítorí pé wọ́n tóbi jù fún ẹ̀rọ àyẹ̀wò. Ṣàyẹ̀wò wọn fúnra rẹ."
+    "upload_scan_failed_note": "A kò lè ṣàyẹ̀wò fáìlì {count} lẹ́yìn ìgbìyànjú púpọ̀, fún àpẹẹrẹ nítorí pé wọ́n tóbi jù fún ẹ̀rọ àyẹ̀wò. Wọ́n wà ní ìsàlẹ̀.",
+    "upload_scan_attention_title": "Àwọn fáìlì láti wò",
+    "upload_scan_uploaded_by": "{owner} ló gbé e sókè ní {date}.",
+    "upload_scan_reason_infected": "A rí kòkòrò nínú rẹ̀ ({signature}), a sì ti yọ ọ́ kúrò.",
+    "upload_scan_reason_failed": "Ẹ̀rọ àyẹ̀wò kò lè ṣàyẹ̀wò rẹ̀ ({detail}). Ṣí i nìkan tí o bá gbẹ́kẹ̀lé ẹni tó fi ránṣẹ́."
 }

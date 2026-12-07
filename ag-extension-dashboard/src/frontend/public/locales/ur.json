@@ -3503,8 +3503,12 @@
     "upload_scan_quarantined_note": "{count} فائلیں قبول ہونے کے بعد متاثر پائی گئیں۔ انہیں ہٹا دیا گیا اور اب وہ نہ دکھائی جاتی ہیں نہ فراہم کی جاتی ہیں۔",
     "upload_scan_now": "منتظر فائلیں ابھی اسکین کریں",
     "upload_scan_now_running": "اسکین ہو رہا ہے…",
-    "upload_scan_now_done": "{count} فائلیں اسکین ہوئیں۔",
+    "upload_scan_now_done": "اسکین ہوئیں: {scanned}۔ متاثر: {infected}۔ اسکین نہ ہو سکیں: {failed}۔",
     "upload_scan_now_unavailable": "اسکینر نے جواب نہیں دیا، اس لیے کچھ اسکین نہیں ہوا۔ واپس آنے پر دوبارہ کوشش کریں۔",
     "upload_scan_now_failed": "اسکین نہیں چل سکا۔ دوبارہ کوشش کریں۔",
-    "upload_scan_failed_note": "{count} فائلیں کئی کوششوں کے بعد بھی اسکین نہیں ہو سکیں، مثلاً اس لیے کہ وہ اسکینر کے لیے بہت بڑی ہیں۔ انہیں خود جانچیں۔"
+    "upload_scan_failed_note": "{count} فائلیں کئی کوششوں کے بعد بھی اسکین نہیں ہو سکیں، مثلاً اس لیے کہ وہ اسکینر کے لیے بہت بڑی ہیں۔ وہ نیچے درج ہیں۔",
+    "upload_scan_attention_title": "دیکھنے والی فائلیں",
+    "upload_scan_uploaded_by": "{owner} نے {date} کو اپ لوڈ کی۔",
+    "upload_scan_reason_infected": "متاثر پائی گئی ({signature}) اور ہٹا دی گئی۔",
+    "upload_scan_reason_failed": "اسکینر اسے جانچ نہیں سکا ({detail})۔ اسے صرف تب کھولیں جب آپ بھیجنے والے پر بھروسہ کرتے ہوں۔"
 }

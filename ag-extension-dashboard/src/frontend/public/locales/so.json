@@ -3503,8 +3503,12 @@
     "upload_scan_quarantined_note": "{count} fayl ayaa fayras laga helay kadib markii la aqbalay. Waa la saaray, mar dambena lama muujiyo lamana bixiyo.",
     "upload_scan_now": "Hadda baar faylasha sugaya",
     "upload_scan_now_running": "Waa la baarayaa…",
-    "upload_scan_now_done": "{count} fayl ayaa la baaray.",
+    "upload_scan_now_done": "La baaray: {scanned}. Fayras leh: {infected}. Lama baari karin: {failed}.",
     "upload_scan_now_unavailable": "Baaruhu ma jawaabin, sidaa darteed waxba lama baarin. Isku day mar kale marka uu soo laabto.",
     "upload_scan_now_failed": "Baaritaanka lama samayn karin. Isku day mar kale.",
-    "upload_scan_failed_note": "{count} fayl lama baari karin kadib dhowr isku day, tusaale ahaan sababtoo ah aad ayey ugu weyn yihiin baaraha. Gacanta ku hubi."
+    "upload_scan_failed_note": "{count} fayl lama baari karin kadib dhowr isku day, tusaale ahaan sababtoo ah aad ayey ugu weyn yihiin baaraha. Hoos ayaa lagu taxay.",
+    "upload_scan_attention_title": "Faylal la eegayo",
+    "upload_scan_uploaded_by": "Waxaa soo geliyay {owner} {date}.",
+    "upload_scan_reason_infected": "Fayras ayaa laga helay ({signature}) waana la saaray.",
+    "upload_scan_reason_failed": "Baaruhu ma baari karin ({detail}). Fur kaliya haddii aad aaminsan tahay qofka soo diray."
 }

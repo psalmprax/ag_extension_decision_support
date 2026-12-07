@@ -67,7 +67,8 @@ router.get('/uploads', authorize(['admin']), async (_req: Request, res: Response
 // Scan the waiting uploads now (after the scanner comes back), instead of at the next 10-minute run
 router.post('/uploads/rescan', authorize(['admin']), async (_req: Request, res: Response) => {
     try {
-        res.json({ success: true, data: await rescanPendingUploads() });
+        // Bounded, so the request answers; what is left is scanned by the next run.
+        res.json({ success: true, data: await rescanPendingUploads({ budgetMs: 20_000 }) });
     } catch (error) {
         logger.error('Failed to scan the waiting uploads:', error);
         safeError(res, 500, 'Failed to scan the waiting uploads');

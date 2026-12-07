@@ -74,9 +74,9 @@ describe('scanning uploads that were not scanned yet', () => {
             await clamd.close();
         }
         expect(updates()).toEqual([
-            ['UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3 WHERE id = $1', ['too-big', 1, 'pending']],
+            ['UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3, scan_detail = $4 WHERE id = $1', ['too-big', 1, 'pending', 'INSTREAM size limit exceeded. ERROR']],
             ["UPDATE upload_records SET scan_status = 'clean', scan_attempted_at = NOW() WHERE id = $1", ['clean-photo']],
-            ["UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_attempted_at = NOW() WHERE id = $1", ['infected-doc']],
+            ["UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_detail = $2, scan_attempted_at = NOW() WHERE id = $1", ['infected-doc', 'Eicar-Test-Signature']],
         ]);
         // Removed from storage too: a public storage address would otherwise still serve it.
         expect(purgeStoredUpload).toHaveBeenCalledWith('b.pdf');
@@ -93,8 +93,48 @@ describe('scanning uploads that were not scanned yet', () => {
             await clamd.close();
         }
         expect(updates()).toEqual([
-            ['UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3 WHERE id = $1', ['too-big', MAX_SCAN_ATTEMPTS, 'scan_failed']],
+            ['UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3, scan_detail = $4 WHERE id = $1', ['too-big', MAX_SCAN_ATTEMPTS, 'scan_failed', 'INSTREAM size limit exceeded. ERROR']],
         ]);
+    });
+
+    it('records an infected upload before removing its file, so a failed removal still leaves it quarantined', async () => {
+        waiting([{ id: 'infected-doc', storage_key: 'b.pdf', scan_attempts: 0 }]);
+        jest.mocked(purgeStoredUpload).mockRejectedValueOnce(new Error('storage unavailable'));
+        const clamd = await fakeClamd();
+        useScanner(clamd.port);
+        try {
+            expect(await rescanPendingUploads()).toMatchObject({ infected: 1 });
+        } finally {
+            await clamd.close();
+        }
+        const order = jest.mocked(query).mock.invocationCallOrder.at(-1)!;
+        expect(updates()).toEqual([
+            ["UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_detail = $2, scan_attempted_at = NOW() WHERE id = $1", ['infected-doc', 'Eicar-Test-Signature']],
+        ]);
+        expect(order).toBeLessThan(jest.mocked(purgeStoredUpload).mock.invocationCallOrder[0]!);
+    });
+
+    it('runs one scan at a time: a second request gets the run in progress', async () => {
+        const clamd = await fakeClamd();
+        useScanner(clamd.port);
+        try {
+            const [first, second] = await Promise.all([rescanPendingUploads(), rescanPendingUploads()]);
+            expect(second).toBe(first);
+        } finally {
+            await clamd.close();
+        }
+        expect(updates().filter(([, params]) => (params as unknown[])[0] === 'clean-photo')).toHaveLength(1);
+    });
+
+    it('stops a bounded run when its time is up', async () => {
+        const clamd = await fakeClamd();
+        useScanner(clamd.port);
+        try {
+            expect(await rescanPendingUploads({ budgetMs: -1 })).toMatchObject({ scanned: 0, failed: 0 });
+        } finally {
+            await clamd.close();
+        }
+        expect(updates()).toEqual([]);
     });
 
     it('tries the least recently tried first', async () => {
@@ -127,9 +167,18 @@ describe('scanning uploads that were not scanned yet', () => {
 describe('what System health shows', () => {
     it('counts uploads waiting for a scan, the oldest, those quarantined and those that could not be scanned', async () => {
         process.env.CLAMD_HOST = 'clamav';
-        jest.mocked(query).mockResolvedValueOnce({ rows: [{ awaiting: '3', oldest: new Date('2026-12-01T08:00:00Z'), quarantined: '1', failed: '2' }], rowCount: 1 } as never);
+        jest.mocked(query)
+            .mockResolvedValueOnce({ rows: [{ awaiting: '3', oldest: new Date('2026-12-01T08:00:00Z'), quarantined: '1', failed: '2' }], rowCount: 1 } as never)
+            .mockResolvedValueOnce({ rows: [
+                { id: 'u1', original_name: 'notes.txt', owner: 'Peter Otieno', created_at: new Date('2026-12-02T09:00:00Z'), scan_status: 'infected', scan_detail: 'Eicar-Test-Signature' },
+                { id: 'u2', original_name: 'field.mp4', owner: null, created_at: new Date('2026-12-03T09:00:00Z'), scan_status: 'scan_failed', scan_detail: 'INSTREAM size limit exceeded. ERROR' },
+            ], rowCount: 2 } as never);
         expect(await uploadScanSummary()).toEqual({
             scannerConfigured: true, awaitingScan: 3, oldestAwaitingAt: '2026-12-01T08:00:00.000Z', quarantined: 1, scanFailed: 2,
+            attention: [
+                { id: 'u1', name: 'notes.txt', owner: 'Peter Otieno', uploadedAt: '2026-12-02T09:00:00.000Z', scanStatus: 'infected', detail: 'Eicar-Test-Signature' },
+                { id: 'u2', name: 'field.mp4', owner: 'Unknown account', uploadedAt: '2026-12-03T09:00:00.000Z', scanStatus: 'scan_failed', detail: 'INSTREAM size limit exceeded. ERROR' },
+            ],
         });
     });
 });

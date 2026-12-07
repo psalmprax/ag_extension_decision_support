@@ -1140,6 +1140,8 @@ model UploadRecord {
   scanStatus   String?   @map("scan_status") @db.VarChar(20)
   scanAttempts Int       @default(0) @map("scan_attempts")
   scanAttemptedAt DateTime? @map("scan_attempted_at") @db.Timestamp(6)
+  /// The infected signature, or why the scanner could not check it
+  scanDetail   String?   @map("scan_detail") @db.VarChar(200)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(6)
   owner        User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)

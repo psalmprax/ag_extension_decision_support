@@ -32,8 +32,8 @@ async function recordFailedAttempt(upload: Upload, detail: string | undefined): 
     const attempts = upload.scan_attempts + 1;
     const gaveUp = attempts >= MAX_SCAN_ATTEMPTS;
     await query(
-        `UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3 WHERE id = $1`,
-        [upload.id, attempts, gaveUp ? 'scan_failed' : 'pending']
+        `UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3, scan_detail = $4 WHERE id = $1`,
+        [upload.id, attempts, gaveUp ? 'scan_failed' : 'pending', (detail ?? 'scanner error').slice(0, 200)]
     );
     logger.warn(`[malware-scan] could not scan upload ${upload.id} (${detail}); attempt ${attempts} of ${MAX_SCAN_ATTEMPTS}${gaveUp ? ', marked scan_failed' : ''}`);
 }
@@ -54,19 +54,37 @@ async function rescanOne(upload: Upload): Promise<Outcome> {
         return 'failed';
     }
     if (scan.status === 'infected') {
-        await purgeStoredUpload(upload.storage_key);
+        // Recorded first: if removing the file then fails, the record still says what it was.
         await query(
-            `UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_attempted_at = NOW() WHERE id = $1`,
-            [upload.id]
+            `UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_detail = $2, scan_attempted_at = NOW() WHERE id = $1`,
+            [upload.id, (scan.signature ?? 'unknown signature').slice(0, 200)]
         );
-        logger.error(`[malware-scan] upload ${upload.id} was infected (${scan.signature}); its file was removed and the record quarantined`);
+        try {
+            await purgeStoredUpload(upload.storage_key);
+        } catch (error) {
+            logger.error(`[malware-scan] infected upload ${upload.id} is quarantined but its file could not be removed; remove ${upload.storage_key} by hand:`, error);
+        }
+        logger.error(`[malware-scan] upload ${upload.id} was infected (${scan.signature}); its record is quarantined and its file removed`);
         return 'infected';
     }
     await query(`UPDATE upload_records SET scan_status = 'clean', scan_attempted_at = NOW() WHERE id = $1`, [upload.id]);
     return 'clean';
 }
 
-export async function rescanPendingUploads(limit = 50): Promise<RescanResult> {
+let running: Promise<RescanResult> | null = null;
+
+/**
+ * Scans the waiting uploads. The scheduled run and an administrator's "scan now" share one run at a
+ * time in this process: a second request waits for the run in progress and gets its result.
+ * `budgetMs` bounds a run started from a request, so it answers before the request times out.
+ */
+export function rescanPendingUploads(options: { limit?: number; budgetMs?: number } = {}): Promise<RescanResult> {
+    running ??= runRescan(options.limit ?? 50, options.budgetMs ?? Number.POSITIVE_INFINITY).finally(() => { running = null; });
+    return running;
+}
+
+async function runRescan(limit: number, budgetMs: number): Promise<RescanResult> {
+    const deadline = Date.now() + budgetMs;
     const result: RescanResult = { scanned: 0, infected: 0, failed: 0, scannerUnavailable: false };
     if (!isScanConfigured()) return result;
     if (!(await pingScanner())) {
@@ -81,6 +99,7 @@ export async function rescanPendingUploads(limit = 50): Promise<RescanResult> {
         [limit]
     );
     for (const upload of rows) {
+        if (Date.now() > deadline) break;
         const outcome = await rescanOne(upload);
         if (outcome === 'failed') result.failed += 1;
         if (outcome === 'clean' || outcome === 'infected') result.scanned += 1;
@@ -101,6 +120,8 @@ export interface UploadScanSummary {
     quarantined: number;
     /** The scanner answered with an error for each of several attempts. */
     scanFailed: number;
+    /** The most recent uploads an administrator should look at: found infected, or not scannable. */
+    attention: Array<{ id: string; name: string; owner: string; uploadedAt: string; scanStatus: 'infected' | 'scan_failed'; detail: string | null }>;
 }
 
 export async function uploadScanSummary(): Promise<UploadScanSummary> {
@@ -112,7 +133,21 @@ export async function uploadScanSummary(): Promise<UploadScanSummary> {
            FROM upload_records`
     );
     const row = rows[0];
+    const { rows: attention } = await query<{
+        id: string; original_name: string; owner: string | null; created_at: Date | string; scan_status: 'infected' | 'scan_failed'; scan_detail: string | null;
+    }>(
+        `SELECT r.id, r.original_name, r.created_at, r.scan_status, r.scan_detail,
+                NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS owner
+           FROM upload_records r LEFT JOIN users u ON u.id = r.owner_user_id
+          WHERE (r.status = 'quarantined' AND r.scan_status = 'infected')
+             OR (r.status = 'active' AND r.scan_status = 'scan_failed')
+          ORDER BY COALESCE(r.scan_attempted_at, r.created_at) DESC LIMIT 20`
+    );
     return {
+        attention: attention.map(item => ({
+            id: item.id, name: item.original_name, owner: item.owner ?? 'Unknown account',
+            uploadedAt: new Date(item.created_at).toISOString(), scanStatus: item.scan_status, detail: item.scan_detail,
+        })),
         scannerConfigured: isScanConfigured(),
         awaitingScan: Number(row?.awaiting ?? 0),
         oldestAwaitingAt: row?.oldest ? new Date(row.oldest).toISOString() : null,

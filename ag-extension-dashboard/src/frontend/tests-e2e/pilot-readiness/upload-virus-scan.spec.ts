@@ -31,6 +31,7 @@ test('uploads accepted while the virus scanner is down wait on System health, an
   const panel = page.getByRole('region', { name: 'Virus scan of uploads' });
   await expect(panel.getByRole('group', { name: 'Waiting for a scan' })).toBeVisible();
   const infectedBefore = await tile(page, 'Found infected');
+  const waitingBefore = await tile(page, 'Waiting for a scan');
   const eicarFile = () => ({ name: `notes-${Date.now()}.txt`, mimeType: 'text/plain', buffer: Buffer.from(EICAR) });
 
   // While the scanner answers, an infected file is refused outright.
@@ -41,7 +42,7 @@ test('uploads accepted while the virus scanner is down wait on System health, an
   // While the scanner is down, a photo and a file carrying the EICAR test signature are accepted.
   await scanner('down');
   let photo: { filename: string };
-  let infected: { filename: string };
+  let infected: { filename: string; originalName: string };
   try {
     const sentPhoto = await officer.upload(JOURNEY.farmer.id, pngPhoto(`while-down-${Date.now()}.png`));
     expect(sentPhoto.status(), await sentPhoto.text()).toBe(201);
@@ -55,15 +56,18 @@ test('uploads accepted while the virus scanner is down wait on System health, an
 
   // System health shows them waiting, with the time the oldest was accepted.
   await page.reload();
-  await expect.poll(() => tile(page, 'Waiting for a scan')).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => tile(page, 'Waiting for a scan')).toBe(waitingBefore + 2);
   await expect(panel.getByText(/Oldest waiting since/)).toBeVisible();
 
   // Once the scanner is back, the administrator scans them now rather than at the next run.
   await panel.getByRole('button', { name: 'Scan waiting uploads now' }).click();
-  await expect(panel.getByRole('status').filter({ hasText: /^Scanned \d+ uploads\.$/ })).toBeVisible();
-  await expect.poll(() => tile(page, 'Waiting for a scan')).toBe(0);
+  await expect(panel.getByRole('status').filter({ hasText: /^Scanned: \d+\. Found infected: [1-9]\d*\. Could not scan: 0\.$/ })).toBeVisible();
+  await expect.poll(() => tile(page, 'Waiting for a scan')).toBe(waitingBefore);
   await expect.poll(() => tile(page, 'Found infected')).toBe(infectedBefore + 1);
   await expect(panel.getByRole('alert')).toContainText('were found infected after they were accepted');
+  // The administrator sees which file it was, who sent it and what was found.
+  const toLookAt = panel.getByRole('listitem').filter({ hasText: infected.originalName });
+  await expect(toLookAt).toContainText('Found infected (Eicar-Test-Signature) and removed.');
 
   // The clean photo is still served; the infected file is not.
   expect((await officer.get(fileUrl(photo.filename))).status(), 'the clean photo').toBe(200);

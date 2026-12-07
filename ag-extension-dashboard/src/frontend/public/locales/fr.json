@@ -3503,8 +3503,12 @@
     "upload_scan_quarantined_note": "{count} fichiers se sont révélés infectés après avoir été acceptés. Ils ont été supprimés et ne sont plus affichés ni servis.",
     "upload_scan_now": "Analyser maintenant les fichiers en attente",
     "upload_scan_now_running": "Analyse en cours…",
-    "upload_scan_now_done": "{count} fichiers analysés.",
+    "upload_scan_now_done": "Analysés : {scanned}. Infectés : {infected}. Non analysables : {failed}.",
     "upload_scan_now_unavailable": "L'antivirus n'a pas répondu : rien n'a été analysé. Réessayez quand il sera de retour.",
     "upload_scan_now_failed": "L'analyse n'a pas pu s'exécuter. Réessayez.",
-    "upload_scan_failed_note": "{count} fichiers n'ont pas pu être analysés après plusieurs tentatives, par exemple parce qu'ils sont trop volumineux pour l'antivirus. Vérifiez-les manuellement."
+    "upload_scan_failed_note": "{count} fichiers n'ont pas pu être analysés après plusieurs tentatives, par exemple parce qu'ils sont trop volumineux pour l'antivirus. Ils sont listés ci-dessous.",
+    "upload_scan_attention_title": "Fichiers à examiner",
+    "upload_scan_uploaded_by": "Envoyé par {owner} le {date}.",
+    "upload_scan_reason_infected": "Infecté ({signature}) et supprimé.",
+    "upload_scan_reason_failed": "L'antivirus n'a pas pu le vérifier ({detail}). Ne l'ouvrez que si vous faites confiance à l'expéditeur."
 }

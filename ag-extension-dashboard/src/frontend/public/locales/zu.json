@@ -3503,8 +3503,12 @@
     "upload_scan_quarantined_note": "Amafayela angu-{count} atholakale enegciwane ngemva kokwamukelwa. Asusiwe futhi akasaboniswa noma anikezwe.",
     "upload_scan_now": "Hlola manje amafayela alindile",
     "upload_scan_now_running": "Iyahlola…",
-    "upload_scan_now_done": "Kuhlolwe amafayela angu-{count}.",
+    "upload_scan_now_done": "Kuhloliwe: {scanned}. Anegciwane: {infected}. Akukwazekanga ukuhlolwa: {failed}.",
     "upload_scan_now_unavailable": "Isihloli asiphendulanga, ngakho akukho okuhloliwe. Zama futhi uma sesibuyile.",
     "upload_scan_now_failed": "Ukuhlola akukwazanga ukwenziwa. Zama futhi.",
-    "upload_scan_failed_note": "Amafayela angu-{count} awakwazanga ukuhlolwa ngemva kwemizamo eminingana, isibonelo ngoba makhulu kakhulu esihlolini. Wahlole ngesandla."
+    "upload_scan_failed_note": "Amafayela angu-{count} awakwazanga ukuhlolwa ngemva kwemizamo eminingana, isibonelo ngoba makhulu kakhulu esihlolini. Abhalwe ngezansi.",
+    "upload_scan_attention_title": "Amafayela okufanele abhekwe",
+    "upload_scan_uploaded_by": "Kulayishwe ngu-{owner} ngo-{date}.",
+    "upload_scan_reason_infected": "Litholakale linegciwane ({signature}) futhi lisusiwe.",
+    "upload_scan_reason_failed": "Isihloli asikwazanga ukulihlola ({detail}). Livule kuphela uma uthemba umthumeli walo."
 }

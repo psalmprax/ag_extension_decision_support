@@ -3503,8 +3503,12 @@
     "upload_scan_quarantined_note": "U souborů v počtu {count} byl po přijetí zjištěn virus. Byly odstraněny a už se nezobrazují ani neposkytují.",
     "upload_scan_now": "Zkontrolovat čekající soubory nyní",
     "upload_scan_now_running": "Probíhá kontrola…",
-    "upload_scan_now_done": "Zkontrolováno souborů: {count}.",
+    "upload_scan_now_done": "Zkontrolováno: {scanned}. Napadené: {infected}. Nelze zkontrolovat: {failed}.",
     "upload_scan_now_unavailable": "Skener neodpověděl, nic tedy nebylo zkontrolováno. Zkuste to znovu, až bude opět dostupný.",
     "upload_scan_now_failed": "Kontrolu se nepodařilo spustit. Zkuste to znovu.",
-    "upload_scan_failed_note": "Soubory v počtu {count} se ani po několika pokusech nepodařilo zkontrolovat, například proto, že jsou pro skener příliš velké. Zkontrolujte je ručně."
+    "upload_scan_failed_note": "Soubory v počtu {count} se ani po několika pokusech nepodařilo zkontrolovat, například proto, že jsou pro skener příliš velké. Jsou uvedeny níže.",
+    "upload_scan_attention_title": "Soubory k prohlédnutí",
+    "upload_scan_uploaded_by": "Nahrál(a) {owner} dne {date}.",
+    "upload_scan_reason_infected": "Napadený ({signature}) a odstraněný.",
+    "upload_scan_reason_failed": "Skener jej nemohl zkontrolovat ({detail}). Otevřete jej, jen pokud odesílateli důvěřujete."
 }

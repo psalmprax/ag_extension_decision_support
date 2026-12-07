@@ -3503,8 +3503,12 @@
     "upload_scan_quarantined_note": "{count} tệp bị phát hiện nhiễm virus sau khi đã được nhận. Các tệp này đã bị xóa và không còn được hiển thị hoặc cung cấp.",
     "upload_scan_now": "Quét ngay các tệp đang chờ",
     "upload_scan_now_running": "Đang quét…",
-    "upload_scan_now_done": "Đã quét {count} tệp.",
+    "upload_scan_now_done": "Đã quét: {scanned}. Nhiễm virus: {infected}. Không quét được: {failed}.",
     "upload_scan_now_unavailable": "Trình quét không phản hồi nên chưa quét được gì. Hãy thử lại khi trình quét hoạt động lại.",
     "upload_scan_now_failed": "Không chạy được lượt quét. Hãy thử lại.",
-    "upload_scan_failed_note": "{count} tệp không quét được sau nhiều lần thử, ví dụ vì quá lớn đối với trình quét. Hãy kiểm tra thủ công."
+    "upload_scan_failed_note": "{count} tệp không quét được sau nhiều lần thử, ví dụ vì quá lớn đối với trình quét. Danh sách ở bên dưới.",
+    "upload_scan_attention_title": "Tệp cần xem xét",
+    "upload_scan_uploaded_by": "Do {owner} tải lên ngày {date}.",
+    "upload_scan_reason_infected": "Phát hiện nhiễm virus ({signature}) và đã xóa.",
+    "upload_scan_reason_failed": "Trình quét không kiểm tra được tệp này ({detail}). Chỉ mở nếu bạn tin người gửi."
 }

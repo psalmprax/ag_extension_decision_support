@@ -3503,8 +3503,12 @@
     "upload_scan_quarantined_note": "An gano fayiloli {count} na ɗauke da ƙwayoyin cuta bayan an karɓe su. An cire su kuma ba a nuna su ko bayar da su kuma.",
     "upload_scan_now": "Bincika fayilolin da ke jira yanzu",
     "upload_scan_now_running": "Ana bincikawa…",
-    "upload_scan_now_done": "An bincika fayiloli {count}.",
+    "upload_scan_now_done": "An bincika: {scanned}. Masu ƙwayoyin cuta: {infected}. Ba a iya bincikawa ba: {failed}.",
     "upload_scan_now_unavailable": "Mai binciken bai amsa ba, don haka ba a bincika komai ba. Sake gwadawa idan ya dawo.",
     "upload_scan_now_failed": "Ba a iya gudanar da binciken ba. Sake gwadawa.",
-    "upload_scan_failed_note": "Ba a iya bincika fayiloli {count} ba bayan ƙoƙari da dama, misali saboda sun yi girma ga mai binciken. Ku duba su da hannu."
+    "upload_scan_failed_note": "Ba a iya bincika fayiloli {count} ba bayan ƙoƙari da dama, misali saboda sun yi girma ga mai binciken. An jera su a ƙasa.",
+    "upload_scan_attention_title": "Fayilolin da za a duba",
+    "upload_scan_uploaded_by": "{owner} ne ya loda a ranar {date}.",
+    "upload_scan_reason_infected": "An same shi da ƙwayoyin cuta ({signature}) kuma an cire shi.",
+    "upload_scan_reason_failed": "Mai binciken bai iya duba shi ba ({detail}). Ka buɗe shi kawai idan ka amince da wanda ya aiko shi."
 }

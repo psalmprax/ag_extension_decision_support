@@ -3503,8 +3503,12 @@
     "upload_scan_quarantined_note": "تبيّن أن {count} من الملفات مصابة بعد قبولها. أُزيلت ولم تعد تُعرض أو تُقدَّم.",
     "upload_scan_now": "افحص الملفات المنتظرة الآن",
     "upload_scan_now_running": "جارٍ الفحص…",
-    "upload_scan_now_done": "فُحص {count} من الملفات.",
+    "upload_scan_now_done": "فُحص: {scanned}. مصاب: {infected}. تعذّر فحصه: {failed}.",
     "upload_scan_now_unavailable": "لم يستجب الماسح، لذلك لم يُفحص شيء. أعد المحاولة عند عودته.",
     "upload_scan_now_failed": "تعذّر تشغيل الفحص. أعد المحاولة.",
-    "upload_scan_failed_note": "تعذّر فحص {count} من الملفات بعد عدة محاولات، مثلًا لأنها أكبر من قدرة الماسح. افحصها يدويًا."
+    "upload_scan_failed_note": "تعذّر فحص {count} من الملفات بعد عدة محاولات، مثلًا لأنها أكبر من قدرة الماسح. وهي مدرجة أدناه.",
+    "upload_scan_attention_title": "ملفات تحتاج إلى مراجعة",
+    "upload_scan_uploaded_by": "رفعه {owner} في {date}.",
+    "upload_scan_reason_infected": "وُجد مصابًا ({signature}) وأُزيل.",
+    "upload_scan_reason_failed": "تعذّر على الماسح فحصه ({detail}). لا تفتحه إلا إذا كنت تثق بمرسله."
 }

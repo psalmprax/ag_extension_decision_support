@@ -3503,8 +3503,12 @@
     "upload_scan_quarantined_note": "Faayiloonni {count} erga fudhatamanii booda vaayirasiin itti argame. Haqamaniiru, kana booda hin agarsiifaman, hin kennamanis.",
     "upload_scan_now": "Faayiloota eegaa jiran amma qori",
     "upload_scan_now_running": "Qoramaa jira…",
-    "upload_scan_now_done": "Faayiloonni {count} qoratamaniiru.",
+    "upload_scan_now_done": "Kan qoratame: {scanned}. Vaayirasii qaban: {infected}. Kan hin qoratamne: {failed}.",
     "upload_scan_now_unavailable": "Qorataan deebii hin kennine, kanaaf wanti qoratame hin jiru. Yeroo deebi'u irra deebi'ii yaali.",
     "upload_scan_now_failed": "Qorannoon hojjechuu hin dandeenye. Irra deebi'ii yaali.",
-    "upload_scan_failed_note": "Faayiloonni {count} yaalii hedduu booda illee qoratamuu hin dandeenye, fakkeenyaaf qorataaf baay'ee guddaa waan ta'aniif. Harkaan isaan qori."
+    "upload_scan_failed_note": "Faayiloonni {count} yaalii hedduu booda illee qoratamuu hin dandeenye, fakkeenyaaf qorataaf baay'ee guddaa waan ta'aniif. Armaan gaditti tarreeffamaniiru.",
+    "upload_scan_attention_title": "Faayiloota ilaalamuu qaban",
+    "upload_scan_uploaded_by": "{owner}n {date} irratti olkaa'ame.",
+    "upload_scan_reason_infected": "Vaayirasiin itti argame ({signature}), haqameera.",
+    "upload_scan_reason_failed": "Qorataan isa qoruu hin dandeenye ({detail}). Erga ergaa amante qofa bani."
 }

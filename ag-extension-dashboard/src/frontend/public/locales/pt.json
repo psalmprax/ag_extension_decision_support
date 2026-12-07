@@ -3503,8 +3503,12 @@
     "upload_scan_quarantined_note": "{count} ficheiros foram identificados como infetados depois de aceites. Foram removidos e já não são mostrados nem disponibilizados.",
     "upload_scan_now": "Verificar agora os ficheiros em espera",
     "upload_scan_now_running": "A verificar…",
-    "upload_scan_now_done": "{count} ficheiros verificados.",
+    "upload_scan_now_done": "Verificados: {scanned}. Infetados: {infected}. Não verificáveis: {failed}.",
     "upload_scan_now_unavailable": "O antivírus não respondeu, por isso nada foi verificado. Tente novamente quando voltar.",
     "upload_scan_now_failed": "Não foi possível executar a verificação. Tente novamente.",
-    "upload_scan_failed_note": "Não foi possível verificar {count} ficheiros após várias tentativas, por exemplo por serem demasiado grandes para o antivírus. Verifique-os manualmente."
+    "upload_scan_failed_note": "Não foi possível verificar {count} ficheiros após várias tentativas, por exemplo por serem demasiado grandes para o antivírus. Estão listados abaixo.",
+    "upload_scan_attention_title": "Ficheiros a rever",
+    "upload_scan_uploaded_by": "Enviado por {owner} em {date}.",
+    "upload_scan_reason_infected": "Infetado ({signature}) e removido.",
+    "upload_scan_reason_failed": "O antivírus não o conseguiu verificar ({detail}). Abra-o apenas se confiar em quem o enviou."
 }

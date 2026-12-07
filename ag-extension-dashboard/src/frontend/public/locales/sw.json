@@ -3503,8 +3503,12 @@
     "upload_scan_quarantined_note": "Faili {count} zilipatikana na virusi baada ya kupokelewa. Ziliondolewa na hazionyeshwi wala kutolewa tena.",
     "upload_scan_now": "Kagua faili zinazosubiri sasa",
     "upload_scan_now_running": "Inakagua…",
-    "upload_scan_now_done": "Faili {count} zimekaguliwa.",
+    "upload_scan_now_done": "Zimekaguliwa: {scanned}. Zenye virusi: {infected}. Hazikuweza kukaguliwa: {failed}.",
     "upload_scan_now_unavailable": "Kikaguzi hakikujibu, kwa hivyo hakuna kilichokaguliwa. Jaribu tena kikirudi.",
     "upload_scan_now_failed": "Ukaguzi haukuweza kufanyika. Jaribu tena.",
-    "upload_scan_failed_note": "Faili {count} hazikuweza kukaguliwa baada ya majaribio kadhaa, kwa mfano kwa sababu ni kubwa mno kwa kikaguzi. Zikague kwa mkono."
+    "upload_scan_failed_note": "Faili {count} hazikuweza kukaguliwa baada ya majaribio kadhaa, kwa mfano kwa sababu ni kubwa mno kwa kikaguzi. Zimeorodheshwa hapa chini.",
+    "upload_scan_attention_title": "Faili za kuangalia",
+    "upload_scan_uploaded_by": "Imepakiwa na {owner} tarehe {date}.",
+    "upload_scan_reason_infected": "Ilipatikana na virusi ({signature}) na imeondolewa.",
+    "upload_scan_reason_failed": "Kikaguzi hakikuweza kuikagua ({detail}). Ifungue tu ikiwa unamwamini aliyeituma."
 }
