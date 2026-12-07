@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Funga matokeo yaliyohifadhiwa",
     "diag_saved_result_failed": "Matokeo yaliyohifadhiwa hayakuweza kupakiwa.",
     "diag_history_show_more": "Onyesha ukaguzi wa zamani",
-    "ui_farmer_map_location_unavailable": "Mahali ulipo hapapatikani, kwa hiyo ramani inaonyesha eneo bila alama ya mahali."
+    "ui_farmer_map_location_unavailable": "Mahali ulipo hapapatikani, kwa hiyo ramani inaonyesha eneo bila alama ya mahali.",
+    "upload_scan_title": "Ukaguzi wa virusi wa faili zilizopakiwa",
+    "upload_scan_explainer": "Faili zilizopokelewa wakati kikaguzi cha virusi hakikupatikana hukaguliwa kikijibu tena.",
+    "upload_scan_failed": "Hali ya ukaguzi wa faili haikuweza kupakiwa.",
+    "upload_scan_not_configured": "Hakuna kikaguzi cha virusi kilichowekwa, kwa hivyo faili huhifadhiwa bila kukaguliwa.",
+    "upload_scan_waiting": "Zinasubiri ukaguzi",
+    "upload_scan_quarantined": "Zimepatikana na virusi",
+    "upload_scan_oldest": "Ya zamani zaidi inasubiri tangu {date}.",
+    "upload_scan_none_waiting": "Hakuna faili inayosubiri ukaguzi.",
+    "upload_scan_quarantined_note": "Faili {count} zilipatikana na virusi baada ya kupokelewa. Ziliondolewa na hazionyeshwi wala kutolewa tena.",
+    "upload_scan_now": "Kagua faili zinazosubiri sasa",
+    "upload_scan_now_running": "Inakagua…",
+    "upload_scan_now_done": "Faili {count} zimekaguliwa.",
+    "upload_scan_now_unavailable": "Kikaguzi hakikujibu, kwa hivyo hakuna kilichokaguliwa. Jaribu tena kikirudi.",
+    "upload_scan_now_failed": "Ukaguzi haukuweza kufanyika. Jaribu tena.",
+    "upload_scan_failed_note": "Faili {count} hazikuweza kukaguliwa baada ya majaribio kadhaa, kwa mfano kwa sababu ni kubwa mno kwa kikaguzi. Zikague kwa mkono."
 }

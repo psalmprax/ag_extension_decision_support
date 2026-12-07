@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Ggala ekivuddemu ekyaterekebwa",
     "diag_saved_result_failed": "Ekivuddemu ekyaterekebwa tekisobodde kuggulwawo.",
     "diag_history_show_more": "Laga okukebera okw’edda",
-    "ui_farmer_map_location_unavailable": "Ekifo kyo tekifunise, n’olwekyo maapu eraga ekitundu awatali kabonero ka kifo."
+    "ui_farmer_map_location_unavailable": "Ekifo kyo tekifunise, n’olwekyo maapu eraga ekitundu awatali kabonero ka kifo.",
+    "upload_scan_title": "Okukebera akawuka mu fayiro ezitikiddwa",
+    "upload_scan_explainer": "Fayiro ezakkirizibwa ng'ekikebera akawuka tekisobola kutuukibwako zikeberwa bwe kiddamu okuddamu.",
+    "upload_scan_failed": "Embeera y'okukebera fayiro teyasobodde kulagibwa.",
+    "upload_scan_not_configured": "Tewali kikebera kawuka kiteekeddwawo, n'olwekyo fayiro zitereka nga tezikeberebbwa.",
+    "upload_scan_waiting": "Zirindiridde okukeberebwa",
+    "upload_scan_quarantined": "Zisangiddwamu akawuka",
+    "upload_scan_oldest": "Esinga obukadde erindirira okuva {date}.",
+    "upload_scan_none_waiting": "Tewali fayiro erindiridde kukeberebwa.",
+    "upload_scan_quarantined_note": "Fayiro {count} zasangiddwamu akawuka nga zimaze okukkirizibwa. Ziggiddwawo era tezikyalagibwa wadde okuweebwa.",
+    "upload_scan_now": "Kebera fayiro ezirindiridde kati",
+    "upload_scan_now_running": "Kikebera…",
+    "upload_scan_now_done": "Fayiro {count} zikeberebbwa.",
+    "upload_scan_now_unavailable": "Ekikebera tekyaddamu, n'olwekyo tewali kyakeberebbwa. Ddamu ogezeeko nga kidde.",
+    "upload_scan_now_failed": "Okukebera tekwasobodde kukolebwa. Ddamu ogezeeko.",
+    "upload_scan_failed_note": "Fayiro {count} tezaasobodde kukeberebwa wadde nga zigezeseddwa emirundi egiwerako, okugeza kubanga nnene nnyo eri ekikebera. Zikebere ggwe kennyini."
 }

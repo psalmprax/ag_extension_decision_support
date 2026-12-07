@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Fechar resultado guardado",
     "diag_saved_result_failed": "Não foi possível carregar o resultado guardado.",
     "diag_history_show_more": "Mostrar verificações anteriores",
-    "ui_farmer_map_location_unavailable": "A sua localização não está disponível, por isso o mapa mostra a zona sem marcador de localização."
+    "ui_farmer_map_location_unavailable": "A sua localização não está disponível, por isso o mapa mostra a zona sem marcador de localização.",
+    "upload_scan_title": "Verificação antivírus dos ficheiros enviados",
+    "upload_scan_explainer": "Os ficheiros aceites enquanto o antivírus estava inacessível são verificados quando ele voltar a responder.",
+    "upload_scan_failed": "Não foi possível carregar o estado da verificação dos ficheiros.",
+    "upload_scan_not_configured": "Nenhum antivírus está configurado, por isso os ficheiros são guardados sem verificação.",
+    "upload_scan_waiting": "A aguardar verificação",
+    "upload_scan_quarantined": "Infetados",
+    "upload_scan_oldest": "O mais antigo aguarda desde {date}.",
+    "upload_scan_none_waiting": "Nenhum ficheiro aguarda verificação.",
+    "upload_scan_quarantined_note": "{count} ficheiros foram identificados como infetados depois de aceites. Foram removidos e já não são mostrados nem disponibilizados.",
+    "upload_scan_now": "Verificar agora os ficheiros em espera",
+    "upload_scan_now_running": "A verificar…",
+    "upload_scan_now_done": "{count} ficheiros verificados.",
+    "upload_scan_now_unavailable": "O antivírus não respondeu, por isso nada foi verificado. Tente novamente quando voltar.",
+    "upload_scan_now_failed": "Não foi possível executar a verificação. Tente novamente.",
+    "upload_scan_failed_note": "Não foi possível verificar {count} ficheiros após várias tentativas, por exemplo por serem demasiado grandes para o antivírus. Verifique-os manualmente."
 }

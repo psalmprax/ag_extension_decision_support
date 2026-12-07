@@ -6,7 +6,7 @@ import { getPoolStats } from '@/services/databaseService';
 import { getEmbeddingCacheStats } from '@/services/embeddingCache';
 import { credentialVault } from '@/services/security/credentialVault';
 import { safeError } from '@/utils/safeResponse';
-import { uploadScanSummary } from '@/services/uploadRescan';
+import { rescanPendingUploads, uploadScanSummary } from '@/services/uploadRescan';
 
 const router = Router();
 
@@ -61,6 +61,16 @@ router.get('/uploads', authorize(['admin']), async (_req: Request, res: Response
     } catch (error) {
         logger.error('Failed to get the upload scan summary:', error);
         safeError(res, 500, 'Failed to get the upload scan summary');
+    }
+});
+
+// Scan the waiting uploads now (after the scanner comes back), instead of at the next 10-minute run
+router.post('/uploads/rescan', authorize(['admin']), async (_req: Request, res: Response) => {
+    try {
+        res.json({ success: true, data: await rescanPendingUploads() });
+    } catch (error) {
+        logger.error('Failed to scan the waiting uploads:', error);
+        safeError(res, 500, 'Failed to scan the waiting uploads');
     }
 });
 

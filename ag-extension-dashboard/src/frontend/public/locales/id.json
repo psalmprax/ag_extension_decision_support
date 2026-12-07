@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Tutup hasil tersimpan",
     "diag_saved_result_failed": "Hasil tersimpan tidak dapat dimuat.",
     "diag_history_show_more": "Tampilkan pemeriksaan lama",
-    "ui_farmer_map_location_unavailable": "Lokasi Anda tidak tersedia, jadi peta menampilkan area tanpa penanda lokasi."
+    "ui_farmer_map_location_unavailable": "Lokasi Anda tidak tersedia, jadi peta menampilkan area tanpa penanda lokasi.",
+    "upload_scan_title": "Pemindaian virus untuk unggahan",
+    "upload_scan_explainer": "Unggahan yang diterima saat pemindai virus tidak dapat dijangkau akan dipindai ketika pemindai merespons lagi.",
+    "upload_scan_failed": "Status pemindaian unggahan tidak dapat dimuat.",
+    "upload_scan_not_configured": "Belum ada pemindai virus yang disiapkan, jadi unggahan disimpan tanpa dipindai.",
+    "upload_scan_waiting": "Menunggu pemindaian",
+    "upload_scan_quarantined": "Ditemukan terinfeksi",
+    "upload_scan_oldest": "Yang terlama menunggu sejak {date}.",
+    "upload_scan_none_waiting": "Tidak ada unggahan yang menunggu pemindaian.",
+    "upload_scan_quarantined_note": "{count} unggahan ditemukan terinfeksi setelah diterima. Unggahan itu telah dihapus dan tidak lagi ditampilkan atau disediakan.",
+    "upload_scan_now": "Pindai unggahan yang menunggu sekarang",
+    "upload_scan_now_running": "Memindai…",
+    "upload_scan_now_done": "{count} unggahan dipindai.",
+    "upload_scan_now_unavailable": "Pemindai tidak merespons, jadi tidak ada yang dipindai. Coba lagi setelah pemindai kembali.",
+    "upload_scan_now_failed": "Pemindaian tidak dapat dijalankan. Coba lagi.",
+    "upload_scan_failed_note": "{count} unggahan tidak dapat dipindai setelah beberapa kali percobaan, misalnya karena terlalu besar untuk pemindai. Periksa secara manual."
 }

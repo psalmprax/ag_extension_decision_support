@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Vala umphumela olondoloziwe",
     "diag_saved_result_failed": "Umphumela olondoloziwe awukwazanga ukulayishwa.",
     "diag_history_show_more": "Bonisa ukuhlola okudala",
-    "ui_farmer_map_location_unavailable": "Indawo yakho ayitholakali, ngakho ibalazwe libonisa indawo ngaphandle kophawu lwendawo."
+    "ui_farmer_map_location_unavailable": "Indawo yakho ayitholakali, ngakho ibalazwe libonisa indawo ngaphandle kophawu lwendawo.",
+    "upload_scan_title": "Ukuhlolwa kwamagciwane kumafayela alayishiwe",
+    "upload_scan_explainer": "Amafayela amukelwe ngesikhathi isihloli samagciwane singatholakali ahlolwa lapho siphendula futhi.",
+    "upload_scan_failed": "Isimo sokuhlolwa kwamafayela asikwazanga ukulayishwa.",
+    "upload_scan_not_configured": "Asikho isihloli samagciwane esisethiwe, ngakho amafayela agcinwa engahloliwe.",
+    "upload_scan_waiting": "Alinde ukuhlolwa",
+    "upload_scan_quarantined": "Atholakale enegciwane",
+    "upload_scan_oldest": "Elidala kakhulu belilokhu lilinde kusukela ngo-{date}.",
+    "upload_scan_none_waiting": "Alikho ifayela elilinde ukuhlolwa.",
+    "upload_scan_quarantined_note": "Amafayela angu-{count} atholakale enegciwane ngemva kokwamukelwa. Asusiwe futhi akasaboniswa noma anikezwe.",
+    "upload_scan_now": "Hlola manje amafayela alindile",
+    "upload_scan_now_running": "Iyahlola…",
+    "upload_scan_now_done": "Kuhlolwe amafayela angu-{count}.",
+    "upload_scan_now_unavailable": "Isihloli asiphendulanga, ngakho akukho okuhloliwe. Zama futhi uma sesibuyile.",
+    "upload_scan_now_failed": "Ukuhlola akukwazanga ukwenziwa. Zama futhi.",
+    "upload_scan_failed_note": "Amafayela angu-{count} awakwazanga ukuhlolwa ngemva kwemizamo eminingana, isibonelo ngoba makhulu kakhulu esihlolini. Wahlole ngesandla."
 }

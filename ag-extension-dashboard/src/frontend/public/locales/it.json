@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Chiudi il risultato salvato",
     "diag_saved_result_failed": "Impossibile caricare il risultato salvato.",
     "diag_history_show_more": "Mostra controlli precedenti",
-    "ui_farmer_map_location_unavailable": "La tua posizione non è disponibile, quindi la mappa mostra la zona senza indicatore di posizione."
+    "ui_farmer_map_location_unavailable": "La tua posizione non è disponibile, quindi la mappa mostra la zona senza indicatore di posizione.",
+    "upload_scan_title": "Scansione antivirus dei file caricati",
+    "upload_scan_explainer": "I file accettati mentre l'antivirus non era raggiungibile vengono analizzati quando torna a rispondere.",
+    "upload_scan_failed": "Impossibile caricare lo stato della scansione dei file.",
+    "upload_scan_not_configured": "Nessun antivirus è configurato, quindi i file vengono salvati senza scansione.",
+    "upload_scan_waiting": "In attesa di scansione",
+    "upload_scan_quarantined": "Infetti",
+    "upload_scan_oldest": "Il più vecchio attende dal {date}.",
+    "upload_scan_none_waiting": "Nessun file è in attesa di scansione.",
+    "upload_scan_quarantined_note": "{count} file sono risultati infetti dopo essere stati accettati. Sono stati rimossi e non vengono più mostrati né forniti.",
+    "upload_scan_now": "Analizza ora i file in attesa",
+    "upload_scan_now_running": "Analisi in corso…",
+    "upload_scan_now_done": "{count} file analizzati.",
+    "upload_scan_now_unavailable": "L'antivirus non ha risposto, quindi non è stato analizzato nulla. Riprova quando sarà di nuovo disponibile.",
+    "upload_scan_now_failed": "Impossibile eseguire la scansione. Riprova.",
+    "upload_scan_failed_note": "{count} file non è stato possibile analizzarli dopo vari tentativi, ad esempio perché troppo grandi per l'antivirus. Controllali a mano."
 }

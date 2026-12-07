@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Gespeichertes Ergebnis schließen",
     "diag_saved_result_failed": "Das gespeicherte Ergebnis konnte nicht geladen werden.",
     "diag_history_show_more": "Ältere Prüfungen anzeigen",
-    "ui_farmer_map_location_unavailable": "Ihr Standort ist nicht verfügbar, daher zeigt die Karte das Gebiet ohne Standortmarkierung."
+    "ui_farmer_map_location_unavailable": "Ihr Standort ist nicht verfügbar, daher zeigt die Karte das Gebiet ohne Standortmarkierung.",
+    "upload_scan_title": "Virenprüfung hochgeladener Dateien",
+    "upload_scan_explainer": "Dateien, die angenommen wurden, während der Virenscanner nicht erreichbar war, werden geprüft, sobald er wieder antwortet.",
+    "upload_scan_failed": "Der Prüfstatus der Uploads konnte nicht geladen werden.",
+    "upload_scan_not_configured": "Es ist kein Virenscanner eingerichtet, daher werden Uploads ungeprüft gespeichert.",
+    "upload_scan_waiting": "Warten auf Prüfung",
+    "upload_scan_quarantined": "Infiziert gefunden",
+    "upload_scan_oldest": "Die älteste wartet seit {date}.",
+    "upload_scan_none_waiting": "Keine Datei wartet auf eine Prüfung.",
+    "upload_scan_quarantined_note": "{count} Dateien wurden nach der Annahme als infiziert erkannt. Sie wurden entfernt und werden nicht mehr angezeigt oder ausgeliefert.",
+    "upload_scan_now": "Wartende Dateien jetzt prüfen",
+    "upload_scan_now_running": "Wird geprüft…",
+    "upload_scan_now_done": "{count} Dateien geprüft.",
+    "upload_scan_now_unavailable": "Der Scanner hat nicht geantwortet, daher wurde nichts geprüft. Versuchen Sie es erneut, sobald er wieder erreichbar ist.",
+    "upload_scan_now_failed": "Die Prüfung konnte nicht ausgeführt werden. Versuchen Sie es erneut.",
+    "upload_scan_failed_note": "{count} Dateien konnten nach mehreren Versuchen nicht geprüft werden, zum Beispiel weil sie für den Scanner zu groß sind. Prüfen Sie sie von Hand."
 }

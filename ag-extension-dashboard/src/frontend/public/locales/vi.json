@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Đóng kết quả đã lưu",
     "diag_saved_result_failed": "Không tải được kết quả đã lưu.",
     "diag_history_show_more": "Hiện các lần kiểm tra cũ hơn",
-    "ui_farmer_map_location_unavailable": "Không lấy được vị trí của bạn, nên bản đồ hiển thị khu vực mà không có dấu vị trí."
+    "ui_farmer_map_location_unavailable": "Không lấy được vị trí của bạn, nên bản đồ hiển thị khu vực mà không có dấu vị trí.",
+    "upload_scan_title": "Quét virus tệp tải lên",
+    "upload_scan_explainer": "Các tệp được nhận khi không kết nối được trình quét virus sẽ được quét khi trình quét phản hồi lại.",
+    "upload_scan_failed": "Không tải được trạng thái quét tệp.",
+    "upload_scan_not_configured": "Chưa thiết lập trình quét virus nên tệp được lưu mà không quét.",
+    "upload_scan_waiting": "Đang chờ quét",
+    "upload_scan_quarantined": "Phát hiện nhiễm virus",
+    "upload_scan_oldest": "Tệp cũ nhất đã chờ từ {date}.",
+    "upload_scan_none_waiting": "Không có tệp nào đang chờ quét.",
+    "upload_scan_quarantined_note": "{count} tệp bị phát hiện nhiễm virus sau khi đã được nhận. Các tệp này đã bị xóa và không còn được hiển thị hoặc cung cấp.",
+    "upload_scan_now": "Quét ngay các tệp đang chờ",
+    "upload_scan_now_running": "Đang quét…",
+    "upload_scan_now_done": "Đã quét {count} tệp.",
+    "upload_scan_now_unavailable": "Trình quét không phản hồi nên chưa quét được gì. Hãy thử lại khi trình quét hoạt động lại.",
+    "upload_scan_now_failed": "Không chạy được lượt quét. Hãy thử lại.",
+    "upload_scan_failed_note": "{count} tệp không quét được sau nhiều lần thử, ví dụ vì quá lớn đối với trình quét. Hãy kiểm tra thủ công."
 }

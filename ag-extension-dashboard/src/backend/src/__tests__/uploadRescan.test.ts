@@ -1,26 +1,29 @@
 /**
- * Uploads accepted while the virus scanner was down are scanned when it answers again: a clean
- * one is recorded clean, an infected one is quarantined (no longer served), and while the scanner
- * stays down nothing is marked. System health reads the counts.
+ * Uploads not scanned yet are scanned when a scanner answers: a clean one is recorded clean, an
+ * infected one is removed from storage and quarantined, a file the scanner cannot check is tried a
+ * few times and never holds up the rest, and while the scanner is down nothing is touched.
  */
 import net from 'net';
 
 jest.mock('@/services/databaseService', () => ({ query: jest.fn() }));
 jest.mock('@/utils/logger', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
-jest.mock('@/services/uploadService', () => ({ readStoredUpload: jest.fn(), markUploadMissing: jest.fn() }));
+jest.mock('@/services/uploadService', () => ({ readStoredUpload: jest.fn(), markUploadMissing: jest.fn(), purgeStoredUpload: jest.fn() }));
 
 import { query } from '@/services/databaseService';
 import { ObjectNotFoundError } from '@/services/objectStorageService';
-import { markUploadMissing, readStoredUpload } from '@/services/uploadService';
-import { rescanPendingUploads, uploadScanSummary } from '@/services/uploadRescan';
+import { markUploadMissing, purgeStoredUpload, readStoredUpload } from '@/services/uploadService';
+import { MAX_SCAN_ATTEMPTS, rescanPendingUploads, uploadScanSummary } from '@/services/uploadRescan';
 
-/** A stand-in clamd answering each file by its content. */
+/** A stand-in clamd: answers PING, and each file by its content (EICAR infected, HUGE over its limit). */
 async function fakeClamd(): Promise<{ port: number; close: () => Promise<void> }> {
     const server = net.createServer(socket => {
         let seen = '';
         socket.on('data', chunk => {
             seen += chunk.toString('latin1');
-            if (seen.endsWith('\0\0\0\0')) socket.end(seen.includes('EICAR') ? 'stream: Eicar-Test-Signature FOUND\0' : 'stream: OK\0');
+            if (seen.startsWith('zPING')) return void socket.end('PONG\0');
+            if (!seen.endsWith('\0\0\0\0')) return;
+            if (seen.includes('HUGE')) socket.end('INSTREAM size limit exceeded. ERROR\0');
+            else socket.end(seen.includes('EICAR') ? 'stream: Eicar-Test-Signature FOUND\0' : 'stream: OK\0');
         });
     });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -37,60 +40,96 @@ afterEach(() => {
 });
 const useScanner = (port: number) => Object.assign(process.env, { CLAMD_HOST: '127.0.0.1', CLAMD_PORT: String(port), CLAMD_TIMEOUT_MS: '2000' });
 
-const PENDING = [
-    { id: 'clean-photo', storage_key: 'a.jpg' },
-    { id: 'infected-doc', storage_key: 'b.pdf' },
-    { id: 'gone', storage_key: 'c.jpg' },
+const CONTENT: Record<string, string> = { 'huge.mp4': 'HUGE video', 'a.jpg': 'jpeg bytes', 'b.pdf': '%PDF-1.4 EICAR test' };
+const WAITING = [
+    // The file the scanner cannot check comes first: it must not hold up the others.
+    { id: 'too-big', storage_key: 'huge.mp4', scan_attempts: 0 },
+    { id: 'clean-photo', storage_key: 'a.jpg', scan_attempts: 0 },
+    { id: 'infected-doc', storage_key: 'b.pdf', scan_attempts: 0 },
+    { id: 'gone', storage_key: 'c.jpg', scan_attempts: 0 },
 ];
 const updates = () => jest.mocked(query).mock.calls.filter(([sql]) => /^UPDATE/.test(String(sql))).map(([sql, params]) => [String(sql).replace(/\s+/g, ' '), params]);
 
+function waiting(rows: typeof WAITING) {
+    jest.mocked(query).mockImplementation((async (sql: string) => (/SELECT id, storage_key, scan_attempts/.test(sql)
+        ? { rows, rowCount: rows.length } : { rows: [], rowCount: 1 })) as never);
+}
+
 beforeEach(() => {
     jest.clearAllMocks();
-    jest.mocked(query).mockImplementation((async (sql: string) => (/SELECT id, storage_key/.test(sql)
-        ? { rows: PENDING, rowCount: 3 } : { rows: [], rowCount: 1 })) as never);
+    waiting(WAITING);
     jest.mocked(readStoredUpload).mockImplementation(async key => {
-        if (key === 'c.jpg') throw new ObjectNotFoundError('c.jpg');
-        return Buffer.from(key === 'b.pdf' ? '%PDF-1.4 EICAR test' : 'jpeg bytes');
+        if (!(key in CONTENT)) throw new ObjectNotFoundError(key);
+        return Buffer.from(CONTENT[key]!);
     });
 });
 
-describe('scanning uploads accepted while the scanner was down', () => {
-    it('records a clean file clean, quarantines an infected one, and marks a lost file missing', async () => {
+describe('scanning uploads that were not scanned yet', () => {
+    it('records a clean file, removes and quarantines an infected one, and is not held up by a file it cannot scan', async () => {
         const clamd = await fakeClamd();
         useScanner(clamd.port);
         try {
-            expect(await rescanPendingUploads()).toEqual({ scanned: 2, infected: 1, scannerUnavailable: false });
+            expect(await rescanPendingUploads()).toEqual({ scanned: 2, infected: 1, failed: 1, scannerUnavailable: false });
         } finally {
             await clamd.close();
         }
         expect(updates()).toEqual([
-            ['UPDATE upload_records SET scan_status = $2 WHERE id = $1', ['clean-photo', 'clean']],
-            ["UPDATE upload_records SET status = 'quarantined', scan_status = 'infected' WHERE id = $1", ['infected-doc']],
+            ['UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3 WHERE id = $1', ['too-big', 1, 'pending']],
+            ["UPDATE upload_records SET scan_status = 'clean', scan_attempted_at = NOW() WHERE id = $1", ['clean-photo']],
+            ["UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_attempted_at = NOW() WHERE id = $1", ['infected-doc']],
         ]);
+        // Removed from storage too: a public storage address would otherwise still serve it.
+        expect(purgeStoredUpload).toHaveBeenCalledWith('b.pdf');
         expect(markUploadMissing).toHaveBeenCalledWith('c.jpg');
     });
 
-    it('marks nothing while the scanner is still down, and says so', async () => {
+    it('gives up on a file the scanner cannot check after a few attempts, and says so', async () => {
+        waiting([{ id: 'too-big', storage_key: 'huge.mp4', scan_attempts: MAX_SCAN_ATTEMPTS - 1 }]);
+        const clamd = await fakeClamd();
+        useScanner(clamd.port);
+        try {
+            expect(await rescanPendingUploads()).toMatchObject({ failed: 1, scanned: 0 });
+        } finally {
+            await clamd.close();
+        }
+        expect(updates()).toEqual([
+            ['UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3 WHERE id = $1', ['too-big', MAX_SCAN_ATTEMPTS, 'scan_failed']],
+        ]);
+    });
+
+    it('tries the least recently tried first', async () => {
+        const clamd = await fakeClamd();
+        useScanner(clamd.port);
+        try {
+            await rescanPendingUploads();
+        } finally {
+            await clamd.close();
+        }
+        const select = jest.mocked(query).mock.calls.find(([sql]) => /SELECT id, storage_key/.test(String(sql)))![0];
+        expect(String(select)).toMatch(/ORDER BY scan_attempted_at ASC NULLS FIRST, created_at ASC/);
+    });
+
+    it('touches nothing while the scanner does not answer', async () => {
         const clamd = await fakeClamd();
         await clamd.close();
         useScanner(clamd.port);
-        expect(await rescanPendingUploads()).toEqual({ scanned: 0, infected: 0, scannerUnavailable: true });
-        expect(updates()).toEqual([]);
+        expect(await rescanPendingUploads()).toEqual({ scanned: 0, infected: 0, failed: 0, scannerUnavailable: true });
+        expect(query).not.toHaveBeenCalled();
     });
 
     it('does nothing where no scanner is set up', async () => {
         delete process.env.CLAMD_HOST;
-        expect(await rescanPendingUploads()).toEqual({ scanned: 0, infected: 0, scannerUnavailable: false });
+        expect(await rescanPendingUploads()).toEqual({ scanned: 0, infected: 0, failed: 0, scannerUnavailable: false });
         expect(query).not.toHaveBeenCalled();
     });
 });
 
 describe('what System health shows', () => {
-    it('counts uploads waiting for a scan, the oldest, and those quarantined', async () => {
+    it('counts uploads waiting for a scan, the oldest, those quarantined and those that could not be scanned', async () => {
         process.env.CLAMD_HOST = 'clamav';
-        jest.mocked(query).mockResolvedValueOnce({ rows: [{ awaiting: '3', oldest: new Date('2026-12-01T08:00:00Z'), quarantined: '1' }], rowCount: 1 } as never);
+        jest.mocked(query).mockResolvedValueOnce({ rows: [{ awaiting: '3', oldest: new Date('2026-12-01T08:00:00Z'), quarantined: '1', failed: '2' }], rowCount: 1 } as never);
         expect(await uploadScanSummary()).toEqual({
-            scannerConfigured: true, awaitingScan: 3, oldestAwaitingAt: '2026-12-01T08:00:00.000Z', quarantined: 1,
+            scannerConfigured: true, awaitingScan: 3, oldestAwaitingAt: '2026-12-01T08:00:00.000Z', quarantined: 1, scanFailed: 2,
         });
     });
 });

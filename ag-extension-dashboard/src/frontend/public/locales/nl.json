@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Opgeslagen resultaat sluiten",
     "diag_saved_result_failed": "Het opgeslagen resultaat kon niet worden geladen.",
     "diag_history_show_more": "Oudere controles tonen",
-    "ui_farmer_map_location_unavailable": "Uw locatie is niet beschikbaar, dus de kaart toont het gebied zonder locatiemarkering."
+    "ui_farmer_map_location_unavailable": "Uw locatie is niet beschikbaar, dus de kaart toont het gebied zonder locatiemarkering.",
+    "upload_scan_title": "Virusscan van uploads",
+    "upload_scan_explainer": "Uploads die zijn aangenomen terwijl de virusscanner onbereikbaar was, worden gescand zodra hij weer antwoordt.",
+    "upload_scan_failed": "De scanstatus van uploads kon niet worden geladen.",
+    "upload_scan_not_configured": "Er is geen virusscanner ingesteld, dus uploads worden zonder scan opgeslagen.",
+    "upload_scan_waiting": "Wacht op scan",
+    "upload_scan_quarantined": "Besmet bevonden",
+    "upload_scan_oldest": "Oudste wacht sinds {date}.",
+    "upload_scan_none_waiting": "Er wacht geen upload op een scan.",
+    "upload_scan_quarantined_note": "{count} uploads bleken na aanname besmet. Ze zijn verwijderd en worden niet meer getoond of aangeboden.",
+    "upload_scan_now": "Wachtende uploads nu scannen",
+    "upload_scan_now_running": "Bezig met scannen…",
+    "upload_scan_now_done": "{count} uploads gescand.",
+    "upload_scan_now_unavailable": "De scanner antwoordde niet, dus er is niets gescand. Probeer het opnieuw zodra hij terug is.",
+    "upload_scan_now_failed": "De scan kon niet worden uitgevoerd. Probeer het opnieuw.",
+    "upload_scan_failed_note": "{count} uploads konden na meerdere pogingen niet worden gescand, bijvoorbeeld omdat ze te groot zijn voor de scanner. Controleer ze met de hand."
 }

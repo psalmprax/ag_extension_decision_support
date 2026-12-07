@@ -408,10 +408,12 @@
     {
       "id": "upload-virus-scan",
       "name": "Upload virus scanning",
-      "status": "partial",
-      "evidence": "Against a stand-in scanner: clean files pass, infected files are refused, and uploads are refused while the scanner is down unless CLAMD_FAIL_OPEN=true, which the deployed compose file sets by default.",
+      "status": "working",
+      "evidence": "Uploads accepted while the virus scanner is down wait on System health and are scanned when it is back: the clean photo is still served, the infected file is removed and no longer served. Infected files are refused at upload while the scanner answers.",
       "proof": [
-        "ag-extension-dashboard/src/backend/src/__tests__/malwareScan.test.ts"
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/upload-virus-scan.spec.ts::uploads accepted while the virus scanner is down wait on System health, and are scanned when it is back",
+        "ag-extension-dashboard/src/backend/src/__tests__/malwareScan.test.ts",
+        "ag-extension-dashboard/src/backend/src/__tests__/uploadRescan.test.ts"
       ]
     },
     {

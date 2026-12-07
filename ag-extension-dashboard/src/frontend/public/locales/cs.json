@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Zavřít uložený výsledek",
     "diag_saved_result_failed": "Uložený výsledek se nepodařilo načíst.",
     "diag_history_show_more": "Zobrazit starší kontroly",
-    "ui_farmer_map_location_unavailable": "Vaše poloha není dostupná, mapa proto ukazuje oblast bez značky polohy."
+    "ui_farmer_map_location_unavailable": "Vaše poloha není dostupná, mapa proto ukazuje oblast bez značky polohy.",
+    "upload_scan_title": "Antivirová kontrola nahraných souborů",
+    "upload_scan_explainer": "Soubory přijaté v době, kdy byl antivirový skener nedostupný, se zkontrolují, jakmile znovu odpoví.",
+    "upload_scan_failed": "Stav kontroly nahraných souborů se nepodařilo načíst.",
+    "upload_scan_not_configured": "Není nastaven žádný antivirový skener, soubory se proto ukládají bez kontroly.",
+    "upload_scan_waiting": "Čeká na kontrolu",
+    "upload_scan_quarantined": "Nalezen virus",
+    "upload_scan_oldest": "Nejstarší čeká od {date}.",
+    "upload_scan_none_waiting": "Na kontrolu nečeká žádný soubor.",
+    "upload_scan_quarantined_note": "U souborů v počtu {count} byl po přijetí zjištěn virus. Byly odstraněny a už se nezobrazují ani neposkytují.",
+    "upload_scan_now": "Zkontrolovat čekající soubory nyní",
+    "upload_scan_now_running": "Probíhá kontrola…",
+    "upload_scan_now_done": "Zkontrolováno souborů: {count}.",
+    "upload_scan_now_unavailable": "Skener neodpověděl, nic tedy nebylo zkontrolováno. Zkuste to znovu, až bude opět dostupný.",
+    "upload_scan_now_failed": "Kontrolu se nepodařilo spustit. Zkuste to znovu.",
+    "upload_scan_failed_note": "Soubory v počtu {count} se ani po několika pokusech nepodařilo zkontrolovat, například proto, že jsou pro skener příliš velké. Zkontrolujte je ručně."
 }

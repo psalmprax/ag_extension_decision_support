@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Luk gemt resultat",
     "diag_saved_result_failed": "Det gemte resultat kunne ikke indlæses.",
     "diag_history_show_more": "Vis ældre tjek",
-    "ui_farmer_map_location_unavailable": "Din placering er ikke tilgængelig, så kortet viser området uden en placeringsmarkør."
+    "ui_farmer_map_location_unavailable": "Din placering er ikke tilgængelig, så kortet viser området uden en placeringsmarkør.",
+    "upload_scan_title": "Virusscanning af uploads",
+    "upload_scan_explainer": "Uploads, der blev modtaget, mens virusscanneren ikke kunne nås, scannes, når den svarer igen.",
+    "upload_scan_failed": "Scanningsstatus for uploads kunne ikke indlæses.",
+    "upload_scan_not_configured": "Der er ingen virusscanner opsat, så uploads gemmes uden scanning.",
+    "upload_scan_waiting": "Venter på scanning",
+    "upload_scan_quarantined": "Fundet inficeret",
+    "upload_scan_oldest": "Den ældste har ventet siden {date}.",
+    "upload_scan_none_waiting": "Ingen upload venter på scanning.",
+    "upload_scan_quarantined_note": "{count} uploads viste sig at være inficerede, efter at de var modtaget. De er fjernet og vises eller udleveres ikke længere.",
+    "upload_scan_now": "Scan ventende uploads nu",
+    "upload_scan_now_running": "Scanner…",
+    "upload_scan_now_done": "{count} uploads scannet.",
+    "upload_scan_now_unavailable": "Scanneren svarede ikke, så intet blev scannet. Prøv igen, når den er tilbage.",
+    "upload_scan_now_failed": "Scanningen kunne ikke køres. Prøv igen.",
+    "upload_scan_failed_note": "{count} uploads kunne ikke scannes efter flere forsøg, for eksempel fordi de er for store til scanneren. Tjek dem manuelt."
 }

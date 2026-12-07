@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Xir natiijada la keydiyay",
     "diag_saved_result_failed": "Natiijada la keydiyay lama furi karin.",
     "diag_history_show_more": "Muuji hubinnadii hore",
-    "ui_farmer_map_location_unavailable": "Goobtaada lama heli karo, sidaa darteed khariidaddu waxay muujinaysaa aagga iyada oo aan calaamad goobeed lahayn."
+    "ui_farmer_map_location_unavailable": "Goobtaada lama heli karo, sidaa darteed khariidaddu waxay muujinaysaa aagga iyada oo aan calaamad goobeed lahayn.",
+    "upload_scan_title": "Baaritaanka fayrasyada ee faylasha la soo geliyay",
+    "upload_scan_explainer": "Faylasha la aqbalay intii baaraha fayrasku aan la heli karin waa la baaraa marka uu mar kale jawaabo.",
+    "upload_scan_failed": "Xaaladda baaritaanka faylasha lama soo bandhigi karin.",
+    "upload_scan_not_configured": "Baare fayras lama dejin, sidaa darteed faylasha waxaa lagu kaydiyaa iyagoon la baarin.",
+    "upload_scan_waiting": "Sugaya baaritaan",
+    "upload_scan_quarantined": "Fayras laga helay",
+    "upload_scan_oldest": "Kan ugu da'da weyn wuxuu sugayaa tan iyo {date}.",
+    "upload_scan_none_waiting": "Ma jiro fayl sugaya baaritaan.",
+    "upload_scan_quarantined_note": "{count} fayl ayaa fayras laga helay kadib markii la aqbalay. Waa la saaray, mar dambena lama muujiyo lamana bixiyo.",
+    "upload_scan_now": "Hadda baar faylasha sugaya",
+    "upload_scan_now_running": "Waa la baarayaa…",
+    "upload_scan_now_done": "{count} fayl ayaa la baaray.",
+    "upload_scan_now_unavailable": "Baaruhu ma jawaabin, sidaa darteed waxba lama baarin. Isku day mar kale marka uu soo laabto.",
+    "upload_scan_now_failed": "Baaritaanka lama samayn karin. Isku day mar kale.",
+    "upload_scan_failed_note": "{count} fayl lama baari karin kadib dhowr isku day, tusaale ahaan sababtoo ah aad ayey ugu weyn yihiin baaraha. Gacanta ku hubi."
 }

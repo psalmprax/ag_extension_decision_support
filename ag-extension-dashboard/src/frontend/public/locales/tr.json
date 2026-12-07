@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Kayıtlı sonucu kapat",
     "diag_saved_result_failed": "Kayıtlı sonuç yüklenemedi.",
     "diag_history_show_more": "Daha eski kontrolleri göster",
-    "ui_farmer_map_location_unavailable": "Konumunuz alınamıyor; harita bölgeyi konum işareti olmadan gösteriyor."
+    "ui_farmer_map_location_unavailable": "Konumunuz alınamıyor; harita bölgeyi konum işareti olmadan gösteriyor.",
+    "upload_scan_title": "Yüklenen dosyaların virüs taraması",
+    "upload_scan_explainer": "Virüs tarayıcısına ulaşılamadığı sırada kabul edilen dosyalar, tarayıcı yeniden yanıt verdiğinde taranır.",
+    "upload_scan_failed": "Dosya tarama durumu yüklenemedi.",
+    "upload_scan_not_configured": "Kurulu bir virüs tarayıcısı yok, bu yüzden dosyalar taranmadan saklanıyor.",
+    "upload_scan_waiting": "Tarama bekliyor",
+    "upload_scan_quarantined": "Virüslü bulundu",
+    "upload_scan_oldest": "En eskisi {date} tarihinden beri bekliyor.",
+    "upload_scan_none_waiting": "Tarama bekleyen dosya yok.",
+    "upload_scan_quarantined_note": "{count} dosyanın kabul edildikten sonra virüslü olduğu anlaşıldı. Kaldırıldılar ve artık gösterilmiyor veya sunulmuyor.",
+    "upload_scan_now": "Bekleyen dosyaları şimdi tara",
+    "upload_scan_now_running": "Taranıyor…",
+    "upload_scan_now_done": "{count} dosya tarandı.",
+    "upload_scan_now_unavailable": "Tarayıcı yanıt vermedi, bu yüzden hiçbir şey taranmadı. Geri geldiğinde yeniden deneyin.",
+    "upload_scan_now_failed": "Tarama çalıştırılamadı. Yeniden deneyin.",
+    "upload_scan_failed_note": "{count} dosya birkaç denemeden sonra taranamadı; örneğin tarayıcı için fazla büyük olabilirler. Bunları elle kontrol edin."
 }

@@ -121,6 +121,7 @@ jobs:
           # The backend answers from scripts/stand-in-ai.cjs (fixed replies on Ollama's port), so the
           # tests of what the AI may say (a withheld treatment rate, a Swahili answer) check the answer.
           E2E_STAND_IN_AI: '1'
+          E2E_STAND_IN_SCANNER: '1'
 
       - name: Show backend errors behind failed requests
         if: failure()

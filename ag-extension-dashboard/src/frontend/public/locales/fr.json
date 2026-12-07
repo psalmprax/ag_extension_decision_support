@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Fermer le résultat enregistré",
     "diag_saved_result_failed": "Le résultat enregistré n’a pas pu être chargé.",
     "diag_history_show_more": "Afficher les vérifications plus anciennes",
-    "ui_farmer_map_location_unavailable": "Votre position n’est pas disponible : la carte montre la zone sans repère de position."
+    "ui_farmer_map_location_unavailable": "Votre position n’est pas disponible : la carte montre la zone sans repère de position.",
+    "upload_scan_title": "Analyse antivirus des fichiers envoyés",
+    "upload_scan_explainer": "Les fichiers acceptés pendant que l'antivirus était injoignable sont analysés dès qu'il répond de nouveau.",
+    "upload_scan_failed": "L'état de l'analyse des fichiers n'a pas pu être chargé.",
+    "upload_scan_not_configured": "Aucun antivirus n'est configuré : les fichiers sont enregistrés sans analyse.",
+    "upload_scan_waiting": "En attente d'analyse",
+    "upload_scan_quarantined": "Infectés",
+    "upload_scan_oldest": "Le plus ancien attend depuis le {date}.",
+    "upload_scan_none_waiting": "Aucun fichier n'attend d'analyse.",
+    "upload_scan_quarantined_note": "{count} fichiers se sont révélés infectés après avoir été acceptés. Ils ont été supprimés et ne sont plus affichés ni servis.",
+    "upload_scan_now": "Analyser maintenant les fichiers en attente",
+    "upload_scan_now_running": "Analyse en cours…",
+    "upload_scan_now_done": "{count} fichiers analysés.",
+    "upload_scan_now_unavailable": "L'antivirus n'a pas répondu : rien n'a été analysé. Réessayez quand il sera de retour.",
+    "upload_scan_now_failed": "L'analyse n'a pas pu s'exécuter. Réessayez.",
+    "upload_scan_failed_note": "{count} fichiers n'ont pas pu être analysés après plusieurs tentatives, par exemple parce qu'ils sont trop volumineux pour l'antivirus. Vérifiez-les manuellement."
 }

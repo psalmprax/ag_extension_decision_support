@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Zamknij zapisany wynik",
     "diag_saved_result_failed": "Nie udało się wczytać zapisanego wyniku.",
     "diag_history_show_more": "Pokaż starsze kontrole",
-    "ui_farmer_map_location_unavailable": "Twoja lokalizacja nie jest dostępna, więc mapa pokazuje okolicę bez znacznika lokalizacji."
+    "ui_farmer_map_location_unavailable": "Twoja lokalizacja nie jest dostępna, więc mapa pokazuje okolicę bez znacznika lokalizacji.",
+    "upload_scan_title": "Skanowanie antywirusowe przesłanych plików",
+    "upload_scan_explainer": "Pliki przyjęte, gdy skaner antywirusowy był nieosiągalny, są skanowane, gdy znów odpowie.",
+    "upload_scan_failed": "Nie udało się wczytać stanu skanowania plików.",
+    "upload_scan_not_configured": "Nie skonfigurowano skanera antywirusowego, więc pliki są zapisywane bez skanowania.",
+    "upload_scan_waiting": "Czekają na skanowanie",
+    "upload_scan_quarantined": "Wykryto infekcję",
+    "upload_scan_oldest": "Najstarszy czeka od {date}.",
+    "upload_scan_none_waiting": "Żaden plik nie czeka na skanowanie.",
+    "upload_scan_quarantined_note": "Liczba plików wykrytych jako zainfekowane po przyjęciu: {count}. Zostały usunięte i nie są już wyświetlane ani udostępniane.",
+    "upload_scan_now": "Skanuj teraz oczekujące pliki",
+    "upload_scan_now_running": "Skanowanie…",
+    "upload_scan_now_done": "Zeskanowano pliki: {count}.",
+    "upload_scan_now_unavailable": "Skaner nie odpowiedział, więc nic nie zostało zeskanowane. Spróbuj ponownie, gdy wróci.",
+    "upload_scan_now_failed": "Nie udało się uruchomić skanowania. Spróbuj ponownie.",
+    "upload_scan_failed_note": "Nie udało się zeskanować plików po kilku próbach (liczba: {count}), na przykład dlatego, że są za duże dla skanera. Sprawdź je ręcznie."
 }

@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Mechie nsonaazụ echekwara",
     "diag_saved_result_failed": "Enweghị ike ibunye nsonaazụ echekwara.",
     "diag_history_show_more": "Gosi nlele ochie",
-    "ui_farmer_map_location_unavailable": "Ebe ị nọ adịghị, ya mere maapụ na-egosi mpaghara ahụ na-enweghị akara ebe."
+    "ui_farmer_map_location_unavailable": "Ebe ị nọ adịghị, ya mere maapụ na-egosi mpaghara ahụ na-enweghị akara ebe.",
+    "upload_scan_title": "Nyocha nje virus nke faịlụ ebugoro",
+    "upload_scan_explainer": "A na-enyocha faịlụ anabatara mgbe a na-enweghị ike iru ihe nyocha nje virus ozugbo ọ zaghachiri ọzọ.",
+    "upload_scan_failed": "Enweghị ike ibunye ọnọdụ nyocha faịlụ.",
+    "upload_scan_not_configured": "Enweghị ihe nyocha nje virus edoziri, ya mere a na-echekwa faịlụ na-enweghị nyocha.",
+    "upload_scan_waiting": "Na-echere nyocha",
+    "upload_scan_quarantined": "Achọtara nje n'ime ha",
+    "upload_scan_oldest": "Nke kacha ochie na-eche kemgbe {date}.",
+    "upload_scan_none_waiting": "Ọ dịghị faịlụ na-echere nyocha.",
+    "upload_scan_quarantined_note": "Achọtara nje virus n'ime faịlụ {count} mgbe anabatachara ha. E wepụrụ ha, a naghịkwa egosi ma ọ bụ nye ha ọzọ.",
+    "upload_scan_now": "Nyochaa faịlụ na-echere ugbu a",
+    "upload_scan_now_running": "A na-enyocha…",
+    "upload_scan_now_done": "Enyochara faịlụ {count}.",
+    "upload_scan_now_unavailable": "Ihe nyocha azaghị, ya mere ọ dịghị ihe enyochara. Nwaa ọzọ mgbe ọ laghachiri.",
+    "upload_scan_now_failed": "Enweghị ike ịme nyocha ahụ. Nwaa ọzọ.",
+    "upload_scan_failed_note": "Enweghị ike inyocha faịlụ {count} mgbe a nwalere ọtụtụ ugboro, dịka n'ihi na ha buru ibu nke ukwuu maka ihe nyocha. Lelee ha n'aka."
 }

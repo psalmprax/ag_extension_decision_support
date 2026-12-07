@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Cerrar resultado guardado",
     "diag_saved_result_failed": "No se pudo cargar el resultado guardado.",
     "diag_history_show_more": "Mostrar revisiones anteriores",
-    "ui_farmer_map_location_unavailable": "Su ubicación no está disponible, así que el mapa muestra la zona sin marcador de ubicación."
+    "ui_farmer_map_location_unavailable": "Su ubicación no está disponible, así que el mapa muestra la zona sin marcador de ubicación.",
+    "upload_scan_title": "Análisis antivirus de los archivos subidos",
+    "upload_scan_explainer": "Los archivos aceptados mientras el antivirus no respondía se analizan cuando vuelve a responder.",
+    "upload_scan_failed": "No se pudo cargar el estado del análisis de archivos.",
+    "upload_scan_not_configured": "No hay ningún antivirus configurado, así que los archivos se guardan sin analizar.",
+    "upload_scan_waiting": "Pendientes de análisis",
+    "upload_scan_quarantined": "Infectados",
+    "upload_scan_oldest": "El más antiguo espera desde el {date}.",
+    "upload_scan_none_waiting": "Ningún archivo está pendiente de análisis.",
+    "upload_scan_quarantined_note": "Se detectó que {count} archivos estaban infectados después de aceptarlos. Se eliminaron y ya no se muestran ni se sirven.",
+    "upload_scan_now": "Analizar ahora los archivos pendientes",
+    "upload_scan_now_running": "Analizando…",
+    "upload_scan_now_done": "Se analizaron {count} archivos.",
+    "upload_scan_now_unavailable": "El antivirus no respondió, así que no se analizó nada. Vuelva a intentarlo cuando esté disponible.",
+    "upload_scan_now_failed": "No se pudo ejecutar el análisis. Vuelva a intentarlo.",
+    "upload_scan_failed_note": "No se pudieron analizar {count} archivos tras varios intentos, por ejemplo porque son demasiado grandes para el antivirus. Revíselos a mano."
 }

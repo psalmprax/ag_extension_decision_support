@@ -33,6 +33,16 @@ const standInAi = STAND_IN_AI
   ? [{ command: 'node ../../../scripts/stand-in-ai.cjs 11434', url: `${STAND_IN_AI_URL}/api/tags`, reuseExistingServer: false, timeout: 30 * 1000 }]
   : [];
 
+/**
+ * E2E_STAND_IN_SCANNER=1 (CI sets it) starts scripts/stand-in-scanner.cjs, a clamd stand-in the tests
+ * can take down and bring back, so uploads go through the real virus-scan path, and an upload accepted
+ * while the scanner is down is flagged and scanned later. Without it the backend has no scanner.
+ */
+const STAND_IN_SCANNER = process.env.E2E_STAND_IN_SCANNER === '1';
+const standInScanner = STAND_IN_SCANNER
+  ? [{ command: 'node ../../../scripts/stand-in-scanner.cjs 3310 3311', url: 'http://127.0.0.1:3311/state', reuseExistingServer: false, timeout: 30 * 1000 }]
+  : [];
+
 export default defineConfig({
   testDir: './tests-e2e',
   /* Reset and re-seed the real-world fixtures, so every run starts from the same data. */
@@ -88,6 +98,7 @@ export default defineConfig({
   ],
   webServer: [
     ...standInAi,
+    ...standInScanner,
     {
       command: 'npm run dev',
       cwd: '../backend',
@@ -101,6 +112,8 @@ export default defineConfig({
         // Vite proxy agree with the compose convention.
         PORT: '3001',
         ...(STAND_IN_AI ? { OLLAMA_HOST: STAND_IN_AI_URL } : {}),
+        // Accepted while the scanner is down, as the deployed sites are configured, and scanned later.
+        ...(STAND_IN_SCANNER ? { CLAMD_HOST: '127.0.0.1', CLAMD_PORT: '3310', CLAMD_FAIL_OPEN: 'true', CLAMD_TIMEOUT_MS: '5000' } : {}),
       },
     },
     {

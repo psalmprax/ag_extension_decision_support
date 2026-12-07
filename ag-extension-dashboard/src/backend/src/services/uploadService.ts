@@ -290,6 +290,8 @@ export async function createDirectUploadPresign(params: {
     key: storageKey,
     contentType: mimeType,
     expiresInSeconds: 3600,
+    // Storage refuses a body of any other size: confirming reads the file, so it must stay bounded.
+    contentLength: params.sizeBytes,
   });
 
   const config = objectStorage.getConfig();
@@ -340,9 +342,14 @@ export async function confirmDirectUpload(storageKey: string, ownerUserId: strin
   if (!record) {
     throw new Error('Upload record not found or not owned by user');
   }
-  const exists = await objectStorage.hasObject(cleanKey);
-  if (!exists) {
+  const storedSize = await objectStorage.objectSize(cleanKey);
+  if (storedSize === null) {
     throw new Error('Object not found in storage. Ensure direct upload finished before confirming.');
+  }
+  // Checked before reading: a client could put far more than it declared.
+  if (storedSize !== Number(record.size_bytes)) {
+    await discardDirectUpload(cleanKey, ownerUserId);
+    throw new Error('File size does not match the declared size');
   }
 
   const buffer = await objectStorage.getObject(cleanKey);

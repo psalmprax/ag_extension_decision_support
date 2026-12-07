@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Tsekani zotsatira zosungidwa",
     "diag_saved_result_failed": "Zotsatira zosungidwa sizinatseguke.",
     "diag_history_show_more": "Onetsani zowona zakale",
-    "ui_farmer_map_location_unavailable": "Malo anu sakupezeka, choncho mapu akuwonetsa dera popanda chizindikiro cha malo."
+    "ui_farmer_map_location_unavailable": "Malo anu sakupezeka, choncho mapu akuwonetsa dera popanda chizindikiro cha malo.",
+    "upload_scan_title": "Kuyang'ana mavairasi m'mafayilo otumizidwa",
+    "upload_scan_explainer": "Mafayilo olandiridwa pamene choyang'ana mavairasi sichinapezeke amayang'aniridwa chikayankhanso.",
+    "upload_scan_failed": "Sizinatheke kutsegula momwe kuyang'ana mafayilo kulili.",
+    "upload_scan_not_configured": "Palibe choyang'ana mavairasi chokhazikitsidwa, choncho mafayilo amasungidwa osayang'aniridwa.",
+    "upload_scan_waiting": "Akudikira kuyang'aniridwa",
+    "upload_scan_quarantined": "Apezeka ndi mavairasi",
+    "upload_scan_oldest": "Lakale kwambiri likudikira kuyambira {date}.",
+    "upload_scan_none_waiting": "Palibe fayilo lomwe likudikira kuyang'aniridwa.",
+    "upload_scan_quarantined_note": "Mafayilo {count} apezeka ndi mavairasi atalandiridwa. Achotsedwa ndipo sakuwonetsedwanso kapena kuperekedwa.",
+    "upload_scan_now": "Yang'anani tsopano mafayilo omwe akudikira",
+    "upload_scan_now_running": "Ikuyang'ana…",
+    "upload_scan_now_done": "Mafayilo {count} ayang'aniridwa.",
+    "upload_scan_now_unavailable": "Choyang'ana sichinayankhe, choncho palibe chomwe chayang'aniridwa. Yesaninso chikabwerera.",
+    "upload_scan_now_failed": "Kuyang'ana sikunathe kuchitika. Yesaninso.",
+    "upload_scan_failed_note": "Mafayilo {count} sanathe kuyang'aniridwa ngakhale atayesedwa kangapo, mwachitsanzo chifukwa ndi aakulu kwambiri pa choyang'ana. Ayang'aneni nokha."
 }

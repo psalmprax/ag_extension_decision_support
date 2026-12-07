@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "إغلاق النتيجة المحفوظة",
     "diag_saved_result_failed": "تعذّر تحميل النتيجة المحفوظة.",
     "diag_history_show_more": "عرض الفحوصات الأقدم",
-    "ui_farmer_map_location_unavailable": "موقعك غير متاح، لذا تعرض الخريطة المنطقة دون علامة للموقع."
+    "ui_farmer_map_location_unavailable": "موقعك غير متاح، لذا تعرض الخريطة المنطقة دون علامة للموقع.",
+    "upload_scan_title": "فحص الملفات المرفوعة من الفيروسات",
+    "upload_scan_explainer": "تُفحص الملفات التي قُبلت أثناء تعذّر الوصول إلى ماسح الفيروسات عندما يستجيب مجددًا.",
+    "upload_scan_failed": "تعذّر تحميل حالة فحص الملفات.",
+    "upload_scan_not_configured": "لم يُعدّ أي ماسح للفيروسات، لذلك تُحفظ الملفات دون فحص.",
+    "upload_scan_waiting": "بانتظار الفحص",
+    "upload_scan_quarantined": "وُجدت مصابة",
+    "upload_scan_oldest": "أقدمها ينتظر منذ {date}.",
+    "upload_scan_none_waiting": "لا يوجد ملف بانتظار الفحص.",
+    "upload_scan_quarantined_note": "تبيّن أن {count} من الملفات مصابة بعد قبولها. أُزيلت ولم تعد تُعرض أو تُقدَّم.",
+    "upload_scan_now": "افحص الملفات المنتظرة الآن",
+    "upload_scan_now_running": "جارٍ الفحص…",
+    "upload_scan_now_done": "فُحص {count} من الملفات.",
+    "upload_scan_now_unavailable": "لم يستجب الماسح، لذلك لم يُفحص شيء. أعد المحاولة عند عودته.",
+    "upload_scan_now_failed": "تعذّر تشغيل الفحص. أعد المحاولة.",
+    "upload_scan_failed_note": "تعذّر فحص {count} من الملفات بعد عدة محاولات، مثلًا لأنها أكبر من قدرة الماسح. افحصها يدويًا."
 }

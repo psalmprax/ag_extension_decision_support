@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Mentett eredmény bezárása",
     "diag_saved_result_failed": "A mentett eredményt nem sikerült betölteni.",
     "diag_history_show_more": "Régebbi ellenőrzések mutatása",
-    "ui_farmer_map_location_unavailable": "A helyzete nem érhető el, ezért a térkép helyjelölő nélkül mutatja a környéket."
+    "ui_farmer_map_location_unavailable": "A helyzete nem érhető el, ezért a térkép helyjelölő nélkül mutatja a környéket.",
+    "upload_scan_title": "Feltöltések víruskeresése",
+    "upload_scan_explainer": "A víruskereső elérhetetlensége alatt elfogadott feltöltéseket a rendszer átvizsgálja, amint a víruskereső újra válaszol.",
+    "upload_scan_failed": "A feltöltések vizsgálati állapotát nem sikerült betölteni.",
+    "upload_scan_not_configured": "Nincs beállítva víruskereső, ezért a feltöltések vizsgálat nélkül kerülnek tárolásra.",
+    "upload_scan_waiting": "Vizsgálatra vár",
+    "upload_scan_quarantined": "Fertőzöttnek talált",
+    "upload_scan_oldest": "A legrégebbi {date} óta vár.",
+    "upload_scan_none_waiting": "Egyetlen feltöltés sem vár vizsgálatra.",
+    "upload_scan_quarantined_note": "{count} feltöltésről az elfogadás után derült ki, hogy fertőzött. Ezeket eltávolítottuk, és már nem jelennek meg, és nem tölthetők le.",
+    "upload_scan_now": "Várakozó feltöltések vizsgálata most",
+    "upload_scan_now_running": "Vizsgálat folyamatban…",
+    "upload_scan_now_done": "{count} feltöltés átvizsgálva.",
+    "upload_scan_now_unavailable": "A víruskereső nem válaszolt, így semmi sem lett átvizsgálva. Próbálja újra, ha ismét elérhető.",
+    "upload_scan_now_failed": "A vizsgálatot nem sikerült elindítani. Próbálja újra.",
+    "upload_scan_failed_note": "{count} feltöltést több próbálkozás után sem sikerült átvizsgálni, például mert túl nagy a víruskeresőnek. Ellenőrizze őket kézzel."
 }

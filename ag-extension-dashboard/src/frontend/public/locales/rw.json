@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Funga igisubizo cyabitswe",
     "diag_saved_result_failed": "Igisubizo cyabitswe nticyabashije gufunguka.",
     "diag_history_show_more": "Erekana amasuzuma ya kera",
-    "ui_farmer_map_location_unavailable": "Aho uri ntihaboneka, bityo ikarita irerekana agace nta kimenyetso cy’aho uri."
+    "ui_farmer_map_location_unavailable": "Aho uri ntihaboneka, bityo ikarita irerekana agace nta kimenyetso cy’aho uri.",
+    "upload_scan_title": "Igenzura rya virusi ku madosiye yohereje",
+    "upload_scan_explainer": "Amadosiye yakiriwe igihe igenzura rya virusi ritabonekaga agenzurwa iyo ryongeye gusubiza.",
+    "upload_scan_failed": "Imiterere y'igenzura ry'amadosiye ntiyashoboye gufunguka.",
+    "upload_scan_not_configured": "Nta gikoresho cyo kugenzura virusi gishyizweho, bityo amadosiye abikwa atagenzuwe.",
+    "upload_scan_waiting": "Ategereje igenzura",
+    "upload_scan_quarantined": "Yasanzwemo virusi",
+    "upload_scan_oldest": "Irya kera cyane rimaze gutegereza kuva {date}.",
+    "upload_scan_none_waiting": "Nta dosiye itegereje igenzura.",
+    "upload_scan_quarantined_note": "Amadosiye {count} yasanzwemo virusi amaze kwakirwa. Yakuweho kandi ntakigaragazwa cyangwa ngo atangwe.",
+    "upload_scan_now": "Genzura ubu amadosiye ategereje",
+    "upload_scan_now_running": "Birimo kugenzurwa…",
+    "upload_scan_now_done": "Amadosiye {count} yagenzuwe.",
+    "upload_scan_now_unavailable": "Igenzura ntiryasubije, bityo nta cyagenzuwe. Ongera ugerageze ryagarutse.",
+    "upload_scan_now_failed": "Igenzura ntiryashoboye gukorwa. Ongera ugerageze.",
+    "upload_scan_failed_note": "Amadosiye {count} ntiyashoboye kugenzurwa nyuma y'igerageza ryinshi, urugero kubera ko ari manini cyane ku igenzura. Yigenzurire ubwawe."
 }

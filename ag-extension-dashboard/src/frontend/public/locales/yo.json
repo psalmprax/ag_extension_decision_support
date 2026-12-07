@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Pa àbájáde tí a fipamọ́",
     "diag_saved_result_failed": "A kò lè ṣí àbájáde tí a fipamọ́.",
     "diag_history_show_more": "Fi àwọn àyẹ̀wò àtijọ́ hàn",
-    "ui_farmer_map_location_unavailable": "A kò rí ibi tí o wà, nítorí náà máàpù fi agbègbè náà hàn láìsí àmì ibi."
+    "ui_farmer_map_location_unavailable": "A kò rí ibi tí o wà, nítorí náà máàpù fi agbègbè náà hàn láìsí àmì ibi.",
+    "upload_scan_title": "Àyẹ̀wò kòkòrò àìrí fún àwọn fáìlì tí a gbé sókè",
+    "upload_scan_explainer": "Àwọn fáìlì tí a gbà nígbà tí a kò rí ẹ̀rọ àyẹ̀wò kòkòrò àìrí ni a ó ṣàyẹ̀wò nígbà tí ó bá dáhùn padà.",
+    "upload_scan_failed": "A kò lè gbé ipò àyẹ̀wò àwọn fáìlì jáde.",
+    "upload_scan_not_configured": "Kò sí ẹ̀rọ àyẹ̀wò kòkòrò àìrí tí a ṣètò, nítorí náà a ń fi àwọn fáìlì pamọ́ láìṣàyẹ̀wò.",
+    "upload_scan_waiting": "Ń dúró de àyẹ̀wò",
+    "upload_scan_quarantined": "A rí kòkòrò nínú wọn",
+    "upload_scan_oldest": "Èyí tó pẹ́ jù ti ń dúró láti {date}.",
+    "upload_scan_none_waiting": "Kò sí fáìlì tó ń dúró de àyẹ̀wò.",
+    "upload_scan_quarantined_note": "A rí kòkòrò àìrí nínú fáìlì {count} lẹ́yìn tí a gbà wọ́n. A ti yọ wọ́n kúrò, a kò sì fi wọ́n hàn tàbí pèsè wọn mọ́.",
+    "upload_scan_now": "Ṣàyẹ̀wò àwọn fáìlì tó ń dúró báyìí",
+    "upload_scan_now_running": "Ń ṣàyẹ̀wò…",
+    "upload_scan_now_done": "A ti ṣàyẹ̀wò fáìlì {count}.",
+    "upload_scan_now_unavailable": "Ẹ̀rọ àyẹ̀wò kò dáhùn, nítorí náà a kò ṣàyẹ̀wò nǹkan kan. Gbìyànjú lẹ́ẹ̀kan sí i nígbà tí ó bá padà.",
+    "upload_scan_now_failed": "Àyẹ̀wò náà kò lè ṣiṣẹ́. Gbìyànjú lẹ́ẹ̀kan sí i.",
+    "upload_scan_failed_note": "A kò lè ṣàyẹ̀wò fáìlì {count} lẹ́yìn ìgbìyànjú púpọ̀, fún àpẹẹrẹ nítorí pé wọ́n tóbi jù fún ẹ̀rọ àyẹ̀wò. Ṣàyẹ̀wò wọn fúnra rẹ."
 }

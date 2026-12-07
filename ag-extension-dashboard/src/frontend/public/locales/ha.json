@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Rufe sakamakon da aka adana",
     "diag_saved_result_failed": "Ba a iya buɗe sakamakon da aka adana ba.",
     "diag_history_show_more": "Nuna tsofaffin bincike",
-    "ui_farmer_map_location_unavailable": "Ba a samu wurinka ba, don haka taswirar tana nuna yankin ba tare da alamar wuri ba."
+    "ui_farmer_map_location_unavailable": "Ba a samu wurinka ba, don haka taswirar tana nuna yankin ba tare da alamar wuri ba.",
+    "upload_scan_title": "Binciken ƙwayoyin cuta na fayilolin da aka loda",
+    "upload_scan_explainer": "Fayilolin da aka karɓa lokacin da ba a iya samun mai binciken ƙwayoyin cuta ba ana bincika su idan ya sake amsawa.",
+    "upload_scan_failed": "Ba a iya loda matsayin binciken fayiloli ba.",
+    "upload_scan_not_configured": "Ba a saita mai binciken ƙwayoyin cuta ba, don haka ana adana fayiloli ba tare da bincike ba.",
+    "upload_scan_waiting": "Suna jiran bincike",
+    "upload_scan_quarantined": "An same su da ƙwayoyin cuta",
+    "upload_scan_oldest": "Mafi daɗewa yana jira tun {date}.",
+    "upload_scan_none_waiting": "Babu fayil da ke jiran bincike.",
+    "upload_scan_quarantined_note": "An gano fayiloli {count} na ɗauke da ƙwayoyin cuta bayan an karɓe su. An cire su kuma ba a nuna su ko bayar da su kuma.",
+    "upload_scan_now": "Bincika fayilolin da ke jira yanzu",
+    "upload_scan_now_running": "Ana bincikawa…",
+    "upload_scan_now_done": "An bincika fayiloli {count}.",
+    "upload_scan_now_unavailable": "Mai binciken bai amsa ba, don haka ba a bincika komai ba. Sake gwadawa idan ya dawo.",
+    "upload_scan_now_failed": "Ba a iya gudanar da binciken ba. Sake gwadawa.",
+    "upload_scan_failed_note": "Ba a iya bincika fayiloli {count} ba bayan ƙoƙari da dama, misali saboda sun yi girma ga mai binciken. Ku duba su da hannu."
 }

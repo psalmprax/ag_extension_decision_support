@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Close saved result",
     "diag_saved_result_failed": "The saved result could not be loaded.",
     "diag_history_show_more": "Show older checks",
-    "ui_farmer_map_location_unavailable": "Your location isn't available, so the map shows the area without a location marker."
+    "ui_farmer_map_location_unavailable": "Your location isn't available, so the map shows the area without a location marker.",
+    "upload_scan_title": "Virus scan of uploads",
+    "upload_scan_explainer": "Uploads accepted while the virus scanner was unreachable are scanned when it answers again.",
+    "upload_scan_failed": "The upload scan status could not be loaded.",
+    "upload_scan_not_configured": "No virus scanner is set up, so uploads are stored without a scan.",
+    "upload_scan_waiting": "Waiting for a scan",
+    "upload_scan_quarantined": "Found infected",
+    "upload_scan_oldest": "Oldest waiting since {date}.",
+    "upload_scan_none_waiting": "No upload is waiting for a scan.",
+    "upload_scan_quarantined_note": "{count} uploads were found infected after they were accepted. They were removed and are no longer shown or served.",
+    "upload_scan_now": "Scan waiting uploads now",
+    "upload_scan_now_running": "Scanning…",
+    "upload_scan_now_done": "Scanned {count} uploads.",
+    "upload_scan_now_unavailable": "The scanner did not answer, so nothing was scanned. Try again once it is back.",
+    "upload_scan_now_failed": "The scan could not run. Try again.",
+    "upload_scan_failed_note": "{count} uploads could not be scanned after several attempts, for example because they are too large for the scanner. Check them by hand."
 }

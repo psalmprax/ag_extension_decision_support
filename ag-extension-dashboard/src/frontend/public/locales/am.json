@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "የተቀመጠውን ውጤት ዝጋ",
     "diag_saved_result_failed": "የተቀመጠው ውጤት ሊጫን አልቻለም።",
     "diag_history_show_more": "የቆዩ ፍተሻዎችን አሳይ",
-    "ui_farmer_map_location_unavailable": "አካባቢዎ አይገኝም፤ ስለዚህ ካርታው ያለ አካባቢ ምልክት አካባቢውን ያሳያል።"
+    "ui_farmer_map_location_unavailable": "አካባቢዎ አይገኝም፤ ስለዚህ ካርታው ያለ አካባቢ ምልክት አካባቢውን ያሳያል።",
+    "upload_scan_title": "የተጫኑ ፋይሎች የቫይረስ ፍተሻ",
+    "upload_scan_explainer": "የቫይረስ ፈታሹ በማይገኝበት ጊዜ የተቀበሉ ፋይሎች እንደገና ሲመልስ ይፈተሻሉ።",
+    "upload_scan_failed": "የፋይሎች ፍተሻ ሁኔታ ሊጫን አልቻለም።",
+    "upload_scan_not_configured": "ምንም የቫይረስ ፈታሽ አልተዘጋጀም፤ ስለዚህ ፋይሎች ያለ ፍተሻ ይቀመጣሉ።",
+    "upload_scan_waiting": "ፍተሻ በመጠባበቅ ላይ",
+    "upload_scan_quarantined": "በቫይረስ የተያዙ",
+    "upload_scan_oldest": "በጣም የቆየው ከ{date} ጀምሮ እየጠበቀ ነው።",
+    "upload_scan_none_waiting": "ፍተሻ የሚጠብቅ ፋይል የለም።",
+    "upload_scan_quarantined_note": "{count} ፋይሎች ከተቀበሉ በኋላ በቫይረስ መያዛቸው ተገኝቷል። ተወግደዋል፤ ከእንግዲህ አይታዩም አይቀርቡም።",
+    "upload_scan_now": "የሚጠብቁ ፋይሎችን አሁን ፈትሽ",
+    "upload_scan_now_running": "በመፈተሽ ላይ…",
+    "upload_scan_now_done": "{count} ፋይሎች ተፈትሸዋል።",
+    "upload_scan_now_unavailable": "ፈታሹ አልመለሰም፤ ስለዚህ ምንም አልተፈተሸም። ሲመለስ እንደገና ይሞክሩ።",
+    "upload_scan_now_failed": "ፍተሻው ሊካሄድ አልቻለም። እንደገና ይሞክሩ።",
+    "upload_scan_failed_note": "{count} ፋይሎች ከብዙ ሙከራዎች በኋላም ሊፈተሹ አልቻሉም፤ ለምሳሌ ለፈታሹ በጣም ትልቅ ስለሆኑ። በእጅ ያረጋግጧቸው።"
 }

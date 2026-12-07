@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Bu’aa olkaa’ame cufi",
     "diag_saved_result_failed": "Bu’aan olkaa’ame banamuu hin dandeenye.",
     "diag_history_show_more": "Sakatta’iinsa durii agarsiisi",
-    "ui_farmer_map_location_unavailable": "Bakki kee hin argamne, kanaaf kaartaan naannoo sana mallattoo bakkaa malee agarsiisa."
+    "ui_farmer_map_location_unavailable": "Bakki kee hin argamne, kanaaf kaartaan naannoo sana mallattoo bakkaa malee agarsiisa.",
+    "upload_scan_title": "Qorannoo vaayirasii faayiloota olkaa'amanii",
+    "upload_scan_explainer": "Faayiloonni yeroo qorataan vaayirasii hin argamnetti fudhataman yeroo inni deebii kennu qoratamu.",
+    "upload_scan_failed": "Haalli qorannoo faayiloota fe'amuu hin dandeenye.",
+    "upload_scan_not_configured": "Qorataan vaayirasii hin qophoofne, kanaaf faayiloonni osoo hin qoratamin kuufamu.",
+    "upload_scan_waiting": "Qorannoo eegaa jiru",
+    "upload_scan_quarantined": "Vaayirasiin itti argame",
+    "upload_scan_oldest": "Inni durii {date} irraa kaasee eegaa jira.",
+    "upload_scan_none_waiting": "Faayilli qorannoo eegu hin jiru.",
+    "upload_scan_quarantined_note": "Faayiloonni {count} erga fudhatamanii booda vaayirasiin itti argame. Haqamaniiru, kana booda hin agarsiifaman, hin kennamanis.",
+    "upload_scan_now": "Faayiloota eegaa jiran amma qori",
+    "upload_scan_now_running": "Qoramaa jira…",
+    "upload_scan_now_done": "Faayiloonni {count} qoratamaniiru.",
+    "upload_scan_now_unavailable": "Qorataan deebii hin kennine, kanaaf wanti qoratame hin jiru. Yeroo deebi'u irra deebi'ii yaali.",
+    "upload_scan_now_failed": "Qorannoon hojjechuu hin dandeenye. Irra deebi'ii yaali.",
+    "upload_scan_failed_note": "Faayiloonni {count} yaalii hedduu booda illee qoratamuu hin dandeenye, fakkeenyaaf qorataaf baay'ee guddaa waan ta'aniif. Harkaan isaan qori."
 }

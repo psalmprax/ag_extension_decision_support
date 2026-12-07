@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "关闭已保存的结果",
     "diag_saved_result_failed": "无法加载已保存的结果。",
     "diag_history_show_more": "显示更早的检查",
-    "ui_farmer_map_location_unavailable": "无法获取您的位置，因此地图显示该区域，不带位置标记。"
+    "ui_farmer_map_location_unavailable": "无法获取您的位置，因此地图显示该区域，不带位置标记。",
+    "upload_scan_title": "上传文件的病毒扫描",
+    "upload_scan_explainer": "病毒扫描程序无法访问期间接收的文件，会在其恢复响应后进行扫描。",
+    "upload_scan_failed": "无法加载文件扫描状态。",
+    "upload_scan_not_configured": "未设置病毒扫描程序，因此文件在未经扫描的情况下保存。",
+    "upload_scan_waiting": "等待扫描",
+    "upload_scan_quarantined": "发现感染",
+    "upload_scan_oldest": "最早的一个自 {date} 起等待。",
+    "upload_scan_none_waiting": "没有文件在等待扫描。",
+    "upload_scan_quarantined_note": "有 {count} 个文件在接收后被发现感染病毒，已被删除，不再显示或提供。",
+    "upload_scan_now": "立即扫描等待中的文件",
+    "upload_scan_now_running": "正在扫描…",
+    "upload_scan_now_done": "已扫描 {count} 个文件。",
+    "upload_scan_now_unavailable": "扫描程序没有响应，因此未扫描任何文件。请在其恢复后重试。",
+    "upload_scan_now_failed": "无法运行扫描，请重试。",
+    "upload_scan_failed_note": "有 {count} 个文件经多次尝试仍无法扫描，例如文件对扫描程序来说过大。请人工检查。"
 }

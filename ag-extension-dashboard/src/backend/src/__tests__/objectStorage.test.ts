@@ -341,6 +341,22 @@ describe('Object Storage & Media Pipeline', () => {
     });
   });
 
+  describe('A direct upload larger than declared', () => {
+    it('is refused from its stored size, without being read into memory', async () => {
+      const testKey = 'test-direct-oversized.mp4';
+      await objectStorage.putObject({ key: testKey, buffer: Buffer.alloc(4096, 1), contentType: 'video/mp4' });
+      queryMock.mockResolvedValueOnce(mockQueryResult([{ mime_type: 'video/mp4', size_bytes: 16 }])).mockResolvedValueOnce(mockQueryResult([]));
+      const read = jest.spyOn(objectStorage, 'getObject');
+      try {
+        await expect(confirmDirectUpload(testKey, 'officer-1')).rejects.toThrow(/does not match the declared size/);
+        expect(read).not.toHaveBeenCalled();
+        expect(await objectStorage.hasObject(testKey)).toBe(false);
+      } finally {
+        read.mockRestore();
+      }
+    });
+  });
+
   describe('Report Archival Service', () => {
     const sampleReport: ReportListRow = {
       id: 'rpt-sample-1',

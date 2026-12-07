@@ -3491,5 +3491,20 @@
     "diag_saved_result_close": "Închideți rezultatul salvat",
     "diag_saved_result_failed": "Rezultatul salvat nu a putut fi încărcat.",
     "diag_history_show_more": "Afișați verificările mai vechi",
-    "ui_farmer_map_location_unavailable": "Locația dvs. nu este disponibilă, așa că harta arată zona fără marcaj de locație."
+    "ui_farmer_map_location_unavailable": "Locația dvs. nu este disponibilă, așa că harta arată zona fără marcaj de locație.",
+    "upload_scan_title": "Scanarea antivirus a fișierelor încărcate",
+    "upload_scan_explainer": "Fișierele acceptate cât timp scanerul antivirus nu răspundea sunt scanate când acesta răspunde din nou.",
+    "upload_scan_failed": "Starea scanării fișierelor nu a putut fi încărcată.",
+    "upload_scan_not_configured": "Nu este configurat niciun scaner antivirus, așa că fișierele sunt stocate fără scanare.",
+    "upload_scan_waiting": "Așteaptă scanarea",
+    "upload_scan_quarantined": "Găsite infectate",
+    "upload_scan_oldest": "Cel mai vechi așteaptă din {date}.",
+    "upload_scan_none_waiting": "Niciun fișier nu așteaptă scanarea.",
+    "upload_scan_quarantined_note": "{count} fișiere s-au dovedit infectate după ce au fost acceptate. Au fost eliminate și nu mai sunt afișate și nici furnizate.",
+    "upload_scan_now": "Scanează acum fișierele în așteptare",
+    "upload_scan_now_running": "Se scanează…",
+    "upload_scan_now_done": "Au fost scanate {count} fișiere.",
+    "upload_scan_now_unavailable": "Scanerul nu a răspuns, așa că nu s-a scanat nimic. Încercați din nou când revine.",
+    "upload_scan_now_failed": "Scanarea nu a putut rula. Încercați din nou.",
+    "upload_scan_failed_note": "{count} fișiere nu au putut fi scanate după mai multe încercări, de exemplu pentru că sunt prea mari pentru scaner. Verificați-le manual."
 }
