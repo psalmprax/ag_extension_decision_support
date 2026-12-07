@@ -13,6 +13,7 @@ const STUBS = {
   docker: `#!/bin/sh
 echo "docker $*" >> "$STUB_DIR/calls"
 case "$*" in
+  "inspect -f {{.State.Running}} ag-traefik") cat "$STUB_DIR/traefik_running" 2>/dev/null ;;
   "rm -f "*) exit 0 ;;
   "ps -aq --filter label=com.docker.compose.project="*"--filter publish=80") cat "$STUB_DIR/own_80" 2>/dev/null ;;
   "ps -aq --filter label=com.docker.compose.project="*"--filter publish=443") cat "$STUB_DIR/own_443" 2>/dev/null ;;
@@ -67,6 +68,15 @@ function run(state = {}) {
   fs.rmSync(dir, { recursive: true, force: true });
   return { status: res.status, out: res.stdout + res.stderr, calls };
 }
+
+test('leaves our running traefik serving: removes nothing, stops nothing', () => {
+  const r = run({ traefik_running: 'true\n', ss: PROXY_LINE, active_nginx: '' });
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /leaving it up/);
+  assert.doesNotMatch(r.calls, /docker rm/);
+  assert.doesNotMatch(r.calls, /systemctl stop/);
+  assert.doesNotMatch(r.calls, /pkill/);
+});
 
 test('free ports: removes our traefik, kills nothing', () => {
   const r = run();

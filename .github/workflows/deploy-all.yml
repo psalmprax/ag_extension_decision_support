@@ -994,12 +994,15 @@ jobs:
             # Uploads lived inside the backend container until it had a volume; copy them
             # out before the recreate and back into the volume after (no-op once on a volume).
             bash ../scripts/preserve-uploads.sh save
-            if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --force-recreate --remove-orphans --no-build traefik backend frontend agent-zero crew-ai discovery-scraper ettametta-ollama; then
+            # The proxy keeps running through a deploy: compose recreates it, and starts the socket proxy
+            # it depends on, only when their settings or image change. Force-recreating it on every deploy
+            # left the site unreachable from the end of the build until the cutover.
+            if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --no-build traefik || ! docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --force-recreate --remove-orphans --no-build backend frontend agent-zero crew-ai discovery-scraper ettametta-ollama; then
               echo "Compose up failed with container conflict. Cleaning up conflicting shells and retrying..."
               docker rm -f ag-dashboard-db ag-dashboard-redis ag-traefik 2>/dev/null || true
               bash ../scripts/free-web-ports.sh ag-extension-dashboard
               docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --build app-db redis
-              if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --force-recreate --remove-orphans --no-build traefik backend frontend agent-zero crew-ai discovery-scraper ettametta-ollama; then
+              if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --no-build traefik || ! docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --force-recreate --remove-orphans --no-build backend frontend agent-zero crew-ai discovery-scraper ettametta-ollama; then
                 if [ -n "$PREV_BACKEND_ID" ]; then
                   echo "Cutover failed; restoring the previous backend image..."
                   sed -i '/^BACKEND_IMAGE_ID=/d' .env

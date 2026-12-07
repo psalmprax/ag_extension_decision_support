@@ -6,6 +6,7 @@
 # 80/443, then `fuser -k` / `pkill -9` whatever still listened), which on a
 # shared host could take down another project's containers or processes.
 #
+#   0. if this project's Traefik is running, it already holds the ports: leave it up and stop here;
 #   1. remove this project's own containers that publish 80/443
 #      (compose project label, plus the fixed `ag-traefik` name);
 #   2. stop/disable host apache2 and nginx (unchanged from before);
@@ -38,6 +39,12 @@ publishers() {
 
 echo "Freeing ports 80/443 for project '$PROJECT'..."
 
+# Our own Traefik, running, already holds the ports: leave it serving. Removing it here left the site
+# unreachable until the deploy's cutover; compose recreates it only when its settings or image change.
+if [ "$(docker inspect -f '{{.State.Running}}' ag-traefik 2>/dev/null)" = "true" ]; then
+  echo "  this project's Traefik is running and holds them; leaving it up"
+  exit 0
+fi
 docker rm -f ag-traefik >/dev/null 2>&1 || true
 for p in $PORTS; do
   for cid in $(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "publish=$p" 2>/dev/null); do
