@@ -77,6 +77,8 @@ describe('adding approved advice to the knowledge base', () => {
         expect(res.body.data).toEqual({ knowledgeArticleId: 'article-1', pendingReview: true });
         const [insertSql, params] = client.query.mock.calls[1]!;
         expect(insertSql).toContain('INSERT INTO knowledge_articles');
+        // The organisation's own advice: it may ground answers once a manager approves the document.
+        expect(insertSql).toMatch(/content_origin\)[\s\S]*'organisation'\)/);
         expect(params[0]).toBe(ADVICE.title);
         expect(params[1]).toContain('Sources: KALRO fall armyworm field guide, 2021');
         expect(params[4]).toEqual(['reviewed_answer', 'pending_review']);

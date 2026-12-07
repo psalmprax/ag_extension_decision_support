@@ -24,8 +24,9 @@ import type { RetrievalSignals } from '@/services/vector/rrfFusion';
 const routeRequest = jest.mocked(AIRouter.routeRequest);
 const thresholds = { minVectorSimilarity: 0.35, minRerankScore: 0.4 };
 
+/** A knowledge-base article written by staff, which may ground answers (knowledge/advisoryPolicy). */
 function hit(id: string, retrieval: RetrievalSignals, extra: Record<string, unknown> = {}, score = 0.03): RankedResult {
-    return { id, articleId: id, content: `content ${id}`, metadata: { title: `Title ${id}`, retrieval, ...extra }, score, citation: id };
+    return { id, articleId: id, content: `content ${id}`, metadata: { title: `Title ${id}`, contentOrigin: 'organisation', retrieval, ...extra }, score, citation: id };
 }
 
 beforeEach(() => {

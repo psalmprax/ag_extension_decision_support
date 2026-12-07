@@ -11,6 +11,9 @@ import { seedKnowledgeArticlesData } from '@/services/knowledge/seedArticles';
 import { RAGV2Service } from '@/services/ragV2Service';
 import { retrievalSignals } from '@/services/vector/rrfFusion';
 import { VectorService } from '@/services/vectorService';
+import { executeIlikeFallback } from '@/services/vector/keywordSearch';
+import { recordContentOrigin } from '@/services/knowledge/contentOrigin';
+import type { SearchResult } from '@/services/vectorService';
 
 /**
  * The advisory retrieval pipeline end to end on real PostgreSQL + pgvector:
@@ -63,7 +66,11 @@ const databaseUrl = process.env.RAG_INTEGRITY_TEST_DATABASE_URL;
             CREATE TEMP TABLE knowledge_articles (
                 id uuid PRIMARY KEY, title varchar(255) NOT NULL, content text NOT NULL, category text,
                 source text, source_url text, crops text[], tags text[], regions text[],
-                content_type text, embedding double precision[], created_at timestamp DEFAULT now(), updated_at timestamp
+                content_type text, content_origin varchar(30), embedding double precision[], created_at timestamp DEFAULT now(), updated_at timestamp
+            );
+            CREATE TEMP TABLE partner_recordings (
+                id uuid PRIMARY KEY DEFAULT gen_random_uuid(), knowledge_article_id uuid,
+                review_status varchar(20) NOT NULL, licence_expires_at timestamp
             );
             CREATE TEMP TABLE knowledge_chunks (
                 id text PRIMARY KEY, article_id uuid REFERENCES knowledge_articles(id),
@@ -134,6 +141,51 @@ const databaseUrl = process.env.RAG_INTEGRITY_TEST_DATABASE_URL;
         const { ranked, relevant } = await rankAdvisoryEvidence('How do I apply for a passport?', { language: 'en' });
         expect(relevant).toEqual([]);
         expect(ranked.every(result => retrievalSignals(result).rerankScore === undefined)).toBe(true);
+    });
+
+    /** The origin each search leg returns for one article, which every leg must find. */
+    async function originByLeg(article: { id: string; title: string; content: string }): Promise<Record<string, unknown>> {
+        const originOf = (results: Array<SearchResult & { articleId?: string }>) => {
+            const found = results.find(result => (result.articleId ?? result.id) === article.id);
+            return found ? (found.metadata as Record<string, unknown>).contentOrigin : 'not found';
+        };
+        const queryVector = hashedEmbedding(`${article.title} ${article.content}`);
+        return {
+            vector: originOf(await VectorService.searchByEmbedding(queryVector, 50)),
+            keyword: originOf(await VectorService.keywordSearch(article.title, 50)),
+            ilike: originOf(await executeIlikeFallback(article.title, 50, {})),
+            chunks: originOf(await RAGV2Service.searchChunksByEmbedding(queryVector, 50)),
+        };
+    }
+    const everyLeg = (origin: unknown) => ({ vector: origin, keyword: origin, ilike: origin, chunks: origin });
+
+    it('returns the origin recorded with an article from every search leg, and none for a third party\'s', async () => {
+        const [own, thirdParty] = seedKnowledgeArticlesData;
+        await recordContentOrigin(own.id, 'organisation');
+        try {
+            expect(await originByLeg(own)).toEqual(everyLeg('organisation'));
+            expect(await originByLeg(thirdParty)).toEqual(everyLeg(undefined));
+        } finally {
+            await client.query('UPDATE knowledge_articles SET content_origin = NULL WHERE id = $1', [own.id]);
+        }
+    });
+
+    it('counts a partner recording only while it is approved and its licence holds', async () => {
+        const [, , licensed, expired, unreviewed] = seedKnowledgeArticlesData;
+        const ids = [licensed.id, expired.id, unreviewed.id];
+        await client.query(`UPDATE knowledge_articles SET content_origin = 'partner_recording' WHERE id = ANY($1::uuid[])`, [ids]);
+        await client.query(
+            `INSERT INTO partner_recordings (knowledge_article_id, review_status, licence_expires_at) VALUES
+               ($1, 'approved', now() + interval '1 day'), ($2, 'approved', now() - interval '1 day'), ($3, 'pending_review', NULL)`,
+            ids);
+        try {
+            expect(await originByLeg(licensed)).toEqual(everyLeg('partner_recording'));
+            expect(await originByLeg(expired)).toEqual(everyLeg(undefined));
+            expect(await originByLeg(unreviewed)).toEqual(everyLeg(undefined));
+        } finally {
+            await client.query('DELETE FROM partner_recordings');
+            await client.query('UPDATE knowledge_articles SET content_origin = NULL WHERE id = ANY($1::uuid[])', [ids]);
+        }
     });
 
     it('ranks the farmer\'s crop first among near-ties and records the boost', async () => {

@@ -351,6 +351,10 @@ model KnowledgeArticle {
    regions     String[]
    source      String?   @db.VarChar(255)
    sourceUrl   String?   @map("source_url")
+   /// Who holds the rights to the text, set by the app's own writers (services/knowledge/contentOrigin):
+   /// organisation (staff wrote or uploaded it) or partner_recording (approved under the partner's licence).
+   /// Null: a third party's text, which grounds answers only once its publisher's rights are recorded.
+   contentOrigin String? @map("content_origin") @db.VarChar(30)
    embedding   Float[]
    /// sha256 of content, kept by a trigger; derived chunks and graph edges compare against it.
    contentHash String?   @map("content_hash")

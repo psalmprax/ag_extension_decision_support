@@ -342,3 +342,31 @@ describe('which registered source an external item is checked against', () => {
         expect(await checkedAs({ sourceUrl: 'not a web address' })).toEqual([]);
     });
 });
+
+describe('content whose rights the organisation holds grounds answers without a rights record', () => {
+    // contentOrigin is what the search legs read back from knowledge_articles.content_origin
+    // (the round trip on a real database: ragRetrievalPipeline.integration.test).
+    const grounded = async (metadata: Record<string, unknown>) =>
+        (await buildAdvisoryEvidence([source('doc', { contentOrigin: undefined, ...metadata })])).citations.length;
+
+    it('uses an article recorded as the organisation\'s, even one that names a publisher', async () => {
+        expect(await grounded({ contentOrigin: 'organisation', source: 'Adapted from a CABI factsheet', sourceUrl: 'https://plantwiseplusknowledgebank.org/a' })).toBe(1);
+    });
+
+    it('uses a partner recording recorded as approved under the partner\'s licence', async () => {
+        expect(await grounded({
+            contentOrigin: 'partner_recording', source: 'Kilimo Radio · Grace', contentType: 'audio_transcript',
+            sourceUrl: 'https://app.gpexts.com/api/v1/partner-recordings/rec-1/audio',
+        })).toBe(1);
+    });
+
+    it.each([
+        ['an upload address with no recorded origin', { sourceUrl: '/uploads/maize-guide-123.pdf' }],
+        ['a partner recording address with no recorded origin', { contentType: 'audio_transcript', sourceUrl: 'https://app.gpexts.com/api/v1/partner-recordings/rec-1/audio' }],
+        ['an origin the app never records', { contentOrigin: 'organization', sourceUrl: 'https://example.org/guide' }],
+        ['the organisation\'s own upload still awaiting a manager\'s review', { contentOrigin: 'organisation', tags: ['pending_review'] }],
+        ['an article recorded as the organisation\'s but flagged external', { contentOrigin: 'organisation', external: true, sourceUrl: 'https://example.org/guide' }],
+    ])('does not use %s', async (_case, metadata) => {
+        expect(await grounded(metadata)).toBe(0);
+    });
+});

@@ -4,6 +4,14 @@
 jest.mock('@/utils/logger', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 const dbQuery = jest.fn().mockResolvedValue({ rows: [] });
 jest.mock('@/services/databaseService', () => ({ query: (...a: unknown[]) => dbQuery(...a), getPool: () => null }));
+// Crawling stores third-party pages, so a source is crawled only once its rights to store are recorded.
+const mockRights = { recorded: true };
+jest.mock('@/services/dataSourceRegistryService', () => ({
+  assessSourceUseWithRegistry: jest.fn(async (sourceId: string, use: string) => ({
+    sourceId, use, allowed: mockRights.recorded, policy: null, attribution: null,
+    reason: mockRights.recorded ? 'Rights recorded for this test.' : 'No current, complete, administrator-reviewed publisher rights record permits this use.',
+  })),
+}));
 
 // ─── agentOrchestrator.stopAgentTasks ────────────────────────────────────────
 jest.mock('@/services/aiProvider/aiProvider', () => ({ AIRouter: { routeRequest: jest.fn() } }));
@@ -59,6 +67,20 @@ describe('runBatchIngestion', () => {
     expect((metadata.tags as string[])).toContain('unverified_scrape');
     expect(content).toMatch(/Fall armyworm scouting/);
     expect(JSON.stringify(metadata)).not.toMatch(/Validated/);
+  });
+
+  it('crawls and stores nothing from a source whose rights to store are not recorded', async () => {
+    mockRights.recorded = false;
+    try {
+      const { runBatchIngestion } = await import('@/workers/ingestionWorker');
+      const p = runBatchIngestion();
+      await jest.advanceTimersByTimeAsync(60_000 * 5);
+      await p;
+      expect(scrapeKnowledge).not.toHaveBeenCalled();
+      expect(upsertDocument).not.toHaveBeenCalled();
+    } finally {
+      mockRights.recorded = true;
+    }
   });
 
   it('aborts the crawl after two consecutive transport failures instead of hammering every task', async () => {

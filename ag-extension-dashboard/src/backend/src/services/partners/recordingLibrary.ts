@@ -94,9 +94,10 @@ async function publishArticle(recording: RecordingRow, transcript: string): Prom
     const tags = ['partner_recording', `lang:${recording.language}`, `partner:${recording.partner_name}`, ...(recording.topic ? [recording.topic] : [])];
     const source = `${recording.partner_name} · ${recording.speaker}`.slice(0, 255);
     const { rows } = await query<{ id: string }>(
-        `INSERT INTO knowledge_articles (id, title, content, content_type, summary, category, tags, crops, regions, source, source_url)
-         VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, 'audio_transcript', left($3, 300), $4, $5, $6, $7, $8, $9)
-         ON CONFLICT (id) DO UPDATE SET content = EXCLUDED.content, summary = EXCLUDED.summary, updated_at = NOW()
+        `INSERT INTO knowledge_articles (id, title, content, content_type, summary, category, tags, crops, regions, source, source_url, content_origin)
+         VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, 'audio_transcript', left($3, 300), $4, $5, $6, $7, $8, $9, 'partner_recording')
+         ON CONFLICT (id) DO UPDATE SET content = EXCLUDED.content, summary = EXCLUDED.summary,
+                                        content_origin = EXCLUDED.content_origin, updated_at = NOW()
          RETURNING id`,
         [recording.knowledge_article_id, recording.title, transcript, recording.topic ?? 'Partner recording', tags,
             recording.crops, recording.regions, source, recordingUrl(recording.id)],

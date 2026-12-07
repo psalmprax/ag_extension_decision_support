@@ -48,6 +48,8 @@ describe('reviewing partner recordings', () => {
         const insert = mockQuery.mock.calls.find(call => String(call[0]).includes('INSERT INTO knowledge_articles'));
         expect(insert?.[1]).toEqual(expect.arrayContaining(['Farm Radio Trust · Dr. Wanjiru', ['maize']]));
         expect(insert?.[1][7]).toBe('Farm Radio Trust · Dr. Wanjiru');
+        // Recorded with the article, so the transcript can ground answers under the partner's licence.
+        expect(String(insert?.[0])).toMatch(/content_origin\)[\s\S]*'partner_recording'\)[\s\S]*content_origin = EXCLUDED\.content_origin/);
         expect(mockQuery.mock.calls.some(call => String(call[0]).includes("review_status = 'approved'"))).toBe(true);
     });
 });

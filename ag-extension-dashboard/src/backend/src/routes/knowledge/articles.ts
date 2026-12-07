@@ -16,6 +16,7 @@ import { VectorService } from '@/services/vectorService';
 import { safeError } from '@/utils/safeResponse';
 import { SEED_ARTICLE_SOURCE, seedKnowledgeArticlesData } from '@/services/knowledge/seedArticles';
 import { isWebUrl } from '@/utils/webUrl';
+import { recordContentOrigin } from '@/services/knowledge/contentOrigin';
 
 const router = Router();
 const knowledgeAdminRoles: UserRole[] = ['admin', 'regional_manager', 'extension_officer'];
@@ -47,7 +48,7 @@ async function upsertVector(article: KnowledgeArticleForVector): Promise<void> {
         regions: article.regions,
         source: article.source,
         sourceUrl: article.sourceUrl,
-        contentType: article.contentType
+        contentType: article.contentType,
     });
 }
 
@@ -251,6 +252,9 @@ router.post('/', authorize(knowledgeAdminRoles), async (req: Request, res: Respo
                 sourceUrl,
             },
         });
+        // Written by staff here, so the organisation's own text, whatever source it cites. An edit
+        // keeps an article's origin: editing a crawled page does not make it the organisation's.
+        await recordContentOrigin(article.id, 'organisation');
 
         await upsertVector(article);
 

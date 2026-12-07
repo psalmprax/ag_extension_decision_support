@@ -77,7 +77,7 @@ export async function enqueueKnowledgeReview(params: {
              SELECT COALESCE(f.tenant_id, u.tenant_id), f.id, u.id, $2, 'no_verified_source', $3
                FROM users u
                LEFT JOIN LATERAL (
-                 SELECT id FROM farmers
+                 SELECT id, tenant_id FROM farmers
                   WHERE user_id = u.id AND is_active IS NOT FALSE
                   ORDER BY created_at DESC
                   LIMIT 1

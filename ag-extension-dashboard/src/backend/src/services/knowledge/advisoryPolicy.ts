@@ -4,6 +4,7 @@ import { resolveSourcePolicy } from '@/services/agroDecisionIntelligence';
 import { assessSourceUseWithRegistry } from '@/services/dataSourceRegistryService';
 import { aegisShield } from '@/services/security/aegisShield';
 import { ADVISORY_LANGUAGES, getAdvisoryMessages } from './advisoryLanguage';
+import { isRightsHeldOrigin } from './contentOrigin';
 
 export interface AdvisoryContext {
     country?: string;
@@ -258,8 +259,18 @@ function sourceIdFromAddress(address: string): string | null {
     return known ? known[1] : host.slice(0, 80) || null;
 }
 
+/**
+ * Content the organisation holds the rights to, by the origin the app recorded when it stored the
+ * article (knowledge/contentOrigin), whatever publisher it names. An explicit external label wins.
+ */
+function isOrganisationContent(metadata: Record<string, unknown>): boolean {
+    if (metadata.external === true || metadata.isExternal === true) return false;
+    return isRightsHeldOrigin(metadata.contentOrigin);
+}
+
 async function externalSourceMayGround(result: SearchResult): Promise<{ allowed: boolean; attribution?: string }> {
     const metadata = result.metadata as Record<string, unknown>;
+    if (isOrganisationContent(metadata)) return { allowed: true };
     const external = metadata.contentOrigin === 'external' ||
         metadata.external === true ||
         metadata.isExternal === true ||
