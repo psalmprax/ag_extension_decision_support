@@ -93,3 +93,28 @@ describe('events no client sends', () => {
         expect(received).toEqual([]);
     });
 });
+
+describe('inside a conversation', () => {
+    it('a member cannot relay a message (it would be neither stored nor checked), and typing names the socket\'s own user', async () => {
+        jest.mocked(assertConversationAccess).mockResolvedValue(undefined as never);
+        try {
+            const sender = await socketFor(false);
+            const other = await socketFor(false);
+            for (const socket of [sender, other]) {
+                const joined = new Promise(resolve => setTimeout(resolve, 100));
+                socket.emit('join_conversation', 'conversation-9');
+                await joined;
+            }
+            const messages: unknown[] = [];
+            other.on('new_message', message => messages.push(message));
+            const typing = new Promise(resolve => other.once('user_typing', resolve));
+            sender.emit('chat_message', { conversationId: 'conversation-9', message: { role: 'officer', content: 'Spray 200 ml per tank' } });
+            sender.emit('typing', { conversationId: 'conversation-9', userId: 'someone-else' });
+            expect(await typing).toBe(`admin-${counter - 1}`);
+            await new Promise(resolve => setTimeout(resolve, 50));
+            expect(messages).toEqual([]);
+        } finally {
+            jest.mocked(assertConversationAccess).mockRejectedValue(new Error('not a demo conversation'));
+        }
+    });
+});

@@ -59,7 +59,7 @@ async function authorizeConversation(socket: Socket, conversationId: string): Pr
     }
 }
 
-function setupConversationHandlers(socket: Socket, io: SocketServer) {
+function setupConversationHandlers(socket: Socket) {
     socket.on('join_conversation', async (conversationId: string) => {
         if (!checkRateLimit(socket.id)) return;
         if (typeof conversationId !== 'string' || !conversationId) return;
@@ -86,25 +86,20 @@ function setupConversationHandlers(socket: Socket, io: SocketServer) {
     const isMember = (conversationId: unknown): conversationId is string =>
         typeof conversationId === 'string' && allowedConversations(socket).has(conversationId);
 
-    socket.on('chat_message', (data: { conversationId: string; message: Record<string, unknown> }) => {
-        if (!checkRateLimit(socket.id)) return;
-        if (!data || !isMember(data.conversationId)) {
-            logger.warn(`Socket ${socket.id} dropped chat_message for a conversation it did not join`);
-            return;
-        }
-        io.to(`conversation:${data.conversationId}`).emit('new_message', data.message);
-    });
+    // Messages are stored through the API, which emits 'new_message'. A socket never relays one:
+    // a client-supplied message would be neither stored nor checked, and could pose as the officer.
+    const ownUserId = () => (socket.data.user as { userId?: string } | undefined)?.userId;
 
-    socket.on('typing', (data: { conversationId: string; userId: string }) => {
+    socket.on('typing', (data: { conversationId: string }) => {
         if (!checkRateLimit(socket.id)) return;
         if (!data || !isMember(data.conversationId)) return;
-        socket.to(`conversation:${data.conversationId}`).emit('user_typing', data.userId);
+        socket.to(`conversation:${data.conversationId}`).emit('user_typing', ownUserId());
     });
 
     socket.on('stop_typing', (data: { conversationId: string; userId: string }) => {
         if (!checkRateLimit(socket.id)) return;
         if (!data || !isMember(data.conversationId)) return;
-        socket.to(`conversation:${data.conversationId}`).emit('user_stop_typing', data.userId);
+        socket.to(`conversation:${data.conversationId}`).emit('user_stop_typing', ownUserId());
     });
 }
 
@@ -184,7 +179,7 @@ export function initializeSocketHandlers(io: SocketServer): void {
         logger.info(`Socket connected: ${socket.id} (user: ${socket.data.user?.userId})`);
 
         handleUserJoinRooms(socket);
-        setupConversationHandlers(socket, io);
+        setupConversationHandlers(socket);
         setupUtilityHandlers(socket);
     });
 
