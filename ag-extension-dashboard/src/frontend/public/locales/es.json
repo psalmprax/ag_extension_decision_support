@@ -3564,5 +3564,7 @@
     "decision_check_symptom_distribution_request": "Revise 10 plantas en varias partes del campo: ¿los síntomas están en manchas, en los bordes o por todas partes?",
     "decision_check_visit": "Visitar el campo",
     "decision_check_visit_request": "Vea el campo usted mismo y anote lo que encuentre.",
-    "upload_scan_reason_unremoved": "Infectado ({signature}), pero no se pudo eliminar su archivo del almacenamiento. Elimínelo a mano."
+    "upload_scan_reason_unremoved": "Infectado ({signature}), pero no se pudo eliminar su archivo del almacenamiento. Elimínelo a mano.",
+    "decision_case_step_diagnosis": "Diagnóstico",
+    "decision_case_step_review": "Revisión"
 }

@@ -3564,5 +3564,7 @@
     "decision_check_symptom_distribution_request": "Examinez 10 plantes à plusieurs endroits du champ : les symptômes sont-ils par taches, en bordure ou partout ?",
     "decision_check_visit": "Se rendre au champ",
     "decision_check_visit_request": "Voyez le champ vous-même et notez ce que vous constatez.",
-    "upload_scan_reason_unremoved": "Infecté ({signature}), mais son fichier n'a pas pu être supprimé du stockage. Supprimez-le à la main."
+    "upload_scan_reason_unremoved": "Infecté ({signature}), mais son fichier n'a pas pu être supprimé du stockage. Supprimez-le à la main.",
+    "decision_case_step_diagnosis": "Diagnostic",
+    "decision_case_step_review": "Revue"
 }

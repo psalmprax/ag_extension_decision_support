@@ -83,4 +83,58 @@ describe('DecisionCasesSection', () => {
     expect(await screen.findByText('This case is closed. Its steps are kept as they were.')).toBeInTheDocument();
     expect(screen.queryByRole('form', { name: 'Add a step' })).not.toBeInTheDocument();
   });
+
+  it('shows a case even when its check list fails', async () => {
+    vi.mocked(casesForFarmer).mockResolvedValue([CASE]);
+    vi.mocked(nextChecks).mockRejectedValue(new Error('ranking unavailable'));
+    render(<DecisionCasesSection farmerId="farmer-1" crops={['maize']} />);
+    fireEvent.click(await screen.findByRole('button', { name: /maize: Yellow leaves/ }));
+    expect(await screen.findByRole('list', { name: 'What happened' })).toHaveTextContent('Case opened: maize');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('asks for no check list for a closed case', async () => {
+    const closed = { ...CASE, status: 'closed' as const };
+    vi.mocked(casesForFarmer).mockResolvedValue([closed]);
+    vi.mocked(caseWithSteps).mockResolvedValue({ case: closed, events: [] });
+    render(<DecisionCasesSection farmerId="farmer-1" crops={['maize']} />);
+    fireEvent.click(await screen.findByRole('button', { name: /maize: Yellow leaves/ }));
+    expect(await screen.findByText('This case is closed. Its steps are kept as they were.')).toBeInTheDocument();
+    expect(nextChecks).not.toHaveBeenCalled();
+  });
+
+  it('shows the server\'s own words for a check this screen does not know', async () => {
+    vi.mocked(casesForFarmer).mockResolvedValue([CASE]);
+    vi.mocked(nextChecks).mockResolvedValue([{ kind: 'drone_survey', title: 'Fly a drone over the field', request: 'Map the yellow patches from above.' }]);
+    render(<DecisionCasesSection farmerId="farmer-1" crops={['maize']} />);
+    fireEvent.click(await screen.findByRole('button', { name: /maize: Yellow leaves/ }));
+    expect(await screen.findByRole('list', { name: 'What to check next' })).toHaveTextContent('Fly a drone over the field: Map the yellow patches from above.');
+  });
+
+  it('keeps only the latest list: an older answer arriving late does not bring back an old status', async () => {
+    vi.mocked(casesForFarmer).mockResolvedValueOnce([CASE]);
+    render(<DecisionCasesSection farmerId="farmer-1" crops={['maize']} />);
+    fireEvent.click(await screen.findByRole('button', { name: /maize: Yellow leaves/ }));
+    const step = await screen.findByRole('form', { name: 'Add a step' });
+
+    // The list asked for after the first step answers late, with the case still open.
+    let answerLate: (cases: DecisionCase[]) => void = () => undefined;
+    vi.mocked(casesForFarmer)
+      .mockImplementationOnce(() => new Promise(resolve => { answerLate = resolve; }))
+      .mockResolvedValue([{ ...CASE, status: 'advised' }]);
+    const summary = within(step).getByLabelText('What you found or did');
+    const save = within(step).getByRole('button', { name: 'Save step' });
+    fireEvent.change(summary, { target: { value: 'Patches along the eastern edge' } });
+    fireEvent.click(save);
+    await vi.waitFor(() => expect(casesForFarmer).toHaveBeenCalledTimes(2));
+    fireEvent.change(within(step).getByLabelText('Step', { exact: true } as never), { target: { value: 'advice' } });
+    fireEvent.change(summary, { target: { value: 'Advised a soil test first' } });
+    await vi.waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    const toggle = screen.getByRole('button', { name: /maize: Yellow leaves/ });
+    await vi.waitFor(() => expect(toggle).toHaveTextContent('Advice given'));
+    answerLate([CASE]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(toggle).toHaveTextContent('Advice given');
+  });
 });

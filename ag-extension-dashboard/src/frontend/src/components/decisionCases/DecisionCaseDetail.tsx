@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { appLocale } from '@/lib/appLocale';
 import { useLanguage } from '@/lib/LanguageContext';
@@ -27,14 +27,20 @@ export function DecisionCaseDetail({ caseId, onChanged }: { caseId: string; onCh
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const request = ++latest.current;
     try {
-      const [loaded, next] = await Promise.all([caseWithSteps(caseId), nextChecks(caseId)]);
+      const loaded = await caseWithSteps(caseId);
+      if (request !== latest.current) return;
       setItem(loaded);
-      setChecks(next);
       setFailed(null);
+      // What to check next is a guide: the case shows without it, and a closed case does not need it.
+      const open = !['closed', 'abandoned'].includes(loaded.case.status);
+      const next = open ? await nextChecks(caseId).catch(() => [] as NextCheck[]) : [];
+      if (request === latest.current) setChecks(next);
     } catch (error) {
-      setFailed(getApiErrorMessage(error, t('decision_case_load_failed', { defaultValue: 'The case could not be loaded.' })));
+      if (request === latest.current) setFailed(getApiErrorMessage(error, t('decision_case_load_failed', { defaultValue: 'The case could not be loaded.' })));
     }
   }, [caseId, t]);
   useEffect(() => { void load(); }, [load]);
@@ -79,7 +85,7 @@ export function DecisionCaseDetail({ caseId, onChanged }: { caseId: string; onCh
           <ul className="space-y-1" aria-label={t('decision_case_next_checks', { defaultValue: 'What to check next' })}>
             {checks.map(check => (
               <li key={check.kind} className="text-xs text-slate-700 dark:text-theme-text-secondary">
-                <span className="font-medium text-slate-900 dark:text-theme-text-primary">{checkLabel(check.kind, t).title}</span>: {checkLabel(check.kind, t).request}
+                <span className="font-medium text-slate-900 dark:text-theme-text-primary">{checkLabel(check.kind, t, check).title}</span>: {checkLabel(check.kind, t, check).request}
               </li>
             ))}
           </ul>

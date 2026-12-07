@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { appLocale } from '@/lib/appLocale';
 import { useLanguage } from '@/lib/LanguageContext';
@@ -29,12 +29,17 @@ export function DecisionCasesSection({ farmerId, crops }: { farmerId: string; cr
   const [saving, setSaving] = useState(false);
   const [shown, setShown] = useState<string | null>(null);
 
+  // Only the latest answer counts: an older one must not bring back an old status or drop a new case.
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const request = ++latest.current;
     try {
-      setCases(await casesForFarmer(farmerId));
+      const loaded = await casesForFarmer(farmerId);
+      if (request !== latest.current) return;
+      setCases(loaded);
       setFailed(null);
     } catch (error) {
-      setFailed(getApiErrorMessage(error, t('decision_case_list_failed', { defaultValue: 'The cases could not be loaded.' })));
+      if (request === latest.current) setFailed(getApiErrorMessage(error, t('decision_case_list_failed', { defaultValue: 'The cases could not be loaded.' })));
     }
   }, [farmerId, t]);
   useEffect(() => { if (staff) void load(); }, [load, staff]);

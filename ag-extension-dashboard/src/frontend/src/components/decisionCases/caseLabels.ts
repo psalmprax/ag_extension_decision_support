@@ -17,12 +17,20 @@ export const stepLabel = (kind: string, t: T): string => ({
   visit: t('decision_case_step_visit', { defaultValue: 'Visit' }),
   follow_up: t('decision_case_step_follow_up', { defaultValue: 'Follow-up' }),
   note: t('decision_case_step_note', { defaultValue: 'Note' }),
+  diagnosis: t('decision_case_step_diagnosis', { defaultValue: 'Diagnosis' }),
+  review: t('decision_case_step_review', { defaultValue: 'Review' }),
   outcome: t('decision_case_step_outcome', { defaultValue: 'Outcome' }),
   abandoned: t('decision_case_step_abandoned', { defaultValue: 'Closed without an outcome' }),
-} as Record<StepKind | 'opened' | 'outcome' | 'abandoned', string>)[kind as StepKind] ?? kind;
+} as Record<StepKind | 'opened' | 'outcome' | 'abandoned' | 'diagnosis' | 'review', string>)[kind as StepKind] ?? kind;
 
-/** What each field check asks for, in the reader's language (the server sends English). */
-export const checkLabel = (kind: ObservationKind, t: T): { title: string; request: string } => ({
+/**
+ * What each field check asks for, in the reader's language (the server sends English). A kind this
+ * screen does not know yet keeps the server's own words.
+ */
+export const checkLabel = (kind: string, t: T, fallback?: { title: string; request: string }): { title: string; request: string } =>
+  (CHECKS(t) as Record<string, { title: string; request: string }>)[kind] ?? fallback ?? { title: kind, request: '' };
+
+const CHECKS = (t: T): Record<ObservationKind, { title: string; request: string }> => ({
   field_photo: {
     title: t('decision_check_field_photo', { defaultValue: 'Take clear field photos' }),
     request: t('decision_check_field_photo_request', { defaultValue: 'One clear photo of the whole affected plant, and close-ups of both sides of the affected leaves.' }),
@@ -55,4 +63,4 @@ export const checkLabel = (kind: ObservationKind, t: T): { title: string; reques
     title: t('decision_check_visit', { defaultValue: 'Visit the field' }),
     request: t('decision_check_visit_request', { defaultValue: 'See the field yourself and record what you find.' }),
   },
-}[kind]);
+});

@@ -15,7 +15,8 @@ router.use(authorize(['admin', 'regional_manager', 'extension_officer']));
 // integrity suite, then enable it explicitly in the deployment environment.
 router.use((_req, res, next) => {
   if (process.env.DECISION_CASES_ENABLED !== 'true') {
-    res.status(404).json({ success: false, error: 'Decision cases are not enabled' });
+    // The code is what clients check: the message may be reworded.
+    res.status(404).json({ success: false, error: 'Decision cases are not enabled', code: 'DECISION_CASES_DISABLED' });
     return;
   }
   next();

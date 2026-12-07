@@ -9,7 +9,8 @@ export function FarmerSections({ farmer }: { farmer: Farmer }) {
   return (
     <>
       <AdvisoryPreferencesSection farmerId={farmer.id} />
-      <DecisionCasesSection farmerId={farmer.id} crops={farmer.crops ?? []} />
+      {/* Keyed by farmer: nothing of one farmer's cases carries over when the panel shows another. */}
+      <DecisionCasesSection key={farmer.id} farmerId={farmer.id} crops={farmer.crops ?? []} />
       <FarmerRecordingsSection farmerId={farmer.id} farmerName={`${farmer.firstName} ${farmer.lastName}`} />
     </>
   );

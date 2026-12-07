@@ -34,20 +34,33 @@ export interface CaseEvent {
 }
 
 export interface NextCheck {
-  kind: ObservationKind;
+  /** Usually one of OBSERVATION_KINDS; a newer server may send another. */
+  kind: ObservationKind | string;
   title: string;
   request: string;
 }
 
+/** Set once the site has said decision cases are off: no farmer page asks again this session. */
+let turnedOff = false;
+
 /** The farmer's cases, or null where this site has decision cases turned off. */
 export async function casesForFarmer(farmerId: string): Promise<DecisionCase[] | null> {
+  if (turnedOff) return null;
   try {
     const { data } = await apiClient.get<{ data: DecisionCase[] }>(`/decision-cases/farmers/${farmerId}`);
     return data.data;
   } catch (error) {
-    if (isAxiosError(error) && error.response?.status === 404 && /not enabled/i.test(String(error.response.data?.error))) return null;
+    if (isAxiosError(error) && error.response?.status === 404 && error.response.data?.code === 'DECISION_CASES_DISABLED') {
+      turnedOff = true;
+      return null;
+    }
     throw error;
   }
+}
+
+/** For tests: forget that the site said decision cases are off. */
+export function resetDecisionCasesSwitch(): void {
+  turnedOff = false;
 }
 
 export async function openCase(farmerId: string, body: { crop: string; problem: string }): Promise<DecisionCase> {

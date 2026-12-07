@@ -3564,5 +3564,7 @@
     "decision_check_symptom_distribution_request": "Verifique 10 plantas em várias partes do campo: os sintomas estão em manchas, nas bordas ou por todo o lado?",
     "decision_check_visit": "Visitar o campo",
     "decision_check_visit_request": "Veja o campo pessoalmente e registe o que encontrar.",
-    "upload_scan_reason_unremoved": "Infetado ({signature}), mas não foi possível remover o ficheiro do armazenamento. Remova-o manualmente."
+    "upload_scan_reason_unremoved": "Infetado ({signature}), mas não foi possível remover o ficheiro do armazenamento. Remova-o manualmente.",
+    "decision_case_step_diagnosis": "Diagnóstico",
+    "decision_case_step_review": "Revisão"
 }
