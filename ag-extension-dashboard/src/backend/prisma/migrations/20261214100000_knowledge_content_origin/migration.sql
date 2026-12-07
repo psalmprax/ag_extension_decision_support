@@ -10,10 +10,6 @@ ALTER TABLE knowledge_articles
     ADD CONSTRAINT knowledge_articles_content_origin_check
     CHECK (content_origin IS NULL OR content_origin IN ('organisation', 'partner_recording'));
 
--- Documents staff uploaded: only the upload route stores the app's own relative /uploads/ address.
-UPDATE knowledge_articles SET content_origin = 'organisation'
- WHERE content_origin IS NULL AND source_url ~ '^/uploads/[^/]+$';
-
 -- Reviewed advice saved to the knowledge base (still held from answers until a manager approves it).
 UPDATE knowledge_articles a SET content_origin = 'organisation'
   FROM recommendation_reviews rr
