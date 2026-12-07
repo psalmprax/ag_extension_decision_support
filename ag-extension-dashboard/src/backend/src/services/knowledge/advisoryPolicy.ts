@@ -192,8 +192,7 @@ function isInternalSource(value: unknown): boolean {
  * the product-level rights. Internally authored/approved material without external
  * provenance remains eligible.
  */
-function sourceIdForResult(result: SearchResult): string | null {
-    const metadata = result.metadata as Record<string, unknown>;
+function sourceIdForMetadata(metadata: Record<string, unknown>): string | null {
     const candidates = [
         metadata.sourcePolicyId,
         metadata.datasetSourceId,
@@ -270,9 +269,17 @@ function isOrganisationContent(metadata: Record<string, unknown>): boolean {
     return isRightsHeldOrigin(metadata.contentOrigin);
 }
 
-async function externalSourceMayGround(result: SearchResult): Promise<{ allowed: boolean; attribution?: string }> {
-    const metadata = result.metadata as Record<string, unknown>;
-    if (isOrganisationContent(metadata)) return { allowed: true };
+/** Why a source may, or may not, ground an answer. */
+export type GroundingBasis = 'own_text' | 'internal_source' | 'publisher_rights' | 'no_rights' | 'unknown_source';
+export interface GroundingDecision { allowed: boolean; basis: GroundingBasis; sourceId?: string; attribution?: string }
+
+/**
+ * Whether a source, by its metadata, may ground an answer, and why: the organisation's own text,
+ * a source written in the app, or a publisher whose rights are recorded. The answers use this, and
+ * so does the screen that says whose text an article is, so both say the same.
+ */
+export async function sourceGrounding(metadata: Record<string, unknown>): Promise<GroundingDecision> {
+    if (isOrganisationContent(metadata)) return { allowed: true, basis: 'own_text' };
     const external = metadata.contentOrigin === 'external' ||
         metadata.external === true ||
         metadata.isExternal === true ||
@@ -284,13 +291,28 @@ async function externalSourceMayGround(result: SearchResult): Promise<{ allowed:
         typeof metadata.licenceSourceId === 'string';
     if (!external) {
         return metadata.contentOrigin === 'internal' || isInternalSource(metadata.source)
-            ? { allowed: true }
-            : { allowed: false };
+            ? { allowed: true, basis: 'internal_source' }
+            : { allowed: false, basis: 'unknown_source' };
     }
-    const sourceId = sourceIdForResult(result);
-    if (!sourceId) return { allowed: false };
+    const sourceId = sourceIdForMetadata(metadata);
+    if (!sourceId) return { allowed: false, basis: 'unknown_source' };
     const decision = await assessSourceUseWithRegistry(sourceId, 'advisory_context', 'regional');
-    return { allowed: decision.allowed, attribution: decision.allowed ? decision.attribution ?? undefined : undefined };
+    return decision.allowed
+        ? { allowed: true, basis: 'publisher_rights', sourceId, attribution: decision.attribution ?? undefined }
+        : { allowed: false, basis: 'no_rights', sourceId };
+}
+
+async function externalSourceMayGround(result: SearchResult): Promise<{ allowed: boolean; attribution?: string }> {
+    const decision = await sourceGrounding(result.metadata as Record<string, unknown>);
+    return { allowed: decision.allowed, attribution: decision.attribution };
+}
+
+/** The host of a known publisher's site this address is on (cabi.org, fao.org, …), or null. */
+export function knownPublisherHost(address: unknown): string | null {
+    if (typeof address !== 'string') return null;
+    let host: string;
+    try { host = new URL(address).hostname.toLowerCase(); } catch { return null; }
+    return PUBLISHER_HOSTS.some(([match]) => hostMatches(host, match)) ? host : null;
 }
 
 function combineSourceChunks(results: SearchResult[]): SearchResult[] {

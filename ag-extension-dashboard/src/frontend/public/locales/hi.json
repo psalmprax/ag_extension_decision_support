@@ -3636,5 +3636,12 @@
     "kb_ownership_reason_hint": "At least 20 characters. Kept in the audit log.",
     "kb_ownership_failed": "Could not save that. Try again.",
     "kb_ownership_now_ours": "Marked as your organisation’s own text. It can now answer questions.",
-    "kb_ownership_now_not_ours": "Marked as another publisher’s text. It answers questions only once that publisher’s rights are recorded."
+    "kb_ownership_now_not_ours": "Marked as another publisher’s text. It answers questions only once that publisher’s rights are recorded.",
+    "kb_ownership_used_own": "Used in answers, as your own text",
+    "kb_ownership_used_internal": "Used in answers: written in the app",
+    "kb_ownership_used_rights": "Used in answers: the rights of its publisher ({publisher}) are recorded",
+    "kb_ownership_unused_rights": "Not used in answers: no rights are recorded for its publisher ({publisher})",
+    "kb_ownership_unused_unknown": "Not used in answers: its source is not known",
+    "kb_ownership_not_publishers": "This came from {site}. My organisation wrote it, not {site}.",
+    "kb_ownership_still_used": "It will still be used in answers: it was written in the app, or its publisher’s rights are recorded."
 }

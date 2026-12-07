@@ -48,11 +48,14 @@ test('an officer adds a guide, a manager approves it, and the administrator mark
   await adminGuides.getByLabel('Find a guide by title').fill(TITLE);
   const guide = adminGuides.getByRole('list', { name: 'Guides in use' }).getByRole('listitem').filter({ hasText: TITLE });
   await expect(guide).toContainText('Another publisher’s text');
+  await expect(guide).toContainText('Not used in answers: no rights are recorded for its publisher (dynamic-ingestion)');
   await guide.getByRole('button', { name: 'Mark as our own text' }).click();
   const form = guide.getByRole('form', { name: `Whose text: ${TITLE}` });
   await form.getByLabel('How do you know your organisation wrote it?').fill(REASON);
   await form.getByRole('button', { name: 'Mark as our own text' }).click();
   await expect(guide).toContainText('Your organisation’s own text');
+  // What the answers do now, by their own check, read again from the server.
+  await expect(guide).toContainText('Used in answers, as your own text');
   await expect(admin.page.getByText('Marked as your organisation’s own text. It can now answer questions.')).toBeVisible();
 
   // It stays so after a reload, and the audit log holds who did it and why.

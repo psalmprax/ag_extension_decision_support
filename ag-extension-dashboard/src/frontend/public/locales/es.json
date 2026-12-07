@@ -3636,5 +3636,12 @@
     "kb_ownership_reason_hint": "Al menos 20 caracteres. Se guarda en el registro de auditoría.",
     "kb_ownership_failed": "No se pudo guardar. Vuelva a intentarlo.",
     "kb_ownership_now_ours": "Marcado como texto propio de su organización. Ya puede responder preguntas.",
-    "kb_ownership_now_not_ours": "Marcado como texto de otro editor. Solo responde preguntas cuando se registran los derechos de ese editor."
+    "kb_ownership_now_not_ours": "Marcado como texto de otro editor. Solo responde preguntas cuando se registran los derechos de ese editor.",
+    "kb_ownership_used_own": "Se usa en las respuestas, como texto propio",
+    "kb_ownership_used_internal": "Se usa en las respuestas: escrito en la aplicación",
+    "kb_ownership_used_rights": "Se usa en las respuestas: los derechos de su editor ({publisher}) están registrados",
+    "kb_ownership_unused_rights": "No se usa en las respuestas: no hay derechos registrados para su editor ({publisher})",
+    "kb_ownership_unused_unknown": "No se usa en las respuestas: no se conoce su fuente",
+    "kb_ownership_not_publishers": "Esto vino de {site}. Lo escribió mi organización, no {site}.",
+    "kb_ownership_still_used": "Se seguirá usando en las respuestas: se escribió en la aplicación o los derechos de su editor están registrados."
 }

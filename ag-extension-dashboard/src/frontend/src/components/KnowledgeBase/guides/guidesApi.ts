@@ -51,6 +51,15 @@ export interface ArticleOwnership {
   sourceUrl: string | null;
   ours: boolean;
   updatedAt: string;
+  /** The answers' own check: whether they use it now, and why. */
+  usedInAnswers: boolean;
+  basis: 'own_text' | 'internal_source' | 'publisher_rights' | 'no_rights' | 'unknown_source';
+  /** The publisher the answers would look up rights for, if any. */
+  publisher: string | null;
+  /** Whether the answers would still use it if it were not marked as the organisation's own. */
+  usedIfNotOurs: boolean;
+  /** The known publisher's site it came from (cabi.org, fao.org, …), if any. */
+  knownPublisherHost: string | null;
 }
 
 /** The 50 most recently changed articles in use, optionally only those whose title contains `title`. */
@@ -60,6 +69,6 @@ export async function listArticleOwnership(title = ''): Promise<ArticleOwnership
 }
 
 /** Says whether an article is the organisation's own text; the reason goes into the audit log. */
-export async function setArticleOwnership(id: string, ours: boolean, reason: string): Promise<void> {
-  await apiClient.post(`/knowledge/ownership/${id}`, { ours, reason });
+export async function setArticleOwnership(id: string, ours: boolean, reason: string, notThePublishersText = false): Promise<void> {
+  await apiClient.post(`/knowledge/ownership/${id}`, { ours, reason, ...(notThePublishersText ? { notThePublishersText: true } : {}) });
 }

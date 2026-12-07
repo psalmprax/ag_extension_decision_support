@@ -8,20 +8,35 @@ import { useLanguage } from '@/lib/LanguageContext';
 import { listArticleOwnership, setArticleOwnership, type ArticleOwnership } from './guidesApi';
 
 const MUTED = 'text-xs text-slate-600 dark:text-theme-text-muted';
+const NOTE = 'text-sm text-amber-800 dark:text-amber-300';
+type Translate = ReturnType<typeof useLanguage>['t'];
+
+/** Whether the answers use the guide now, and why, as the answers themselves decide it. */
+function answerUse(article: Pick<ArticleOwnership, 'basis' | 'publisher'>, t: Translate): string {
+  switch (article.basis) {
+    case 'own_text': return t('kb_ownership_used_own', { defaultValue: 'Used in answers, as your own text' });
+    case 'internal_source': return t('kb_ownership_used_internal', { defaultValue: 'Used in answers: written in the app' });
+    case 'publisher_rights': return t('kb_ownership_used_rights', { defaultValue: 'Used in answers: the rights of its publisher ({publisher}) are recorded', publisher: article.publisher ?? '' });
+    case 'no_rights': return t('kb_ownership_unused_rights', { defaultValue: 'Not used in answers: no rights are recorded for its publisher ({publisher})', publisher: article.publisher ?? '' });
+    default: return t('kb_ownership_unused_unknown', { defaultValue: 'Not used in answers: its source is not known' });
+  }
+}
 
 /** The reason form for one change: kept in the audit log, at least 20 characters. */
 function ReasonForm({ article, onDone, onCancel }: { article: ArticleOwnership; onDone: () => void; onCancel: () => void }) {
   const { t } = useLanguage();
   const [reason, setReason] = useState('');
+  const [notPublishers, setNotPublishers] = useState(false);
   const [saving, setSaving] = useState(false);
   const makingOurs = !article.ours;
+  const publisherSite = makingOurs ? article.knownPublisherHost : null;
   const action = makingOurs
     ? t('kb_ownership_mark_ours', { defaultValue: 'Mark as our own text' })
     : t('kb_ownership_mark_not_ours', { defaultValue: 'Not our text' });
   const save = async () => {
     setSaving(true);
     try {
-      await setArticleOwnership(article.id, makingOurs, reason.trim());
+      await setArticleOwnership(article.id, makingOurs, reason.trim(), Boolean(publisherSite) && notPublishers);
       onDone();
     } catch {
       toast.error(t('kb_ownership_failed', { defaultValue: 'Could not save that. Try again.' }));
@@ -33,6 +48,17 @@ function ReasonForm({ article, onDone, onCancel }: { article: ArticleOwnership; 
   return (
     <form aria-label={t('kb_ownership_reason_form', { defaultValue: 'Whose text: {title}', title: article.title })} className="space-y-2 pt-2"
       onSubmit={event => { event.preventDefault(); void save(); }}>
+      {publisherSite && (
+        <label className="flex items-start gap-2 text-sm text-slate-800 dark:text-theme-text-primary">
+          <input type="checkbox" className="mt-1" checked={notPublishers} onChange={event => setNotPublishers(event.target.checked)} />
+          <span>{t('kb_ownership_not_publishers', { defaultValue: 'This came from {site}. My organisation wrote it, not {site}.', site: publisherSite })}</span>
+        </label>
+      )}
+      {!makingOurs && article.usedIfNotOurs && (
+        <p role="note" className={NOTE}>
+          {t('kb_ownership_still_used', { defaultValue: 'It will still be used in answers: it was written in the app, or its publisher’s rights are recorded.' })}
+        </p>
+      )}
       <label htmlFor={id} className="block text-sm font-medium text-slate-800 dark:text-theme-text-primary">
         {makingOurs
           ? t('kb_ownership_reason_ours', { defaultValue: 'How do you know your organisation wrote it?' })
@@ -41,7 +67,7 @@ function ReasonForm({ article, onDone, onCancel }: { article: ArticleOwnership; 
       <Textarea id={id} rows={2} value={reason} onChange={event => setReason(event.target.value)} maxLength={1000} required />
       <p className={MUTED}>{t('kb_ownership_reason_hint', { defaultValue: 'At least 20 characters. Kept in the audit log.' })}</p>
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={saving || reason.trim().length < 20}>{action}</Button>
+        <Button type="submit" size="sm" disabled={saving || reason.trim().length < 20 || (Boolean(publisherSite) && !notPublishers)}>{action}</Button>
         <Button type="button" size="sm" variant="secondary" onClick={onCancel}>{t('common_cancel', { defaultValue: 'Cancel' })}</Button>
       </div>
     </form>
@@ -49,8 +75,9 @@ function ReasonForm({ article, onDone, onCancel }: { article: ArticleOwnership; 
 }
 
 /**
- * System administrator: whose text each guide in use is. A guide the organisation wrote answers
- * questions once marked as its own; another publisher's text waits for that publisher's rights.
+ * System administrator: whose text each guide in use is, and whether the answers use it. A guide the
+ * organisation wrote answers questions once marked as its own; another publisher's text waits for
+ * that publisher's rights.
  */
 export function OwnershipList({ refreshKey }: { refreshKey: number }) {
   const { t } = useLanguage();
@@ -72,12 +99,13 @@ export function OwnershipList({ refreshKey }: { refreshKey: number }) {
     return () => clearTimeout(timer);
   }, [load, title, refreshKey]);
 
-  const changed = (article: ArticleOwnership) => {
+  const changed = async (article: ArticleOwnership) => {
     setEditing(null);
-    setArticles(current => (current ?? []).map(item => item.id === article.id ? { ...item, ours: !item.ours } : item));
     toast.success(article.ours
       ? t('kb_ownership_now_not_ours', { defaultValue: 'Marked as another publisher’s text. It answers questions only once that publisher’s rights are recorded.' })
       : t('kb_ownership_now_ours', { defaultValue: 'Marked as your organisation’s own text. It can now answer questions.' }));
+    // The answers' decision comes from the server again, not from a guess here.
+    await load(title.trim());
   };
 
   return (
@@ -107,6 +135,7 @@ export function OwnershipList({ refreshKey }: { refreshKey: number }) {
                       : t('kb_ownership_not_ours', { defaultValue: 'Another publisher’s text' })}
                     {', '}{new Date(article.updatedAt).toLocaleDateString(appLocale())}
                   </p>
+                  <p className={MUTED}>{answerUse(article, t)}</p>
                 </div>
                 {editing !== article.id && (
                   <Button size="sm" variant="secondary" className="shrink-0" onClick={() => setEditing(article.id)}>
@@ -116,7 +145,7 @@ export function OwnershipList({ refreshKey }: { refreshKey: number }) {
                   </Button>
                 )}
               </div>
-              {editing === article.id && <ReasonForm article={article} onDone={() => changed(article)} onCancel={() => setEditing(null)} />}
+              {editing === article.id && <ReasonForm article={article} onDone={() => void changed(article)} onCancel={() => setEditing(null)} />}
             </li>
           ))}
         </ul>

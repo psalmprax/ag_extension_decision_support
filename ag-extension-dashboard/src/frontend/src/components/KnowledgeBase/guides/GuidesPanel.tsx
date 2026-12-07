@@ -16,7 +16,7 @@ export function GuidesPanel() {
   const canAdd = role === 'admin' || role === 'regional_manager' || role === 'extension_officer';
   const canReview = role === 'admin' || role === 'regional_manager';
   // Whose text a guide is: the system administrator's call alone, and never in the demo.
-  const canSetOwnership = useAppStore(state => role === 'admin' && !(state.isDemo || state.user?.isDemo === true));
+  const canSetOwnership = useAppStore(state => state.user?.isSystemAdmin === true && !(state.isDemo || state.user?.isDemo === true));
   if (!canAdd) return null;
 
   return (

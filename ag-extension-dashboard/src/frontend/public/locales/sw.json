@@ -3636,5 +3636,12 @@
     "kb_ownership_reason_hint": "Angalau herufi 20. Huhifadhiwa kwenye kumbukumbu ya ukaguzi.",
     "kb_ownership_failed": "Haikuweza kuhifadhiwa. Jaribu tena.",
     "kb_ownership_now_ours": "Imetambuliwa kama maandishi ya shirika lako. Sasa inaweza kujibu maswali.",
-    "kb_ownership_now_not_ours": "Imetambuliwa kama maandishi ya mchapishaji mwingine. Itajibu maswali pale tu haki za mchapishaji huyo zitakaporekodiwa."
+    "kb_ownership_now_not_ours": "Imetambuliwa kama maandishi ya mchapishaji mwingine. Itajibu maswali pale tu haki za mchapishaji huyo zitakaporekodiwa.",
+    "kb_ownership_used_own": "Hutumika katika majibu, kama maandishi yenu",
+    "kb_ownership_used_internal": "Hutumika katika majibu: uliandikwa ndani ya programu",
+    "kb_ownership_used_rights": "Hutumika katika majibu: haki za mchapishaji wake ({publisher}) zimerekodiwa",
+    "kb_ownership_unused_rights": "Hautumiki katika majibu: hakuna haki zilizorekodiwa za mchapishaji wake ({publisher})",
+    "kb_ownership_unused_unknown": "Hautumiki katika majibu: chanzo chake hakijulikani",
+    "kb_ownership_not_publishers": "Hii ilitoka {site}. Shirika langu liliiandika, si {site}.",
+    "kb_ownership_still_used": "Bado utatumika katika majibu: uliandikwa ndani ya programu, au haki za mchapishaji wake zimerekodiwa."
 }
