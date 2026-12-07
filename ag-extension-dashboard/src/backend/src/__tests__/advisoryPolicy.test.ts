@@ -396,6 +396,14 @@ describe('content whose rights the organisation holds grounds answers without a 
         it('once its licence has ended, even for the granted organisation', async () => {
             expect(await grounded({ ...partnerRecording, contentOrigin: undefined }, { tenantId: 'tenant-with-grant' }, RECORDING)).toBe(0);
         });
+
+        it('when the grants cannot be read, even one no longer labelled as a recording', async () => {
+            mockAccess.mockRejectedValueOnce(new Error('database unavailable'));
+            const unlabelled = { ...partnerRecording, contentOrigin: undefined };
+            expect(await grounded(unlabelled, { tenantId: 'tenant-with-grant' }, RECORDING)).toBe(0);
+            mockAccess.mockRejectedValueOnce(new Error('database unavailable'));
+            expect(await grounded({ ...unlabelled, contentType: 'guide', tags: ['partner_recording'] }, { tenantId: 'tenant-with-grant' }, RECORDING)).toBe(0);
+        });
     });
 
     it('leaves out a recording whose id cannot be looked up, without querying it', async () => {

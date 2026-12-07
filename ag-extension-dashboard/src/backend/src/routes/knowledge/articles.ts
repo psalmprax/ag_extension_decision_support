@@ -144,9 +144,9 @@ router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
         let article: KnowledgeArticleRow | null = null;
         if (pool) {
             const result = await query<KnowledgeArticleRow>('SELECT * FROM knowledge_articles WHERE id = $1', [id]);
-            const user = (req as Request & { user?: { userId?: string } }).user;
+            const reader = (req as Request & { user?: { userId?: string; role?: string } }).user;
             // A partner's recording outside its grant reads as not found, as it does in search.
-            article = (await readableByUser(result.rows, user?.userId))[0] ?? null;
+            article = (await readableByUser(result.rows, reader))[0] ?? null;
         }
         if (!article) {
             return res.status(errorStatusMap['ARTICLE_NOT_FOUND']).json({

@@ -332,45 +332,53 @@ export function assessSourceUse(sourceId: string, use: SourceUse, scale?: 'farm'
   };
 }
 
-/**
- * Fertilising, as a verb: English (fertilise/fertilize and their forms), French (fertilisez,
- * fertilisé…), Spanish (fertilizar, fertilice…) and Portuguese (fertilizar, fertilizando).
- * Nouns (fertiliser, fertilizer, fertilisation, fertilizante, fertilisant) are not instructions.
- */
-const FERTILISE_VERB = String.raw`fertili[sz](?:e|es|ed|ing)|fertilisez|fertilisons|fertilis(?=é)|fertiliza(?:r|n|ndo)?|fertilice\w*|fertilizem`;
+/** Fertiliser words, verbs and nouns alike: fertiliser, fertilise, fertilizante, fertilisé, fertilice, urea… */
+const FERTILISER_WORD = /\b(?:fertili[sz]\w*|fertilic\w*|urea|npk|dap|sul(?:ph|f)ate of ammonia|ammonium sul(?:ph|f)ate)\b/iu;
+/** Fertiliser abbreviations, matched in capitals only: "can" is also a verb. */
+const FERTILISER_ABBREVIATION = /\b(?:CAN|SSP|TSP|MOP)\b/u;
+const mentionsFertiliser = (text: string) => FERTILISER_WORD.test(text) || FERTILISER_ABBREVIATION.test(text);
 
-const FERTILISER_NOUN = String.raw`\b(?:fertili[sz]ers?|fertili[sz]ation|urea|npk|dap)\b`;
+/** Buying, selling or paying for an input. */
+const PRICE_CUE = /\b(?:costs?|costing|price[sd]?|pricing|kes|ksh|usd|ngn|ugx|tzs|ghs|shillings?|naira|cedis?|dollars?|subsid\w*|vouchers?|portal|agro-?dealers?|stockists?|shops?|depots?|buy\w*|bought|sell\w*|sold|markets?|afford\w*)\b|\$\s?\d/iu;
 
-/**
- * An instruction to put fertiliser on a field, in English: an application verb shortly before a
- * fertiliser word ("apply" is already an intervention), or an amount of it for an area or a plant.
- * An amount alone is not one: "a 50 kg bag of DAP costs…" is a price.
- */
-const FERTILISER_INSTRUCTION = new RegExp(
-  String.raw`\b(?:add(?:s|ing)?|us(?:e|es|ing)|put(?:s|ting)?|spread(?:s|ing)?|broadcast(?:s|ing)?|top[- ]?dress\w*|side[- ]?dress\w*|incorporat\w*|giv(?:e|es|ing))\b[^.!?\n]{0,40}${FERTILISER_NOUN}` +
-  String.raw`|\b\d+(?:[.,]\d+)?\s*(?:kgs?|g|grams?|bags?|sacks?|tonnes?|tons?|handfuls?|cups?|bottle ?tops?|tea ?spoons?|table ?spoons?|ml|l|lit(?:er|re)s?)\b[^.!?\n]{0,30}${FERTILISER_NOUN}` +
-  String.raw`[^.!?\n]{0,30}\b(?:per|for each|for every|each|an?)\s+(?:acre|ha|hectare|plant|hole|planting hole|stand|row|square met(?:re|er))s?\b`,
-  'iu',
-);
+/** Putting an input on a field: an application verb, or an amount for an area or a plant. */
+const APPLICATION_CUE = /\b(?:appl(?:y|ies|ied|ying)|add\w*|us(?:e|es|ed|ing)|put\w*|spread\w*|broadcast\w*|sprinkl\w*|scatter\w*|plac(?:e|es|ed|ing)|drop\w*|dig\w*|work(?:s|ed|ing)? in|feed\w*|band\w*|split\w*|top[- ]?dress\w*|side[- ]?dress\w*|incorporat\w*|giv(?:e|es|en|ing)|mix\w*|fertili[sz](?:e|es|ed|ing))\b|\b(?:per|each|every|an?)\s+(?:acre|ha|hectare|plant|hole|planting hole|stand|row|square met(?:re|er))s?\b|\bat planting\b/iu;
 
-/** English answers: "fertiliser" is the British noun there, not the French verb "fertiliser" (to fertilise). */
+/** Named active ingredients: telling a farmer to use one is a prescription, with or without a rate. */
+const PESTICIDE_PRODUCT = /\b(?:mancozeb|glyphosate|chlorpyrifos|cypermethrin|paraquat|atrazine|lambda-?cyhalothrin|imidacloprid|emamectin|metalaxyl|copper oxychloride|dimethoate)\b/iu;
+
+/** English answers: the only language whose sentences this check reads for price talk. */
 const isEnglish = (language?: string) => /^en(?:[-_]|$)/i.test(language ?? '');
+
+const sentencesOf = (text: string) => text.split(/(?<=[.!?;])\s+|\n+/u).filter(sentence => sentence.trim());
+
+/**
+ * Whether the answer tells the farmer to put fertiliser or a named pesticide on the crop. In an
+ * English answer a sentence about fertiliser counts unless it is only about buying or price (a
+ * cost, a subsidy, where to buy) with no application verb and no amount for an area or a plant.
+ * In other languages, and when the language is unknown, any fertiliser word counts.
+ */
+function instructsInputUse(answerText: string, language?: string): boolean {
+  if (!isEnglish(language)) return mentionsFertiliser(answerText);
+  return sentencesOf(answerText).some(sentence =>
+    (mentionsFertiliser(sentence) && (APPLICATION_CUE.test(sentence) || !PRICE_CUE.test(sentence))) ||
+    (PESTICIDE_PRODUCT.test(sentence) && APPLICATION_CUE.test(sentence)));
+}
 
 /**
  * Whether an answer gives advice that must not reach a farmer without claim-level evidence.
- * `language` is the answer's language; when it is unknown, the French verb "fertiliser"
- * (identical to the British noun) still counts as an instruction.
+ * `language` is the answer's language: only an English answer's fertiliser price talk is let through.
  */
 export function isHighImpactAgronomicAdvice(question: string, answer: string, language?: string): boolean {
   const q = question.normalize('NFKC');
   const a = answer.normalize('NFKC');
   const answerText = a.replace(/\b(?:not a verified field diagnosis or locally authorized treatment)\b/iu, '');
   const all = `${q}\n${a}`;
-  const fertilise = isEnglish(language) ? FERTILISE_VERB : `${FERTILISE_VERB}|fertiliser`;
-  const intervention = new RegExp(String.raw`\b(apply|spray|mix|dose|treat|treatment|${fertilise}|lime|inoculat\w*|eradicate|uproot|burn|destroy|remove infected|remove and destroy|cut down|prun\w*|pulvéris\w*|trait\w*|appliqu\w*|mélang\w*|fumig\w*|elimin\w*|arranc\w*|rocí\w*|pulveriz\w*|aplic\w*|mistur\w*|combater|remov\w*)\b`, 'iu').test(answerText) ||
-    FERTILISER_INSTRUCTION.test(answerText) ||
+  const intervention = /\b(apply|spray|mix|dose|treat|treatment|lime|inoculat\w*|eradicate|uproot|burn|destroy|remove infected|remove and destroy|cut down|prun\w*|pulvéris\w*|trait\w*|appliqu\w*|mélang\w*|fumig\w*|elimin\w*|arranc\w*|rocí\w*|pulveriz\w*|aplic\w*|mistur\w*|combater|remov\w*)\b/iu.test(answerText) ||
+    instructsInputUse(answerText, language) ||
     /(?:ondoa|nyunyiza|tibu|tumia|teketeza|ng'oa|喷洒|施用|治疗|清除|拔除|销毁)/iu.test(answerText);
-  const agrochemical = /\b(pesticid\w*|insecticid\w*|fungicid\w*|fongicid\w*|herbicid\w*|acaricid\w*|nematicid\w*|fertili[sz]\w*|fertilic\w*|urea|npk|dap|lime|mancozeb|glyphosate|chlorpyrifos|cypermethrin|paraquat|atrazine)\b/iu.test(all);
+  const agrochemical = /\b(pesticid\w*|insecticid\w*|fungicid\w*|fongicid\w*|herbicid\w*|acaricid\w*|nematicid\w*|lime)\b/iu.test(all) ||
+    mentionsFertiliser(all) || PESTICIDE_PRODUCT.test(all);
   const prescriptiveRate = /\b\d+(?:[.,]\d+)?\s*(?:kg|g|ml|m?l|lit(?:er|re)s?)\s*(?:\/|per)\s*(?:ha|hectare|acre|l(?:itre)?|water)\b|\b(?:dose|dosage|application rate|spray volume|mixing rate|pre.harvest interval|re.entry interval)\b/iu.test(a);
   const diseaseTerm = /\b(disease|pest|fung\w*|bacter\w*|virus|blight|rust|wilt|rot|mosaic|larva|insect|crop|plant|soil|nutrient|enfermedad|plaga|maladie|ravageur|maïs|milho|doença|praga|roya|mildiou|necrosis|necrose|ukungu|wadudu|mmea|ugonjwa)\b/iu.test(all) ||
     /(?:magonjwa|kutu|vimelea|wadudu|mimea|病害|病虫害|锈病|枯萎病|腐病|霉病|病毒|真菌|叶斑)/u.test(all);

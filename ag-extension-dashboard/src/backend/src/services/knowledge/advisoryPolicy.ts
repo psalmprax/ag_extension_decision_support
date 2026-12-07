@@ -313,6 +313,12 @@ function combineSourceChunks(results: SearchResult[]): SearchResult[] {
 const articleIdOf = (result: SearchResult) => String((result as SearchResult & { articleId?: string }).articleId ?? result.id);
 const labelledPartnerRecording = (result: SearchResult) =>
     (result.metadata as Record<string, unknown>).contentOrigin === 'partner_recording';
+/** Anything that looks like a partner recording, labelled or not: what is left out when grants cannot be read. */
+const mayBePartnerRecording = (result: SearchResult) => {
+    const metadata = result.metadata as Record<string, unknown>;
+    return labelledPartnerRecording(result) || metadata.contentType === 'audio_transcript' ||
+        (Array.isArray(metadata.tags) && metadata.tags.includes('partner_recording'));
+};
 
 /**
  * A partner's recording grounds an answer only while its licence is current (labelled
@@ -327,7 +333,7 @@ async function withPartnerGrants(results: SearchResult[], tenantId: string | nul
         access = await partnerRecordingAccess(ids, tenantId);
     } catch (error) {
         logger.warn('Could not check partner recording grants; no partner recording grounds this answer:', error);
-        return results.filter(result => !labelledPartnerRecording(result));
+        return results.filter(result => !mayBePartnerRecording(result));
     }
     return results.filter(result => {
         const granted = access.get(articleIdOf(result));

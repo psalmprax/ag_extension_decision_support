@@ -160,9 +160,17 @@ describe('high-impact advice classification', () => {
   });
   describe('fertiliser: a word in an answer, or an instruction', () => {
     const PRICE = 'Fertiliser prices rose this month; a 50 kg bag of DAP costs about 3,500 shillings in Nakuru.';
-    it('an English answer that only mentions fertiliser is not withheld', () => {
-      expect(isHighImpactAgronomicAdvice('What does fertiliser cost in Nakuru?', PRICE, 'en')).toBe(false);
-      expect(isHighImpactAgronomicAdvice('Which fertilizer suits my soil?', 'Ask your officer to test your soil before choosing a fertilizer.', 'en-GB')).toBe(false);
+    it.each([
+      PRICE,
+      'A 50 kg bag of DAP costs KES 3,500 at the depot.',
+      'Fertiliser prices rose this month; DAP is KES 3,500 a bag.',
+      'Ask at your agro-dealer whether the CAN subsidy voucher is still open.',
+      // Sentence by sentence: "use" in another sentence does not make the price an instruction.
+      'DAP costs KES 3,500 a bag at the depot. Use a clean panga when you weed.',
+    ])('an English answer that is only about buying fertiliser is not withheld: %s', answer => {
+      expect(isHighImpactAgronomicAdvice('What does fertiliser cost in Nakuru?', answer, 'en-GB')).toBe(false);
+    });
+    it('the price answer reaches the farmer through the pre-delivery decision', () => {
       expect(decidePreDelivery({
         question: 'What does fertiliser cost in Nakuru?', answer: PRICE, language: 'en', safetyPassed: true, quarantineAlert: false,
         citationCount: 0, claimEvidence: [], jurisdictionKnown: true, observationContext,
@@ -179,7 +187,19 @@ describe('high-impact advice classification', () => {
       'Put the DAP in the planting hole, not on the seed.',
       '50 kg of DAP per acre is the usual rate at planting.',
       'Fertilise the maize again six weeks after planting.',
-    ])('an English fertiliser instruction is still held for evidence: %s', answer => {
+      'Fertiliser: 50 kg DAP at planting.',
+      'Sprinkle a handful of fertiliser in each planting hole.',
+      'Scatter fertiliser around the plants after the rains.',
+      'Place a bottle top of fertiliser next to each plant.',
+      'Dig in some fertiliser before planting.',
+      'Ask your officer to test your soil before choosing a fertilizer.',
+      'Top-dress with CAN when the maize is knee high.',
+      'Use the county fertiliser subsidy portal to buy your DAP before planting.',
+      'Use mancozeb on the leaves after rain.',
+      // Price words beside an application verb: still an instruction.
+      'Sprinkle the subsidised fertiliser around the young plants.',
+      'Dig the fertiliser you bought into the ridges.',
+    ])('an English fertiliser or product instruction is still held for evidence: %s', answer => {
       expect(isHighImpactAgronomicAdvice('How should I feed my maize?', answer, 'en')).toBe(true);
     });
     it.each([

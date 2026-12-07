@@ -191,19 +191,24 @@ const databaseUrl = process.env.RAG_INTEGRITY_TEST_DATABASE_URL;
     });
 
     it('finds which articles are partner recordings, and whether the asker\'s organisation holds that partner\'s grant', async () => {
-        const [own, , fromGrantedPartner, fromOtherPartner] = seedKnowledgeArticlesData;
+        const [own, , fromGrantedPartner, fromOtherPartner, expired, unreviewed] = seedKnowledgeArticlesData;
         const [partner, otherPartner, organisation, otherOrganisation] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
         await client.query(
-            `INSERT INTO partner_recordings (knowledge_article_id, partner_id, review_status) VALUES ($1, $2, 'approved'), ($3, $4, 'approved')`,
-            [fromGrantedPartner.id, partner, fromOtherPartner.id, otherPartner]);
+            `INSERT INTO partner_recordings (knowledge_article_id, partner_id, review_status, licence_expires_at) VALUES
+               ($1, $2, 'approved', NULL), ($3, $4, 'approved', NULL),
+               ($5, $2, 'approved', now() - interval '1 day'), ($6, $2, 'pending_review', NULL)`,
+            [fromGrantedPartner.id, partner, fromOtherPartner.id, otherPartner, expired.id, unreviewed.id]);
         await client.query('INSERT INTO content_partner_grants (partner_id, tenant_id) VALUES ($1, $2), ($3, $4)',
             [partner, organisation, otherPartner, otherOrganisation]);
         try {
-            const ids = [own.id, fromGrantedPartner.id, fromOtherPartner.id];
-            expect(await partnerRecordingAccess(ids, organisation))
-                .toEqual(new Map([[fromGrantedPartner.id, true], [fromOtherPartner.id, false]]));
-            expect(await partnerRecordingAccess(ids, null))
-                .toEqual(new Map([[fromGrantedPartner.id, false], [fromOtherPartner.id, false]]));
+            const ids = [own.id, fromGrantedPartner.id, fromOtherPartner.id, expired.id, unreviewed.id];
+            // Granted, but past its licence or not yet approved: it may not ground an answer either.
+            expect(await partnerRecordingAccess(ids, organisation)).toEqual(new Map([
+                [fromGrantedPartner.id, true], [fromOtherPartner.id, false], [expired.id, false], [unreviewed.id, false],
+            ]));
+            expect(await partnerRecordingAccess(ids, null)).toEqual(new Map([
+                [fromGrantedPartner.id, false], [fromOtherPartner.id, false], [expired.id, false], [unreviewed.id, false],
+            ]));
         } finally {
             await client.query('DELETE FROM content_partner_grants');
             await client.query('DELETE FROM partner_recordings');

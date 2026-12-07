@@ -41,7 +41,7 @@ router.get('/offline-pack', async (req: Request, res: Response) => {
             schemaVersion: 1,
             generatedAt: new Date().toISOString(),
             region: region || null,
-            articles: (await readableByUser(result.rows, (req as Request & { user?: { userId?: string } }).user?.userId))
+            articles: (await readableByUser(result.rows, (req as Request & { user?: { userId?: string; role?: string } }).user))
                 .map(article => mapKnowledgeArticleRow(article)),
         };
         res.setHeader('Content-Type', 'application/json');

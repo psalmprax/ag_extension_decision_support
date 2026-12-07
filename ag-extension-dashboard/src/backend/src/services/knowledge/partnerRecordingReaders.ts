@@ -9,11 +9,17 @@ type Article = { id?: unknown; articleId?: unknown };
 
 const articleIdOf = (item: Article) => String(item.articleId ?? item.id ?? '');
 
-/** The items this user may read (no user: none of the partner recordings). */
-export async function readableByUser<T extends Article>(items: T[], userId: string | undefined): Promise<T[]> {
+export interface Reader { userId?: string; role?: string }
+
+/**
+ * The items this reader may read (no reader: none of the partner recordings). A system
+ * administrator reads every partner's recordings, as on the partner pages, to correct them.
+ */
+export async function readableByUser<T extends Article>(items: T[], reader: Reader | undefined): Promise<T[]> {
+    if (reader?.role === 'admin') return items;
     // Only knowledge articles can be partner recordings: nothing to look up otherwise.
     if (!items.some(item => isArticleId(articleIdOf(item)))) return items;
-    const tenantId = userId ? await getPrincipalTenantId(userId) : null;
+    const tenantId = reader?.userId ? await getPrincipalTenantId(reader.userId) : null;
     return readableByOrganisation(items, tenantId);
 }
 

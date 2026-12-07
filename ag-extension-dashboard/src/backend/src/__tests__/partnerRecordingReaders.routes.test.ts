@@ -37,7 +37,7 @@ function app() {
     const server = express();
     server.use((req, _res, next) => {
         const userId = req.header('x-user');
-        if (userId) Object.assign(req, { user: { userId, role: 'farmer' } });
+        if (userId) Object.assign(req, { user: { userId, role: req.header('x-role') ?? 'farmer' } });
         next();
     });
     server.use('/knowledge', searchRouter, metaRouter, articlesRouter);
@@ -97,6 +97,14 @@ describe('knowledge search', () => {
         const other = await request(app()).get('/knowledge/search?query=armyworm&v2=true').set('x-user', OTHER);
         expect(titles(other.body)).toEqual(['Our scouting guide']);
         expect(other.body.data.citations.map((c: { sourceId: string }) => c.sourceId)).toEqual([OWN]);
+    });
+});
+
+describe('a system administrator', () => {
+    it('reads every partner\'s recordings, to correct them, whatever their own organisation holds', async () => {
+        const admin = await request(app()).get('/knowledge/search').set('x-user', OTHER).set('x-role', 'admin');
+        expect(titles(admin.body)).toEqual(['Kilimo Radio on armyworm', 'Our scouting guide']);
+        expect((await request(app()).get(`/knowledge/${RECORDING}`).set('x-user', OTHER).set('x-role', 'admin')).status).toBe(200);
     });
 });
 

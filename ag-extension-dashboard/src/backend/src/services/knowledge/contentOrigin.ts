@@ -37,16 +37,19 @@ export async function recordContentOrigin(articleId: string, origin: ContentOrig
 }
 
 /**
- * Which of these articles are partner recordings, each with whether `tenantId` holds the partner's
- * grant for its library (false when the organisation is unknown). Articles absent from the map are
- * not partner recordings.
+ * Which of these articles are partner recordings, each with whether it may ground an answer for
+ * `tenantId`: approved, still licensed, and granted to that organisation (false when the
+ * organisation is unknown). Articles absent from the map are not partner recordings. The licence is
+ * checked here too, not only through the article's label: a cached source keeps the label it had.
  */
 export async function partnerRecordingAccess(articleIds: string[], tenantId: string | null | undefined): Promise<Map<string, boolean>> {
     if (!articleIds.length) return new Map();
     const { rows } = await query<{ id: string; granted: boolean }>(
         `SELECT r.knowledge_article_id AS id,
-                EXISTS (SELECT 1 FROM content_partner_grants g
-                         WHERE g.partner_id = r.partner_id AND g.tenant_id = $2::uuid) AS granted
+                (r.review_status = 'approved'
+                 AND (r.licence_expires_at IS NULL OR r.licence_expires_at > NOW())
+                 AND EXISTS (SELECT 1 FROM content_partner_grants g
+                              WHERE g.partner_id = r.partner_id AND g.tenant_id = $2::uuid)) AS granted
            FROM partner_recordings r
           WHERE r.knowledge_article_id = ANY($1::uuid[])`,
         [articleIds, tenantId ?? null],
