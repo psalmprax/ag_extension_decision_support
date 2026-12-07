@@ -20,19 +20,29 @@ const sizeClasses = {
 
 /** Frames to wait for a closing dialog to leave (its leave transition is 150ms). */
 const RETURN_FOCUS_FRAMES = 60;
+let latestReturnAttempt = 0;
 
 /**
  * Once the dialog has gone and the page is no longer inert, focus goes back to the button that opened
  * it, if nothing else has taken it. Headless UI returns focus itself, but to whatever was last clicked:
  * a click on a button's icon or label leaves it on that, which cannot take focus.
  */
-function returnFocusWhenDialogLeaves(opener: HTMLElement, frame = 0): void {
-  if (!opener.isConnected || frame > RETURN_FOCUS_FRAMES) return;
-  if (opener.closest('[inert]')) {
-    requestAnimationFrame(() => returnFocusWhenDialogLeaves(opener, frame + 1));
+function returnFocusWhenDialogLeaves(
+  opener: HTMLElement,
+  dialog: HTMLElement | null,
+  attempt: number,
+  frame = 0
+): void {
+  if (attempt !== latestReturnAttempt || !opener.isConnected || frame > RETURN_FOCUS_FRAMES) return;
+  if (dialog?.isConnected || opener.closest('[inert]')) {
+    requestAnimationFrame(() => returnFocusWhenDialogLeaves(opener, dialog, attempt, frame + 1));
     return;
   }
-  if (!document.activeElement || document.activeElement === document.body)
+  if (
+    !document.activeElement ||
+    document.activeElement === document.body ||
+    !document.activeElement.isConnected
+  )
     opener.focus({ preventScroll: true });
 }
 
@@ -43,11 +53,19 @@ function returnFocusWhenDialogLeaves(opener: HTMLElement, frame = 0): void {
  * Rendered just before the dialog, this lets go of that focus first; the dialog then takes focus. When
  * the dialog closes, focus goes back to that button.
  */
-export function DialogFocusHandoff({ open }: { open: boolean }) {
+export function DialogFocusHandoff({
+  open,
+  dialogRef,
+}: {
+  open: boolean;
+  dialogRef: React.RefObject<HTMLDivElement>;
+}) {
   const opener = useRef<HTMLElement | null>(null);
   const pendingReturn = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (!open) return;
+    const attempt = ++latestReturnAttempt;
+    const openDialog = dialogRef.current;
     // Run again with the dialog still open (React's development double effects): keep the opener
     // and drop the hand-back, which would refocus it before the page is hidden.
     const runAgain = pendingReturn.current !== null;
@@ -64,10 +82,10 @@ export function DialogFocusHandoff({ open }: { open: boolean }) {
       if (!returnTo) return;
       pendingReturn.current = requestAnimationFrame(() => {
         pendingReturn.current = null;
-        returnFocusWhenDialogLeaves(returnTo);
+        returnFocusWhenDialogLeaves(returnTo, openDialog, attempt);
       });
     };
-  }, [open]);
+  }, [dialogRef, open]);
   return null;
 }
 
@@ -83,10 +101,11 @@ export function FocusSafeDialogRoot({
   className?: string;
   children: React.ReactNode;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
   return (
     <>
-      <DialogFocusHandoff open={open} />
-      <HeadlessDialog open={open} onClose={onClose} className={className}>
+      <DialogFocusHandoff open={open} dialogRef={dialogRef} />
+      <HeadlessDialog ref={dialogRef} open={open} onClose={onClose} className={className}>
         {children}
       </HeadlessDialog>
     </>
@@ -94,19 +113,26 @@ export function FocusSafeDialogRoot({
 }
 
 export function Dialog(props: DialogProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
   return (
     <>
-      <DialogFocusHandoff open={props.open} />
-      <DialogFrame {...props} />
+      <DialogFocusHandoff open={props.open} dialogRef={dialogRef} />
+      <DialogFrame {...props} dialogRef={dialogRef} />
     </>
   );
 }
 
-function DialogFrame({ open, onClose, children, size = 'md' }: DialogProps) {
+function DialogFrame({
+  open,
+  onClose,
+  children,
+  size = 'md',
+  dialogRef,
+}: DialogProps & { dialogRef: React.RefObject<HTMLDivElement> }) {
   return (
     <Transition appear show={open} as={Fragment}>
       {/* Above the phone chrome (tab bar, AI button, menu sheet), which floats over pages. */}
-      <HeadlessDialog as="div" className="relative z-[1200]" onClose={onClose}>
+      <HeadlessDialog as="div" ref={dialogRef} className="relative z-[1200]" onClose={onClose}>
         <Transition.Child
           as={Fragment}
           enter="ease-out duration-200"

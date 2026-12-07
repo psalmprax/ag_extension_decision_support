@@ -100,6 +100,72 @@ describe('a dialog and the button that opened it', () => {
     await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
+  it('waits for the closing dialog to leave before restoring focus after a non-focusable click', async () => {
+    function LabelClose() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Video
+          </button>
+          <Dialog open={open} onClose={() => setOpen(false)}>
+            <div data-testid="close-label" onClick={() => setOpen(false)}>
+              Close
+            </div>
+          </Dialog>
+        </>
+      );
+    }
+
+    render(<LabelClose />);
+    const opener = screen.getByRole('button', { name: 'Video' });
+    opener.focus();
+    await act(async () => opener.click());
+    await screen.findByRole('dialog');
+    await act(async () => fireEvent.click(screen.getByTestId('close-label')));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+
+  it('invalidates an earlier focus return when another dialog opens before it finishes', async () => {
+    function TwoDialogs() {
+      const [firstOpen, setFirstOpen] = useState(false);
+      const [secondOpen, setSecondOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setFirstOpen(true)}>
+            Open first
+          </button>
+          <button type="button" onClick={() => setSecondOpen(true)}>
+            Open second
+          </button>
+          <Dialog open={firstOpen} onClose={() => setFirstOpen(false)}>
+            <button type="button" onClick={() => setFirstOpen(false)}>
+              Close first
+            </button>
+          </Dialog>
+          <Dialog open={secondOpen} onClose={() => setSecondOpen(false)}>
+            <button type="button" onClick={() => setSecondOpen(false)}>
+              Close second
+            </button>
+          </Dialog>
+        </>
+      );
+    }
+
+    render(<TwoDialogs />);
+    const secondOpener = screen.getByRole('button', { name: 'Open second' });
+    await act(async () => screen.getByRole('button', { name: 'Open first' }).click());
+    await screen.findByRole('dialog');
+    await act(async () => screen.getByRole('button', { name: 'Close first' }).click());
+    secondOpener.focus();
+    await act(async () => secondOpener.click());
+    await screen.findByRole('button', { name: 'Close second' });
+    await act(async () => screen.getByRole('button', { name: 'Close second' }).click());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(secondOpener));
+  });
+
   it("does not hand focus back while the dialog is still opening, under React's development double effects", async () => {
     render(
       <React.StrictMode>
