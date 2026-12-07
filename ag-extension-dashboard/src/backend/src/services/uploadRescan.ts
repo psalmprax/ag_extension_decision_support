@@ -62,6 +62,8 @@ async function rescanOne(upload: Upload): Promise<Outcome> {
         try {
             await purgeStoredUpload(upload.storage_key);
         } catch (error) {
+            // Not served by the app, but a public storage address would still serve it: say so on System health.
+            await query(`UPDATE upload_records SET scan_status = 'infected_unremoved' WHERE id = $1`, [upload.id]);
             logger.error(`[malware-scan] infected upload ${upload.id} is quarantined but its file could not be removed; remove ${upload.storage_key} by hand:`, error);
         }
         logger.error(`[malware-scan] upload ${upload.id} was infected (${scan.signature}); its record is quarantined and its file removed`);
@@ -121,7 +123,7 @@ export interface UploadScanSummary {
     /** The scanner answered with an error for each of several attempts. */
     scanFailed: number;
     /** The most recent uploads an administrator should look at: found infected, or not scannable. */
-    attention: Array<{ id: string; name: string; owner: string; uploadedAt: string; scanStatus: 'infected' | 'scan_failed'; detail: string | null }>;
+    attention: Array<{ id: string; name: string; owner: string; uploadedAt: string; scanStatus: 'infected' | 'infected_unremoved' | 'scan_failed'; detail: string | null }>;
 }
 
 export async function uploadScanSummary(): Promise<UploadScanSummary> {
@@ -134,12 +136,12 @@ export async function uploadScanSummary(): Promise<UploadScanSummary> {
     );
     const row = rows[0];
     const { rows: attention } = await query<{
-        id: string; original_name: string; owner: string | null; created_at: Date | string; scan_status: 'infected' | 'scan_failed'; scan_detail: string | null;
+        id: string; original_name: string; owner: string | null; created_at: Date | string; scan_status: 'infected' | 'infected_unremoved' | 'scan_failed'; scan_detail: string | null;
     }>(
         `SELECT r.id, r.original_name, r.created_at, r.scan_status, r.scan_detail,
                 NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS owner
            FROM upload_records r LEFT JOIN users u ON u.id = r.owner_user_id
-          WHERE (r.status = 'quarantined' AND r.scan_status = 'infected')
+          WHERE (r.status = 'quarantined' AND r.scan_status IN ('infected', 'infected_unremoved'))
              OR (r.status = 'active' AND r.scan_status = 'scan_failed')
           ORDER BY COALESCE(r.scan_attempted_at, r.created_at) DESC LIMIT 20`
     );

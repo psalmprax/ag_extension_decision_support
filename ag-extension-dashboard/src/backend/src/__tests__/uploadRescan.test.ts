@@ -107,11 +107,13 @@ describe('scanning uploads that were not scanned yet', () => {
         } finally {
             await clamd.close();
         }
-        const order = jest.mocked(query).mock.invocationCallOrder.at(-1)!;
+        const marked = jest.mocked(query).mock.invocationCallOrder.at(-2)!;
         expect(updates()).toEqual([
             ["UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_detail = $2, scan_attempted_at = NOW() WHERE id = $1", ['infected-doc', 'Eicar-Test-Signature']],
+            // The file is still in storage: System health says to remove it by hand.
+            ["UPDATE upload_records SET scan_status = 'infected_unremoved' WHERE id = $1", ['infected-doc']],
         ]);
-        expect(order).toBeLessThan(jest.mocked(purgeStoredUpload).mock.invocationCallOrder[0]!);
+        expect(marked).toBeLessThan(jest.mocked(purgeStoredUpload).mock.invocationCallOrder[0]!);
     });
 
     it('runs one scan at a time: a second request gets the run in progress', async () => {

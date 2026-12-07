@@ -1136,7 +1136,7 @@ model UploadRecord {
   sizeBytes    Int       @map("size_bytes")
   sha256       String    @db.Char(64)
   status       String    @default("active") @db.VarChar(20)
-  /// clean | pending (not scanned yet) | skipped (no scanner was set up) | infected | scan_failed (the scanner could not check it)
+  /// clean | pending (not scanned yet) | skipped (no scanner was set up) | infected | infected_unremoved (its file could not be removed) | scan_failed (the scanner could not check it)
   scanStatus   String?   @map("scan_status") @db.VarChar(20)
   scanAttempts Int       @default(0) @map("scan_attempts")
   scanAttemptedAt DateTime? @map("scan_attempted_at") @db.Timestamp(6)
