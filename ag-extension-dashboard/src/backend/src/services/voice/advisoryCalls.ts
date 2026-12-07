@@ -9,6 +9,7 @@
 import axios from 'axios';
 import { query } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
+import { isReservedRecipient } from '@/services/notify/reservedRecipients';
 import { VoiceClipError } from './voiceClips';
 
 export const DAILY_CALL_LIMIT = Number(process.env.VOICE_CALL_DAILY_LIMIT || 200);
@@ -59,6 +60,11 @@ export async function callFarmers(requestedBy: string, clipId: string, target: C
     );
     let queued = 0;
     for (const farmer of farmers.slice(0, room)) {
+        // A test or demo number may belong to a stranger: never ring it (counted as skipped).
+        if (await isReservedRecipient(farmer.phone, farmer.id)) {
+            logger.info(`Voice call to farmer ${farmer.id} not placed: a test or demo number`);
+            continue;
+        }
         await query(
             `INSERT INTO voice_calls (clip_id, farmer_id, phone, requested_by) VALUES ($1, $2, $3, $4)`,
             [clipId, farmer.id, farmer.phone, requestedBy],

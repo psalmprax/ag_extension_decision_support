@@ -7,6 +7,7 @@ import {
 import { logger } from '@/utils/logger';
 import { safeError } from '@/utils/safeResponse';
 import { query } from '@/services/databaseService';
+import { readableByOrganisation } from '@/services/knowledge/partnerRecordingReaders';
 
 const router = Router();
 
@@ -34,10 +35,12 @@ async function fetchCommercialArticles(q: string, category?: string): Promise<{ 
         if (q) { params.push(`%${q}%`); where += ` AND (title ILIKE $${params.length} OR summary ILIKE $${params.length} OR content ILIKE $${params.length})`; }
         if (category) { params.push(category); where += ` AND category = $${params.length}`; }
         params.push(50);
-        const { rows } = await query<CommercialKnowledgeArticle>(
+        const { rows: found } = await query<CommercialKnowledgeArticle>(
             `SELECT id::text, title, summary, content, category, source, NULL::float as confidence FROM knowledge_articles ${where} ORDER BY updated_at DESC NULLS LAST LIMIT $${params.length}`,
             params
         );
+        // Partners grant their recordings to organisations, never to API clients.
+        const rows = await readableByOrganisation(found, null);
         if (rows.length > 0) return { articles: rows as CommercialKnowledgeArticle[], isFallback: false };
     } catch (err) {
         logger.warn('Commercial knowledge DB lookup failed, using fallback seed:', err);
@@ -111,10 +114,11 @@ router.get('/article/:id', authenticateCommercialAccess, async (req: CommercialA
 
         // Try live DB first
         try {
-            const { rows } = await query<CommercialKnowledgeArticle>(
+            const { rows: found } = await query<CommercialKnowledgeArticle>(
                 `SELECT id::text, title, summary, content, category, source, NULL::float as confidence FROM knowledge_articles WHERE id::text = $1 LIMIT 1`,
                 [req.params.id]
             );
+            const rows = await readableByOrganisation(found, null);
             if (rows.length > 0) return res.json({ success: true, data: rows[0] });
         } catch (err) {
             logger.warn('Commercial article DB lookup failed:', err);

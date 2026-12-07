@@ -104,30 +104,41 @@ export async function withUserSessionLock<T>(
  *   JWT signature/expiry independently; unknown revocation state must not pass.
  */
 export async function isSessionValid(token: string): Promise<boolean> {
-  if (!token) return false;
+  return (await sessionStatus(token)).valid;
+}
+
+/**
+ * Whether the session is valid, and whether its account is a demo account. The demo flag is read
+ * from the account on every request, not from the token: tokens carry no demo claim, and an account
+ * kept as a demo (the system administrator while its password is the public one) must stay read-only.
+ */
+export async function sessionStatus(token: string): Promise<{ valid: boolean; isDemo: boolean }> {
+  const invalid = { valid: false, isDemo: false };
+  if (!token) return invalid;
   const tokenHash = hashToken(token);
-  if (isLocallyRevoked(tokenHash)) return false;
+  if (isLocallyRevoked(tokenHash)) return invalid;
 
   // Cross-replica revocations can reject a request without a database round trip.
   if (await inSet(REVOKED_SET, tokenHash)) {
     rememberLocalRevocation(tokenHash);
-    return false;
+    return invalid;
   }
 
   // Recheck account status on every request, including when another replica disabled it.
   return await checkSessionInDatabase(tokenHash);
 }
 
-async function checkSessionInDatabase(tokenHash: string): Promise<boolean> {
+async function checkSessionInDatabase(tokenHash: string): Promise<{ valid: boolean; isDemo: boolean }> {
+  const invalid = { valid: false, isDemo: false };
   try {
     const res = await query(
-      `SELECT s.is_revoked, s.expires_at, u.is_active
+      `SELECT s.is_revoked, s.expires_at, u.is_active, u.is_demo
        FROM user_sessions s LEFT JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = $1 LIMIT 1`,
       [tokenHash],
     );
     const row = res.rows[0] as
-      { is_revoked: boolean; expires_at: string | Date; is_active: boolean | null } | undefined;
+      { is_revoked: boolean; expires_at: string | Date; is_active: boolean | null; is_demo?: boolean | null } | undefined;
     if (!row) {
       // Legacy/demo tokens issued without createSession. Default denies them
       // in production and allows them elsewhere for backwards compatibility;
@@ -136,27 +147,27 @@ async function checkSessionInDatabase(tokenHash: string): Promise<boolean> {
       const legacyAllowed = flag !== undefined ? flag === 'true' : process.env.NODE_ENV !== 'production';
       if (!legacyAllowed) {
         logger.warn('Rejecting bearer token with no session row (legacy tokens disabled)');
-        return false;
+        return invalid;
       }
       logger.warn('Allowing bearer token with no session row (legacy/demo token; JWT still enforced by caller)');
     } else {
       if (row.is_revoked || row.is_active !== true) {
         rememberLocalRevocation(tokenHash);
-        return false;
+        return invalid;
       }
 
       if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) {
-        return false;
+        return invalid;
       }
     }
 
-    return true;
+    return { valid: true, isDemo: row?.is_demo === true };
   } catch (error) {
     logger.warn(
       "Session validity lookup failed; denying request on unknown revocation state:",
       error,
     );
-    return false;
+    return invalid;
   }
 }
 

@@ -30,7 +30,7 @@ function silentWav(): Uint8Array {
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 async function ok<T>(response: Awaited<ReturnType<APIRequestContext['get']>>): Promise<T> {
   expect(response.ok(), `${response.url()} → ${response.status()} ${await response.text()}`).toBe(true);
-  return (await response.json()).data as T;
+  return ((await response.json()) as { data: T }).data;
 }
 
 test('a partner recording goes from import to a farmer, credited and logged', async ({ request }) => {

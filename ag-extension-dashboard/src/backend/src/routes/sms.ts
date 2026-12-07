@@ -235,6 +235,7 @@ router.post('/bulk', checkUsageLimit('sms', { meter: false }), validate({ body: 
             success: true,
             sent: result.sent,
             failed: result.failed,
+            suppressed: result.suppressed,
             results: result.results,
         });
     } catch (error) {

@@ -1,3 +1,11 @@
+const RECORDING = '7b0c6a52-1f3e-4d1a-9c2b-5e8f0a1d2c3b';
+/** The library holds one recording, granted to one organisation. */
+const mockAccess = jest.fn(async (ids: string[], tenantId?: string | null) =>
+    new Map(ids.filter(id => id === RECORDING).map(id => [id, tenantId === 'tenant-with-grant'] as [string, boolean])));
+jest.mock('@/services/knowledge/contentOrigin', () => ({
+    ...jest.requireActual('@/services/knowledge/contentOrigin'),
+    partnerRecordingAccess: (ids: string[], tenantId?: string | null) => mockAccess(ids, tenantId),
+}));
 jest.mock('@/services/dataSourceRegistryService', () => ({
     assessSourceUseWithRegistry: jest.fn(async (sourceId: string, use: string, scale?: string) =>
         jest.requireActual('@/services/agroDecisionIntelligence').assessSourceUse(sourceId, use, scale)),
@@ -347,18 +355,69 @@ describe('which registered source an external item is checked against', () => {
 describe('content whose rights the organisation holds grounds answers without a rights record', () => {
     // contentOrigin is what the search legs read back from knowledge_articles.content_origin
     // (the round trip on a real database: ragRetrievalPipeline.integration.test).
-    const grounded = async (metadata: Record<string, unknown>) =>
-        (await buildAdvisoryEvidence([source('doc', { contentOrigin: undefined, ...metadata })])).citations.length;
+    const grounded = async (metadata: Record<string, unknown>, context: { tenantId?: string | null } = {}, id = 'doc') =>
+        (await buildAdvisoryEvidence([source(id, { contentOrigin: undefined, ...metadata })], context)).citations.length;
 
     it('uses an article recorded as the organisation\'s, even one that names a publisher', async () => {
         expect(await grounded({ contentOrigin: 'organisation', source: 'Adapted from a CABI factsheet', sourceUrl: 'https://plantwiseplusknowledgebank.org/a' })).toBe(1);
     });
 
-    it('uses a partner recording recorded as approved under the partner\'s licence', async () => {
-        expect(await grounded({
-            contentOrigin: 'partner_recording', source: 'Kilimo Radio · Grace', contentType: 'audio_transcript',
-            sourceUrl: 'https://app.gpexts.com/api/v1/partner-recordings/rec-1/audio',
-        })).toBe(1);
+    const partnerRecording = {
+        contentOrigin: 'partner_recording', source: 'Kilimo Radio · Grace', contentType: 'audio_transcript',
+        sourceUrl: 'https://app.gpexts.com/api/v1/partner-recordings/rec-1/audio',
+    };
+
+    it('uses a partner recording, approved under its licence, for an organisation the partner granted it to', async () => {
+        expect(await grounded(partnerRecording, { tenantId: 'tenant-with-grant' }, RECORDING)).toBe(1);
+        expect(mockAccess).toHaveBeenLastCalledWith([RECORDING], 'tenant-with-grant');
+    });
+
+    it.each([
+        ['an organisation the partner did not grant it to', { tenantId: 'another-organisation' }],
+        ['an asker whose organisation is not known', {}],
+    ])('does not use a partner recording for %s', async (_case, context) => {
+        expect(await grounded(partnerRecording, context, RECORDING)).toBe(0);
+    });
+
+    describe('a recording outside its grant is left out, not judged as the publisher\'s text', () => {
+        beforeEach(() => {
+            // An administrator recorded rights for this partner's published work in general.
+            jest.mocked(assessSourceUseWithRegistry).mockResolvedValue({ allowed: true, attribution: 'Kilimo Radio' } as never);
+        });
+        afterEach(() => {
+            jest.mocked(assessSourceUseWithRegistry).mockImplementation(async (sourceId: string, use: string, scale?: string) =>
+                jest.requireActual('@/services/agroDecisionIntelligence').assessSourceUse(sourceId, use, scale));
+        });
+
+        it('for an organisation without the grant', async () => {
+            expect(await grounded(partnerRecording, { tenantId: 'another-organisation' }, RECORDING)).toBe(0);
+        });
+
+        it('once its licence has ended, even for the granted organisation', async () => {
+            expect(await grounded({ ...partnerRecording, contentOrigin: undefined }, { tenantId: 'tenant-with-grant' }, RECORDING)).toBe(0);
+        });
+
+        it('when the grants cannot be read, even one no longer labelled as a recording', async () => {
+            mockAccess.mockRejectedValueOnce(new Error('database unavailable'));
+            const unlabelled = { ...partnerRecording, contentOrigin: undefined };
+            expect(await grounded(unlabelled, { tenantId: 'tenant-with-grant' }, RECORDING)).toBe(0);
+            mockAccess.mockRejectedValueOnce(new Error('database unavailable'));
+            expect(await grounded({ ...unlabelled, contentType: 'guide', tags: ['partner_recording'] }, { tenantId: 'tenant-with-grant' }, RECORDING)).toBe(0);
+        });
+    });
+
+    it('leaves out a recording whose id cannot be looked up, without querying it', async () => {
+        expect(await grounded(partnerRecording, { tenantId: 'tenant-with-grant' }, 'not-a-uuid')).toBe(0);
+        expect(mockAccess).toHaveBeenLastCalledWith([], 'tenant-with-grant');
+    });
+
+    it('when the grants cannot be read, leaves out partner recordings and keeps the organisation\'s own content', async () => {
+        mockAccess.mockRejectedValueOnce(new Error('database unavailable'));
+        const evidence = await buildAdvisoryEvidence([
+            source(RECORDING, partnerRecording),
+            source('own-guide', { contentOrigin: 'organisation' }),
+        ], { tenantId: 'tenant-with-grant' });
+        expect(evidence.citations.map(citation => citation.sourceId)).toEqual(['own-guide']);
     });
 
     it.each([

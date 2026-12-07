@@ -22,6 +22,36 @@ const FRONTEND_URL = 'http://127.0.0.1:5173';
 const BACKEND_URL = process.env.E2E_BACKEND_URL ?? 'http://127.0.0.1:3001';
 const DATABASE_URL =
   process.env.DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:7501/ag_extension';
+/**
+ * E2E_STAND_IN_AI=1 (CI sets it) starts scripts/stand-in-ai.cjs, a fixed-reply AI on Ollama's port, so
+ * the tests of what the AI may say check the backend's answer path instead of ending at "the AI did
+ * not answer". Without it the backend has no AI, as before.
+ */
+const STAND_IN_AI = process.env.E2E_STAND_IN_AI === '1';
+const STAND_IN_AI_URL = 'http://127.0.0.1:11434';
+const standInAi = STAND_IN_AI
+  ? [{ command: 'node ../../../scripts/stand-in-ai.cjs 11434', url: `${STAND_IN_AI_URL}/api/tags`, reuseExistingServer: false, timeout: 30 * 1000 }]
+  : [];
+
+/**
+ * E2E_STAND_IN_SCANNER=1 (CI sets it) starts scripts/stand-in-scanner.cjs, a clamd stand-in the tests
+ * can take down and bring back, so uploads go through the real virus-scan path, and an upload accepted
+ * while the scanner is down is flagged and scanned later. Without it the backend has no scanner.
+ */
+const STAND_IN_SCANNER = process.env.E2E_STAND_IN_SCANNER === '1';
+const standInScanner = STAND_IN_SCANNER
+  ? [{ command: 'node ../../../scripts/stand-in-scanner.cjs 3310 3311', url: 'http://127.0.0.1:3311/state', reuseExistingServer: false, timeout: 30 * 1000 }]
+  : [];
+
+/**
+ * E2E_STAND_IN_FAOSTAT=1 (CI sets it) starts scripts/stand-in-faostat.cjs, which answers FAOSTAT's
+ * data API with invented test prices, so the publisher-rights story can show producer prices appear
+ * and disappear without calling FAO. Without it the backend would call FAO itself.
+ */
+const STAND_IN_FAOSTAT = process.env.E2E_STAND_IN_FAOSTAT === '1';
+const standInFaostat = STAND_IN_FAOSTAT
+  ? [{ command: 'node ../../../scripts/stand-in-faostat.cjs 3320', url: 'http://127.0.0.1:3320/requests', reuseExistingServer: false, timeout: 30 * 1000 }]
+  : [];
 
 export default defineConfig({
   testDir: './tests-e2e',
@@ -77,6 +107,9 @@ export default defineConfig({
     },
   ],
   webServer: [
+    ...standInAi,
+    ...standInScanner,
+    ...standInFaostat,
     {
       command: 'npm run dev',
       cwd: '../backend',
@@ -89,6 +122,12 @@ export default defineConfig({
         // default port is 3000. Listen on 3001 here so the health gate and the
         // Vite proxy agree with the compose convention.
         PORT: '3001',
+        // Decision cases are off on deployed sites until enabled there; the tests use them.
+        DECISION_CASES_ENABLED: 'true',
+        ...(STAND_IN_AI ? { OLLAMA_HOST: STAND_IN_AI_URL } : {}),
+        // Accepted while the scanner is down, as the deployed sites are configured, and scanned later.
+        ...(STAND_IN_SCANNER ? { CLAMD_HOST: '127.0.0.1', CLAMD_PORT: '3310', CLAMD_FAIL_OPEN: 'true', CLAMD_TIMEOUT_MS: '5000' } : {}),
+        ...(STAND_IN_FAOSTAT ? { FAOSTAT_API_BASE_URL: 'http://127.0.0.1:3320/faostat/api/v1/en/data' } : {}),
       },
     },
     {

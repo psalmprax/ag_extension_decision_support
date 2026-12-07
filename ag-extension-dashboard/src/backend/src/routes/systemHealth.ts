@@ -6,6 +6,7 @@ import { getPoolStats } from '@/services/databaseService';
 import { getEmbeddingCacheStats } from '@/services/embeddingCache';
 import { credentialVault } from '@/services/security/credentialVault';
 import { safeError } from '@/utils/safeResponse';
+import { rescanPendingUploads, uploadScanSummary } from '@/services/uploadRescan';
 
 const router = Router();
 
@@ -50,6 +51,27 @@ router.get('/components', authorize(['admin']), async (req: Request, res: Respon
     } catch (error) {
         logger.error('Failed to get health checks:', error);
         safeError(res, 500, 'Failed to get health checks');
+    }
+});
+
+// Uploads accepted while the virus scanner was down, and any found infected afterwards
+router.get('/uploads', authorize(['admin']), async (_req: Request, res: Response) => {
+    try {
+        res.json({ success: true, data: await uploadScanSummary() });
+    } catch (error) {
+        logger.error('Failed to get the upload scan summary:', error);
+        safeError(res, 500, 'Failed to get the upload scan summary');
+    }
+});
+
+// Scan the waiting uploads now (after the scanner comes back), instead of at the next 10-minute run
+router.post('/uploads/rescan', authorize(['admin']), async (_req: Request, res: Response) => {
+    try {
+        // Bounded, so the request answers; what is left is scanned by the next run.
+        res.json({ success: true, data: await rescanPendingUploads({ budgetMs: 20_000 }) });
+    } catch (error) {
+        logger.error('Failed to scan the waiting uploads:', error);
+        safeError(res, 500, 'Failed to scan the waiting uploads');
     }
 });
 

@@ -169,7 +169,7 @@ function validateResilienceConfig(warnings: ValidationWarning[], isProduction: b
         warnings.push({
             type: 'misconfigured',
             key: 'CLAMD_FAIL_OPEN',
-            message: 'Uploads are accepted unscanned whenever the virus scanner is down. Set CLAMD_FAIL_OPEN=false.',
+            message: 'Uploads are accepted unscanned whenever the virus scanner is down; they are scanned when it answers again, and System health counts those waiting. Set CLAMD_FAIL_OPEN=false to refuse them instead.',
             severity: 'warning',
         });
     }

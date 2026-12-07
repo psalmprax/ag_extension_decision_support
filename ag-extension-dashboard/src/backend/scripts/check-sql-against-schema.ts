@@ -17,6 +17,8 @@ import * as path from 'path';
 import * as ts from 'typescript';
 import { Client } from 'pg';
 
+import { fill, standInChoices } from '../src/utils/sqlStandIns';
+
 const SRC = path.resolve(__dirname, '../src');
 const VERB = /^\s*(SELECT|INSERT|UPDATE|DELETE|WITH)\b/i;
 /** A statement, not prose that happens to start with "Select": each verb needs its clause. */
@@ -24,11 +26,10 @@ const SHAPE: Record<string, RegExp> = {
   select: /\bFROM\b/i, insert: /\bINTO\b/i, update: /\bSET\b/i, delete: /\bFROM\b/i, with: /\bAS\s*\(/i,
 };
 /** A stand-in that landed where a name belongs (`cv.${column}`) is the check's doing, not the code's. */
-const STAND_IN_NAME = /column "?(?:\w+\.)?(?:null|x)"? does not exist/i;
+const STAND_IN_NAME = /column "?(?:\w+\.)?(?:null|x|true)"? does not exist/i;
 const MISMATCH = new Set(['42703', '42P01', '42883', '42P08']);
 /** Answers a stand-in's type could cause, so only a hole-free statement is held to them. */
 const HOLE_FREE_ONLY = new Set(['42883', '42P08']);
-const STAND_INS = ['', 'NULL', '1', "'x'"];
 
 interface Statement { file: string; line: number; parts: string[] }
 
@@ -60,14 +61,11 @@ function statementsIn(file: string): Statement[] {
   return found;
 }
 
-/** Fills every hole with one stand-in, so a statement either parses or is skipped. */
-const fill = (parts: string[], standIn: string) => parts.join(` ${standIn} `);
-
 type Outcome = { kind: 'ok' } | { kind: 'skipped' } | { kind: 'mismatch'; message: string };
 
 async function check(client: Client, statement: Statement): Promise<Outcome> {
-  for (const standIn of STAND_INS) {
-    const sql = fill(statement.parts, standIn);
+  for (const standIns of standInChoices(statement.parts)) {
+    const sql = fill(statement.parts, standIns);
     await client.query('BEGIN');
     try {
       await client.query({ name: '', text: `PREPARE sql_check AS ${sql}` });
@@ -97,6 +95,9 @@ async function main() {
     const outcome = await check(client, statement);
     if (outcome.kind === 'ok') prepared++;
     if (outcome.kind === 'mismatch') problems.push(`${statement.file}:${statement.line}  ${outcome.message}`);
+    if (outcome.kind === 'skipped' && process.argv.includes('--list-skipped')) {
+      console.log(`skipped ${statement.file}:${statement.line}  ${statement.parts.join(' ${…} ').replace(/\s+/g, ' ').slice(0, 160)}`);
+    }
   }
   await client.end();
   console.log(`Checked ${statements.length} SQL statements against the migrated schema: ${prepared} prepared, ${statements.length - prepared - problems.length} skipped because their shape is built at runtime.`);
@@ -106,7 +107,9 @@ async function main() {
   }
 }
 
-main().catch(error => {
-  console.error(error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch(error => {
+    console.error(error);
+    process.exit(1);
+  });
+}

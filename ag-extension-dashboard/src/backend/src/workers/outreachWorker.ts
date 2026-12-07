@@ -44,6 +44,8 @@ interface FarmerContactRow {
 
 type DeliveryOutcome =
     | { result: 'sent' }
+    /** A test or demo number: never sent, never retried. */
+    | { result: 'suppressed' }
     | { result: 'retry'; error: string }
     | { result: 'failed'; error: string };
 
@@ -164,6 +166,10 @@ export class OutreachWorker {
                 await this.markSent(row.id);
                 return;
             }
+            if (outcome.result === 'suppressed') {
+                await this.markSuppressed(row.id);
+                return;
+            }
             await this.markFailure(row, outcome.result === 'retry', outcome.error);
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Unknown outreach delivery error';
@@ -186,12 +192,13 @@ export class OutreachWorker {
 
         switch (row.channel) {
             case 'sms': {
-                const sent = await smsService.sendSMS({
+                const outcome = await smsService.deliver({
                     to: recipient,
                     message: row.message,
                     farmerId: row.farmer_id ?? undefined,
                 });
-                return sent
+                if (outcome === 'suppressed') return { result: 'suppressed' };
+                return outcome === 'sent' || outcome === 'deferred'
                     ? { result: 'sent' }
                     : { result: 'retry', error: 'SMS provider rejected or failed to send the message' };
             }
@@ -201,6 +208,7 @@ export class OutreachWorker {
                     message: row.message,
                     farmerId: row.farmer_id ?? undefined,
                 });
+                if (result.status === 'suppressed') return { result: 'suppressed' };
                 return result.success
                     ? { result: 'sent' }
                     : { result: 'retry', error: result.error || `WhatsApp delivery failed (${result.status})` };
@@ -240,6 +248,15 @@ export class OutreachWorker {
         await query(
             `UPDATE outreach_messages
              SET status = 'sent', sent_at = NOW(), last_error = NULL, updated_at = NOW()
+             WHERE id = $1`,
+            [id]
+        );
+    }
+
+    private async markSuppressed(id: string): Promise<void> {
+        await query(
+            `UPDATE outreach_messages
+             SET status = 'suppressed', last_error = 'Test or demo number: not sent', updated_at = NOW()
              WHERE id = $1`,
             [id]
         );

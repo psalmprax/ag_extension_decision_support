@@ -216,7 +216,7 @@ export const seasonalAdvisoryService = {
                 return true;
             }
             if (channel === 'sms') {
-                await smsService.sendSMS({ to: farmer.phone, message });
+                await smsService.sendSMS({ to: farmer.phone, message, farmerId: farmer.farmer_id });
                 return true;
             }
         } catch (error) {

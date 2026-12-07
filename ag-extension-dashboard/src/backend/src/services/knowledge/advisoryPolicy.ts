@@ -4,7 +4,8 @@ import { resolveSourcePolicy } from '@/services/agroDecisionIntelligence';
 import { assessSourceUseWithRegistry } from '@/services/dataSourceRegistryService';
 import { aegisShield } from '@/services/security/aegisShield';
 import { ADVISORY_LANGUAGES, getAdvisoryMessages } from './advisoryLanguage';
-import { isRightsHeldOrigin } from './contentOrigin';
+import { isArticleId, isRightsHeldOrigin, partnerRecordingAccess } from './contentOrigin';
+import { logger } from '@/utils/logger';
 
 export interface AdvisoryContext {
     country?: string;
@@ -16,6 +17,8 @@ export interface AdvisoryContext {
     goal?: string;
     /** Crops the farmer grows: a ranking hint for retrieval, never evidence. */
     crops?: string[];
+    /** The asker's organisation: a partner recording grounds an answer only where it holds the partner's grant. */
+    tenantId?: string | null;
 }
 
 export interface AdvisoryCitation {
@@ -189,8 +192,7 @@ function isInternalSource(value: unknown): boolean {
  * the product-level rights. Internally authored/approved material without external
  * provenance remains eligible.
  */
-function sourceIdForResult(result: SearchResult): string | null {
-    const metadata = result.metadata as Record<string, unknown>;
+function sourceIdForMetadata(metadata: Record<string, unknown>): string | null {
     const candidates = [
         metadata.sourcePolicyId,
         metadata.datasetSourceId,
@@ -267,9 +269,17 @@ function isOrganisationContent(metadata: Record<string, unknown>): boolean {
     return isRightsHeldOrigin(metadata.contentOrigin);
 }
 
-async function externalSourceMayGround(result: SearchResult): Promise<{ allowed: boolean; attribution?: string }> {
-    const metadata = result.metadata as Record<string, unknown>;
-    if (isOrganisationContent(metadata)) return { allowed: true };
+/** Why a source may, or may not, ground an answer. */
+export type GroundingBasis = 'own_text' | 'internal_source' | 'publisher_rights' | 'no_rights' | 'unknown_source';
+export interface GroundingDecision { allowed: boolean; basis: GroundingBasis; sourceId?: string; attribution?: string }
+
+/**
+ * Whether a source, by its metadata, may ground an answer, and why: the organisation's own text,
+ * a source written in the app, or a publisher whose rights are recorded. The answers use this, and
+ * so does the screen that says whose text an article is, so both say the same.
+ */
+export async function sourceGrounding(metadata: Record<string, unknown>): Promise<GroundingDecision> {
+    if (isOrganisationContent(metadata)) return { allowed: true, basis: 'own_text' };
     const external = metadata.contentOrigin === 'external' ||
         metadata.external === true ||
         metadata.isExternal === true ||
@@ -281,13 +291,39 @@ async function externalSourceMayGround(result: SearchResult): Promise<{ allowed:
         typeof metadata.licenceSourceId === 'string';
     if (!external) {
         return metadata.contentOrigin === 'internal' || isInternalSource(metadata.source)
-            ? { allowed: true }
-            : { allowed: false };
+            ? { allowed: true, basis: 'internal_source' }
+            : { allowed: false, basis: 'unknown_source' };
     }
-    const sourceId = sourceIdForResult(result);
-    if (!sourceId) return { allowed: false };
+    const sourceId = sourceIdForMetadata(metadata);
+    if (!sourceId) return { allowed: false, basis: 'unknown_source' };
     const decision = await assessSourceUseWithRegistry(sourceId, 'advisory_context', 'regional');
-    return { allowed: decision.allowed, attribution: decision.allowed ? decision.attribution ?? undefined : undefined };
+    return decision.allowed
+        ? { allowed: true, basis: 'publisher_rights', sourceId, attribution: decision.attribution ?? undefined }
+        : { allowed: false, basis: 'no_rights', sourceId };
+}
+
+async function externalSourceMayGround(result: SearchResult): Promise<{ allowed: boolean; attribution?: string }> {
+    const decision = await sourceGrounding(result.metadata as Record<string, unknown>);
+    return { allowed: decision.allowed, attribution: decision.attribution };
+}
+
+/** The host of a known publisher's site this address is on (cabi.org, fao.org, …), or null. */
+export function knownPublisherHost(address: unknown): string | null {
+    if (typeof address !== 'string') return null;
+    let host: string;
+    try { host = new URL(address).hostname.toLowerCase(); } catch { return null; }
+    return PUBLISHER_HOSTS.some(([match]) => hostMatches(host, match)) ? host : null;
+}
+
+/** A known publisher an article names, by its site or by its source's name ("CABI", "FAOSTAT"), or null. */
+export function knownPublisherOf(article: { source?: unknown; sourceUrl?: unknown }): string | null {
+    const host = knownPublisherHost(article.sourceUrl);
+    if (host) return host;
+    if (typeof article.source !== 'string' || isInternalSource(article.source)) return null;
+    const exact = resolveSourcePolicy(article.source);
+    if (exact) return exact.name;
+    const normalized = article.source.toLowerCase();
+    return PUBLISHER_NAMES.some(([words]) => words.some(word => normalized.includes(word))) ? article.source : null;
 }
 
 function combineSourceChunks(results: SearchResult[]): SearchResult[] {
@@ -307,12 +343,46 @@ function combineSourceChunks(results: SearchResult[]): SearchResult[] {
     return [...grouped.values()];
 }
 
+const articleIdOf = (result: SearchResult) => String((result as SearchResult & { articleId?: string }).articleId ?? result.id);
+const labelledPartnerRecording = (result: SearchResult) =>
+    (result.metadata as Record<string, unknown>).contentOrigin === 'partner_recording';
+/** Anything that looks like a partner recording, labelled or not: what is left out when grants cannot be read. */
+const mayBePartnerRecording = (result: SearchResult) => {
+    const metadata = result.metadata as Record<string, unknown>;
+    return labelledPartnerRecording(result) || metadata.contentType === 'audio_transcript' ||
+        (Array.isArray(metadata.tags) && metadata.tags.includes('partner_recording'));
+};
+
+/**
+ * A partner's recording grounds an answer only while its licence is current (labelled
+ * 'partner_recording') and only for an organisation the partner granted its library to. Otherwise it
+ * is left out, not judged as a third party's text: the library licence is not the publisher's
+ * general terms, so publisher rights recorded for the partner do not cover it.
+ */
+async function withPartnerGrants(results: SearchResult[], tenantId: string | null | undefined): Promise<SearchResult[]> {
+    const ids = [...new Set(results.map(articleIdOf).filter(isArticleId))];
+    let access: Map<string, boolean>;
+    try {
+        access = await partnerRecordingAccess(ids, tenantId);
+    } catch (error) {
+        logger.warn('Could not check partner recording grants; no partner recording grounds this answer:', error);
+        return results.filter(result => !mayBePartnerRecording(result));
+    }
+    return results.filter(result => {
+        const granted = access.get(articleIdOf(result));
+        // A recording not found in the library (or with an unreadable id) is left out when it is labelled one.
+        if (granted === undefined) return !labelledPartnerRecording(result);
+        return granted && labelledPartnerRecording(result);
+    });
+}
+
 /** Keep unknown geography as general evidence, never as local authorization. */
 export async function buildAdvisoryEvidence(results: SearchResult[], context: AdvisoryContext = {}) {
     const country = context.country ? countryName(context.country).toLowerCase() : undefined;
     const eligible: SearchResult[] = [];
     const sourceAttributions = new Map<string, string | undefined>();
-    const candidates = results.filter(result => result.content?.trim() && !isQuarantined(result));
+    const scoped = await withPartnerGrants(results, context.tenantId);
+    const candidates = scoped.filter(result => result.content?.trim() && !isQuarantined(result));
     const rightsResults = await Promise.all(candidates.map(result => externalSourceMayGround(result)));
     for (let index = 0; index < candidates.length; index += 1) {
         const result = candidates[index]!;

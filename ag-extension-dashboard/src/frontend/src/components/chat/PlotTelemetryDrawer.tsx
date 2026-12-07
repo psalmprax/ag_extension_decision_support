@@ -99,7 +99,7 @@ export const PlotTelemetryDrawer: React.FC<{
 
       <div className={CARD}>
         <div className={LABEL}>{t('ui_plot_telemetry_drawer_ndvi_canopy_vigor')}</div>
-        <div className="text-base font-medium text-emerald-600 dark:text-emerald-400">
+        <div className="text-base font-medium text-emerald-700 dark:text-emerald-400">
           {farmer?.ndvi ? `${farmer.ndvi.toFixed(2)} (${ndviBand(farmer.ndvi, t)})` : '—'}
         </div>
         <div className={NOTE}>{t('ui_plot_telemetry_drawer_sentinel_2_multispectral_add_field_p')}</div>
@@ -107,7 +107,7 @@ export const PlotTelemetryDrawer: React.FC<{
 
       <div className={CARD}>
         <div className={LABEL}>{t('ui_plot_telemetry_drawer_soil_ph_carbon')}</div>
-        <div className="text-base font-medium text-amber-600 dark:text-amber-400">{soilValue(telemetry, farmer)}</div>
+        <div className="text-base font-medium text-amber-700 dark:text-amber-400">{soilValue(telemetry, farmer)}</div>
         <div className={NOTE}>{t('ui_plot_telemetry_drawer_isric_soilgrids_250m')} • {soilSource(telemetry, t, farmer)}</div>
       </div>
 

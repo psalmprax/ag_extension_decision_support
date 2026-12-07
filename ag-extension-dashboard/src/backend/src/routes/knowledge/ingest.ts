@@ -19,6 +19,11 @@ import { countryOfUser } from '@/services/country/countryContext';
 const router = Router();
 const knowledgeAdminRoles: UserRole[] = ['admin', 'regional_manager', 'extension_officer'];
 
+/**
+ * Index the guide for search by meaning. The guide is already saved: when no embedding provider
+ * answers, it is found by its words until the embedding backfill indexes it, and the upload is not
+ * reported as failed (which would invite a second, duplicate upload).
+ */
 async function upsertVector(article: KnowledgeArticleForVector): Promise<void> {
     await VectorService.upsertDocument(article.id, article.content, {
         title: article.title,
@@ -29,6 +34,8 @@ async function upsertVector(article: KnowledgeArticleForVector): Promise<void> {
         source: article.source,
         sourceUrl: article.sourceUrl,
         contentType: article.contentType,
+    }).catch((error: unknown) => {
+        logger.warn(`Guide ${article.id} saved without its embedding; the backfill will index it`, error);
     });
 }
 

@@ -8,7 +8,7 @@ jest.mock('../services/databaseService', () => ({
   query: jest.fn(),
 }));
 jest.mock('../services/smsService', () => ({
-  smsService: { sendSMS: jest.fn() },
+  smsService: { deliver: jest.fn() },
 }));
 jest.mock('../services/whatsappService', () => ({
   whatsappService: { sendMessage: jest.fn() },
@@ -21,7 +21,7 @@ jest.mock('../utils/logger', () => ({
 }));
 
 const dbQuery = query as jest.Mock;
-const sendSMS = smsService.sendSMS as jest.Mock;
+const sendSMS = smsService.deliver as jest.Mock;
 const sendWhatsApp = whatsappService.sendMessage as jest.Mock;
 const sendEmail = emailService.sendEmail as jest.Mock;
 
@@ -74,7 +74,7 @@ describe('OutreachWorker', () => {
 
   it('delivers queued sms via the resolved farmer phone and marks it sent', async () => {
     const updates = setupDb([makeRow()], [{ phone: '+254712345678' }]);
-    sendSMS.mockResolvedValue(true);
+    sendSMS.mockResolvedValue('sent');
 
     const processed = await worker.processQueue();
 
@@ -92,7 +92,7 @@ describe('OutreachWorker', () => {
       [makeRow({ recipient: '+254700000000' })],
       [{ phone: '+254712345678' }]
     );
-    sendSMS.mockResolvedValue(true);
+    sendSMS.mockResolvedValue('sent');
 
     await worker.processQueue();
 
@@ -102,7 +102,7 @@ describe('OutreachWorker', () => {
 
   it('requeues sms for retry when the provider fails and attempts remain', async () => {
     const updates = setupDb([makeRow({ attempts: 1 })], [{ phone: '+254712345678' }]);
-    sendSMS.mockResolvedValue(false);
+    sendSMS.mockResolvedValue('failed');
 
     await worker.processQueue();
 
@@ -111,9 +111,29 @@ describe('OutreachWorker', () => {
     expect(requeued!.params).toContain('SMS provider rejected or failed to send the message');
   });
 
+  it('marks a message to a test or demo number as not sent, and never retries it', async () => {
+    const updates = setupDb([makeRow({ attempts: 1 })], [{ phone: '+254711000301' }]);
+    sendSMS.mockResolvedValue('suppressed');
+
+    await worker.processQueue();
+
+    expect(updates.some(u => u.sql.includes("status = 'suppressed'"))).toBe(true);
+    expect(updates.some(u => u.params.includes('queued') || u.params.includes('failed'))).toBe(false);
+  });
+
+  it('does not retry a WhatsApp message to a test or demo number either', async () => {
+    const updates = setupDb([makeRow({ channel: 'whatsapp', attempts: 1 })], [{ phone: '+254711000301' }]);
+    sendWhatsApp.mockResolvedValue({ success: false, status: 'suppressed', provider: 'none', error: 'Test or demo number: not sent' });
+
+    await worker.processQueue();
+
+    expect(updates.some(u => u.sql.includes("status = 'suppressed'"))).toBe(true);
+    expect(updates.some(u => u.params.includes('queued'))).toBe(false);
+  });
+
   it('marks sms as failed when attempts are exhausted', async () => {
     const updates = setupDb([makeRow({ attempts: 3 })], [{ phone: '+254712345678' }]);
-    sendSMS.mockResolvedValue(false);
+    sendSMS.mockResolvedValue('failed');
 
     await worker.processQueue();
 
@@ -182,7 +202,7 @@ describe('OutreachWorker', () => {
 
   it('returns zero without dispatching anything when the queue is empty', async () => {
     const updates = setupDb([]);
-    sendSMS.mockResolvedValue(true);
+    sendSMS.mockResolvedValue('sent');
 
     const processed = await worker.processQueue();
 

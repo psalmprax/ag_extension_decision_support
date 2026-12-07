@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '@/config';
 import { logger } from '@/utils/logger';
-import { isSessionValid } from '@/services/sessionService';
+import { sessionStatus } from '@/services/sessionService';
 import { getBearerToken } from '@/middleware/authCookie';
 import { tokenIsDemo } from '@/services/demoScope';
 
@@ -52,8 +52,8 @@ export const authorize = (allowedRoles: UserRole[]) => {
             };
 
             // Check if session has been revoked (DB-backed; see sessionService)
-            const sessionActive = await isSessionValid(token);
-            if (!sessionActive) {
+            const session = await sessionStatus(token);
+            if (!session.valid) {
                 res.status(401).json({
                     success: false,
                     error: 'Session has been revoked or expired',
@@ -67,7 +67,8 @@ export const authorize = (allowedRoles: UserRole[]) => {
                 userId: decoded.userId,
                 email: decoded.email,
                 role: normalizedRole,
-                isDemo: tokenIsDemo(decoded),
+                // A demo account is read-only whatever its role: the flag is the account's, not the token's.
+                isDemo: tokenIsDemo(decoded) || session.isDemo,
             };
 
             // Check if user role is allowed
@@ -128,8 +129,8 @@ export const optionalAuth = async (req: Request, _res: Response, next: NextFunct
             isDemo?: boolean;
         };
 
-        const sessionActive = await isSessionValid(token);
-        if (!sessionActive) {
+        const session = await sessionStatus(token);
+        if (!session.valid) {
             return next(); // revoked or expired session → continue unauthenticated
         }
 
@@ -140,7 +141,7 @@ export const optionalAuth = async (req: Request, _res: Response, next: NextFunct
             userId: decoded.userId,
             email: decoded.email,
             role: effectiveRole(decoded.role),
-            isDemo: tokenIsDemo(decoded),
+            isDemo: tokenIsDemo(decoded) || session.isDemo,
         };
 
         next();

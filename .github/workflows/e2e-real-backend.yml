@@ -28,7 +28,8 @@ jobs:
   journeys:
     if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The journeys take about 20 minutes; installing the browsers alone has taken 15 on a slow runner.
+    timeout-minutes: 45
 
     services:
       postgres:
@@ -110,6 +111,12 @@ jobs:
         working-directory: ag-extension-dashboard/src/backend
         run: FARMER_SCOPE_TEST_DATABASE_URL="$DATABASE_URL" npm test -- src/__tests__/farmerScope.integration.test.ts
 
+      # Playwright runs the tests without checking their types; a test that reads a field that is
+      # not there (an email string's `.email`) would only fail at run time, a quarter of an hour in.
+      - name: Type-check the browser tests
+        working-directory: ag-extension-dashboard/src/frontend
+        run: npm run typecheck:e2e
+
       - name: Install Playwright browsers (chromium, firefox for the phone checks)
         working-directory: ag-extension-dashboard/src/frontend
         run: npx playwright install --with-deps chromium firefox
@@ -117,6 +124,12 @@ jobs:
       - name: Run the officer–farmer journeys
         working-directory: ag-extension-dashboard/src/frontend
         run: npm run test:e2e:real
+        env:
+          # The backend answers from scripts/stand-in-ai.cjs (fixed replies on Ollama's port), so the
+          # tests of what the AI may say (a withheld treatment rate, a Swahili answer) check the answer.
+          E2E_STAND_IN_AI: '1'
+          E2E_STAND_IN_SCANNER: '1'
+          E2E_STAND_IN_FAOSTAT: '1'
 
       - name: Show backend errors behind failed requests
         if: failure()
