@@ -3594,7 +3594,7 @@
     "data_source_review_notes": "O que verificou",
     "data_source_review_notes_hint": "Pelo menos 20 caracteres. Guardado com o registo e o registo de auditoria.",
     "data_source_revoke": "Revogar",
-    "data_source_revoke_confirm": "Parar todos os usos que dependem deste registo?",
+    "data_source_revoke_confirm": "Isto para todos os usos desta fonte, incluindo os que as suas condições integradas permitiam, até ser registada uma nova versão.",
     "data_source_revoke_failed": "Não foi possível revogar os direitos.",
     "data_source_revoke_yes": "Revogar os direitos",
     "data_source_revoked": "Direitos revogados. Os usos que dependiam deles pararam.",
@@ -3615,5 +3615,7 @@
     "data_source_use_persistent_storage": "Guardar cópias",
     "data_source_use_redistribution": "Passá-la a outros",
     "data_source_uses_now": "Para que pode ser usada agora",
-    "data_source_latest": "Direitos registados: {version}, revistos em {date}. {status}."
+    "data_source_latest": "Direitos registados: {version}, revistos em {date}. {status}.",
+    "data_source_status_no_use": "Registado, mas não permite nenhum uso",
+    "data_source_unverified_warning": "Guardar sem isto assinalado substitui a autorização em vigor, e todos os usos desta fonte param."
 }

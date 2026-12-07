@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { authorize } from '@/middleware/authorize';
 import { withTransaction } from '@/services/databaseService';
 import { appendChainedAuditEntry } from '@/services/audit/auditChain';
-import { assessSourceUseWithRegistry, listRegisteredSourcePolicies, SOURCE_USES, type RegisteredPolicyRow } from '@/services/dataSourceRegistryService';
+import { assessSourceUseWithRegistry, latestRegisteredSourcePolicies, listRegisteredSourcePolicies, SOURCE_USES, type RegisteredPolicyRow } from '@/services/dataSourceRegistryService';
 import { resolveSourcePolicy, SOURCE_POLICIES } from '@/services/agroDecisionIntelligence';
 import { safeError } from '@/utils/safeResponse';
 import { logger } from '@/utils/logger';
@@ -65,7 +65,7 @@ interface SourceOverview {
   sourceUrl: string;
   attribution: string;
   maximumDecisionScale: SourcePolicy['maximumDecisionScale'];
-  /** The decision every feature gets for each use, from the same check the features make. */
+  /** The decision every feature gets for each use, from the same check the features make (a decision for one farm checked at farm scale). */
   uses: Array<{ use: SourceUse; allowed: boolean; reason: string }>;
   /** The newest recorded rights version, if any (active, superseded, revoked or expired). */
   latest: {
@@ -80,8 +80,7 @@ interface SourceOverview {
   versions: number;
 }
 
-function latestOf(rows: RegisteredPolicyRow[]): SourceOverview['latest'] {
-  const row = rows[0];
+function latestOf(row: RegisteredPolicyRow | undefined): SourceOverview['latest'] {
   if (!row) return null;
   const permitted = Array.isArray(row.permitted_uses) ? row.permitted_uses.filter((use): use is string => typeof use === 'string') : [];
   return {
@@ -105,9 +104,7 @@ router.get('/sources', async (req: Request, res: Response) => {
     const user = userOf(req);
     if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
     if (user.isDemo) return res.status(403).json({ success: false, error: 'Demo accounts cannot review data-source rights' });
-    const registered = await listRegisteredSourcePolicies();
-    const bySource = new Map<string, RegisteredPolicyRow[]>();
-    for (const row of registered) bySource.set(row.source_id, [...(bySource.get(row.source_id) ?? []), row]);
+    const bySource = new Map((await latestRegisteredSourcePolicies()).map(row => [row.source_id, row]));
 
     const catalogue = SOURCE_POLICIES.map(policy => ({
       id: policy.id, name: policy.name, licence: policy.licence, licenceUrl: policy.licenceUrl,
@@ -115,19 +112,20 @@ router.get('/sources', async (req: Request, res: Response) => {
     }));
     const recordedOnly = [...bySource.entries()]
       .filter(([id]) => !SOURCE_POLICIES.some(policy => policy.id === id))
-      .map(([id, rows]) => ({
-        id, name: rows[0].source_name, licence: rows[0].licence, licenceUrl: rows[0].licence_url,
-        sourceUrl: rows[0].source_url, attribution: rows[0].attribution, maximumDecisionScale: rows[0].maximum_decision_scale,
+      .map(([id, row]) => ({
+        id, name: row.source_name, licence: row.licence, licenceUrl: row.licence_url,
+        sourceUrl: row.source_url, attribution: row.attribution, maximumDecisionScale: row.maximum_decision_scale,
       }));
 
     const data: SourceOverview[] = [];
     for (const source of [...catalogue, ...recordedOnly]) {
       const uses = await Promise.all(SOURCE_USES.map(async use => {
-        const decision = await assessSourceUseWithRegistry(source.id, use);
+        // A decision for one farm is only ever asked at farm scale: a regional product is refused there.
+        const decision = await assessSourceUseWithRegistry(source.id, use, use === 'local_farm_decision' ? 'farm' : undefined);
         return { use, allowed: decision.allowed, reason: decision.reason };
       }));
-      const rows = bySource.get(source.id) ?? [];
-      data.push({ ...source, uses, latest: latestOf(rows), versions: rows.length });
+      const row = bySource.get(source.id);
+      data.push({ ...source, uses, latest: latestOf(row), versions: row?.versions ?? 0 });
     }
     return res.json({ success: true, data });
   } catch (error) {

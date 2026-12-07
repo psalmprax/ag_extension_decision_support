@@ -3594,7 +3594,7 @@
     "data_source_review_notes": "Ce que vous avez vérifié",
     "data_source_review_notes_hint": "Au moins 20 caractères. Conservé avec l'enregistrement et le journal d'audit.",
     "data_source_revoke": "Révoquer",
-    "data_source_revoke_confirm": "Arrêter tout usage qui repose sur cet enregistrement ?",
+    "data_source_revoke_confirm": "Cela arrête tout usage de cette source, y compris ceux que ses conditions intégrées autorisaient, jusqu'à l'enregistrement d'une nouvelle version.",
     "data_source_revoke_failed": "Les droits n'ont pas pu être révoqués.",
     "data_source_revoke_yes": "Révoquer les droits",
     "data_source_revoked": "Droits révoqués. Les usages qui en dépendaient ont cessé.",
@@ -3615,5 +3615,7 @@
     "data_source_use_persistent_storage": "Conserver des copies",
     "data_source_use_redistribution": "La transmettre à d’autres",
     "data_source_uses_now": "Ce à quoi elle peut servir maintenant",
-    "data_source_latest": "Droits enregistrés : {version}, examinés le {date}. {status}."
+    "data_source_latest": "Droits enregistrés : {version}, examinés le {date}. {status}.",
+    "data_source_status_no_use": "Enregistré, mais n'autorise aucun usage",
+    "data_source_unverified_warning": "Enregistrer sans cocher cette case remplace l'autorisation en vigueur, et tout usage de cette source s'arrête."
 }

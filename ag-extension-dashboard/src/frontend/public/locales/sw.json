@@ -3594,7 +3594,7 @@
     "data_source_review_notes": "Ulichokagua",
     "data_source_review_notes_hint": "Angalau herufi 20. Huhifadhiwa pamoja na rekodi na kumbukumbu ya ukaguzi.",
     "data_source_revoke": "Batilisha",
-    "data_source_revoke_confirm": "Simamisha kila matumizi yanayotegemea rekodi hii?",
+    "data_source_revoke_confirm": "Hii inasimamisha kila matumizi ya chanzo hiki, pamoja na yale yaliyoruhusiwa na masharti yake ya ndani, hadi toleo jipya litakaporekodiwa.",
     "data_source_revoke_failed": "Haki hazikuweza kubatilishwa.",
     "data_source_revoke_yes": "Batilisha haki",
     "data_source_revoked": "Haki zimebatilishwa. Matumizi yaliyozitegemea yamesimama.",
@@ -3615,5 +3615,7 @@
     "data_source_use_persistent_storage": "Hifadhi nakala",
     "data_source_use_redistribution": "Ipitishe kwa wengine",
     "data_source_uses_now": "Inaweza kutumika kwa nini sasa",
-    "data_source_latest": "Haki zilizorekodiwa: {version}, zilikaguliwa {date}. {status}."
+    "data_source_latest": "Haki zilizorekodiwa: {version}, zilikaguliwa {date}. {status}.",
+    "data_source_status_no_use": "Imerekodiwa, lakini hairuhusu matumizi yoyote",
+    "data_source_unverified_warning": "Ukihifadhi bila kuweka alama hapa, ruhusa inayotumika itabadilishwa na kila matumizi ya chanzo hiki yatasimama."
 }

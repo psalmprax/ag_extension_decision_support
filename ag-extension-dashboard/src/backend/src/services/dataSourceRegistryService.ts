@@ -155,8 +155,25 @@ export async function listRegisteredSourcePolicies(): Promise<RegisteredPolicyRo
             restrictions, maximum_decision_scale, review_notes, reviewed_by, reviewed_at,
             expires_at, status
        FROM data_source_policies
-      ORDER BY source_id ASC, reviewed_at DESC
+      ORDER BY source_id ASC, reviewed_at DESC, created_at DESC, id DESC
       LIMIT 500`,
   );
   return rows;
+}
+
+/**
+ * The newest recorded version of every source, picked as the features pick it (reviewed_at, then
+ * created_at, then id), with how many versions it has. No limit: one row per source.
+ */
+export async function latestRegisteredSourcePolicies(): Promise<Array<RegisteredPolicyRow & { versions: number }>> {
+  const { rows } = await query<RegisteredPolicyRow & { versions: string | number }>(
+    `SELECT DISTINCT ON (source_id)
+            source_id, source_name, product_version, licence, licence_url, source_url,
+            publisher_permission_reference, rights_verified, permitted_uses, attribution,
+            restrictions, maximum_decision_scale, review_notes, reviewed_by, reviewed_at,
+            expires_at, status, COUNT(*) OVER (PARTITION BY source_id) AS versions
+       FROM data_source_policies
+      ORDER BY source_id ASC, reviewed_at DESC, created_at DESC, id DESC`,
+  );
+  return rows.map(row => ({ ...row, versions: Number(row.versions) }));
 }

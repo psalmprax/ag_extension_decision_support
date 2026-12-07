@@ -27,6 +27,23 @@ describe('where producer prices are fetched from', () => {
         expect(calledUrls().every(url => url === 'https://fenixservices.fao.org/faostat/api/v1/en/data/PP')).toBe(true);
     });
 
+    it('in production, ignores an address that is not an https fao.org one', async () => {
+        process.env.NODE_ENV = 'production';
+        process.env.FAOSTAT_API_BASE_URL = 'http://127.0.0.1:3320/faostat/api/v1/en/data';
+        const { marketPriceService } = await import('@/services/marketPriceService');
+        await marketPriceService.fetchLandingSnapshot('Kenya');
+        expect(calledUrls().every(url => url === 'https://fenixservices.fao.org/faostat/api/v1/en/data/PP')).toBe(true);
+    });
+
+    it('in production, follows FAO moving its API within fao.org', async () => {
+        process.env.NODE_ENV = 'production';
+        process.env.FAOSTAT_API_BASE_URL = 'https://data.fao.org/faostat/v2/en/data';
+        const { marketPriceService } = await import('@/services/marketPriceService');
+        await marketPriceService.fetchLandingSnapshot('Kenya');
+        expect(calledUrls().length).toBeGreaterThan(0);
+        expect(calledUrls().every(url => url === 'https://data.fao.org/faostat/v2/en/data/PP')).toBe(true);
+    });
+
     it('is the stand-in when FAOSTAT_API_BASE_URL names one', async () => {
         process.env.FAOSTAT_API_BASE_URL = 'http://127.0.0.1:3320/faostat/api/v1/en/data/';
         const { marketPriceService } = await import('@/services/marketPriceService');

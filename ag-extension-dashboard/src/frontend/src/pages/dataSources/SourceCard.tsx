@@ -86,7 +86,7 @@ export function SourceCard({ source, saving, onRecord, onRevoke }: {
           )}
           {inForce && confirmRevoke && (
             <>
-              <span className={TEXT}>{t('data_source_revoke_confirm', { defaultValue: 'Stop every use that relies on this record?' })}</span>
+              <span className={TEXT}>{t('data_source_revoke_confirm', { defaultValue: 'This stops every use of this source, including those its built-in terms allowed, until a new version is recorded.' })}</span>
               <Button size="sm" variant="danger" disabled={saving} onClick={() => { setConfirmRevoke(false); onRevoke(source.id); }}>
                 {t('data_source_revoke_yes', { defaultValue: 'Revoke rights' })}
               </Button>

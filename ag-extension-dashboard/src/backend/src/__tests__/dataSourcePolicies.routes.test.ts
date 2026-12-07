@@ -2,7 +2,7 @@ import express from 'express';
 import request from 'supertest';
 import router from '@/routes/dataSourcePolicies';
 import { withTransaction } from '@/services/databaseService';
-import { assessSourceUseWithRegistry, listRegisteredSourcePolicies, type RegisteredPolicyRow } from '@/services/dataSourceRegistryService';
+import { assessSourceUseWithRegistry, latestRegisteredSourcePolicies, type RegisteredPolicyRow } from '@/services/dataSourceRegistryService';
 import { SOURCE_POLICIES } from '@/services/agroDecisionIntelligence';
 
 const mockQuery = jest.fn();
@@ -16,6 +16,7 @@ jest.mock('@/services/databaseService', () => ({ withTransaction: jest.fn() }));
 jest.mock('@/services/audit/auditChain', () => ({ appendChainedAuditEntry: jest.fn() }));
 jest.mock('@/services/dataSourceRegistryService', () => ({
     listRegisteredSourcePolicies: jest.fn(),
+    latestRegisteredSourcePolicies: jest.fn(),
     assessSourceUseWithRegistry: jest.fn(),
     SOURCE_USES: ['commercial_service', 'advisory_context', 'local_farm_decision', 'model_training', 'persistent_storage', 'redistribution'],
 }));
@@ -73,10 +74,9 @@ describe('the data sources overview', () => {
     };
     beforeEach(() => {
         jest.clearAllMocks();
-        jest.mocked(listRegisteredSourcePolicies).mockResolvedValue([
-            { ...faostatRow, status: 'revoked', reviewed_at: '2026-12-02T10:00:00.000Z', product_version: 'Producer prices 2026 v2' },
-            faostatRow,
-            { ...faostatRow, source_id: 'kalro-guides', source_name: 'KALRO crop guides', status: 'active' },
+        jest.mocked(latestRegisteredSourcePolicies).mockResolvedValue([
+            { ...faostatRow, status: 'revoked', reviewed_at: '2026-12-02T10:00:00.000Z', product_version: 'Producer prices 2026 v2', versions: 2 },
+            { ...faostatRow, source_id: 'kalro-guides', source_name: 'KALRO crop guides', status: 'active', versions: 1 },
         ]);
         jest.mocked(assessSourceUseWithRegistry).mockImplementation(async (sourceId, use) => ({
             sourceId, use, allowed: sourceId === 'chirps3' && use === 'advisory_context', policy: null,
@@ -96,6 +96,9 @@ describe('the data sources overview', () => {
         expect(faostat.versions).toBe(2);
         expect(faostat.uses.every(use => !use.allowed)).toBe(true);
         expect(faostat.latest).toMatchObject({ productVersion: 'Producer prices 2026 v2', status: 'revoked' });
-        expect(jest.mocked(assessSourceUseWithRegistry)).toHaveBeenCalledWith('kalro-guides', 'commercial_service');
+        expect(jest.mocked(assessSourceUseWithRegistry)).toHaveBeenCalledWith('kalro-guides', 'commercial_service', undefined);
+        // A decision for one farm is checked as the features would ask it: at farm scale.
+        expect(jest.mocked(assessSourceUseWithRegistry)).toHaveBeenCalledWith('chirps3', 'local_farm_decision', 'farm');
+        expect(data.find(source => source.id === 'kalro-guides')!.versions).toBe(1);
     });
 });

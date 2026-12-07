@@ -62,6 +62,11 @@ export function RecordRightsForm({ source, saving, onSubmit, onCancel }: {
         <input type="checkbox" className="mt-1" checked={form.rightsVerified} onChange={e => set('rightsVerified', e.target.checked)} />
         <span>{t('data_source_rights_verified', { defaultValue: "I have checked the publisher's terms for this exact product" })}</span>
       </label>
+      {!form.rightsVerified && source.latest?.status === 'active' && source.latest.rightsVerified && (
+        <p role="note" className="text-sm text-amber-800 dark:text-amber-300">
+          {t('data_source_unverified_warning', { defaultValue: 'Saving without this ticked replaces the permission in force, and every use of this source stops.' })}
+        </p>
+      )}
       <fieldset disabled={!form.rightsVerified} className="space-y-1 disabled:opacity-60">
         <legend className={LABEL}>{t('data_source_permitted_uses', { defaultValue: 'What the terms allow' })}</legend>
         {SOURCE_USES.map(use => (

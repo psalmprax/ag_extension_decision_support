@@ -111,6 +111,33 @@ describe('Data sources', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Rights revoked. Uses that relied on them have stopped.');
   });
 
+  it('does not call a version that permits nothing in force, and warns before one replaces a permission', async () => {
+    const active = {
+      productVersion: 'PP 2026', status: 'active' as const, reviewedAt: '2026-12-01T10:00:00Z', expiresAt: null,
+      publisherPermissionReference: 'https://example.org/p', rightsVerified: true, permittedUses: ['commercial_service'],
+    };
+    show([{ ...FAOSTAT, latest: { ...active, rightsVerified: false, permittedUses: [] }, versions: 2 },
+      { ...FAOSTAT, id: 'chirps3', name: 'CHIRPS', latest: active, versions: 1 }]);
+    const unverified = await card(FAOSTAT.name);
+    expect(within(unverified).getByText(/Recorded rights: PP 2026/)).toHaveTextContent('Recorded, but permits no use.');
+    const chirps = await card('CHIRPS');
+    fireEvent.click(within(chirps).getByRole('button', { name: 'Record rights' }));
+    const form = within(chirps).getByRole('form');
+    expect(within(form).getByRole('note')).toHaveTextContent('Saving without this ticked replaces the permission in force, and every use of this source stops.');
+    fireEvent.click(within(form).getByRole('checkbox', { name: "I have checked the publisher's terms for this exact product" }));
+    expect(within(form).queryByRole('note')).not.toBeInTheDocument();
+  });
+
+  it('says plainly that revoking stops every use of the source', async () => {
+    show([{ ...FAOSTAT, latest: {
+      productVersion: 'PP 2026', status: 'active', reviewedAt: '2026-12-01T10:00:00Z', expiresAt: null,
+      publisherPermissionReference: 'https://example.org/p', rightsVerified: true, permittedUses: ['commercial_service'],
+    }, versions: 1 }]);
+    const faostat = await card(FAOSTAT.name);
+    fireEvent.click(within(faostat).getByRole('button', { name: 'Revoke' }));
+    expect(within(faostat).getByText(/This stops every use of this source, including those its built-in terms allowed/)).toBeInTheDocument();
+  });
+
   it('calls rights past their end date expired, and offers no revoke', async () => {
     show([{ ...FAOSTAT, latest: {
       productVersion: 'PP 2025', status: 'active', reviewedAt: '2025-01-01T10:00:00Z', expiresAt: '2025-12-31T23:59:59Z',

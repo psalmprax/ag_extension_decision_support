@@ -194,9 +194,32 @@ interface FaostatPriceRow {
  * FAOSTAT's data API. FAOSTAT_API_BASE_URL points it elsewhere only for the real-backend
  * browser tests, which run a stand-in (scripts/stand-in-faostat.cjs) instead of calling FAO.
  */
+const FAOSTAT_API = 'https://fenixservices.fao.org/faostat/api/v1/en/data';
+let ignoredFaostatSetting = false;
+
+/** In production only an https fao.org address is honoured, so a test setting copied there cannot put other prices under FAO's name. */
+function faostatBase(): string {
+  const configured = process.env.FAOSTAT_API_BASE_URL;
+  if (!configured) return FAOSTAT_API;
+  if (process.env.NODE_ENV === 'production') {
+    let faoHost = false;
+    try {
+      const url = new URL(configured);
+      faoHost = url.protocol === 'https:' && (url.hostname === 'fao.org' || url.hostname.endsWith('.fao.org'));
+    } catch {
+      faoHost = false;
+    }
+    if (!faoHost) {
+      if (!ignoredFaostatSetting) logger.warn('FAOSTAT_API_BASE_URL is not an https fao.org address; using FAO\'s own API.');
+      ignoredFaostatSetting = true;
+      return FAOSTAT_API;
+    }
+  }
+  return configured;
+}
+
 function faostatDataUrl(domain: 'PP' | 'FP'): string {
-  const base = (process.env.FAOSTAT_API_BASE_URL || 'https://fenixservices.fao.org/faostat/api/v1/en/data').replace(/\/+$/, '');
-  return `${base}/${domain}`;
+  return `${faostatBase().replace(/\/+$/, '')}/${domain}`;
 }
 
 async function fetchFaostatProducerPrices(

@@ -3594,7 +3594,7 @@
     "data_source_review_notes": "What you checked",
     "data_source_review_notes_hint": "At least 20 characters. Kept with the record and the audit log.",
     "data_source_revoke": "Revoke",
-    "data_source_revoke_confirm": "Stop every use that relies on this record?",
+    "data_source_revoke_confirm": "This stops every use of this source, including those its built-in terms allowed, until a new version is recorded.",
     "data_source_revoke_failed": "The rights could not be revoked.",
     "data_source_revoke_yes": "Revoke rights",
     "data_source_revoked": "Rights revoked. Uses that relied on them have stopped.",
@@ -3615,5 +3615,7 @@
     "data_source_use_persistent_storage": "Store copies",
     "data_source_use_redistribution": "Pass it on to others",
     "data_source_uses_now": "What it may be used for now",
-    "data_source_latest": "Recorded rights: {version}, reviewed {date}. {status}."
+    "data_source_latest": "Recorded rights: {version}, reviewed {date}. {status}.",
+    "data_source_status_no_use": "Recorded, but permits no use",
+    "data_source_unverified_warning": "Saving without this ticked replaces the permission in force, and every use of this source stops."
 }

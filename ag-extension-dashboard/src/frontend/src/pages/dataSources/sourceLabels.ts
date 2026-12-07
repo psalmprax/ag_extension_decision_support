@@ -27,6 +27,10 @@ export function recordStatus(latest: NonNullable<DataSource['latest']>, t: Trans
   if (latest.status === 'active' && latest.expiresAt && new Date(latest.expiresAt).getTime() <= Date.now()) {
     return t('data_source_status_expired', { defaultValue: 'Expired' });
   }
+  // A version recorded without the terms checked, or with no use ticked, permits nothing.
+  if (latest.status === 'active' && (!latest.rightsVerified || latest.permittedUses.length === 0)) {
+    return t('data_source_status_no_use', { defaultValue: 'Recorded, but permits no use' });
+  }
   if (latest.status === 'active') return t('data_source_status_active', { defaultValue: 'In force' });
   if (latest.status === 'revoked') return t('data_source_status_revoked', { defaultValue: 'Revoked' });
   return t('data_source_status_superseded', { defaultValue: 'Replaced by a newer version' });
