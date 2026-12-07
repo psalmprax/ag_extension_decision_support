@@ -37,20 +37,21 @@ export async function recordContentOrigin(articleId: string, origin: ContentOrig
 }
 
 /**
- * Of these partner-recording articles, the ones whose partner has granted its library to this
- * organisation (content_partner_grants). Approval and licence expiry are checked where the origin is
- * read (currentContentOriginColumn); a recording licensed to one organisation does not answer another's.
+ * Which of these articles are partner recordings, each with whether `tenantId` holds the partner's
+ * grant for its library (false when the organisation is unknown). Articles absent from the map are
+ * not partner recordings.
  */
-export async function partnerRecordingsGrantedTo(articleIds: string[], tenantId: string | null | undefined): Promise<Set<string>> {
-    if (!articleIds.length || !tenantId) return new Set();
-    const { rows } = await query<{ id: string }>(
-        `SELECT r.knowledge_article_id AS id
+export async function partnerRecordingAccess(articleIds: string[], tenantId: string | null | undefined): Promise<Map<string, boolean>> {
+    if (!articleIds.length) return new Map();
+    const { rows } = await query<{ id: string; granted: boolean }>(
+        `SELECT r.knowledge_article_id AS id,
+                EXISTS (SELECT 1 FROM content_partner_grants g
+                         WHERE g.partner_id = r.partner_id AND g.tenant_id = $2::uuid) AS granted
            FROM partner_recordings r
-           JOIN content_partner_grants g ON g.partner_id = r.partner_id AND g.tenant_id = $2
           WHERE r.knowledge_article_id = ANY($1::uuid[])`,
-        [articleIds, tenantId],
+        [articleIds, tenantId ?? null],
     );
-    return new Set(rows.map(row => row.id));
+    return new Map(rows.map(row => [row.id, row.granted === true]));
 }
 
 export async function getCurrentContentOrigins(articleIds: string[]): Promise<Map<string, ContentOrigin | null>> {
@@ -63,4 +64,30 @@ export async function getCurrentContentOrigins(articleIds: string[]): Promise<Ma
         row.id,
         isRightsHeldOrigin(row.content_origin) ? row.content_origin : null,
     ]));
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Article ids a partner-recording lookup can take: knowledge_articles ids are UUIDs. */
+export const isArticleId = (id: string) => UUID.test(id);
+
+/**
+ * Partner recordings among these articles that an organisation may not read: not approved, past
+ * their licence, or from a partner that has not granted its library to it. With no organisation
+ * (a commercial API client, an account outside any organisation) every partner recording is hidden.
+ */
+export async function partnerRecordingsHiddenFrom(articleIds: string[], tenantId: string | null | undefined): Promise<Set<string>> {
+    const ids = [...new Set(articleIds.filter(isArticleId))];
+    if (!ids.length) return new Set();
+    const { rows } = await query<{ id: string }>(
+        `SELECT r.knowledge_article_id AS id
+           FROM partner_recordings r
+          WHERE r.knowledge_article_id = ANY($1::uuid[])
+            AND NOT (r.review_status = 'approved'
+                     AND (r.licence_expires_at IS NULL OR r.licence_expires_at > NOW())
+                     AND EXISTS (SELECT 1 FROM content_partner_grants g
+                                  WHERE g.partner_id = r.partner_id AND g.tenant_id = $2::uuid))`,
+        [ids, tenantId ?? null],
+    );
+    return new Set(rows.map(row => row.id));
 }

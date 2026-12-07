@@ -12,7 +12,8 @@ import { RAGV2Service } from '@/services/ragV2Service';
 import { retrievalSignals } from '@/services/vector/rrfFusion';
 import { VectorService } from '@/services/vectorService';
 import { executeIlikeFallback } from '@/services/vector/keywordSearch';
-import { recordContentOrigin } from '@/services/knowledge/contentOrigin';
+import { partnerRecordingAccess, partnerRecordingsHiddenFrom, recordContentOrigin } from '@/services/knowledge/contentOrigin';
+import { randomUUID } from 'crypto';
 import type { SearchResult } from '@/services/vectorService';
 
 /**
@@ -69,9 +70,10 @@ const databaseUrl = process.env.RAG_INTEGRITY_TEST_DATABASE_URL;
                 content_type text, content_origin varchar(30), embedding double precision[], created_at timestamp DEFAULT now(), updated_at timestamp
             );
             CREATE TEMP TABLE partner_recordings (
-                id uuid PRIMARY KEY DEFAULT gen_random_uuid(), knowledge_article_id uuid,
+                id uuid PRIMARY KEY DEFAULT gen_random_uuid(), knowledge_article_id uuid, partner_id uuid,
                 review_status varchar(20) NOT NULL, licence_expires_at timestamp
             );
+            CREATE TEMP TABLE content_partner_grants (partner_id uuid NOT NULL, tenant_id uuid NOT NULL);
             CREATE TEMP TABLE knowledge_chunks (
                 id text PRIMARY KEY, article_id uuid REFERENCES knowledge_articles(id),
                 chunk_index integer, content text, embedding double precision[]
@@ -185,6 +187,45 @@ const databaseUrl = process.env.RAG_INTEGRITY_TEST_DATABASE_URL;
         } finally {
             await client.query('DELETE FROM partner_recordings');
             await client.query('UPDATE knowledge_articles SET content_origin = NULL WHERE id = ANY($1::uuid[])', [ids]);
+        }
+    });
+
+    it('finds which articles are partner recordings, and whether the asker\'s organisation holds that partner\'s grant', async () => {
+        const [own, , fromGrantedPartner, fromOtherPartner] = seedKnowledgeArticlesData;
+        const [partner, otherPartner, organisation, otherOrganisation] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+        await client.query(
+            `INSERT INTO partner_recordings (knowledge_article_id, partner_id, review_status) VALUES ($1, $2, 'approved'), ($3, $4, 'approved')`,
+            [fromGrantedPartner.id, partner, fromOtherPartner.id, otherPartner]);
+        await client.query('INSERT INTO content_partner_grants (partner_id, tenant_id) VALUES ($1, $2), ($3, $4)',
+            [partner, organisation, otherPartner, otherOrganisation]);
+        try {
+            const ids = [own.id, fromGrantedPartner.id, fromOtherPartner.id];
+            expect(await partnerRecordingAccess(ids, organisation))
+                .toEqual(new Map([[fromGrantedPartner.id, true], [fromOtherPartner.id, false]]));
+            expect(await partnerRecordingAccess(ids, null))
+                .toEqual(new Map([[fromGrantedPartner.id, false], [fromOtherPartner.id, false]]));
+        } finally {
+            await client.query('DELETE FROM content_partner_grants');
+            await client.query('DELETE FROM partner_recordings');
+        }
+    });
+
+    it('hides a partner recording from readers unless it is approved, licensed and granted to their organisation', async () => {
+        const [own, , readable, expired, unreviewed, ungranted] = seedKnowledgeArticlesData;
+        const [partner, otherPartner, organisation] = [randomUUID(), randomUUID(), randomUUID()];
+        await client.query(
+            `INSERT INTO partner_recordings (knowledge_article_id, partner_id, review_status, licence_expires_at) VALUES
+               ($1, $5, 'approved', now() + interval '1 day'), ($2, $5, 'approved', now() - interval '1 day'),
+               ($3, $5, 'pending_review', NULL), ($4, $6, 'approved', NULL)`,
+            [readable.id, expired.id, unreviewed.id, ungranted.id, partner, otherPartner]);
+        await client.query('INSERT INTO content_partner_grants (partner_id, tenant_id) VALUES ($1, $2)', [partner, organisation]);
+        try {
+            const ids = [own.id, readable.id, expired.id, unreviewed.id, ungranted.id, 'not-an-article-id'];
+            expect(await partnerRecordingsHiddenFrom(ids, organisation)).toEqual(new Set([expired.id, unreviewed.id, ungranted.id]));
+            expect(await partnerRecordingsHiddenFrom(ids, null)).toEqual(new Set([readable.id, expired.id, unreviewed.id, ungranted.id]));
+        } finally {
+            await client.query('DELETE FROM content_partner_grants');
+            await client.query('DELETE FROM partner_recordings');
         }
     });
 

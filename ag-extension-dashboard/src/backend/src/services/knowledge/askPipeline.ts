@@ -132,10 +132,12 @@ function preDeliveryAnswer(
     quarantineAlert: boolean,
     citationCount: number,
     jurisdictionKnown: boolean,
+    language: string | undefined,
 ) {
     return decidePreDelivery({
         question,
         answer,
+        language,
         safetyPassed,
         quarantineAlert,
         citationCount,
@@ -284,7 +286,7 @@ async function finalizeAnswer(
     const validated = validateAdvisoryCitations(guarded.text, evidence.citations, options?.language);
     const deliveryDecision = preDeliveryAnswer(
         queryText, validated.classificationText, guarded.boundaryCheck.safe,
-        guarded.boundaryCheck.quarantineAlert, evidence.citations.length, Boolean(options?.country),
+        guarded.boundaryCheck.quarantineAlert, evidence.citations.length, Boolean(options?.country), options?.language,
     );
     const deliveryAnswer = answerAfterPreDelivery(validated.answer, deliveryDecision, options?.language);
     const deliveryWithheld = deliveryDecision.status === 'withhold_prescription' || deliveryDecision.status === 'escalate';
@@ -524,7 +526,7 @@ async function buildFallbackResponse(
     );
     const deliveryDecision = preDeliveryAnswer(
         queryText, validated.classificationText, guarded.boundaryCheck.safe,
-        guarded.boundaryCheck.quarantineAlert, fallbackEvidence.citations.length, Boolean(reasonOptions.country),
+        guarded.boundaryCheck.quarantineAlert, fallbackEvidence.citations.length, Boolean(reasonOptions.country), reasonOptions.language,
     );
     const deliveryAnswer = answerAfterPreDelivery(validated.answer, deliveryDecision, reasonOptions.language);
     const deliveryWithheld = deliveryDecision.status === 'withhold_prescription' || deliveryDecision.status === 'escalate';

@@ -4,7 +4,8 @@ import { resolveSourcePolicy } from '@/services/agroDecisionIntelligence';
 import { assessSourceUseWithRegistry } from '@/services/dataSourceRegistryService';
 import { aegisShield } from '@/services/security/aegisShield';
 import { ADVISORY_LANGUAGES, getAdvisoryMessages } from './advisoryLanguage';
-import { isRightsHeldOrigin, partnerRecordingsGrantedTo } from './contentOrigin';
+import { isArticleId, isRightsHeldOrigin, partnerRecordingAccess } from './contentOrigin';
+import { logger } from '@/utils/logger';
 
 export interface AdvisoryContext {
     country?: string;
@@ -309,21 +310,30 @@ function combineSourceChunks(results: SearchResult[]): SearchResult[] {
     return [...grouped.values()];
 }
 
+const articleIdOf = (result: SearchResult) => String((result as SearchResult & { articleId?: string }).articleId ?? result.id);
+const labelledPartnerRecording = (result: SearchResult) =>
+    (result.metadata as Record<string, unknown>).contentOrigin === 'partner_recording';
+
 /**
- * A partner recording counts as content the organisation may use only for the organisations the partner
- * granted its library to; for anyone else it loses that origin and is judged as a third party's.
+ * A partner's recording grounds an answer only while its licence is current (labelled
+ * 'partner_recording') and only for an organisation the partner granted its library to. Otherwise it
+ * is left out, not judged as a third party's text: the library licence is not the publisher's
+ * general terms, so publisher rights recorded for the partner do not cover it.
  */
 async function withPartnerGrants(results: SearchResult[], tenantId: string | null | undefined): Promise<SearchResult[]> {
-    const ids = results
-        .filter(result => (result.metadata as Record<string, unknown>).contentOrigin === 'partner_recording')
-        .map(result => String((result as SearchResult & { articleId?: string }).articleId ?? result.id));
-    if (!ids.length) return results;
-    const granted = await partnerRecordingsGrantedTo([...new Set(ids)], tenantId);
-    return results.map(result => {
-        const metadata = result.metadata as Record<string, unknown>;
-        if (metadata.contentOrigin !== 'partner_recording') return result;
-        if (granted.has(String((result as SearchResult & { articleId?: string }).articleId ?? result.id))) return result;
-        return { ...result, metadata: { ...result.metadata, contentOrigin: undefined } };
+    const ids = [...new Set(results.map(articleIdOf).filter(isArticleId))];
+    let access: Map<string, boolean>;
+    try {
+        access = await partnerRecordingAccess(ids, tenantId);
+    } catch (error) {
+        logger.warn('Could not check partner recording grants; no partner recording grounds this answer:', error);
+        return results.filter(result => !labelledPartnerRecording(result));
+    }
+    return results.filter(result => {
+        const granted = access.get(articleIdOf(result));
+        // A recording not found in the library (or with an unreadable id) is left out when it is labelled one.
+        if (granted === undefined) return !labelledPartnerRecording(result);
+        return granted && labelledPartnerRecording(result);
     });
 }
 

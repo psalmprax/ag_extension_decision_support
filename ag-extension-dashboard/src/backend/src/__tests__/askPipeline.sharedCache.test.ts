@@ -60,6 +60,8 @@ describe('answers shared between users', () => {
         jest.clearAllMocks();
         mockQuery.mockImplementation(async (sql: string) => (/FROM users/.test(sql)
             ? { rows: [{ tenant_id: TENANT }], rowCount: 1 }
+            // The partner library holds no recording of this article.
+            : /content_partner_grants/.test(sql) ? { rows: [], rowCount: 0 }
             : { rows: [{ id: ARTICLE, content_origin: 'organisation' }], rowCount: 1 }) as never);
         jest.mocked(VectorService.hybridSearch).mockResolvedValue([{
             id: ARTICLE,
@@ -138,7 +140,7 @@ describe('answers shared between users', () => {
         const answeringWith = (grantedTo: string | null) => mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
             if (/FROM users/.test(sql)) return { rows: [{ tenant_id: TENANT }], rowCount: 1 } as never;
             if (/content_partner_grants/.test(sql)) {
-                return { rows: params?.[1] === grantedTo ? [{ id: ARTICLE }] : [], rowCount: 1 } as never;
+                return { rows: [{ id: ARTICLE, granted: params?.[1] === grantedTo }], rowCount: 1 } as never;
             }
             return { rows: [{ id: ARTICLE, content_origin: 'partner_recording' }], rowCount: 1 } as never;
         });

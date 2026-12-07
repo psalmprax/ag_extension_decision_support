@@ -158,6 +158,39 @@ describe('high-impact advice classification', () => {
     expect(buildObservationContext(soilTerm).problemType).toBe('soil_or_nutrition');
     expect(buildObservationContext(waterTerm).problemType).toBe('weather_or_water');
   });
+  describe('fertiliser: a word in an answer, or an instruction', () => {
+    const PRICE = 'Fertiliser prices rose this month; a 50 kg bag of DAP costs about 3,500 shillings in Nakuru.';
+    it('an English answer that only mentions fertiliser is not withheld', () => {
+      expect(isHighImpactAgronomicAdvice('What does fertiliser cost in Nakuru?', PRICE, 'en')).toBe(false);
+      expect(isHighImpactAgronomicAdvice('Which fertilizer suits my soil?', 'Ask your officer to test your soil before choosing a fertilizer.', 'en-GB')).toBe(false);
+      expect(decidePreDelivery({
+        question: 'What does fertiliser cost in Nakuru?', answer: PRICE, language: 'en', safetyPassed: true, quarantineAlert: false,
+        citationCount: 0, claimEvidence: [], jurisdictionKnown: true, observationContext,
+      }).status).toBe('general_guidance');
+    });
+    it('when the language is unknown, "fertiliser" may be the French verb, so it still counts', () => {
+      expect(isHighImpactAgronomicAdvice('What does fertiliser cost in Nakuru?', PRICE)).toBe(true);
+      expect(isHighImpactAgronomicAdvice('Que faire pour mon maïs ?', 'Fertiliser le champ avant le semis.', 'fr')).toBe(true);
+    });
+    it.each([
+      'Apply fertiliser after the first rains.',
+      'Add 2 bags of NPK fertiliser per acre at planting.',
+      'Top-dress with urea when the maize is knee high.',
+      'Put the DAP in the planting hole, not on the seed.',
+      '50 kg of DAP per acre is the usual rate at planting.',
+      'Fertilise the maize again six weeks after planting.',
+    ])('an English fertiliser instruction is still held for evidence: %s', answer => {
+      expect(isHighImpactAgronomicAdvice('How should I feed my maize?', answer, 'en')).toBe(true);
+    });
+    it.each([
+      ['fr', 'Le sol doit être fertilisé avant le semis.'],
+      ['fr', 'Fertilisez le maïs après la pluie.'],
+      ['es', 'Fertilice el maíz después de la lluvia.'],
+      ['pt', 'É preciso fertilizar o milho depois da chuva.'],
+    ])('fertilising written in %s is an instruction: %s', (language, answer) => {
+      expect(isHighImpactAgronomicAdvice('?', answer, language)).toBe(true);
+    });
+  });
   it('classifies the generated answer before its appended no-evidence notice', () => {
     const { validateAdvisoryCitations } = jest.requireActual('@/services/knowledge/advisoryPolicy') as typeof import('@/services/knowledge/advisoryPolicy');
     const answer = validateAdvisoryCitations('Leaf rust is a fungal disease that causes orange-brown pustules on leaves.', []).classificationText;

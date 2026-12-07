@@ -17,6 +17,7 @@ import { safeError } from '@/utils/safeResponse';
 import { SEED_ARTICLE_SOURCE, seedKnowledgeArticlesData } from '@/services/knowledge/seedArticles';
 import { isWebUrl } from '@/utils/webUrl';
 import { recordContentOrigin } from '@/services/knowledge/contentOrigin';
+import { readableByUser } from '@/services/knowledge/partnerRecordingReaders';
 
 const router = Router();
 const knowledgeAdminRoles: UserRole[] = ['admin', 'regional_manager', 'extension_officer'];
@@ -143,7 +144,9 @@ router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
         let article: KnowledgeArticleRow | null = null;
         if (pool) {
             const result = await query<KnowledgeArticleRow>('SELECT * FROM knowledge_articles WHERE id = $1', [id]);
-            article = result.rows[0] ?? null;
+            const user = (req as Request & { user?: { userId?: string } }).user;
+            // A partner's recording outside its grant reads as not found, as it does in search.
+            article = (await readableByUser(result.rows, user?.userId))[0] ?? null;
         }
         if (!article) {
             return res.status(errorStatusMap['ARTICLE_NOT_FOUND']).json({

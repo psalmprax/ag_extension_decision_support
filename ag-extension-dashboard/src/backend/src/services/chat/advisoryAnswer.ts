@@ -215,7 +215,10 @@ const runAssistantTurn = async (systemPrompt: string, message: string, tools: Ch
 };
 
 
-export async function loadAdvisoryContext(userId: string, message: string, conversationId?: string, countryHint?: string, language?: string) {
+/** `tenantId`: the organisation the answer is for, when the caller knows it; else the asker's. */
+export async function loadAdvisoryContext(
+  userId: string, message: string, conversationId?: string, countryHint?: string, language?: string, tenantId?: string | null,
+) {
   const profile = await resolveUserContext(userId, message);
   let farmerCrops: string[] | undefined = profile.crop ? [profile.crop] : undefined;
   if (conversationId) {
@@ -237,7 +240,7 @@ export async function loadAdvisoryContext(userId: string, message: string, conve
     language,
     crops: farmerCrops,
     // Partner recordings ground answers only for organisations the partner granted its library to.
-    tenantId: await getPrincipalTenantId(userId).catch(error => {
+    tenantId: tenantId !== undefined ? tenantId : await getPrincipalTenantId(userId).catch(error => {
       logger.warn('Could not read the asker\'s organisation; partner recordings will not ground this answer:', error);
       return null;
     }),
@@ -276,6 +279,12 @@ export interface AdvisoryAnswerRequest {
   storeQuestionAs?: 'user' | 'officer';
   /** Who is asking: drives profile context, history scoping and review attribution. */
   requester: { userId: string; role: string; isDemo?: boolean };
+  /**
+   * The organisation the answer is for, when the caller knows it better than the requester's own
+   * (an automatic answer goes to the farmer, whatever the requester row is). Partner recordings
+   * ground the answer only under this organisation's grants.
+   */
+  tenantId?: string | null;
   /** The caller already checked access to the thread (system jobs acting on it). */
   trustedHistory?: boolean;
   /** Appended to the answer, e.g. that the officer has been notified. */
@@ -303,7 +312,7 @@ const SMS_BREVITY =
 export async function generateAdvisoryAnswer(req: AdvisoryAnswerRequest): Promise<AdvisoryAnswer> {
   const { requester } = req;
   const advisoryContext = await loadAdvisoryContext(
-    requester.userId, req.message, req.contextConversationId, req.country, req.language
+    requester.userId, req.message, req.contextConversationId, req.country, req.language, req.tenantId,
   );
   const [historyBlock, ragResult] = await Promise.all([
     loadHistoryBlock(req.contextConversationId, requester.userId, req.trustedHistory ? 'admin' : requester.role),
@@ -329,6 +338,7 @@ export async function generateAdvisoryAnswer(req: AdvisoryAnswerRequest): Promis
   const deliveryDecision = decidePreDelivery({
     question: req.message,
     answer: validated.classificationText,
+    language: req.language,
     safetyPassed: boundaryCheck.safe,
     quarantineAlert: boundaryCheck.quarantineAlert,
     citationCount: ragResult.citations.length,

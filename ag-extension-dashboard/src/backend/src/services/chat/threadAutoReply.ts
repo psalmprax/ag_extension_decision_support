@@ -25,6 +25,8 @@ export interface ThreadForReply {
     farmerId: string;
     farmerName: string;
     farmerUserId: string | null;
+    /** The farmer's organisation: partner recordings ground the answer only under its grants. */
+    farmerTenantId: string | null;
     officerId: string | null;
     settings: TurnTakingSettings;
     /** The farmer's latest message. */
@@ -39,6 +41,7 @@ interface ThreadRow {
     farmer_id: string;
     officer_id: string | null;
     farmer_user_id: string | null;
+    farmer_tenant_id?: string | null;
     first_name: string | null;
     last_name: string | null;
     capabilities: unknown;
@@ -55,7 +58,7 @@ interface ThreadRow {
 /** The SELECT shared by the single-thread lookup and the job's candidate scan. */
 export const THREAD_FOR_REPLY_SQL = `
     SELECT cv.id, cv.farmer_id, cv.officer_id,
-           f.user_id AS farmer_user_id, f.first_name, f.last_name, t.capabilities,
+           f.user_id AS farmer_user_id, f.tenant_id AS farmer_tenant_id, f.first_name, f.last_name, t.capabilities,
            t.time_zone AS tenant_time_zone, COALESCE(t.country, f.country) AS tenant_country,
            q.content AS question, q.language AS question_language, q.created_at AS question_at,
            (SELECT MAX(o.created_at) FROM chat_messages o
@@ -83,6 +86,7 @@ export function toThreadForReply(row: ThreadRow): ThreadForReply {
         farmerId: row.farmer_id,
         farmerName: [row.first_name, row.last_name].filter(Boolean).join(' ') || 'A farmer',
         farmerUserId: row.farmer_user_id,
+        farmerTenantId: row.farmer_tenant_id ?? null,
         officerId: row.officer_id,
         settings: resolveTurnTakingSettings(row.capabilities, { timeZone: row.tenant_time_zone, country: row.tenant_country }),
         question: row.question && questionAt
@@ -202,6 +206,7 @@ export async function answerFarmerInThread(
         storeIn: thread.conversationId,
         // Reviews are attributed to the officer responsible for the thread.
         requester: { userId: thread.officerId ?? thread.farmerUserId ?? thread.farmerId, role: 'farmer' },
+        tenantId: thread.farmerTenantId,
         trustedHistory: true,
         footer: autoAnswerFooter(reason, language, channel),
         brevity: channel === 'sms' ? 'sms' : undefined,

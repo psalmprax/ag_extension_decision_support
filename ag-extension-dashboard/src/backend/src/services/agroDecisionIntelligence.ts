@@ -332,14 +332,45 @@ export function assessSourceUse(sourceId: string, use: SourceUse, scale?: 'farm'
   };
 }
 
-export function isHighImpactAgronomicAdvice(question: string, answer: string): boolean {
+/**
+ * Fertilising, as a verb: English (fertilise/fertilize and their forms), French (fertilisez,
+ * fertilisé…), Spanish (fertilizar, fertilice…) and Portuguese (fertilizar, fertilizando).
+ * Nouns (fertiliser, fertilizer, fertilisation, fertilizante, fertilisant) are not instructions.
+ */
+const FERTILISE_VERB = String.raw`fertili[sz](?:e|es|ed|ing)|fertilisez|fertilisons|fertilis(?=é)|fertiliza(?:r|n|ndo)?|fertilice\w*|fertilizem`;
+
+const FERTILISER_NOUN = String.raw`\b(?:fertili[sz]ers?|fertili[sz]ation|urea|npk|dap)\b`;
+
+/**
+ * An instruction to put fertiliser on a field, in English: an application verb shortly before a
+ * fertiliser word ("apply" is already an intervention), or an amount of it for an area or a plant.
+ * An amount alone is not one: "a 50 kg bag of DAP costs…" is a price.
+ */
+const FERTILISER_INSTRUCTION = new RegExp(
+  String.raw`\b(?:add(?:s|ing)?|us(?:e|es|ing)|put(?:s|ting)?|spread(?:s|ing)?|broadcast(?:s|ing)?|top[- ]?dress\w*|side[- ]?dress\w*|incorporat\w*|giv(?:e|es|ing))\b[^.!?\n]{0,40}${FERTILISER_NOUN}` +
+  String.raw`|\b\d+(?:[.,]\d+)?\s*(?:kgs?|g|grams?|bags?|sacks?|tonnes?|tons?|handfuls?|cups?|bottle ?tops?|tea ?spoons?|table ?spoons?|ml|l|lit(?:er|re)s?)\b[^.!?\n]{0,30}${FERTILISER_NOUN}` +
+  String.raw`[^.!?\n]{0,30}\b(?:per|for each|for every|each|an?)\s+(?:acre|ha|hectare|plant|hole|planting hole|stand|row|square met(?:re|er))s?\b`,
+  'iu',
+);
+
+/** English answers: "fertiliser" is the British noun there, not the French verb "fertiliser" (to fertilise). */
+const isEnglish = (language?: string) => /^en(?:[-_]|$)/i.test(language ?? '');
+
+/**
+ * Whether an answer gives advice that must not reach a farmer without claim-level evidence.
+ * `language` is the answer's language; when it is unknown, the French verb "fertiliser"
+ * (identical to the British noun) still counts as an instruction.
+ */
+export function isHighImpactAgronomicAdvice(question: string, answer: string, language?: string): boolean {
   const q = question.normalize('NFKC');
   const a = answer.normalize('NFKC');
   const answerText = a.replace(/\b(?:not a verified field diagnosis or locally authorized treatment)\b/iu, '');
   const all = `${q}\n${a}`;
-  const intervention = /\b(apply|spray|mix|dose|treat|treatment|fertili[sz]e|lime|inoculat\w*|eradicate|uproot|burn|destroy|remove infected|remove and destroy|cut down|prun\w*|pulvéris\w*|trait\w*|appliqu\w*|mélang\w*|fertiliz\w*|fertilis\w*|fumig\w*|elimin\w*|arranc\w*|rocí\w*|pulveriz\w*|aplic\w*|mistur\w*|combater|remov\w*)\b/iu.test(answerText) ||
+  const fertilise = isEnglish(language) ? FERTILISE_VERB : `${FERTILISE_VERB}|fertiliser`;
+  const intervention = new RegExp(String.raw`\b(apply|spray|mix|dose|treat|treatment|${fertilise}|lime|inoculat\w*|eradicate|uproot|burn|destroy|remove infected|remove and destroy|cut down|prun\w*|pulvéris\w*|trait\w*|appliqu\w*|mélang\w*|fumig\w*|elimin\w*|arranc\w*|rocí\w*|pulveriz\w*|aplic\w*|mistur\w*|combater|remov\w*)\b`, 'iu').test(answerText) ||
+    FERTILISER_INSTRUCTION.test(answerText) ||
     /(?:ondoa|nyunyiza|tibu|tumia|teketeza|ng'oa|喷洒|施用|治疗|清除|拔除|销毁)/iu.test(answerText);
-  const agrochemical = /\b(pesticid\w*|insecticid\w*|fungicid\w*|fongicid\w*|herbicid\w*|acaricid\w*|nematicid\w*|fertili[sz]\w*|lime|mancozeb|glyphosate|chlorpyrifos|cypermethrin|paraquat|atrazine)\b/iu.test(all);
+  const agrochemical = /\b(pesticid\w*|insecticid\w*|fungicid\w*|fongicid\w*|herbicid\w*|acaricid\w*|nematicid\w*|fertili[sz]\w*|fertilic\w*|urea|npk|dap|lime|mancozeb|glyphosate|chlorpyrifos|cypermethrin|paraquat|atrazine)\b/iu.test(all);
   const prescriptiveRate = /\b\d+(?:[.,]\d+)?\s*(?:kg|g|ml|m?l|lit(?:er|re)s?)\s*(?:\/|per)\s*(?:ha|hectare|acre|l(?:itre)?|water)\b|\b(?:dose|dosage|application rate|spray volume|mixing rate|pre.harvest interval|re.entry interval)\b/iu.test(a);
   const diseaseTerm = /\b(disease|pest|fung\w*|bacter\w*|virus|blight|rust|wilt|rot|mosaic|larva|insect|crop|plant|soil|nutrient|enfermedad|plaga|maladie|ravageur|maïs|milho|doença|praga|roya|mildiou|necrosis|necrose|ukungu|wadudu|mmea|ugonjwa)\b/iu.test(all) ||
     /(?:magonjwa|kutu|vimelea|wadudu|mimea|病害|病虫害|锈病|枯萎病|腐病|霉病|病毒|真菌|叶斑)/u.test(all);
@@ -642,6 +673,8 @@ const OBSERVATION_GAPS: Record<ObservationContext['problemType'], Array<[Observa
 export interface PreDeliveryInput {
   question: string;
   answer: string;
+  /** The answer's language code, when known. */
+  language?: string;
   safetyPassed: boolean;
   quarantineAlert: boolean;
   citationCount: number;
@@ -665,7 +698,7 @@ export interface PreDeliveryDecision {
  * agronomic-safety screens, and before it is persisted or pushed to the farmer.
  */
 export function decidePreDelivery(input: PreDeliveryInput): PreDeliveryDecision {
-  const highImpact = isHighImpactAgronomicAdvice(input.question, input.answer);
+  const highImpact = isHighImpactAgronomicAdvice(input.question, input.answer, input.language);
   const claimsReady = input.claimEvidence.length > 0 &&
     input.claimEvidence.every(claim => claim.decisionReady);
   let status: PreDeliveryDecision['status'];

@@ -21,6 +21,7 @@ import { safeError } from '@/utils/safeResponse';
 import { usageService } from '@/services/usageService';
 import { requirePaidPlan } from '@/middleware/subscriptionMiddleware';
 import { signAnswerForSharing } from '@/services/chat/shareToken';
+import { readableByUser } from '@/services/knowledge/partnerRecordingReaders';
 
 const router = Router();
 
@@ -56,7 +57,7 @@ async function performLegacySearch(limit: string, offset: string, category?: str
     };
 }
 
-async function executeRagV2Search(q: string, limit: string, category: string | undefined, crop: string | undefined, res: Response) {
+async function executeRagV2Search(q: string, limit: string, category: string | undefined, crop: string | undefined, res: Response, userId: string | undefined) {
     try {
         const { RAGV2Service } = await import('@/services/ragV2Service');
         const enhanced = await RAGV2Service.enhancedSearch(q, {
@@ -66,16 +67,17 @@ async function executeRagV2Search(q: string, limit: string, category: string | u
             useReranking: true,
             filters: { category, crop }
         });
-        const articles = enhanced.results.map(r => ({
+        const articles = await readableByUser(enhanced.results.map(r => ({
             id: r.articleId,
             content: r.content,
             metadata: r.metadata,
             score: r.rerankScore ?? r.score,
             citation: r.citation
-        }));
+        })), userId);
+        const readable = new Set(articles.map(article => String(article.id)));
         const response = {
             success: true,
-            data: { articles, graphContext: enhanced.graphContext, citations: enhanced.citations },
+            data: { articles, graphContext: enhanced.graphContext, citations: enhanced.citations.filter(citation => readable.has(String(citation.sourceId))) },
         };
         return res.json(response);
     } catch (ragErr) {
@@ -84,7 +86,7 @@ async function executeRagV2Search(q: string, limit: string, category: string | u
     }
 }
 
-async function fetchKnowledgeArticles(q: unknown, limit: unknown, offset: unknown, category: unknown, crop: unknown, v2: unknown, res: Response): Promise<SearchResult[] | Response> {
+async function fetchKnowledgeArticles(q: unknown, limit: unknown, offset: unknown, category: unknown, crop: unknown, v2: unknown, res: Response, userId: string | undefined): Promise<SearchResult[] | Response> {
     let articles: SearchResult[] = [];
     const pool = getPool();
 
@@ -92,7 +94,7 @@ async function fetchKnowledgeArticles(q: unknown, limit: unknown, offset: unknow
 
     if (q) {
         if (v2 === 'true' || v2 === true) {
-            const ragRes = await executeRagV2Search(q as string, limit as string, category as string | undefined, crop as string | undefined, res);
+            const ragRes = await executeRagV2Search(q as string, limit as string, category as string | undefined, crop as string | undefined, res, userId);
             if (ragRes) return ragRes; // Response already sent
         } else if (v2 === 'false' || v2 === false) {
             // Fast-path: keyword search via Postgres FTS / ILIKE without embedding or LLM overhead (<10ms)
@@ -134,12 +136,20 @@ router.get('/search', validate({ query: knowledgeSearchQuery }), async (req: Req
 
         const cacheKey = 'knowledge:search:' + q + ':' + category + ':' + crop + ':' + limit + ':' + offset + ':' + (v2 || 'false');
         const isV2 = v2 === 'true' || v2 === true;
+        const user = (req as Request & { user?: Record<string, unknown> }).user;
+        const userId = (user?.userId || user?.id) as string | undefined;
+        // The cache is shared by everyone: partner recordings are filtered per reader, on every request.
+        const forThisReader = async (page: { success: boolean; data: { articles: SearchResult[]; total: number; limit: number; offset: number } }) => {
+            const articles = await readableByUser(page.data.articles, userId);
+            const hidden = page.data.articles.length - articles.length;
+            return { ...page, data: { ...page.data, articles, total: Math.max(0, page.data.total - hidden) } };
+        };
         const cached = isV2 ? null : await cacheGet(cacheKey);
         if (cached) {
-            return res.json(JSON.parse(cached));
+            return res.json(await forThisReader(JSON.parse(cached)));
         }
 
-        const fetchResult = await fetchKnowledgeArticles(q, limit, offset, category, crop, v2, res);
+        const fetchResult = await fetchKnowledgeArticles(q, limit, offset, category, crop, v2, res, userId);
         if ('json' in fetchResult && typeof fetchResult.json === 'function') {
             // It's a response object, already handled
             return;
@@ -159,15 +169,13 @@ router.get('/search', validate({ query: knowledgeSearchQuery }), async (req: Req
 
         if (!isV2) await cacheSet(cacheKey, JSON.stringify(response), 300);
 
-        const user = (req as Request & { user?: Record<string, unknown> }).user;
-        const userId = (user?.userId || user?.id) as string | undefined;
         if (userId && q) {
             KnowledgeService.logSearch(userId, q as string, category as string | undefined, crop as string | undefined).catch(err => {
                 logger.warn('Knowledge logSearch fire-and-forget failed:', err);
             });
         }
 
-        res.json(response);
+        res.json(await forThisReader(response));
     } catch (error) {
         logger.error('Knowledge search error:', error);
         safeError(res, 500, 'Search failed');
