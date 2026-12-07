@@ -41,9 +41,9 @@ function AttentionList({ items }: { items: UploadScanSummary['attention'] }) {
             <p className="text-sm text-slate-900 dark:text-theme-text-primary break-all">{item.name}</p>
             <p className="text-xs text-slate-600 dark:text-theme-text-muted">
               {t('upload_scan_uploaded_by', { defaultValue: 'Uploaded by {owner} on {date}.', owner: item.owner, date: when(item.uploadedAt) })}{' '}
-              {item.scanStatus === 'infected'
-                ? t('upload_scan_reason_infected', { defaultValue: 'Found infected ({signature}) and removed.', signature: item.detail ?? '—' })
-                : t('upload_scan_reason_failed', { defaultValue: 'The scanner could not check it ({detail}). Open it only if you trust who sent it.', detail: item.detail ?? '—' })}
+              {item.scanStatus === 'infected' && t('upload_scan_reason_infected', { defaultValue: 'Found infected ({signature}) and removed.', signature: item.detail ?? '—' })}
+              {item.scanStatus === 'infected_unremoved' && t('upload_scan_reason_unremoved', { defaultValue: 'Found infected ({signature}), but its file could not be removed from storage. Remove it by hand.', signature: item.detail ?? '—' })}
+              {item.scanStatus === 'scan_failed' && t('upload_scan_reason_failed', { defaultValue: 'The scanner could not check it ({detail}). Open it only if you trust who sent it.', detail: item.detail ?? '—' })}
             </p>
           </li>
         ))}

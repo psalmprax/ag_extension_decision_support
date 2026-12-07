@@ -111,6 +111,8 @@ export default defineConfig({
         // default port is 3000. Listen on 3001 here so the health gate and the
         // Vite proxy agree with the compose convention.
         PORT: '3001',
+        // Decision cases are off on deployed sites until enabled there; the tests use them.
+        DECISION_CASES_ENABLED: 'true',
         ...(STAND_IN_AI ? { OLLAMA_HOST: STAND_IN_AI_URL } : {}),
         // Accepted while the scanner is down, as the deployed sites are configured, and scanned later.
         ...(STAND_IN_SCANNER ? { CLAMD_HOST: '127.0.0.1', CLAMD_PORT: '3310', CLAMD_FAIL_OPEN: 'true', CLAMD_TIMEOUT_MS: '5000' } : {}),

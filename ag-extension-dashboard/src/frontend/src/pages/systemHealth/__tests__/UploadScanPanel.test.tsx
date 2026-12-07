@@ -70,11 +70,13 @@ describe('UploadScanPanel', () => {
       attention: [
         { id: 'u1', name: 'notes.txt', owner: 'Peter Otieno', uploadedAt: '2026-12-02T09:00:00Z', scanStatus: 'infected', detail: 'Eicar-Test-Signature' },
         { id: 'u2', name: 'field.mp4', owner: 'Mary Njeri', uploadedAt: '2026-12-03T09:00:00Z', scanStatus: 'scan_failed', detail: 'size limit exceeded' },
+        { id: 'u3', name: 'report.pdf', owner: 'Peter Otieno', uploadedAt: '2026-12-04T09:00:00Z', scanStatus: 'infected_unremoved', detail: 'Eicar-Test-Signature' },
       ],
     });
     const list = (await screen.findByRole('heading', { name: 'Uploads to look at' })).parentElement!;
     expect(list).toHaveTextContent('notes.txt');
     expect(list).toHaveTextContent(/Uploaded by Peter Otieno on .*Found infected \(Eicar-Test-Signature\) and removed\./);
     expect(list).toHaveTextContent(/Uploaded by Mary Njeri on .*The scanner could not check it \(size limit exceeded\)\./);
+    expect(list).toHaveTextContent(/report\.pdf.*its file could not be removed from storage\. Remove it by hand\./);
   });
 });

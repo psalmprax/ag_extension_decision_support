@@ -1,7 +1,6 @@
 import React from 'react';
 import { appLocale } from '@/lib/appLocale';
-import { AdvisoryPreferencesSection } from '@/components/advisories/AdvisoryPreferencesSection';
-import { FarmerRecordingsSection } from '@/components/partners/FarmerRecordingsSection';
+import { FarmerSections } from './farmerDetail/FarmerSections';
 import { Farmer, Visit } from '@/types/dashboard';
 import { Button } from './ui/Button';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -362,8 +361,7 @@ export const FarmerDetailPanel: React.FC<FarmerDetailPanelProps> = ({
             </div>
 
             <div className="px-4 pb-2 space-y-4">
-              <AdvisoryPreferencesSection farmerId={farmer.id} />
-              <FarmerRecordingsSection farmerId={farmer.id} farmerName={`${farmer.firstName} ${farmer.lastName}`} />
+              <FarmerSections farmer={farmer} />
             </div>
 
             <div className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] border-t flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-slate-50 dark:bg-theme-bg-secondary border-slate-900/[0.08] dark:border-white/[0.08]">

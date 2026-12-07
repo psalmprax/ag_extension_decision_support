@@ -424,6 +424,16 @@
       "proof": [
         "ag-extension-dashboard/src/backend/src/__tests__/advisoryPolicy.test.ts"
       ]
+    },
+    {
+      "id": "decision-cases",
+      "name": "Problem cases",
+      "status": "working",
+      "evidence": "An officer opens a case for a farmer's problem from the farmer's page, records what was checked (and sees what to check next change), gives advice and closes it with a reason; every step is kept in order and another region's officer cannot read it. Off on deployed sites until DECISION_CASES_ENABLED=true.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/decision-cases.spec.ts::an officer opens a problem case for a farmer, records each step, and closes it",
+        "ag-extension-dashboard/src/backend/src/__tests__/decisionCases.postgres.integration.test.ts"
+      ]
     }
   ]
 }

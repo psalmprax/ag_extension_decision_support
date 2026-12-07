@@ -41,7 +41,7 @@ export interface UploadScanSummary {
   /** The scanner answered with an error for each of several attempts. */
   scanFailed: number;
   /** The most recent uploads to look at: found infected, or not scannable. */
-  attention: Array<{ id: string; name: string; owner: string; uploadedAt: string; scanStatus: 'infected' | 'scan_failed'; detail: string | null }>;
+  attention: Array<{ id: string; name: string; owner: string; uploadedAt: string; scanStatus: 'infected' | 'infected_unremoved' | 'scan_failed'; detail: string | null }>;
 }
 
 export interface UploadRescanResult {
