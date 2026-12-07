@@ -4,7 +4,10 @@ import request from 'supertest';
 import { config } from '@/config';
 
 const create = jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...data }));
-jest.mock('@/services/sessionService', () => ({ isSessionValid: jest.fn().mockResolvedValue(true) }));
+jest.mock('@/services/sessionService', () => ({
+    isSessionValid: jest.fn().mockResolvedValue(true),
+    sessionStatus: jest.fn().mockResolvedValue({ valid: true, isDemo: false }),
+}));
 jest.mock('@/services/prismaService', () => ({ getPrisma: () => ({ knowledgeArticle: { create } }) }));
 const upsertDocument = jest.fn();
 jest.mock('@/services/vectorService', () => ({ VectorService: { upsertDocument: (...a: unknown[]) => upsertDocument(...a) } }));

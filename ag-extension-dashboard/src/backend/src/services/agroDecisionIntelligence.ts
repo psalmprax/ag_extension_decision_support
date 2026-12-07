@@ -368,15 +368,14 @@ function instructsInputUse(answerText: string, language?: string): boolean {
   if (!isEnglish(language)) return mentionsFertiliser(answerText);
   const sentences = sentencesOf(answerText);
   const aboutFertiliser = mentionsFertiliser(answerText);
-  return sentences.some((sentence, index) => {
+  return sentences.some(sentence => {
     if (PESTICIDE_PRODUCT.test(sentence) && APPLICATION_CUE.test(sentence)) return true;
     if (!aboutFertiliser) return false;
     if (mentionsFertiliser(sentence)) return APPLICATION_CUE.test(sentence) || !PRICE_CUE.test(sentence);
     // In an answer about fertiliser, a rate needs no name: "Two bottle tops for each plant is enough."
     if (AREA_AMOUNT_CUE.test(sentence)) return true;
-    // The sentence after the name may apply it: "Buy DAP from the agro-dealer. Then sprinkle it around the plants."
-    const previous = sentences[index - 1];
-    return previous !== undefined && mentionsFertiliser(previous) && APPLICATION_VERB.test(sentence) && REFERRED_AMOUNT.test(sentence);
+    // A later sentence may apply it without its name: "Buy DAP from the agro-dealer. Then sprinkle it around the plants."
+    return APPLICATION_VERB.test(sentence) && REFERRED_AMOUNT.test(sentence);
   });
 }
 

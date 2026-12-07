@@ -28,6 +28,7 @@ const mockWithUserSessionLock = jest.fn<
 jest.mock('@/services/sessionService', () => ({
   revokeAllUserSessions: (...a: unknown[]) => revokeAllUserSessions(...a),
   isSessionValid: (...a: unknown[]) => isSessionValid(...a),
+  sessionStatus: async (...a: unknown[]) => ({ valid: Boolean(await isSessionValid(...a)), isDemo: false }),
   createSession: (...a: unknown[]) => createSession(...a),
   revokeToken: (...a: unknown[]) => revokeToken(...a),
   withUserSessionLock: (userId: string, callback: (client: { query: jest.Mock }) => Promise<unknown>) =>

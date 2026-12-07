@@ -205,6 +205,7 @@ describe('high-impact advice classification', () => {
       'DAP is sold at KES 3,500 per bag; at planting, put one bottle top in each hole.',
       'Subsidised fertiliser is at the NCPB depot. Two bottle tops for each plant is enough.',
       'Buy DAP from the agro-dealer. Then sprinkle it around the plants.',
+      'Fertiliser costs KES 3,500 at the depot. It is cheaper at the NCPB. Sprinkle a handful around the young plants.',
     ])('an English fertiliser or product instruction is still held for evidence: %s', answer => {
       expect(isHighImpactAgronomicAdvice('How should I feed my maize?', answer, 'en')).toBe(true);
     });
