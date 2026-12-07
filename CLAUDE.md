@@ -13,6 +13,7 @@ Use these exact commands for common development operations. Do not hallucinate o
 - **Frontend**: `npm run test:frontend` (Vitest; from the repo root)
 - **Both**: `npm test`
 - **E2E**: `npm run test:e2e` (Playwright)
+- **Browser tests type-check**: `cd ag-extension-dashboard/src/frontend && npm run typecheck:e2e` (Playwright does not check the tests' types; the real-backend workflow runs this first)
 
 ### 🧹 Linting & Formatting
 - **Frontend lint**: `npm run lint:frontend` (max 20 warnings)

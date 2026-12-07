@@ -19,7 +19,7 @@ async function openLibrary(page: Page) {
 
 test('an officer adds a guide, a manager approves it, and the administrator marks it as the organisation’s own text', async ({ browser, request }) => {
   // The officer adds a guide written for the area.
-  const officer = await signedIn(browser, SEEDED.officerNakuru.email);
+  const officer = await signedIn(browser, SEEDED.officerNakuru);
   const officerGuides = await openLibrary(officer.page);
   const add = officerGuides.getByRole('form', { name: 'Add a guide' });
   await add.getByLabel('File (PDF, TXT or MD)').setInputFiles({

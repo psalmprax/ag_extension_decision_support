@@ -111,6 +111,12 @@ jobs:
         working-directory: ag-extension-dashboard/src/backend
         run: FARMER_SCOPE_TEST_DATABASE_URL="$DATABASE_URL" npm test -- src/__tests__/farmerScope.integration.test.ts
 
+      # Playwright runs the tests without checking their types; a test that reads a field that is
+      # not there (an email string's `.email`) would only fail at run time, a quarter of an hour in.
+      - name: Type-check the browser tests
+        working-directory: ag-extension-dashboard/src/frontend
+        run: npm run typecheck:e2e
+
       - name: Install Playwright browsers (chromium, firefox for the phone checks)
         working-directory: ag-extension-dashboard/src/frontend
         run: npx playwright install --with-deps chromium firefox
