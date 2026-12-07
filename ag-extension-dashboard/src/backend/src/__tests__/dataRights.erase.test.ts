@@ -1,7 +1,8 @@
 import express from 'express';
 import request from 'supertest';
 import dataRightsRouter from '@/routes/dataRights';
-import { query } from '@/services/databaseService';
+import { query, withTransaction } from '@/services/databaseService';
+import { appendChainedAuditEntry } from '@/services/audit/auditChain';
 import { auditDataAction, getFarmerForPrincipal } from '@/services/dataGovernanceService';
 import { purgeStoredUpload } from '@/services/uploadService';
 
@@ -11,7 +12,8 @@ jest.mock('@/middleware/authorize', () => ({
     next();
   },
 }));
-jest.mock('@/services/databaseService', () => ({ query: jest.fn() }));
+jest.mock('@/services/databaseService', () => ({ query: jest.fn(), withTransaction: jest.fn() }));
+jest.mock('@/services/audit/auditChain', () => ({ appendChainedAuditEntry: jest.fn(async () => undefined) }));
 jest.mock('@/services/dataGovernanceService', () => ({
   auditDataAction: jest.fn(async () => undefined),
   getFarmerForPrincipal: jest.fn(),
@@ -21,25 +23,42 @@ jest.mock('@/services/uploadService', () => ({ purgeStoredUpload: jest.fn(async 
 jest.mock('@/utils/logger', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }));
 
 const mockQuery = jest.mocked(query);
+const mockTransactionQuery = jest.fn();
+const mockWithTransaction = jest.mocked(withTransaction);
 const app = express();
 app.use(express.json());
 app.use('/data-rights', dataRightsRouter);
 
 /** Answers each statement of the erasure by what it touches. */
-function databaseWith(farmerFound: boolean) {
+function databaseWith(farmerFound: boolean, caseIds = ['case-1']) {
   mockQuery.mockImplementation((async (sql: string) => {
-    if (sql.includes('UPDATE farmers')) return { rows: farmerFound ? [{ id: 'farmer-1', is_active: false }] : [], rowCount: farmerFound ? 1 : 0 };
     if (sql.includes('UPDATE chat_messages')) return { rows: [], rowCount: 3 };
     if (sql.includes('UPDATE upload_records')) return { rows: [{ storage_key: 'photo-1.png' }], rowCount: 1 };
     return { rows: [], rowCount: 0 };
   }) as unknown as typeof query);
+  mockTransactionQuery.mockImplementation(async (sql: string) => {
+    if (sql.includes('SELECT id, is_active FROM farmers')) {
+      return { rows: farmerFound ? [{ id: 'farmer-1', is_active: true }] : [], rowCount: farmerFound ? 1 : 0 };
+    }
+    if (sql.includes("to_regclass('public.decision_cases')")) return { rows: [{ available: true }], rowCount: 1 };
+    if (sql.includes('SELECT id FROM decision_cases')) {
+      return { rows: caseIds.map(id => ({ id })), rowCount: caseIds.length };
+    }
+    if (sql.includes('UPDATE farmers')) {
+      return { rows: farmerFound ? [{ id: 'farmer-1', is_active: false }] : [], rowCount: farmerFound ? 1 : 0 };
+    }
+    return { rows: [], rowCount: 0 };
+  });
 }
 
 const statement = (fragment: string) => mockQuery.mock.calls.find(([sql]) => String(sql).includes(fragment));
+const transactionStatement = (fragment: string) => mockTransactionQuery.mock.calls.find(([sql]) => String(sql).includes(fragment));
 
 describe('DELETE /data-rights/farmers/:farmerId', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockWithTransaction.mockImplementation((async callback =>
+      callback({ query: mockTransactionQuery } as never)) as typeof withTransaction);
     jest.mocked(getFarmerForPrincipal).mockResolvedValue({ id: 'farmer-1', is_active: true } as Awaited<ReturnType<typeof getFarmerForPrincipal>>);
   });
 
@@ -49,7 +68,7 @@ describe('DELETE /data-rights/farmers/:farmerId', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual({ farmerId: 'farmer-1', status: 'deleted' });
-    expect(String(statement('UPDATE farmers')?.[0])).toContain("first_name = 'Deleted'");
+    expect(String(transactionStatement('UPDATE farmers')?.[0])).toContain("first_name = 'Deleted'");
     expect(statement('UPDATE visits SET notes = NULL')).toBeTruthy();
     expect(purgeStoredUpload).toHaveBeenCalledWith('photo-1.png');
 
@@ -59,6 +78,25 @@ describe('DELETE /data-rights/farmers/:farmerId', () => {
     expect((params as unknown[])[0]).toBe('farmer-1');
     expect(JSON.parse((params as string[])[1])).toMatchObject({ deletedBy: 'officer-1', erasure: true });
     expect(auditDataAction).toHaveBeenCalledWith(expect.anything(), 'farmer_data_deleted', expect.objectContaining({ erasedMessages: 3, purgedUploads: 1 }));
+    expect(transactionStatement('DELETE FROM decision_cases')).toBeTruthy();
+    expect(transactionStatement('UPDATE recommendation_reviews')).toBeTruthy();
+    expect(String(transactionStatement('UPDATE recommendation_reviews')?.[0])).toContain("recommendation = '[deleted]'");
+    expect(String(transactionStatement('UPDATE recommendation_reviews')?.[0])).toContain('WHERE farmer_id = $1');
+    expect(appendChainedAuditEntry).toHaveBeenCalledWith(
+      expect.arrayContaining(['farmer_decision_cases_erased', 'decision_case_erasure', 'farmer-1', 200, null]),
+      expect.anything(),
+    );
+  });
+
+  it('erases case narratives and writes a content-free transactional audit anchor', async () => {
+    databaseWith(true, ['case-1', 'case-2']);
+    const res = await request(app).delete('/data-rights/farmers/farmer-1').send({ confirm: true });
+
+    expect(res.status).toBe(200);
+    expect(transactionStatement('DELETE FROM decision_cases')).toBeTruthy();
+    expect(appendChainedAuditEntry).toHaveBeenCalledTimes(1);
+    const [values] = jest.mocked(appendChainedAuditEntry).mock.calls[0] ?? [];
+    expect(values?.[10]).toBeNull();
   });
 
   it('needs an explicit confirmation, and erases nothing without it', async () => {

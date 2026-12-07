@@ -9,6 +9,7 @@
  *    verified relationships; advisory answers do not use it
  */
 
+import { currentContentOriginColumn } from '@/services/knowledge/contentOrigin';
 import { query } from '@/services/databaseService';
 import { getEmbedding } from '@/services/embeddingCache';
 import { logger } from '@/utils/logger';
@@ -325,7 +326,7 @@ export class RAGV2Service {
     static async searchChunksByEmbedding(embedding: number[], limit: number, filters: { category?: string; crop?: string } = {}): Promise<RankedResult[]> {
         const params = [toVectorLiteral(embedding), limit, filters.category ?? null, filters.crop ?? null];
         const columns = `c.id, c.article_id, c.content, c.chunk_index,
-                    a.title, a.category, a.source, a.source_url, a.crops, a.tags, a.regions, a.updated_at`;
+                    a.title, a.category, a.source, a.source_url, a.content_type, ${currentContentOriginColumn('a')}, a.crops, a.tags, a.regions, a.updated_at`;
         const eligible = `c.source_content_hash = a.content_hash
                AND ($3::text IS NULL OR a.category = $3)
                AND ($4::text IS NULL OR $4 = ANY(a.crops))`;
@@ -373,6 +374,8 @@ export class RAGV2Service {
                     category: row.category,
                     source: row.source,
                     sourceUrl: row.source_url,
+                    contentType: (row.content_type as string) || 'text',
+                    ...(typeof row.content_origin === 'string' ? { contentOrigin: row.content_origin } : {}),
                     crops: row.crops,
                     tags: row.tags,
                     regions: row.regions,

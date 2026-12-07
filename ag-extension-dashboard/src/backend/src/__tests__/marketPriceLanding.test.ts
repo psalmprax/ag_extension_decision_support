@@ -1,3 +1,10 @@
+// These tests cover price handling once each source's licence rights are recorded in the registry
+// (data_source_policies); without them the prices are withheld (see the landing test).
+jest.mock('@/services/dataSourceRegistryService', () => ({
+    assessSourceUseWithRegistry: jest.fn(async (sourceId: string, use: string) => ({
+        sourceId, use, allowed: true, policy: null, reason: 'Rights recorded for this test.', attribution: null,
+    })),
+}));
 jest.mock('@/services/cacheService', () => ({
     cacheGet: jest.fn(async () => null),
     cacheSet: jest.fn(async () => true),
@@ -13,6 +20,7 @@ jest.mock('@/utils/logger', () => ({
 
 import { cacheSet } from '@/services/cacheService';
 import { rateLimitedFetch } from '@/services/externalApiGuard';
+import { assessSourceUseWithRegistry } from '@/services/dataSourceRegistryService';
 import { isPriceCountrySupported, marketPriceService } from '../services/marketPriceService';
 
 const mockFetch = rateLimitedFetch as unknown as jest.Mock;
@@ -100,6 +108,19 @@ describe('landing producer prices', () => {
             expect.any(String),
             30 * 60
         );
+    });
+
+    it('shows no prices, and asks FAOSTAT nothing, while its licence rights are not recorded', async () => {
+        jest.mocked(assessSourceUseWithRegistry).mockResolvedValueOnce({
+            sourceId: 'faostat', use: 'commercial_service', allowed: false, policy: null,
+            reason: 'No current, complete, administrator-reviewed publisher rights record permits this use.', attribution: null,
+        });
+        mockFetch.mockClear();
+
+        const snapshot = await marketPriceService.getLandingPrices('Kenya');
+
+        expect(snapshot).toMatchObject({ prices: [], period: null, dataStatus: 'unavailable' });
+        expect(mockFetch).not.toHaveBeenCalled();
     });
 
     it('answers within the lookup budget when upstream outlasts it', async () => {

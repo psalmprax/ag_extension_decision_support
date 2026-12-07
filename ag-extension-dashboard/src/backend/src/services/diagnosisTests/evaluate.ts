@@ -65,9 +65,12 @@ async function recordClassStatus(runId: string, model: string): Promise<void> {
     await withTransaction(async client => {
         await client.query('DELETE FROM diagnosis_class_status');
         await client.query(
-            `INSERT INTO diagnosis_class_status (crop, label, samples, correct, run_id)
-             SELECT t.crop, t.label, COUNT(*), COUNT(*) FILTER (WHERE r.correct), $1
-               FROM diagnosis_eval_results r JOIN diagnosis_test_images t ON t.id = r.image_id
+            `INSERT INTO diagnosis_class_status (crop, label, samples, correct, distinct_farmers, run_id)
+             SELECT t.crop, t.label, COUNT(*), COUNT(*) FILTER (WHERE r.correct),
+                    COUNT(DISTINCT u.farmer_id) FILTER (WHERE u.farmer_id IS NOT NULL), $1
+               FROM diagnosis_eval_results r
+               JOIN diagnosis_test_images t ON t.id = r.image_id
+               JOIN upload_records u ON u.id = t.upload_id
               WHERE r.run_id = $1
               GROUP BY t.crop, t.label`,
             [runId],

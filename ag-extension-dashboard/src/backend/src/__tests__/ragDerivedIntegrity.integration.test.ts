@@ -30,7 +30,11 @@ const newContent = 'Rice and powdery mildew occur in the updated article.';
             CREATE TEMP TABLE knowledge_articles (
                 id uuid PRIMARY KEY, title text, content text NOT NULL, category text,
                 source text, source_url text, crops text[], tags text[], regions text[],
-                content_type text, embedding vector(3), updated_at timestamp
+                content_type text, content_origin varchar(30), embedding vector(3), updated_at timestamp
+            );
+            CREATE TEMP TABLE partner_recordings (
+                id uuid PRIMARY KEY DEFAULT gen_random_uuid(), knowledge_article_id uuid,
+                review_status varchar(20) NOT NULL, licence_expires_at timestamp
             );
             CREATE TEMP TABLE knowledge_chunks (
                 id text PRIMARY KEY, article_id uuid REFERENCES knowledge_articles(id),

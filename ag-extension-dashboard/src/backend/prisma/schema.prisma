@@ -48,6 +48,8 @@ model User {
   createdAt     DateTime?          @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt     DateTime?          @default(now()) @map("updated_at") @db.Timestamp(6)
   farmers       Farmer[]
+  openedDecisionCases DecisionCase[] @relation("DecisionCaseOpener")
+  reviewedDataSourcePolicies DataSourcePolicy[] @relation("DataSourcePolicyReviewer")
   assignedFarmers Farmer[]          @relation("FarmerOfficer")
   visits        Visit[]
   conversations ChatConversation[]
@@ -264,6 +266,7 @@ model Farmer {
    conversations            ChatConversation[]
    analytics                AnalyticsEvent[]
    fields                   Field[]
+   decisionCases            DecisionCase[]
    videoConsultations       VideoConsultation[]
    consents                 DataConsent[]
    recommendationReviews   RecommendationReview[]
@@ -348,6 +351,10 @@ model KnowledgeArticle {
    regions     String[]
    source      String?   @db.VarChar(255)
    sourceUrl   String?   @map("source_url")
+   /// Who holds the rights to the text, set by the app's own writers (services/knowledge/contentOrigin):
+   /// organisation (staff wrote or uploaded it) or partner_recording (approved under the partner's licence).
+   /// Null: a third party's text, which grounds answers only once its publisher's rights are recorded.
+   contentOrigin String? @map("content_origin") @db.VarChar(30)
    embedding   Float[]
    /// sha256 of content, kept by a trigger; derived chunks and graph edges compare against it.
    contentHash String?   @map("content_hash")
@@ -954,6 +961,7 @@ model Field {
   updatedAt           DateTime?          @default(now()) @map("updated_at") @db.Timestamp(6)
   farmer              Farmer             @relation(fields: [farmerId], references: [id], onDelete: Cascade)
   cropCycles          CropCycle[]
+  decisionCases       DecisionCase[]
   soilLabResults      SoilLabResult[]
 
   @@index([farmerId])
@@ -1059,6 +1067,7 @@ model Tenant {
   advisoryWorkflows AdvisoryWorkflow[]
   mechanizationAssets MechanizationAsset[]
   contentPartnerGrants ContentPartnerGrant[]
+  decisionCases    DecisionCase[]
 
   @@map("tenants")
 }
@@ -1674,6 +1683,7 @@ model DiagnosisClassStatus {
   label     String   @db.VarChar(160)
   samples   Int
   correct   Int
+  distinctFarmers Int @default(0) @map("distinct_farmers")
   runId     String   @map("run_id") @db.Uuid
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
 
@@ -1882,4 +1892,102 @@ model RecordingDelivery {
   @@index([farmerId, createdAt])
   @@index([sentBy])
   @@map("recording_deliveries")
+}
+
+
+/// A single, longitudinal farmer problem linked to the existing diagnosis, review, visit and outcome records.
+model DecisionCase {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String?  @map("tenant_id") @db.Uuid
+  farmerId        String   @map("farmer_id") @db.Uuid
+  fieldId         String?  @map("field_id") @db.Uuid
+  district        String?  @db.VarChar(100)
+  crop            String   @db.VarChar(100)
+  problem         String   @db.VarChar(500)
+  status          String   @default("open") @db.VarChar(20)
+  outcomeGrade    Int?     @map("outcome_grade") @db.SmallInt
+  outcomeVisitId  String?  @map("outcome_visit_id") @db.Uuid
+  abandonedReason String?  @map("abandoned_reason") @db.VarChar(300)
+  openedBy        String?  @map("opened_by") @db.Uuid
+  openedAt        DateTime @default(now()) @map("opened_at") @db.Timestamp(6)
+  closedAt        DateTime? @map("closed_at") @db.Timestamp(6)
+  tenant          Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  farmer          Farmer   @relation(fields: [farmerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  field           Field?   @relation(fields: [fieldId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  opener          User?    @relation("DecisionCaseOpener", fields: [openedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  events          DecisionEvent[]
+
+  @@index([farmerId, status])
+  @@index([tenantId, openedAt])
+  @@index([district, openedAt])
+  @@index([fieldId])
+  @@map("decision_cases")
+}
+
+/// Append-only per-case timeline. Database triggers reject in-place mutation.
+model DecisionEvent {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId    String   @map("case_id") @db.Uuid
+  seq       Int
+  kind      String   @db.VarChar(30)
+  refTable  String?  @map("ref_table") @db.VarChar(60)
+  refId     String?  @map("ref_id") @db.Uuid
+  detail    Json?
+  actorKey  String?  @map("actor_key") @db.Uuid
+  actorRole String?  @map("actor_role") @db.VarChar(50)
+  summary   String   @db.VarChar(500)
+  createdAt DateTime @map("created_at") @db.Timestamp(6)
+  prevHash  String?  @map("prev_hash") @db.Char(64)
+  entryHash String   @map("entry_hash") @db.Char(64)
+  decisionCase DecisionCase @relation(fields: [caseId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([caseId, seq], map: "decision_events_case_seq_unique")
+  @@unique([caseId, refTable, refId], map: "decision_events_case_ref_unique")
+  @@index([refTable, refId])
+  @@index([caseId, createdAt])
+  @@map("decision_events")
+}
+
+/// Content-free tombstone written by a database trigger for every case deletion.
+model DecisionCaseDeletion {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  caseId        String   @map("case_id") @db.Uuid
+  deletedAt     DateTime @default(now()) @map("deleted_at") @db.Timestamp(6)
+  transactionId BigInt   @map("transaction_id")
+  databaseRole  String   @map("database_role") @db.VarChar(120)
+  reason        String?  @db.VarChar(80)
+
+  @@index([caseId])
+  @@index([transactionId])
+  @@map("decision_case_deletions")
+}
+
+
+/// Immutable, administrator-reviewed publisher/product licence record used by runtime gates.
+model DataSourcePolicy {
+  id                         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourceId                   String   @map("source_id") @db.VarChar(80)
+  sourceName                 String   @map("source_name") @db.VarChar(200)
+  productVersion             String   @map("product_version") @db.VarChar(120)
+  licence                    String   @db.VarChar(160)
+  licenceUrl                 String   @map("licence_url")
+  sourceUrl                  String   @map("source_url")
+  publisherPermissionReference String @map("publisher_permission_reference")
+  rightsVerified             Boolean  @default(false) @map("rights_verified")
+  permittedUses              Json     @default("[]") @map("permitted_uses")
+  attribution                String
+  restrictions               Json     @default("[]")
+  maximumDecisionScale       String   @default("research_only") @map("maximum_decision_scale") @db.VarChar(20)
+  reviewNotes                String   @map("review_notes") @db.VarChar(2000)
+  reviewedBy                 String   @map("reviewed_by") @db.Uuid
+  reviewedAt                 DateTime @default(now()) @map("reviewed_at") @db.Timestamp(6)
+  expiresAt                  DateTime? @map("expires_at") @db.Timestamp(6)
+  status                     String   @default("active") @db.VarChar(20)
+  createdAt                  DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  reviewer                   User     @relation("DataSourcePolicyReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([sourceId, productVersion], map: "data_source_policies_version_unique")
+  @@index([sourceId, reviewedAt(sort: Desc)], map: "data_source_policies_active_lookup_idx")
+  @@index([reviewedBy, reviewedAt(sort: Desc)], map: "data_source_policies_reviewed_by_idx")
+  @@map("data_source_policies")
 }

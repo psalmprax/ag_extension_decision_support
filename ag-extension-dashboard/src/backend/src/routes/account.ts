@@ -1,7 +1,9 @@
 import { Router, Response } from 'express';
+import type { PoolClient } from 'pg';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { getPool, query } from '@/services/databaseService';
+import { appendChainedAuditEntry } from '@/services/audit/auditChain';
 import { authorize, AuthRequest } from '@/middleware/authorize';
 import { validate } from '@/middleware/validationMiddleware';
 import { auditMiddleware } from '@/middleware/auditMiddleware';
@@ -125,6 +127,40 @@ router.post('/password', passwordChangeRateLimit, anyUser, perUserRateLimit, val
   }
 });
 
+/**
+ * Keep case narratives in the farmer's personal-data export until erasure, then remove them before
+ * anonymising the owner. Deletion tombstones contain only a random case identifier and transaction
+ * metadata. Runs inside the account erasure's transaction.
+ */
+async function eraseOwnDecisionCases(client: PoolClient, userId: string, role: string): Promise<void> {
+  const ownedFarmers = await client.query<{ id: string }>(
+    'SELECT id FROM farmers WHERE user_id = $1 ORDER BY id FOR UPDATE',
+    [userId]
+  );
+  const caseTable = await client.query<{ available: boolean }>(
+    `SELECT to_regclass('public.decision_cases') IS NOT NULL AS available`
+  );
+  if (!caseTable.rows[0]?.available || !ownedFarmers.rows.length) return;
+  const farmerIds = ownedFarmers.rows.map(row => row.id);
+  const cases = await client.query<{ id: string }>(
+    'SELECT id FROM decision_cases WHERE farmer_id = ANY($1::uuid[]) ORDER BY id',
+    [farmerIds]
+  );
+  if (!cases.rows.length) return;
+  await client.query(
+    `SELECT set_config('app.case_deletion_reason', 'account_erasure', true)`
+  );
+  await client.query(
+    'DELETE FROM decision_cases WHERE farmer_id = ANY($1::uuid[])',
+    [farmerIds]
+  );
+  await appendChainedAuditEntry([
+    userId, role, 'account_decision_cases_erased', 'DELETE',
+    '/api/v1/account', 'decision_case_erasure', userId, 200,
+    null, null, null,
+  ], client);
+}
+
 async function tableExists(table: string): Promise<boolean> {
   const r = await query(`SELECT to_regclass($1) AS oid`, [`public.${table}`]);
   return Boolean(r.rows[0]?.oid);
@@ -143,8 +179,27 @@ router.get('/export', anyUser, auditMiddleware('account.export'), async (req: Au
     const userRes = await query('SELECT * FROM users WHERE id = $1', [userId]);
     bundle.user = userRes.rows[0] ? stripSensitive(userRes.rows[0]) : null;
 
-    const farmerRes = await query('SELECT * FROM farmers WHERE user_id = $1', [userId]);
+    const farmerRes = await query<{ id: string; [key: string]: unknown }>('SELECT * FROM farmers WHERE user_id = $1', [userId]);
     bundle.farmerProfiles = farmerRes.rows;
+
+    const caseTable = await query<{ available: boolean }>(
+      `SELECT to_regclass('public.decision_cases') IS NOT NULL AS available`
+    );
+    if (caseTable.rows[0]?.available && farmerRes.rows.length) {
+      const farmerIds = farmerRes.rows.map((row: { id: string }) => row.id);
+      const cases = await query(
+        `SELECT c.id, c.tenant_id, c.farmer_id, c.field_id, c.district, c.crop, c.problem,
+                c.status, c.outcome_grade, c.outcome_visit_id, c.abandoned_reason,
+                c.opened_by, c.opened_at, c.closed_at,
+                COALESCE(json_agg(e ORDER BY e.seq) FILTER (WHERE e.id IS NOT NULL), '[]'::json) AS events
+           FROM decision_cases c LEFT JOIN decision_events e ON e.case_id = c.id
+          WHERE c.farmer_id = ANY($1::uuid[]) GROUP BY c.id ORDER BY c.opened_at ASC`,
+        [farmerIds]
+      );
+      bundle.decisionCases = cases.rows;
+    } else {
+      bundle.decisionCases = [];
+    }
 
     const tables: Record<string, unknown[]> = {};
     for (const [table, col] of EXPORT_TABLES) {
@@ -201,6 +256,16 @@ router.delete('/', anyUser, validate(deleteSchema), auditMiddleware('account.del
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+
+      await eraseOwnDecisionCases(client, userId, user.role);
+
+      await client.query(
+        `UPDATE recommendation_reviews
+            SET recommendation = '[deleted]', disposition = NULL
+          WHERE created_by = $1
+             OR farmer_id IN (SELECT id FROM farmers WHERE user_id = $1)`,
+        [userId]
+      );
 
       for (const [table, col] of ERASE_DELETE) {
         if (await tableExists(table)) await client.query(`DELETE FROM ${table} WHERE ${col} = $1`, [userId]);

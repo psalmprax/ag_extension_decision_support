@@ -159,8 +159,9 @@ async function insertDocument(
     );
     if (!locked.rows[0] || locked.rows[0].knowledge_article_id) return null;
     const inserted = await client.query<{ id: string }>(
-        `INSERT INTO knowledge_articles (title, content, summary, category, tags, crops, regions, source, content_type)
-         VALUES ($1, $2, $3, $4, $5::text[], $6::text[], $7::text[], $8, 'text')
+        // Advice two staff approved is the organisation's own; it grounds answers once a manager approves the document.
+        `INSERT INTO knowledge_articles (title, content, summary, category, tags, crops, regions, source, content_type, content_origin)
+         VALUES ($1, $2, $3, $4, $5::text[], $6::text[], $7::text[], $8, 'text', 'organisation')
          RETURNING id`,
         [
             document.title, document.content, document.content.slice(0, 300), document.category,

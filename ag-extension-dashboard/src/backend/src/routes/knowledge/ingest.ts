@@ -28,7 +28,7 @@ async function upsertVector(article: KnowledgeArticleForVector): Promise<void> {
         regions: article.regions,
         source: article.source,
         sourceUrl: article.sourceUrl,
-        contentType: article.contentType
+        contentType: article.contentType,
     });
 }
 
@@ -138,7 +138,6 @@ async function processKnowledgeIngestion(req: Request, res: Response) {
             sourceUrl: `/uploads/${req.file.filename}`
         }
     });
-
     await upsertVector(article);
 
     return res.status(201).json({

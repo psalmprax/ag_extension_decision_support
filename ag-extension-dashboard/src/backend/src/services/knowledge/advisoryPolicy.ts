@@ -1,7 +1,10 @@
 import type { SearchResult } from '@/services/vectorService';
 import { isQuarantined } from './groundingPolicy';
+import { resolveSourcePolicy } from '@/services/agroDecisionIntelligence';
+import { assessSourceUseWithRegistry } from '@/services/dataSourceRegistryService';
 import { aegisShield } from '@/services/security/aegisShield';
 import { ADVISORY_LANGUAGES, getAdvisoryMessages } from './advisoryLanguage';
+import { isRightsHeldOrigin } from './contentOrigin';
 
 export interface AdvisoryContext {
     country?: string;
@@ -22,6 +25,7 @@ export interface AdvisoryCitation {
     excerpt: string;
     score: number;
     sourceUrl?: string;
+    attribution?: string;
 }
 
 function countryName(value: string): string {
@@ -173,6 +177,119 @@ function matchesSourceCountry(result: SearchResult, country?: string): boolean {
     return knownCountries.length === 0 || knownCountries.some(region => region.toLowerCase() === country);
 }
 
+function isInternalSource(value: unknown): boolean {
+    return typeof value === 'string' &&
+        ['internal', 'local', 'manual', 'officer', 'expert_reviewed', 'background note by the app team (not a published guide)']
+            .includes(value.toLowerCase());
+}
+
+/**
+ * Identify externally sourced material by its explicit registry id or publisher URL.
+ * Unknown third-party material is not grounded into an advisory until an admin records
+ * the product-level rights. Internally authored/approved material without external
+ * provenance remains eligible.
+ */
+function sourceIdForResult(result: SearchResult): string | null {
+    const metadata = result.metadata as Record<string, unknown>;
+    const candidates = [
+        metadata.sourcePolicyId,
+        metadata.datasetSourceId,
+        metadata.licenceSourceId,
+        isInternalSource(metadata.source) ? undefined : metadata.source,
+        metadata.provider,
+    ];
+    // The first publisher named decides; only without one does the web address.
+    const named = candidates.find((candidate): candidate is string => typeof candidate === 'string' && candidate.trim() !== '');
+    if (named) return sourceIdFromName(named);
+    return typeof metadata.sourceUrl === 'string' ? sourceIdFromAddress(metadata.sourceUrl) : null;
+}
+
+/** Publishers recognised by a word in their name, in order. */
+const PUBLISHER_NAMES: ReadonlyArray<[words: string[], sourceId: string]> = [
+    [['giews', 'fpma'], 'giews-fpma'],
+    [['faostat'], 'faostat'],
+    [['plantwise', 'cabi'], 'cabi-plantwise'],
+    [['iita', 'cgiar', 'africarice'], 'cgiar-iita'],
+    [['fews'], 'fews-net'],
+];
+
+function sourceIdFromName(name: string): string | null {
+    const exact = resolveSourcePolicy(name);
+    if (exact) return exact.id;
+    const normalized = name.toLowerCase();
+    const known = PUBLISHER_NAMES.find(([words]) => words.some(word => normalized.includes(word)));
+    if (known) return known[1];
+    // An unknown publisher name can be registered by its canonical slug.
+    return normalized.replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || null;
+}
+
+/**
+ * Publishers recognised by their web host, in order (a more specific host before its parent): an
+ * exact host, a domain with any of its subdomains, or only the subdomains of a domain.
+ */
+type HostMatch = { exact: string } | { domain: string } | { subdomainOf: string };
+const PUBLISHER_HOSTS: ReadonlyArray<[match: HostMatch, sourceId: string]> = [
+    [{ exact: 'power.larc.nasa.gov' }, 'nasa-power'],
+    [{ domain: 'soilgrids.org' }, 'soilgrids'],
+    [{ domain: 'isric.org' }, 'soilgrids'],
+    [{ domain: 'chc.ucsb.edu' }, 'chirps3'],
+    [{ exact: 'fenixservices.fao.org' }, 'faostat'],
+    [{ domain: 'fao.org' }, 'fao-crop-guides'],
+    [{ domain: 'cabi.org' }, 'cabi-plantwise'],
+    [{ exact: 'plantwiseplusknowledgebank.org' }, 'cabi-plantwise'],
+    [{ domain: 'iita.org' }, 'cgiar-iita'],
+    [{ domain: 'cgiar.org' }, 'cgiar-iita'],
+    [{ domain: 'fews.net' }, 'fews-net'],
+    [{ domain: 'esa-worldcereal.org' }, 'worldcereal'],
+];
+
+function hostMatches(host: string, match: HostMatch): boolean {
+    if ('exact' in match) return host === match.exact;
+    if ('subdomainOf' in match) return host.endsWith(`.${match.subdomainOf}`);
+    return host === match.domain || host.endsWith(`.${match.domain}`);
+}
+
+function sourceIdFromAddress(address: string): string | null {
+    if (!address) return null;
+    let host: string;
+    try { host = new URL(address).hostname.toLowerCase(); } catch { return null; }
+    const known = PUBLISHER_HOSTS.find(([match]) => hostMatches(host, match));
+    // Unknown domains are themselves the source IDs that an administrator may register.
+    return known ? known[1] : host.slice(0, 80) || null;
+}
+
+/**
+ * Content the organisation holds the rights to, by the origin the app recorded when it stored the
+ * article (knowledge/contentOrigin), whatever publisher it names. An explicit external label wins.
+ */
+function isOrganisationContent(metadata: Record<string, unknown>): boolean {
+    if (metadata.external === true || metadata.isExternal === true) return false;
+    return isRightsHeldOrigin(metadata.contentOrigin);
+}
+
+async function externalSourceMayGround(result: SearchResult): Promise<{ allowed: boolean; attribution?: string }> {
+    const metadata = result.metadata as Record<string, unknown>;
+    if (isOrganisationContent(metadata)) return { allowed: true };
+    const external = metadata.contentOrigin === 'external' ||
+        metadata.external === true ||
+        metadata.isExternal === true ||
+        typeof metadata.sourceUrl === 'string' ||
+        (typeof metadata.source === 'string' && !isInternalSource(metadata.source)) ||
+        typeof metadata.provider === 'string' ||
+        typeof metadata.sourcePolicyId === 'string' ||
+        typeof metadata.datasetSourceId === 'string' ||
+        typeof metadata.licenceSourceId === 'string';
+    if (!external) {
+        return metadata.contentOrigin === 'internal' || isInternalSource(metadata.source)
+            ? { allowed: true }
+            : { allowed: false };
+    }
+    const sourceId = sourceIdForResult(result);
+    if (!sourceId) return { allowed: false };
+    const decision = await assessSourceUseWithRegistry(sourceId, 'advisory_context', 'regional');
+    return { allowed: decision.allowed, attribution: decision.allowed ? decision.attribution ?? undefined : undefined };
+}
+
 function combineSourceChunks(results: SearchResult[]): SearchResult[] {
     const grouped = new Map<string, SearchResult>();
     const chunks = new Map<string, Set<string>>();
@@ -191,14 +308,23 @@ function combineSourceChunks(results: SearchResult[]): SearchResult[] {
 }
 
 /** Keep unknown geography as general evidence, never as local authorization. */
-export function buildAdvisoryEvidence(results: SearchResult[], context: AdvisoryContext = {}) {
+export async function buildAdvisoryEvidence(results: SearchResult[], context: AdvisoryContext = {}) {
     const country = context.country ? countryName(context.country).toLowerCase() : undefined;
-    const eligible = results.filter(result => {
-        if (!result.content?.trim() || isQuarantined(result)) return false;
+    const eligible: SearchResult[] = [];
+    const sourceAttributions = new Map<string, string | undefined>();
+    const candidates = results.filter(result => result.content?.trim() && !isQuarantined(result));
+    const rightsResults = await Promise.all(candidates.map(result => externalSourceMayGround(result)));
+    for (let index = 0; index < candidates.length; index += 1) {
+        const result = candidates[index]!;
+        const rights = rightsResults[index]!;
+        if (!rights.allowed) continue;
         const screen = aegisShield.sanitizeToolResult(`${result.metadata.title || ''}\n${result.content}`);
-        if (['high', 'critical'].includes(screen.severity)) return false;
-        return matchesSourceCountry(result, country);
-    });
+        if (['high', 'critical'].includes(screen.severity)) continue;
+        if (!matchesSourceCountry(result, country)) continue;
+        eligible.push(result);
+        sourceAttributions.set(String(result.id), rights.attribution);
+    }
+
     const documents = combineSourceChunks(eligible);
     const citations: AdvisoryCitation[] = documents.map(result => ({
         sourceId: String(result.id),
@@ -207,12 +333,14 @@ export function buildAdvisoryEvidence(results: SearchResult[], context: Advisory
         excerpt: safeText(result.content, 4000),
         score: Number.isFinite(result.score) ? result.score : 0,
         sourceUrl: sourceUrl(result.metadata.sourceUrl),
+        attribution: sourceAttributions.get(String(result.id)),
     }));
     const evidence = documents.map((result, index) => {
         const citation = citations[index]!;
         const jurisdiction = safeText(result.metadata.country ?? result.metadata.jurisdiction ?? 'not established', 100);
         const date = safeText(result.metadata.publishedDate ?? 'not established', 100);
-        return `[${index + 1}] ${citation.title}\nJurisdiction: ${jurisdiction}; source date: ${date}; URL: ${citation.sourceUrl || 'not supplied'}\n${citation.excerpt}`;
+        const attribution = citation.attribution ? `; attribution: ${citation.attribution}` : '';
+        return `[${index + 1}] ${citation.title}\nJurisdiction: ${jurisdiction}; source date: ${date}; URL: ${citation.sourceUrl || 'not supplied'}${attribution}\n${citation.excerpt}`;
     }).join('\n\n');
     return {
         documents,
@@ -282,6 +410,7 @@ export function validateAdvisoryCitations(text: string, citations: AdvisoryCitat
         invalidReferences = true;
         return 'source-link-unavailable';
     });
+    const classificationText = answer;
     if (citations.length === 0) {
         answer += `\n\n${messages.noEvidence}`;
     } else if (invalidReferences) {
@@ -296,6 +425,7 @@ export function validateAdvisoryCitations(text: string, citations: AdvisoryCitat
         .flatMap(match => match[1]!.split(',').map(Number));
     return {
         answer,
+        classificationText,
         evidence: {
             status: citations.length > 0 ? 'retrieved_not_independently_verified' : 'general_guidance_only',
             sourceCount: citations.length,

@@ -6,7 +6,8 @@ import { config } from '@/config';
 const create = jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...data }));
 jest.mock('@/services/sessionService', () => ({ isSessionValid: jest.fn().mockResolvedValue(true) }));
 jest.mock('@/services/prismaService', () => ({ getPrisma: () => ({ knowledgeArticle: { create } }) }));
-jest.mock('@/services/vectorService', () => ({ VectorService: { upsertDocument: jest.fn() } }));
+const upsertDocument = jest.fn();
+jest.mock('@/services/vectorService', () => ({ VectorService: { upsertDocument: (...a: unknown[]) => upsertDocument(...a) } }));
 jest.mock('@/services/country/countryContext', () => ({ countryOfUser: jest.fn().mockResolvedValue('Malawi') }));
 
 import router from '@/routes/knowledge/ingest';
@@ -23,7 +24,10 @@ const upload = (role: string, fields: Record<string, string> = {}) => {
 };
 
 describe('adding a guide to the knowledge base', () => {
-    beforeEach(() => create.mockClear());
+    beforeEach(() => {
+        create.mockClear();
+        upsertDocument.mockReset().mockResolvedValue(undefined);
+    });
 
     it('tags an officer’s guide with their country and holds it for review', async () => {
         const response = await upload('extension_officer');
@@ -40,5 +44,13 @@ describe('adding a guide to the knowledge base', () => {
         const data = create.mock.calls[0][0].data;
         expect(data.regions).toEqual(['Ghana']);
         expect(data.tags).not.toContain('pending_review');
+    });
+
+    it('leaves uploaded documents unclassified until their ownership or reuse rights are verified', async () => {
+        upsertDocument.mockRejectedValue(new Error('no embedding provider'));
+        await upload('regional_manager');
+        const id = create.mock.calls[0][0].data.id;
+        expect(create.mock.calls[0][0].data.sourceUrl).toContain('/uploads/');
+        expect(upsertDocument).toHaveBeenCalledWith(id, expect.any(String), expect.any(Object));
     });
 });
