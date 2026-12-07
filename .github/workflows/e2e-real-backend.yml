@@ -28,7 +28,8 @@ jobs:
   journeys:
     if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The journeys take about 20 minutes; installing the browsers alone has taken 15 on a slow runner.
+    timeout-minutes: 45
 
     services:
       postgres:

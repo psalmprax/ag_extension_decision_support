@@ -104,23 +104,24 @@ export function DecisionCaseDetail({ caseId, onChanged }: { caseId: string; onCh
             }}
           >
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label className="text-xs">
-                <span className={LABEL}>{t('decision_case_step_kind', { defaultValue: 'Step' })}</span>
-                <Select size="sm" value={kind} onChange={event => setKind(event.target.value as StepKind)}
+              {/* Labels point at their control (htmlFor) rather than wrapping it, so the control's name is the label alone. */}
+              <div className="text-xs">
+                <label htmlFor={`${caseId}-kind`} className={LABEL}>{t('decision_case_step_kind', { defaultValue: 'Step' })}</label>
+                <Select id={`${caseId}-kind`} size="sm" value={kind} onChange={event => setKind(event.target.value as StepKind)}
                   options={STEP_KINDS.map(option => ({ value: option, label: stepLabel(option, t) }))} />
-              </label>
+              </div>
               {kind === 'observation' && (
-                <label className="text-xs">
-                  <span className={LABEL}>{t('decision_case_checked', { defaultValue: 'What was checked' })}</span>
-                  <Select size="sm" value={observationKind} onChange={event => setObservationKind(event.target.value as ObservationKind)}
+                <div className="text-xs">
+                  <label htmlFor={`${caseId}-checked`} className={LABEL}>{t('decision_case_checked', { defaultValue: 'What was checked' })}</label>
+                  <Select id={`${caseId}-checked`} size="sm" value={observationKind} onChange={event => setObservationKind(event.target.value as ObservationKind)}
                     options={OBSERVATION_KINDS.map(option => ({ value: option, label: checkLabel(option, t).title }))} />
-                </label>
+                </div>
               )}
             </div>
-            <label className="block text-xs">
-              <span className={LABEL}>{t('decision_case_step_summary', { defaultValue: 'What you found or did' })}</span>
-              <Textarea rows={2} maxLength={500} value={summary} onChange={event => setSummary(event.target.value)} required />
-            </label>
+            <div className="text-xs">
+              <label htmlFor={`${caseId}-summary`} className={LABEL}>{t('decision_case_step_summary', { defaultValue: 'What you found or did' })}</label>
+              <Textarea id={`${caseId}-summary`} rows={2} maxLength={500} value={summary} onChange={event => setSummary(event.target.value)} required />
+            </div>
             <Button type="submit" size="sm" disabled={saving || !summary.trim()}>{t('decision_case_save_step', { defaultValue: 'Save step' })}</Button>
           </form>
 
@@ -132,10 +133,10 @@ export function DecisionCaseDetail({ caseId, onChanged }: { caseId: string; onCh
               void save(() => closeWithoutOutcome(caseId, reason.trim()), () => setReason(''));
             }}
           >
-            <label className="flex-1 text-xs">
-              <span className={LABEL}>{t('decision_case_close_reason', { defaultValue: 'Why it is closed without an outcome' })}</span>
-              <Textarea rows={1} minLength={3} maxLength={300} value={reason} onChange={event => setReason(event.target.value)} required />
-            </label>
+            <div className="flex-1 text-xs">
+              <label htmlFor={`${caseId}-close-reason`} className={LABEL}>{t('decision_case_close_reason', { defaultValue: 'Why it is closed without an outcome' })}</label>
+              <Textarea id={`${caseId}-close-reason`} rows={1} minLength={3} maxLength={300} value={reason} onChange={event => setReason(event.target.value)} required />
+            </div>
             <Button type="submit" size="sm" variant="secondary" disabled={saving || reason.trim().length < 3}>
               {t('decision_case_close', { defaultValue: 'Close without an outcome' })}
             </Button>
