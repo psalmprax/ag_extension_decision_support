@@ -1,4 +1,4 @@
-import React, { Fragment } from 'react';
+import React, { Fragment, useLayoutEffect, useRef } from 'react';
 import { Dialog as HeadlessDialog, Transition } from '@headlessui/react';
 import { cn } from '@/lib/cn';
 
@@ -18,7 +18,91 @@ const sizeClasses = {
   '4xl': 'max-w-4xl',
 };
 
-export function Dialog({ open, onClose, children, size = 'md' }: DialogProps) {
+/** Frames to wait for a closing dialog to leave (its leave transition is 150ms). */
+const RETURN_FOCUS_FRAMES = 60;
+
+/**
+ * Once the dialog has gone and the page is no longer inert, focus goes back to the button that opened
+ * it, if nothing else has taken it. Headless UI returns focus itself, but to whatever was last clicked:
+ * a click on a button's icon or label leaves it on that, which cannot take focus.
+ */
+function returnFocusWhenDialogLeaves(opener: HTMLElement, frame = 0): void {
+  if (!opener.isConnected || frame > RETURN_FOCUS_FRAMES) return;
+  if (opener.closest('[inert]')) {
+    requestAnimationFrame(() => returnFocusWhenDialogLeaves(opener, frame + 1));
+    return;
+  }
+  if (!document.activeElement || document.activeElement === document.body)
+    opener.focus({ preventScroll: true });
+}
+
+/**
+ * Headless UI hides the rest of the page (aria-hidden and inert on its root) as a dialog opens, while
+ * the button that opened it still has focus: a screen reader would be left on a hidden button, and
+ * Chrome refuses ("Blocked aria-hidden on an element because its descendant retained focus").
+ * Rendered just before the dialog, this lets go of that focus first; the dialog then takes focus. When
+ * the dialog closes, focus goes back to that button.
+ */
+export function DialogFocusHandoff({ open }: { open: boolean }) {
+  const opener = useRef<HTMLElement | null>(null);
+  const pendingReturn = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    // Run again with the dialog still open (React's development double effects): keep the opener
+    // and drop the hand-back, which would refocus it before the page is hidden.
+    const runAgain = pendingReturn.current !== null;
+    if (runAgain) cancelAnimationFrame(pendingReturn.current as number);
+    pendingReturn.current = null;
+    if (!runAgain) opener.current = null;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused !== document.body) {
+      opener.current = focused;
+      focused.blur();
+    }
+    return () => {
+      const returnTo = opener.current;
+      if (!returnTo) return;
+      pendingReturn.current = requestAnimationFrame(() => {
+        pendingReturn.current = null;
+        returnFocusWhenDialogLeaves(returnTo);
+      });
+    };
+  }, [open]);
+  return null;
+}
+
+/** A Headless UI dialog root for a dialog styled on its own: the same focus hand-over as Dialog. */
+export function FocusSafeDialogRoot({
+  open,
+  onClose,
+  className,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <>
+      <DialogFocusHandoff open={open} />
+      <HeadlessDialog open={open} onClose={onClose} className={className}>
+        {children}
+      </HeadlessDialog>
+    </>
+  );
+}
+
+export function Dialog(props: DialogProps) {
+  return (
+    <>
+      <DialogFocusHandoff open={props.open} />
+      <DialogFrame {...props} />
+    </>
+  );
+}
+
+function DialogFrame({ open, onClose, children, size = 'md' }: DialogProps) {
   return (
     <Transition appear show={open} as={Fragment}>
       {/* Above the phone chrome (tab bar, AI button, menu sheet), which floats over pages. */}
