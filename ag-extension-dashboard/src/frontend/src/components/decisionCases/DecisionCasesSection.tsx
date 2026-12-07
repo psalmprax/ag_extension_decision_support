@@ -20,7 +20,9 @@ const when = (iso: string) => new Date(iso).toLocaleDateString(appLocale(), { da
 export function DecisionCasesSection({ farmerId, crops }: { farmerId: string; crops: string[] }) {
   const { t } = useLanguage();
   const role = useAppStore(state => state.user?.role);
-  const staff = role === 'admin' || role === 'regional_manager' || role === 'extension_officer';
+  // The demo is read-only and has no cases: its sessions are refused before the API is reached.
+  const demo = useAppStore(state => state.isDemo || state.user?.isDemo === true);
+  const staff = !demo && (role === 'admin' || role === 'regional_manager' || role === 'extension_officer');
   const [cases, setCases] = useState<DecisionCase[] | null | undefined>(undefined);
   const [failed, setFailed] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);

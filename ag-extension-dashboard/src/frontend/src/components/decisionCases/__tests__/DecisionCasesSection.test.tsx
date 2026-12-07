@@ -32,6 +32,18 @@ describe('DecisionCasesSection', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('shows nothing in the demo, which has no cases', () => {
+    useAppStore.setState({ isDemo: true, user: { id: 'demo', role: 'extension_officer', isDemo: true } as never });
+    try {
+      vi.mocked(casesForFarmer).mockResolvedValue([]);
+      const { container } = render(<DecisionCasesSection farmerId="farmer-1" crops={['maize']} />);
+      expect(container).toBeEmptyDOMElement();
+      expect(casesForFarmer).not.toHaveBeenCalled();
+    } finally {
+      useAppStore.setState({ isDemo: false });
+    }
+  });
+
   it('shows nothing to a farmer', () => {
     useAppStore.setState({ user: { id: 'farmer-1', role: 'farmer' } as never });
     vi.mocked(casesForFarmer).mockResolvedValue([]);

@@ -85,7 +85,8 @@ export function DecisionCaseDetail({ caseId, onChanged }: { caseId: string; onCh
           <ul className="space-y-1" aria-label={t('decision_case_next_checks', { defaultValue: 'What to check next' })}>
             {checks.map(check => (
               <li key={check.kind} className="text-xs text-slate-700 dark:text-theme-text-secondary">
-                <span className="font-medium text-slate-900 dark:text-theme-text-primary">{checkLabel(check.kind, t, check).title}</span>: {checkLabel(check.kind, t, check).request}
+                <span className="font-medium text-slate-900 dark:text-theme-text-primary">{checkLabel(check.kind, t, check).title}</span>
+                {checkLabel(check.kind, t, check).request && `: ${checkLabel(check.kind, t, check).request}`}
               </li>
             ))}
           </ul>
