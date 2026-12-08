@@ -20,7 +20,12 @@ const renderNavbar = async () => {
   });
 };
 
-const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
+/** The two menu buttons, in page order: before the logo (from 768px), then at the end (phones). */
+const menuButtons = (name = 'Open menu') => {
+  const [beforeLogo, atEnd] = screen.getAllByRole('button', { name });
+  return { beforeLogo, atEnd };
+};
+const openMenu = () => fireEvent.click(menuButtons().atEnd);
 const menu = () => screen.getByRole('navigation', { name: 'Page sections' });
 const menuLink = (name: string) => within(menu()).getByRole('link', { name });
 
@@ -126,7 +131,13 @@ describe('landing page menu', () => {
     const closed = () => waitFor(() => expect(screen.queryByRole('navigation', { name: 'Page sections' })).toBeNull());
     fireEvent.keyDown(document, { key: 'Escape' });
     await closed();
-    expect(screen.getByRole('button', { name: 'Open menu' })).toHaveFocus();
+    expect(menuButtons().atEnd).toHaveFocus();
+
+    // Escape gives focus back to whichever button opened the menu.
+    fireEvent.click(menuButtons().beforeLogo);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await closed();
+    expect(menuButtons().beforeLogo).toHaveFocus();
 
     openMenu();
     fireEvent.click(screen.getByTestId('landing-menu-backdrop'));
@@ -135,6 +146,21 @@ describe('landing page menu', () => {
     openMenu();
     fireEvent.click(menuLink('Mission'));
     await closed();
+  });
+
+  it('places the menu button as the app header does: before the logo from 768px, at the end on phones', async () => {
+    await renderNavbar();
+    const { beforeLogo, atEnd } = menuButtons();
+    const logo = screen.getByRole('button', { name: 'GPExts' });
+    const getStarted = screen.getByRole('button', { name: 'Get started' });
+    // One shows at each width, and each sits where it shows, so keyboard order follows the screen.
+    expect(beforeLogo).toHaveClass('hidden', 'md:flex', 'h-10', 'w-10');
+    expect(atEnd).toHaveClass('flex', 'md:hidden');
+    expect(beforeLogo.compareDocumentPosition(logo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(getStarted.compareDocumentPosition(atEnd) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Both say whether the menu is open, whichever opened it.
+    fireEvent.click(beforeLogo);
+    for (const button of Object.values(menuButtons('Close menu'))) expect(button).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('sits above the floating assistant button while open', async () => {

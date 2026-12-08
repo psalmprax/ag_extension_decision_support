@@ -43,7 +43,8 @@
   html {
     font-family: 'Atkinson Hyperlegible Next Variable', 'Atkinson Hyperlegible Next', system-ui, sans-serif;
     scroll-behavior: smooth;
-    scroll-padding-top: 4.5rem;
+    /* Section links land below the landing bar, which also clears the notch. */
+    scroll-padding-top: calc(4.5rem + env(safe-area-inset-top));
     font-size: 100%;
     touch-action: manipulation;
   }

@@ -1,0 +1,93 @@
+import { expect, type Page } from '@playwright/test';
+
+/**
+ * The app with no backend: the demo sign-in and profile are stood in for, and every other /api
+ * call gets a harmless reply so background pollers don't loop on errors. Shared by the browser
+ * tests that need to be signed in.
+ */
+const DEMO_USER = {
+  id: 'demo-farmer-1',
+  email: 'demo@agridemo.io',
+  firstName: 'Emmanuel',
+  lastName: 'Mwangi',
+  role: 'extension_officer',
+  region: 'Machakos',
+  isDemo: true,
+};
+
+const AUTH_RESPONSE = {
+  success: true,
+  data: { token: 'e2e-demo-token', user: DEMO_USER },
+  // Legacy flat fields — the login handler accepts both shapes.
+  token: 'e2e-demo-token',
+  user: DEMO_USER,
+};
+
+/**
+ * Record every /api request and fulfill it so the app never hits a real backend.
+ *
+ * Predicate-based routing is essential: a glob like `**\/api\/**` would also
+ * match Vite source-module URLs (e.g. /src/api/notificationService.ts) and
+ * fulfilling those with JSON breaks the app. Anchoring on the pathname keeps
+ * interception strictly on real API calls.
+ */
+export async function mockDemoBackend(page: Page, record: (url: string) => void) {
+  const isApiPath = (url: URL) => url.pathname.startsWith('/api/');
+
+  // Catch-all — registered first, so the specific mocks below take precedence.
+  await page.route(isApiPath, async route => {
+    record(route.request().url());
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: {} }),
+    });
+  });
+  await page.route(url => url.pathname === '/api/auth/demo', async route => {
+    record(route.request().url());
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(AUTH_RESPONSE),
+    });
+  });
+  await page.route(url => url.pathname === '/api/auth/me', async route => {
+    record(route.request().url());
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: DEMO_USER }),
+    });
+  });
+  // WeatherWidget reads `condition.toLowerCase()` without a null guard — the
+  // generic catch-all payload would crash the whole app, so serve a full shape.
+  await page.route(url => url.pathname === '/api/external/weather', async route => {
+    record(route.request().url());
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: { temp: 22, temperature: 22, condition: 'sunny', humidity: 40, windSpeed: 5 },
+      }),
+    });
+  });
+}
+
+export async function loginAsDemo(page: Page) {
+  await page.goto('/login');
+  // First-run Vite cold compile of this large app can take a while.
+  await page.getByRole('button', { name: 'Try the demo' }).click({ timeout: 90000 });
+  // The main shell (sidebar) renders once the mocked profile resolves.
+  await expect(page.getByRole('button', { name: 'Dashboard' }).first()).toBeVisible({
+    timeout: 30000,
+  });
+}
+
+/** Opening any page with ?lang=xx shows it in that language, as a person who picked it would see it. */
+export async function languageFromQuery(page: Page) {
+  await page.addInitScript(() => {
+    const language = new URL(window.location.href).searchParams.get('lang');
+    if (language) window.localStorage.setItem('preferred_language', language);
+  });
+}

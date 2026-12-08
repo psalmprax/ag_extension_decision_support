@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { languageFromQuery } from './helpers/app';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -32,10 +33,7 @@ async function prepare(page: Page, width: number) {
     route =>
       route.fulfill({ status: 404, contentType: 'application/json', body: '{"success":false}' })
   );
-  await page.addInitScript(() => {
-    const language = new URL(window.location.href).searchParams.get('lang');
-    if (language) window.localStorage.setItem('preferred_language', language);
-  });
+  await languageFromQuery(page);
 }
 
 async function measureTopBar(page: Page) {
@@ -53,8 +51,13 @@ async function measureTopBar(page: Page) {
     const rects = [...bar.querySelectorAll('*')]
       .filter(element => getComputedStyle(element).visibility !== 'hidden')
       .map(element => element.getBoundingClientRect());
+    // The visible menu button: squeezing it below 36px made it hard to tap (20px in Ukrainian at 360px).
+    const menuButton = [...bar.querySelectorAll('[data-landing-menu-button]')]
+      .map(button => button.getBoundingClientRect())
+      .find(rect => rect.width > 0);
     return {
       label: signUp.textContent?.trim() ?? '',
+      menuButtonWidth: menuButton ? Math.round(menuButton.width) : 0,
       lines,
       spills:
         signUp.scrollHeight > signUp.clientHeight + 1 ||
@@ -88,6 +91,7 @@ test.describe('@release landing top bar on phones', () => {
           bar.offLeftBy && `${bar.offLeftBy}px off the left edge`,
           bar.offRightBy && `${bar.offRightBy}px off the right edge`,
           bar.scrollsSideways && 'the page scrolls sideways',
+          bar.menuButtonWidth < 36 && `the menu button is ${bar.menuButtonWidth}px wide`,
         ].filter(Boolean);
         if (faults.length) problems.push(`${language} "${bar.label}": ${faults.join(', ')}`);
       }
@@ -189,8 +193,15 @@ async function waitForStableBar(page: Page) {
           }),
       });
     };
+    // The bar re-measures in its resize observer, which runs after this frame's animation
+    // callbacks, and React re-renders after that; so one frame unchanged proves nothing. Ask for
+    // the bar to stay the same across three frames and a short pause.
+    const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     const before = snapshot();
-    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    await frame();
+    await frame();
+    await new Promise<void>(resolve => setTimeout(resolve, 50));
+    await frame();
     return before !== null && before === snapshot();
   });
 }
