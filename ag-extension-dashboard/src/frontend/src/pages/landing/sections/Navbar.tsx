@@ -129,8 +129,9 @@ export function Navbar() {
         className={`fixed top-0 start-0 end-0 ${menuOpen ? 'z-[70]' : 'z-50'} pt-[env(safe-area-inset-top)] bg-[#0d1a14]/90 backdrop-blur border-b border-white/[0.08]`}>
         <div className="w-full px-3 sm:px-5 h-[calc(4rem-1px)] flex items-center justify-between gap-1 sm:gap-4">
           {/* When the bar is short of room (a narrow phone, a long sign-up label, a wider font),
-              this group gives way first (shrink-[999]), down to the logo alone (min-w-7). */}
-          <div className="flex min-w-7 shrink-[999] items-center gap-1 sm:gap-2">
+              this group gives way first (shrink-[999]), down to the logo alone (min-w-7); from
+              768px, down to the menu button and the logo (40 + 8 + 28px). */}
+          <div className="flex min-w-7 md:min-w-[76px] shrink-[999] items-center gap-1 sm:gap-2">
             <button {...menuButtonProps} className={`hidden md:flex h-10 w-10 ${MENU_BUTTON}`}>
               {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>

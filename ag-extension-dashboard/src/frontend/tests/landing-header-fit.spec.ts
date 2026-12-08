@@ -144,7 +144,7 @@ test.describe('@release landing top bar on phones', () => {
         const outer = box.getBoundingClientRect();
         const inner = text.getBoundingClientRect();
         // Below the logo's line it is out of sight only because the box clips it.
-        if (inner.top >= outer.bottom) return getComputedStyle(box).overflow === 'hidden' ? 'hidden' : 'on a second line';
+        if (inner.top >= outer.bottom) return getComputedStyle(box).overflowY === 'hidden' ? 'hidden' : 'on a second line';
         // Shown means all of it, on the logo's line, inside its box.
         return inner.bottom <= outer.bottom + 0.5 && inner.right <= outer.right + 0.5 ? 'shown' : 'cut';
       });
