@@ -128,7 +128,9 @@ export function Navbar() {
       <nav aria-label={t('landing_nav_main', { defaultValue: 'Main' })}
         className={`fixed top-0 start-0 end-0 ${menuOpen ? 'z-[70]' : 'z-50'} pt-[env(safe-area-inset-top)] bg-[#0d1a14]/90 backdrop-blur border-b border-white/[0.08]`}>
         <div className="w-full px-3 sm:px-5 h-[calc(4rem-1px)] flex items-center justify-between gap-1 sm:gap-4">
-          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          {/* When the bar is short of room (a narrow phone, a long sign-up label, a wider font),
+              this group gives way first (shrink-[999]), down to the logo alone (min-w-7). */}
+          <div className="flex min-w-7 shrink-[999] items-center gap-1 sm:gap-2">
             <button {...menuButtonProps} className={`hidden md:flex h-10 w-10 ${MENU_BUTTON}`}>
               {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -136,11 +138,15 @@ export function Navbar() {
               type="button"
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
               aria-label={t('app_title')}
-              className="flex shrink-0 items-center gap-2 sm:gap-2.5 text-start rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              className="flex min-w-0 items-center text-start rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
-              <img src={LOGO_ICON_SRC} alt="" width={28} height={28} className="w-7 h-7 object-contain" />
-              {/* Below 360px the logo alone, so the sign-up button keeps its label on one line. */}
-              <span className="hidden min-[360px]:inline whitespace-nowrap text-base font-medium text-white">{t('app_title')}</span>
+              {/* The name sits beside the logo while there is room for all of it; with less, it
+                  wraps to a second line, which is clipped, so the logo stands alone. The button
+                  keeps the name as its accessible name either way. */}
+              <span data-testid="landing-logo-and-name" className="flex h-7 min-w-0 flex-wrap items-center gap-x-2 sm:gap-x-2.5 overflow-hidden">
+                <img src={LOGO_ICON_SRC} alt="" width={28} height={28} className="w-7 h-7 shrink-0 object-contain" />
+                <span className="whitespace-nowrap text-base font-medium leading-7 text-white">{t('app_title')}</span>
+              </span>
             </button>
           </div>
 
