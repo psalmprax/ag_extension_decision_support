@@ -12,7 +12,8 @@ const LANGUAGES = ['en', 'ar'];
 
 async function logoBoxes(page: Page, path: string, language: string) {
   await page.goto(`${path}?lang=${language}`, { waitUntil: 'domcontentloaded' });
-  const logo = page.locator('img[src*="logo-64"]:visible').first();
+  // The logo in the top bar (the landing page's nav, the app's header), not one further down.
+  const logo = page.locator(':is(nav, header) img[src*="logo-64"]:visible').first();
   await expect(logo).toBeVisible({ timeout: 90_000 });
   const boxes: Record<string, string> = {};
   for (const width of WIDTHS) {

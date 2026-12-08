@@ -139,6 +139,15 @@ describe('landing page menu', () => {
     await closed();
     expect(menuButtons().beforeLogo).toHaveFocus();
 
+    // Opened before the logo, then the window narrowed to a phone: that button is hidden, so focus
+    // goes to the one on screen. (jsdom lays nothing out; say which one has a box.)
+    fireEvent.click(menuButtons().beforeLogo);
+    const { atEnd } = menuButtons('Close menu');
+    atEnd.getClientRects = () => [atEnd.getBoundingClientRect()] as unknown as DOMRectList;
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await closed();
+    expect(atEnd).toHaveFocus();
+
     openMenu();
     fireEvent.click(screen.getByTestId('landing-menu-backdrop'));
     await closed();

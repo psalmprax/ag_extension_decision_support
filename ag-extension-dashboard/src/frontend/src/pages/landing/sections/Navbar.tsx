@@ -57,7 +57,11 @@ export function Navbar() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       setMenuOpen(false);
-      menuButton.current?.focus();
+      // If the window crossed 768px while open, the opener is hidden now: use the one on screen.
+      const shown = (button: HTMLElement) => button.getClientRects().length > 0;
+      const opener = menuButton.current;
+      const onScreen = [...document.querySelectorAll<HTMLElement>('[data-landing-menu-button]')].find(shown);
+      (opener && shown(opener) ? opener : onScreen ?? opener)?.focus();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
