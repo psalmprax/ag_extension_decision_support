@@ -1,9 +1,10 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { LanguageProvider } from '@/lib/LanguageContext';
 import { Navbar } from '@/pages/landing/sections/Navbar';
+import { linksThatFit } from '@/pages/landing/sections/navFit';
 
 const renderNavbar = async () => {
   render(
@@ -32,24 +33,50 @@ describe('landing page menu', () => {
     ]);
   });
 
-  it('repeats no link the top bar already shows at that width', async () => {
-    await renderNavbar();
-    openMenu();
-    // The bar shows these from 1280px, so the menu hides them there.
-    for (const name of ['Services', 'How it works', 'Trust & safety', 'FAQ']) expect(menuLink(name)).toHaveClass('xl:hidden');
-    // The bar shows these from 1536px.
-    for (const name of ['Why GPExts', 'Who it is for', 'For organisations', 'Farm advisor']) expect(menuLink(name)).toHaveClass('2xl:hidden');
-    // These are only ever in the menu, so the menu button stays at every width.
-    for (const name of ['Data pipeline', 'Capabilities', 'Mission', 'Contact']) expect(menuLink(name).className).not.toMatch(/hidden/);
-    expect(screen.getByRole('button', { name: 'Close menu' }).className).not.toMatch(/2xl:hidden/);
-  });
+  describe('with room in the bar for some links', () => {
+    // jsdom lays nothing out, so give each label 8px a letter and the bar 400px of room.
+    const saved = {
+      offsetWidth: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth'),
+      clientWidth: Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth'),
+    };
+    beforeEach(() => {
+      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+        configurable: true,
+        get(this: HTMLElement) { return (this.textContent ?? '').length * 8; },
+      });
+      Object.defineProperty(Element.prototype, 'clientWidth', {
+        configurable: true,
+        get(this: Element) { return this.getAttribute('data-testid') === 'landing-bar-links' ? 400 : 0; },
+      });
+    });
+    afterEach(() => {
+      if (saved.offsetWidth) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', saved.offsetWidth);
+      if (saved.clientWidth) Object.defineProperty(Element.prototype, 'clientWidth', saved.clientWidth);
+    });
 
-  it('keeps the menu-only links out of the top bar', async () => {
-    await renderNavbar();
-    const bar = screen.getByRole('navigation', { name: 'Main' });
-    for (const name of ['Data pipeline', 'Capabilities', 'Mission', 'Contact']) {
-      expect(within(bar).queryByRole('link', { name })).toBeNull();
-    }
+    it('shows the most important links that fit, and the menu lists only the rest', async () => {
+      await renderNavbar();
+      const bar = screen.getByRole('navigation', { name: 'Main' });
+      // 64 + 96 + 112 + 24 pixels of labels and three 24px gaps fill 368 of 399; "For organisations" does not fit.
+      expect(within(bar).getAllByRole('link').map(link => link.textContent)).toEqual([
+        'Services', 'How it works', 'Trust & safety', 'FAQ',
+      ]);
+      openMenu();
+      expect(within(menu()).getAllByRole('link').map(link => link.textContent)).toEqual([
+        'Why GPExts', 'Who it is for', 'For organisations', 'Data pipeline', 'Capabilities', 'Mission', 'Contact', 'Farm advisor',
+      ]);
+    });
+
+    it('keeps the menu-only links out of the top bar, and its measuring copy unseen', async () => {
+      await renderNavbar();
+      const bar = screen.getByRole('navigation', { name: 'Main' });
+      for (const name of ['Data pipeline', 'Capabilities', 'Mission', 'Contact']) {
+        expect(within(bar).queryByRole('link', { name })).toBeNull();
+      }
+      // The copy of every candidate the bar measures is hidden from screen readers and from sight.
+      const copy = within(screen.getByTestId('landing-bar-links')).getByText('Farm advisor');
+      expect(copy.closest('[aria-hidden="true"]')).toHaveClass('invisible', 'overflow-hidden');
+    });
   });
 
   it('offers sign-in in the menu only on phones, where the bar hides it', async () => {
@@ -87,5 +114,28 @@ describe('landing page menu', () => {
     // The assistant button is z-[60]; the open menu and its backdrop cover it.
     expect(screen.getByTestId('landing-menu-backdrop')).toHaveClass('z-[65]');
     expect(screen.getByRole('navigation', { name: 'Main' })).toHaveClass('z-[70]');
+  });
+});
+
+describe('which links fit in the top bar', () => {
+  it('shows none until there is room measured, or while any label is unmeasured', () => {
+    expect(linksThatFit([50, 50], [1, 2], 0, 10)).toEqual([]);
+    // A width that is not a number never lets every link through.
+    expect(linksThatFit([50, 50], [1, 2], Number.NaN, 10)).toEqual([]);
+    expect(linksThatFit([50, 0], [1, 2], 500, 10)).toEqual([]);
+  });
+
+  it('counts the gap between links, not before the first', () => {
+    expect(linksThatFit([10, 10], [1, 2], 25, 5)).toEqual([0, 1]);
+    expect(linksThatFit([10, 10], [1, 2], 24, 5)).toEqual([0]);
+  });
+
+  it('keeps strictly to importance: a short link does not take the place of a longer, more important one', () => {
+    expect(linksThatFit([50, 200, 50], [1, 2, 3], 150, 10)).toEqual([0]);
+  });
+
+  it('chooses by importance and shows in page order', () => {
+    expect(linksThatFit([10, 10, 10], [3, 1, 2], 21, 1)).toEqual([1, 2]);
+    expect(linksThatFit([10, 10, 10], [3, 1, 2], 100, 1)).toEqual([0, 1, 2]);
   });
 });
