@@ -16,7 +16,7 @@ export function linksThatFit(
   available: number,
   gap: number,
 ): number[] {
-  if (!(available > 0) || widths.some(width => !(width > 0))) return [];
+  if (widths.length !== priorities.length || !(available > 0) || widths.some(width => !(width > 0))) return [];
   const byImportance = widths.map((_, index) => index).sort((a, b) => priorities[a] - priorities[b] || a - b);
   const shown: number[] = [];
   let used = 0;

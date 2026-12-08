@@ -33,6 +33,7 @@ const NAV_LINKS: ReadonlyArray<{ href: string; labelKey: string; fallback: strin
 
 /** The space between two links (gap-6) at the usual 16px text size; the bar reads the real one. */
 const BAR_GAP = 24;
+const BAR_MEASUREMENT_SAFETY_MARGIN = 1;
 const BAR_LINK = 'whitespace-nowrap text-sm text-[#9db2a6] hover:text-white transition-colors';
 
 export function Navbar() {
@@ -76,7 +77,7 @@ export function Navbar() {
     const measure = () => {
       // Widths to the fraction of a pixel, rounded so the links never take more room than counted.
       const widths = [...(ruler.current?.children ?? [])].map(child => Math.ceil(child.getBoundingClientRect().width));
-      const available = (slot.current?.getBoundingClientRect().width ?? 0) - 1;
+      const available = (slot.current?.getBoundingClientRect().width ?? 0) - BAR_MEASUREMENT_SAFETY_MARGIN;
       // The gap is in rem, so it widens with a larger text setting: read it rather than assume it.
       const gap = ruler.current ? parseFloat(getComputedStyle(ruler.current).columnGap) || BAR_GAP : BAR_GAP;
       const fit = linksThatFit(widths, candidates.map(link => link.bar ?? Infinity), available, Math.ceil(gap));

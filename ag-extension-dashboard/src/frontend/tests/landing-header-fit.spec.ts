@@ -173,6 +173,28 @@ async function measureBarItems(page: Page) {
   });
 }
 
+async function waitForStableBar(page: Page) {
+  await page.waitForFunction(async () => {
+    const snapshot = () => {
+      const slot = document.querySelector('[data-testid="landing-bar-links"]');
+      const bar = document.querySelector('nav')?.firstElementChild;
+      if (!slot || !bar) return null;
+      return JSON.stringify({
+        room: slot.getBoundingClientRect().width,
+        links: [...bar.querySelectorAll('a')]
+          .filter(link => !link.closest('[aria-hidden="true"]'))
+          .map(link => {
+            const { x, y, width, height } = link.getBoundingClientRect();
+            return [link.textContent?.trim(), x, y, width, height];
+          }),
+      });
+    };
+    const before = snapshot();
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    return before !== null && before === snapshot();
+  });
+}
+
 test.describe('@release landing top bar on tablets and desktops', () => {
   test.setTimeout(480_000);
 
@@ -183,8 +205,7 @@ test.describe('@release landing top bar on tablets and desktops', () => {
       await openLandingIn(page, language);
       for (const width of DESKTOP_WIDTHS) {
         await page.setViewportSize({ width, height: 720 });
-        // The bar re-measures when its room changes; let it settle.
-        await page.waitForTimeout(100);
+        await waitForStableBar(page);
         const bar = await measureBarItems(page);
         if (!bar) problems.push(`${language} ${width}px: no top bar`);
         else if (bar.faults.length) problems.push(`${language} ${width}px: ${bar.faults.join(', ')}`);
@@ -203,7 +224,7 @@ test.describe('@release landing top bar on tablets and desktops', () => {
       // Every 24px from 1024 to 1920: whether the last link fits depends on the exact width.
       for (let width = 1024; width <= 1920; width += 24) {
         await page.setViewportSize({ width, height: 720 });
-        await page.waitForTimeout(100);
+        await waitForStableBar(page);
         const bar = await measureBarItems(page);
         if (!bar) problems.push(`${language} ${width}px: no top bar`);
         else if (bar.faults.length) problems.push(`${language} ${width}px: ${bar.faults.join(', ')}`);
@@ -217,7 +238,7 @@ test.describe('@release landing top bar on tablets and desktops', () => {
     await openLandingIn(page, 'en');
     for (const width of [1280, 1920]) {
       await page.setViewportSize({ width, height: 720 });
-      await page.waitForTimeout(100);
+      await waitForStableBar(page);
       const bar = await measureBarItems(page);
       expect(bar?.links).toEqual(expect.arrayContaining(['Services', 'How it works', 'Trust & safety', 'FAQ']));
       await page.getByRole('button', { name: 'Open menu' }).click();

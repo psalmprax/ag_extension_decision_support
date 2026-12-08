@@ -48,6 +48,7 @@ describe('landing page menu', () => {
       };
     });
     afterEach(() => {
+      vi.restoreAllMocks();
       Element.prototype.getBoundingClientRect = original;
     });
 
@@ -151,6 +152,11 @@ describe('which links fit in the top bar', () => {
     // A width that is not a number never lets every link through.
     expect(linksThatFit([50, 50], [1, 2], Number.NaN, 10)).toEqual([]);
     expect(linksThatFit([50, 0], [1, 2], 500, 10)).toEqual([]);
+  });
+
+  it('shows none when widths and priorities do not correspond one-to-one', () => {
+    expect(linksThatFit([50, 50], [1], 500, 10)).toEqual([]);
+    expect(linksThatFit([50], [1, 2], 500, 10)).toEqual([]);
   });
 
   it('counts the gap between links, not before the first', () => {
