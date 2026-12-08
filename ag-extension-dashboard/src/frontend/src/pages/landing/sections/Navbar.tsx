@@ -1,41 +1,40 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Menu, X } from 'lucide-react';
 import { useLanguage } from '@/lib/LanguageContext';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { LOGO_ICON_SRC } from '@/lib/brandAssets';
+import { linksThatFit } from './navFit';
 
 const TALKING_ASSISTANT_HASH = '#talking-assistant';
 
 /**
- * Where a link shows. "bar": in the top bar from 1280px. "wide": in the top bar from 1536px.
- * "menu": only in the menu. Translated labels run longer than English, so the bar keeps to what
- * fits without wrapping, and the menu holds the rest: at each width it lists only what the bar
- * does not show, so the two never repeat each other.
+ * Every section of the landing page, in page order; the advisor is a floating panel, last.
+ * `bar` ranks the links the top bar may show: it shows the most important ones that fit whole, in
+ * whatever language and at whatever width (navFit.ts), and the menu lists the rest. Links without a
+ * rank are only ever in the menu. The menu never repeats what the bar shows.
  */
-type Placement = 'bar' | 'wide' | 'menu';
-
-/** Every section of the landing page, in page order; the advisor is a floating panel, last. */
-const NAV_LINKS: ReadonlyArray<{ href: string; labelKey: string; fallback: string; placement: Placement }> = [
-  { href: '#services', labelKey: 'ui_navbar_services', fallback: 'Services', placement: 'bar' },
-  { href: '#how-it-works', labelKey: 'ui_footer_how_it_works', fallback: 'How it works', placement: 'bar' },
-  { href: '#problem', labelKey: 'ui_navbar_why_gpexts', fallback: 'Why GPExts', placement: 'wide' },
-  { href: '#features', labelKey: 'ui_navbar_built_for_fields', fallback: 'Who it is for', placement: 'wide' },
-  { href: '#trust-safety', labelKey: 'ui_navbar_trust_safety', fallback: 'Trust & safety', placement: 'bar' },
-  { href: '#agent-os', labelKey: 'ui_navbar_for_organisations', fallback: 'For organisations', placement: 'wide' },
-  { href: '#interactive-story', labelKey: 'landing_nav_pipeline', fallback: 'Data pipeline', placement: 'menu' },
-  { href: '#capabilities', labelKey: 'landing_nav_capabilities', fallback: 'Capabilities', placement: 'menu' },
-  { href: '#faq', labelKey: 'ui_navbar_faq', fallback: 'FAQ', placement: 'bar' },
-  { href: '#mission', labelKey: 'landing_nav_mission', fallback: 'Mission', placement: 'menu' },
-  { href: '#contact', labelKey: 'landing_nav_contact', fallback: 'Contact', placement: 'menu' },
-  { href: TALKING_ASSISTANT_HASH, labelKey: 'ui_navbar_voice_advisor', fallback: 'Farm advisor', placement: 'wide' },
+const NAV_LINKS: ReadonlyArray<{ href: string; labelKey: string; fallback: string; bar?: number }> = [
+  { href: '#services', labelKey: 'ui_navbar_services', fallback: 'Services', bar: 1 },
+  { href: '#how-it-works', labelKey: 'ui_footer_how_it_works', fallback: 'How it works', bar: 2 },
+  { href: '#problem', labelKey: 'ui_navbar_why_gpexts', fallback: 'Why GPExts', bar: 6 },
+  { href: '#features', labelKey: 'ui_navbar_built_for_fields', fallback: 'Who it is for', bar: 7 },
+  { href: '#trust-safety', labelKey: 'ui_navbar_trust_safety', fallback: 'Trust & safety', bar: 3 },
+  { href: '#agent-os', labelKey: 'ui_navbar_for_organisations', fallback: 'For organisations', bar: 5 },
+  { href: '#interactive-story', labelKey: 'landing_nav_pipeline', fallback: 'Data pipeline' },
+  { href: '#capabilities', labelKey: 'landing_nav_capabilities', fallback: 'Capabilities' },
+  { href: '#faq', labelKey: 'ui_navbar_faq', fallback: 'FAQ', bar: 4 },
+  { href: '#mission', labelKey: 'landing_nav_mission', fallback: 'Mission' },
+  { href: '#contact', labelKey: 'landing_nav_contact', fallback: 'Contact' },
+  // Last to go in the bar: the floating "Ask the advisor" button is always on screen.
+  { href: TALKING_ASSISTANT_HASH, labelKey: 'ui_navbar_voice_advisor', fallback: 'Farm advisor', bar: 8 },
 ];
 
-/** In the bar, the classes that show a link only from its width (menu links are left out of the bar). */
-const BAR_CLASS: Record<Placement, string> = { bar: '', wide: 'hidden 2xl:inline', menu: 'hidden' };
-/** In the menu, the classes that hide a link once the bar shows it. */
-const MENU_CLASS: Record<Placement, string> = { bar: 'xl:hidden', wide: '2xl:hidden', menu: '' };
+/** The space between two links (gap-6) at the usual 16px text size; the bar reads the real one. */
+const BAR_GAP = 24;
+const BAR_MEASUREMENT_SAFETY_MARGIN = 1;
+const BAR_LINK = 'whitespace-nowrap text-sm text-[#9db2a6] hover:text-white transition-colors';
 
 export function Navbar() {
   const { t } = useLanguage();
@@ -65,6 +64,35 @@ export function Navbar() {
   };
 
   const links = NAV_LINKS.map(link => ({ ...link, label: t(link.labelKey, { defaultValue: link.fallback }) }));
+  // A link whose label is missing stays in the menu, so it cannot stop the bar from measuring.
+  const candidates = links.filter(link => link.bar !== undefined && link.label.trim() !== '');
+
+  // Measure each candidate in an unseen copy of the bar, and the room the bar has, then show the
+  // most important links that fit. Again whenever the room, the language or the fonts change.
+  const slot = useRef<HTMLDivElement>(null);
+  const ruler = useRef<HTMLDivElement>(null);
+  const [inBar, setInBar] = useState<ReadonlySet<string>>(() => new Set());
+  const labels = candidates.map(link => link.label).join('\n');
+  useLayoutEffect(() => {
+    const measure = () => {
+      // Widths to the fraction of a pixel, rounded so the links never take more room than counted.
+      const widths = [...(ruler.current?.children ?? [])].map(child => Math.ceil(child.getBoundingClientRect().width));
+      const available = (slot.current?.getBoundingClientRect().width ?? 0) - BAR_MEASUREMENT_SAFETY_MARGIN;
+      // The gap is in rem, so it widens with a larger text setting: read it rather than assume it.
+      const gap = ruler.current ? parseFloat(getComputedStyle(ruler.current).columnGap) || BAR_GAP : BAR_GAP;
+      const fit = linksThatFit(widths, candidates.map(link => link.bar ?? Infinity), available, Math.ceil(gap));
+      const next = new Set(fit.map(index => candidates[index].href));
+      setInBar(previous => (previous.size === next.size && [...next].every(href => previous.has(href)) ? previous : next));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    if (slot.current) observer.observe(slot.current);
+    if (ruler.current) observer.observe(ruler.current);
+    return () => observer.disconnect();
+    // The candidates change only with their labels.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [labels]);
 
   return (
     <>
@@ -75,7 +103,7 @@ export function Navbar() {
       )}
       <nav aria-label={t('landing_nav_main', { defaultValue: 'Main' })}
         className={`fixed top-0 start-0 end-0 ${menuOpen ? 'z-[70]' : 'z-50'} bg-[#0d1a14]/90 backdrop-blur border-b border-white/[0.08]`}>
-        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
@@ -87,17 +115,19 @@ export function Navbar() {
             <span className="hidden min-[360px]:inline whitespace-nowrap text-base font-medium text-white">{t('app_title')}</span>
           </button>
 
-          <div className="hidden xl:flex items-center gap-6 min-w-0">
-            {links.filter(link => link.placement !== 'menu').map(link => (
-              <a
-                key={link.href}
-                href={link.href}
-                onClick={e => handleLinkClick(e, link.href)}
-                className={`${BAR_CLASS[link.placement]} whitespace-nowrap text-sm text-[#9db2a6] hover:text-white transition-colors`}
-              >
+          {/* The room for links: whatever the logo and the buttons leave. Phones use the menu. */}
+          <div ref={slot} data-testid="landing-bar-links" className="relative hidden sm:flex flex-1 min-w-0 items-center justify-center gap-6">
+            {candidates.filter(link => inBar.has(link.href)).map(link => (
+              <a key={link.href} href={link.href} onClick={e => handleLinkClick(e, link.href)} className={BAR_LINK}>
                 {link.label}
               </a>
             ))}
+            {/* An unseen copy of every candidate, to measure: not read out, not focusable, takes no room. */}
+            <div aria-hidden="true" className="absolute start-0 top-0 h-0 w-0 overflow-hidden invisible pointer-events-none">
+              <div ref={ruler} className="flex w-max gap-6">
+                {candidates.map(link => <span key={link.href} className={`${BAR_LINK} shrink-0`}>{link.label}</span>)}
+              </div>
+            </div>
           </div>
 
           <div className="flex min-w-0 items-center gap-1 sm:gap-2">
@@ -105,7 +135,7 @@ export function Navbar() {
             <button
               type="button"
               onClick={() => navigate('/login')}
-              className="hidden sm:inline-flex h-9 items-center px-3 text-sm text-[#9db2a6] hover:text-white transition-colors"
+              className="hidden sm:inline-flex h-9 items-center whitespace-nowrap px-3 text-sm text-[#9db2a6] hover:text-white transition-colors"
             >
               {t('login_sign_in')}
             </button>
@@ -141,12 +171,12 @@ export function Navbar() {
             >
               <div className="max-w-6xl w-full mx-auto px-6 py-4">
                 <nav aria-label={t('landing_nav_sections', { defaultValue: 'Page sections' })} className="flex flex-col">
-                  {links.map(link => (
+                  {links.filter(link => !inBar.has(link.href)).map(link => (
                     <a
                       key={link.href}
                       href={link.href}
                       onClick={e => handleLinkClick(e, link.href)}
-                      className={`${MENU_CLASS[link.placement]} py-2.5 text-base text-[#e6eee9] hover:text-white`}
+                      className="py-2.5 text-base text-[#e6eee9] hover:text-white"
                     >
                       {link.label}
                     </a>
