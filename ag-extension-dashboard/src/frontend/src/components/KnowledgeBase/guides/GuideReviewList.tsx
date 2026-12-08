@@ -28,7 +28,7 @@ export function GuideReviewList({ refreshKey }: { refreshKey: number }) {
       await reviewGuide(id, verdict);
       setGuides(current => (current ?? []).filter(guide => guide.id !== id));
       toast.success(verdict === 'approve'
-        ? t('kb_guide_approved', { defaultValue: 'Guide approved. It is now used in answers.' })
+        ? t('kb_guide_approved_rights', { defaultValue: 'Guide approved. It answers questions once it is marked as your organisation’s own text, or its publisher’s rights are recorded.' })
         : t('kb_guide_rejected', { defaultValue: 'Guide removed.' }));
     } catch {
       toast.error(t('kb_guide_review_failed', { defaultValue: 'Could not save the decision. Try again.' }));

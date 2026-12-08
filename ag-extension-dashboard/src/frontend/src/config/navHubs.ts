@@ -10,7 +10,7 @@ export const NAV_HUBS = [
     id: 'system',
     label: 'System',
     labelKey: 'nav_hub_system',
-    itemIds: ['system_health', 'telemetry', 'agents', 'memory', 'mcp_tools'],
+    itemIds: ['system_health', 'data_sources', 'telemetry', 'agents', 'memory', 'mcp_tools'],
   },
   {
     id: 'outreach',

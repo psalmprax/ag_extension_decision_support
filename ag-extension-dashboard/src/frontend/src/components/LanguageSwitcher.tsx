@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { Search, ChevronDown, Check, Globe } from 'lucide-react';
 import { useLanguage } from '../lib/LanguageContext';
 import { languages, Language } from '../lib/i18n';
@@ -124,10 +124,23 @@ const LanguageDropdown: React.FC<DropdownProps> = ({
   onSelect,
 }) => {
   const { t } = useLanguage();
+  const panel = useRef<HTMLDivElement>(null);
+  // Anchored to the button's end, the list opens past the screen's edge when the button sits near
+  // the other edge of a phone (the landing page's top bar): slide it back on screen.
+  useLayoutEffect(() => {
+    const element = panel.current;
+    if (!element) return;
+    const margin = 8;
+    element.style.transform = ''; // measure where it opens, not where an earlier run slid it
+    const { left, right } = element.getBoundingClientRect();
+    const screen = document.documentElement.clientWidth;
+    const shift = left < margin ? margin - left : right > screen - margin ? screen - margin - right : 0;
+    element.style.transform = shift ? `translateX(${shift}px)` : '';
+  }, []);
   return (
   // Sets its own text colour: the switcher also sits on pages that are dark in both themes
   // (landing, sign-in), and inherited white text would vanish on this panel in light mode.
-  <div className="absolute end-0 mt-2 w-64 bg-white dark:bg-theme-bg-secondary text-slate-900 dark:text-theme-text-primary border border-gray-200 dark:border-white/10 rounded-xl shadow-2xl z-50 overflow-hidden">
+  <div ref={panel} className="absolute end-0 mt-2 w-64 max-w-[calc(100vw-1rem)] bg-white dark:bg-theme-bg-secondary text-slate-900 dark:text-theme-text-primary border border-gray-200 dark:border-white/10 rounded-xl shadow-2xl z-50 overflow-hidden">
     <div className="p-2 border-b border-gray-100 dark:border-white/10">
       <div className="relative">
         <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 dark:text-theme-text-muted" />

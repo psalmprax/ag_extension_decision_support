@@ -12,6 +12,7 @@ import {
 } from '@/types/dtos';
 import { logger } from '@/utils/logger';
 import { safeError } from '@/utils/safeResponse';
+import { readableByUser } from '@/services/knowledge/partnerRecordingReaders';
 
 const router = Router();
 
@@ -40,7 +41,8 @@ router.get('/offline-pack', async (req: Request, res: Response) => {
             schemaVersion: 1,
             generatedAt: new Date().toISOString(),
             region: region || null,
-            articles: result.rows.map(article => mapKnowledgeArticleRow(article)),
+            articles: (await readableByUser(result.rows, (req as Request & { user?: { userId?: string; role?: string; isDemo?: boolean } }).user))
+                .map(article => mapKnowledgeArticleRow(article)),
         };
         res.setHeader('Content-Type', 'application/json');
         res.setHeader('Content-Disposition', `attachment; filename="knowledge-pack-${region || 'global'}.json"`);

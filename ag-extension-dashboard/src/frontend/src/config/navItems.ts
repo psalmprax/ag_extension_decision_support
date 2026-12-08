@@ -18,6 +18,7 @@ import {
   UserCog,
   Globe,
   Layers,
+  Scale,
 } from 'lucide-react';
 import { isFreePlanUser, type PaidService, type PlanHolder } from '@/lib/planAccess';
 import { BILLING_ENABLED } from '@ag-extension/shared/api';
@@ -204,6 +205,14 @@ export const getNavItems = (): NavItem[] => [
     roles: ['admin'],
     requiresPro: true,
     service: 'email_workflows',
+  },
+  {
+    id: 'data_sources',
+    label: 'Data sources',
+    labelKey: 'nav_data_sources',
+    icon: Scale,
+    roles: ['admin'],
+    hiddenInDemo: true,
   },
   {
     id: 'mcp_tools',

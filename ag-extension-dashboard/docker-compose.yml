@@ -221,8 +221,8 @@ services:
       SENTRY_DSN: ${SENTRY_DSN:-}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
       CLAMD_HOST: ${CLAMD_HOST:-clamav}
-      # Uploads go through unscanned while the scanner is down (the backend warns at start-up).
-      # Set CLAMD_FAIL_OPEN=false in .env once the clamav container runs reliably on the host.
+      # Uploads are accepted while the scanner is down, recorded as not yet scanned, and scanned
+      # when it answers again (System health counts them). CLAMD_FAIL_OPEN=false refuses them instead.
       CLAMD_FAIL_OPEN: ${CLAMD_FAIL_OPEN:-true}
       UPLOAD_QUOTA_MB: ${UPLOAD_QUOTA_MB:-500}
       REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-false}

@@ -31,7 +31,7 @@ test('a photo comes back exactly as uploaded, and only to people who may see it'
   expect([403, 404]).toContain((await (await apiAs(request, JOURNEY.otherRegionFarmer.email)).get(fileUrl(filename))).status());
 });
 
-test('every photo on the farmer\'s conversation page opens', async ({ browser, request }) => {
+test('every photo on the farmer’s conversation page opens', async ({ browser, request }) => {
   // Put a photo in the thread first, so there is always one to open.
   const farmerApi = await apiAs(request, JOURNEY.farmer.email);
   const uploaded = (await (await farmerApi.upload(JOURNEY.farmer.id, pngPhoto(`thread-${Date.now()}.png`, [90, 150, 60]))).json()) as { data: { id: string } };

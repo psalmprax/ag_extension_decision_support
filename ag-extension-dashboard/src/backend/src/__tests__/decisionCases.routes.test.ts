@@ -157,3 +157,12 @@ describe('enabled decision-case mutation routes', () => {
         expect(caseLock).toBeGreaterThan(farmerLock);
     });
 });
+
+describe('decision cases turned off', () => {
+    it('answers 404 with a code clients can rely on, whatever the message says', async () => {
+        delete process.env.DECISION_CASES_ENABLED;
+        const response = await request(app).get(`/decision-cases/farmers/${FARMER}`);
+        expect(response.status).toBe(404);
+        expect(response.body.code).toBe('DECISION_CASES_DISABLED');
+    });
+});

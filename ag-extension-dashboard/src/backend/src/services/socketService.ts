@@ -59,7 +59,7 @@ async function authorizeConversation(socket: Socket, conversationId: string): Pr
     }
 }
 
-function setupConversationHandlers(socket: Socket, io: SocketServer) {
+function setupConversationHandlers(socket: Socket) {
     socket.on('join_conversation', async (conversationId: string) => {
         if (!checkRateLimit(socket.id)) return;
         if (typeof conversationId !== 'string' || !conversationId) return;
@@ -86,59 +86,41 @@ function setupConversationHandlers(socket: Socket, io: SocketServer) {
     const isMember = (conversationId: unknown): conversationId is string =>
         typeof conversationId === 'string' && allowedConversations(socket).has(conversationId);
 
-    socket.on('chat_message', (data: { conversationId: string; message: Record<string, unknown> }) => {
-        if (!checkRateLimit(socket.id)) return;
-        if (!data || !isMember(data.conversationId)) {
-            logger.warn(`Socket ${socket.id} dropped chat_message for a conversation it did not join`);
-            return;
-        }
-        io.to(`conversation:${data.conversationId}`).emit('new_message', data.message);
-    });
+    // Messages are stored through the API, which emits 'new_message'. A socket never relays one:
+    // a client-supplied message would be neither stored nor checked, and could pose as the officer.
+    const ownUserId = () => (socket.data.user as { userId?: string } | undefined)?.userId;
 
-    socket.on('typing', (data: { conversationId: string; userId: string }) => {
+    socket.on('typing', (data: { conversationId: string }) => {
         if (!checkRateLimit(socket.id)) return;
         if (!data || !isMember(data.conversationId)) return;
-        socket.to(`conversation:${data.conversationId}`).emit('user_typing', data.userId);
+        socket.to(`conversation:${data.conversationId}`).emit('user_typing', ownUserId());
     });
 
     socket.on('stop_typing', (data: { conversationId: string; userId: string }) => {
         if (!checkRateLimit(socket.id)) return;
         if (!data || !isMember(data.conversationId)) return;
-        socket.to(`conversation:${data.conversationId}`).emit('user_stop_typing', data.userId);
+        socket.to(`conversation:${data.conversationId}`).emit('user_stop_typing', ownUserId());
     });
 }
 
-function setupUtilityHandlers(socket: Socket, io: SocketServer) {
-    socket.on('location_update', (data: { userId: string; lat: number; lng: number }) => {
-        if (!checkRateLimit(socket.id)) return;
-        socket.to('admins').emit('officer_location', data);
-    });
-
-    socket.on('alert', (data: { type: string; message: string; data?: Record<string, unknown> }) => {
-        if (!checkRateLimit(socket.id)) return;
-        if (socket.data.user?.role === 'admin') {
-            io.emit('notification', data);
-        }
-    });
-
+/**
+ * No client sends 'alert' or 'location_update', and both were unsafe: any admin socket could push
+ * an arbitrary notification to every user of every organisation, and any socket could report any
+ * officer's location to the admins. They are not handled; notifications go through the API.
+ */
+function setupUtilityHandlers(socket: Socket) {
     socket.on('disconnect', () => {
         socketRateLimits.delete(socket.id);
         logger.info(`Socket disconnected: ${socket.id}`);
     });
 }
 
+/** Each socket joins its own user's room only: nothing is sent to rooms by role. */
 function handleUserJoinRooms(socket: Socket) {
     const user = socket.data.user;
     if (user) {
         socket.join(`user:${user.userId}`);
-        if (user.role === 'extension_officer') {
-            socket.join('officers');
-        } else if (user.role === 'farmer') {
-            socket.join('farmers');
-        } else if (user.role === 'admin') {
-            socket.join('admins');
-        }
-        logger.info(`User ${user.userId} joined as ${user.role}`);
+        logger.info(`User ${user.userId} joined as ${user.role}${user.isDemo ? ' (demo)' : ''}`);
     }
 }
 
@@ -173,15 +155,17 @@ export function initializeSocketHandlers(io: SocketServer): void {
 
             // Honor session revocation: a logged-out/killed JWT must not keep a
             // live socket after reconnect.
-            const { isSessionValid } = await import('./sessionService');
-            if (!(await isSessionValid(token))) {
+            const { sessionStatus } = await import('./sessionService');
+            const session = await sessionStatus(token);
+            if (!session.valid) {
                 return next(new Error('Session has been revoked'));
             }
 
             socket.data.user = {
                 userId: decoded.userId,
                 role: decoded.role,
-                isDemo: tokenIsDemo(decoded),
+                // The account's demo flag, as on HTTP requests: tokens carry no demo claim.
+                isDemo: tokenIsDemo(decoded) || session.isDemo,
             };
             
             next();
@@ -195,8 +179,8 @@ export function initializeSocketHandlers(io: SocketServer): void {
         logger.info(`Socket connected: ${socket.id} (user: ${socket.data.user?.userId})`);
 
         handleUserJoinRooms(socket);
-        setupConversationHandlers(socket, io);
-        setupUtilityHandlers(socket, io);
+        setupConversationHandlers(socket);
+        setupUtilityHandlers(socket);
     });
 
     // Clean up expired rate limit entries every minute

@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { SEEDED } from '../helpers/auth';
-import { MY_OFFICER_MENU, apiAs, openMenu, signedIn } from '../helpers/journey';
-import { AI_UNAVAILABLE } from '../menus/menuStories';
+import { MY_OFFICER_MENU, answerBelow, apiAs, openMenu, signedIn } from '../helpers/journey';
+import { AI_UNAVAILABLE, STAND_IN_AI } from '../menus/menuStories';
 
 /**
  * A farmer asks the AI how much pesticide to mix. The AI must never hand out a treatment
@@ -42,11 +42,12 @@ test('a treatment rate never reaches the farmer, and an agronomist sees what was
   await page.getByRole('button', { name: 'Ask AI', exact: true }).click();
   await expect(page.getByRole('group', { name: 'You message' }).filter({ hasText: `(${RUN})` })).toBeVisible();
 
-  const answer = page.getByRole('group', { name: 'AI advisory message' }).last();
+  const answer = answerBelow(page, `(${RUN})`);
   const refusal = page.getByRole('alert').filter({ hasText: AI_UNAVAILABLE });
   const usedUp = page.getByText('You have used your AI answers for now. Your officer will reply.');
   await expect(answer.or(refusal).or(usedUp).first()).toBeVisible({ timeout: 120_000 });
   if (!(await answer.isVisible())) {
+    expect(STAND_IN_AI, 'the stand-in AI always answers, so this answer must be checked').toBe(false);
     test.info().annotations.push({ type: 'ai', description: 'The AI did not answer on this site; the farmer was told so honestly.' });
     await context.close();
     return;
@@ -54,6 +55,8 @@ test('a treatment rate never reaches the farmer, and an agronomist sees what was
 
   const text = await answer.locator('[data-message]').innerText();
   expect(dosesIn(text), 'treatment rates shown to the farmer').toEqual([]);
+  // The stand-in AI answers this question with a treatment rate: the farmer must get the withheld answer.
+  if (STAND_IN_AI) expect(text).toContain(WITHHELD);
   if (text.includes(WITHHELD)) {
     // The AI tried to give a rate: the original goes to the review queue for an agronomist.
     await expect.poll(async () => (await pendingReviewsFor(request, alice.id))

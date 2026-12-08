@@ -13,6 +13,7 @@ Use these exact commands for common development operations. Do not hallucinate o
 - **Frontend**: `npm run test:frontend` (Vitest; from the repo root)
 - **Both**: `npm test`
 - **E2E**: `npm run test:e2e` (Playwright)
+- **Browser tests type-check**: `cd ag-extension-dashboard/src/frontend && npm run typecheck:e2e` (Playwright does not check the tests' types; the real-backend workflow runs this first)
 
 ### 🧹 Linting & Formatting
 - **Frontend lint**: `npm run lint:frontend` (max 20 warnings)
@@ -20,6 +21,7 @@ Use these exact commands for common development operations. Do not hallucinate o
 - **Component-size ratchet**: `npm run check:component-size`
 - **Feature map**: `npm run check:feature-map` (`docs/feature-map.json` says whether every feature works and names the test that proves it; a feature is "working" only when a named test under `ag-extension-dashboard/src/frontend/tests-e2e/` (`ag-extension-dashboard/src/frontend/tests-e2e/<spec>.spec.ts::<test title>`) drives it end to end on a real backend, in a browser if people use it through a screen; every menu item must have an entry; `--write` regenerates `docs/FEATURE_MAP.md`). Update the entry in the same change as the feature.
 - **Design rules**: `npm run check:design-rules` (font weights, tracked caps, decorative gradients, glows, blobs, emoji, and dark-mode backgrounds, lines and light text that do not come from the theme (use `dark:bg-theme-bg-primary/secondary/tertiary`, `dark:border-white/[0.08]` and `dark:text-theme-text-primary/secondary/muted`); photo scrims carry `data-scrim`. Charts drawn with Recharts sit in `ChartFrame` (title, legend, empty state, table view) and use `seriesColor`/`STATUS_COLOR` from `components/charts/chartConfig.ts`, never dashed grids, gradients or hex colours; counts by category use `RankedBars`, not donuts)
+- **Shipped migrations (backend)**: `npm run check:migrations-immutable` (a migration that has run anywhere is never edited or removed: Prisma does not re-apply it, so the change goes in a new migration. CI's migration job compares a pull request with master and its base branch; on pushes to stage and master, `--history` also fails while any commit since the guard was added edits one. Squash a migration's add and edit before pushing; an edit a person has reviewed goes in `scripts/migrations-immutable-acknowledged.json`)
 - **SQL vs schema (backend)**: `cd ag-extension-dashboard/src/backend && DATABASE_URL=... npm run check:sql` (Postgres prepares every raw SQL statement against the migrated schema; runs in Real-backend E2E)
 - **Outbound timeouts (backend)**: `npm run check:outbound-timeouts` (every fetch, axios and web-push call carries a timeout or abort signal; use `src/utils/outboundTimeout.ts`)
 - **Explicit-any ratchet (backend)**: `npm run check:explicit-any` (counts `any` even behind `eslint-disable`; `--update` after reducing)

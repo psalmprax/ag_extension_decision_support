@@ -3,6 +3,7 @@ jest.mock('@/services/sessionService', () => ({
     revokeSession: jest.fn(),
     revokeAllOtherSessions: jest.fn(),
     isSessionValid: jest.fn(),
+    sessionStatus: jest.fn().mockResolvedValue({ valid: true, isDemo: false }),
 }));
 
 import express from 'express';

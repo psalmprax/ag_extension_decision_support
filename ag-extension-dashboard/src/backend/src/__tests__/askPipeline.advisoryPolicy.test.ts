@@ -98,6 +98,21 @@ describe('Knowledge advisory policy integration', () => {
         expect(result.advisoryQuality?.regulatoryAuthorization).toBe('not_established');
     });
 
+    it('delivers an English answer that only mentions fertiliser prices', async () => {
+        const answer = 'Fertiliser prices rose this month; a 50 kg bag of DAP costs about 3,500 shillings in Nakuru [1].';
+        jest.mocked(VectorService.hybridSearch).mockResolvedValueOnce([{
+            id: 'price-source', content: answer,
+            metadata: { contentOrigin: 'organisation', retrieval: { vectorSimilarity: 0.8 }, title: 'Input prices', country: 'Kenya' },
+            score: 0.9,
+        }]);
+        jest.mocked(callReasoningAgentic).mockResolvedValueOnce({ answer, reasoning: 'A price, not an application.' });
+
+        const result = await runAskQuestion('user-1', 'What does fertiliser cost in Nakuru?', undefined, { country: 'Kenya', language: 'en' });
+
+        expect(result.answer).toContain('3,500 shillings');
+        expect(result.answer).not.toContain('cannot verify a treatment rate');
+    });
+
     it('never shares exact answer cache keys across users or countries', async () => {
         await runAskQuestion('user-1', 'How do I treat maize damage?');
         await runAskQuestion('user-2', 'How do I treat maize damage?');

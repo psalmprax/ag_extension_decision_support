@@ -1,6 +1,6 @@
 import { Client } from 'pg';
 import { disableE2eSystemAdmin, E2E_RUN_TAG_KEY, sanitizeRunId, upsertE2eSystemAdmin } from '@/seed/e2eSystemAdmin';
-import { E2E_SYSTEM_ADMIN_EMAIL } from '@/seed/realWorldSeed';
+import { E2E_SYSTEM_ADMIN_EMAIL, REAL_WORLD_TENANT_ID } from '@/seed/realWorldSeed';
 
 describe('sanitizeRunId', () => {
     it('keeps word characters and dashes, at most 40', () => {
@@ -23,6 +23,11 @@ const databaseUrl = process.env.E2E_ADMIN_TEST_DATABASE_URL;
     beforeAll(async () => {
         client = new Client({ connectionString: databaseUrl });
         await client.connect();
+        // The test administrator belongs to the seeded organisation; a freshly migrated database has none.
+        await client.query(
+            `INSERT INTO tenants (id, name) VALUES ($1, 'Real-world test organisation') ON CONFLICT (id) DO NOTHING`,
+            [REAL_WORLD_TENANT_ID],
+        );
     });
 
     afterAll(async () => {

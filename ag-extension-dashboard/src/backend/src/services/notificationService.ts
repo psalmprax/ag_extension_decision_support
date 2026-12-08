@@ -4,6 +4,7 @@ import { channelAllowed, loadNotificationPreferences } from './notificationPrefe
 import { Prisma } from '@prisma/client';
 import { addNotificationJob } from '../queues/notificationQueue';
 import { outboundSignal } from '@/utils/outboundTimeout';
+import { isReservedRecipient } from '@/services/notify/reservedRecipients';
 // The one shared client: a second PrismaClient would open a second connection pool.
 import { getPrisma } from './prismaService';
 
@@ -163,6 +164,11 @@ class NotificationService {
             const phoneNumber = payload.metadata?.phone as string;
             if (!phoneNumber) {
                 logger.warn('No phone number provided for SMS');
+                return false;
+            }
+
+            if (await isReservedRecipient(phoneNumber)) {
+                logger.info(`SMS notification to ${phoneNumber} not sent: a test or demo number`);
                 return false;
             }
 

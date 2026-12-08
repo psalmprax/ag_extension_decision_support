@@ -332,15 +332,68 @@ export function assessSourceUse(sourceId: string, use: SourceUse, scale?: 'farm'
   };
 }
 
-export function isHighImpactAgronomicAdvice(question: string, answer: string): boolean {
+/** Fertiliser words, verbs and nouns alike: fertiliser, fertilise, fertilizante, fertilisé, fertilice, urea… */
+/** Fertiliser words: English and Romance roots, and the plain word in the pilot languages (engrais, mbolea, abono, adubo). */
+const FERTILISER_WORD = /\b(?:fertili[sz]\w*|fertilic\w*|engrais|mbolea|abonos?|adubos?|urea|npk|dap|sul(?:ph|f)ate of ammonia|ammonium sul(?:ph|f)ate)\b/iu;
+/** Fertiliser abbreviations, matched in capitals only: "can" is also a verb. */
+const FERTILISER_ABBREVIATION = /\b(?:CAN|SSP|TSP|MOP)\b/u;
+const mentionsFertiliser = (text: string) => FERTILISER_WORD.test(text) || FERTILISER_ABBREVIATION.test(text);
+
+/** Buying, selling or paying for an input. */
+const PRICE_CUE = /\b(?:costs?|costing|price[sd]?|pricing|kes|ksh|usd|ngn|ugx|tzs|ghs|shillings?|naira|cedis?|dollars?|subsid\w*|vouchers?|portal|agro-?dealers?|stockists?|shops?|depots?|buy\w*|bought|sell\w*|sold|markets?|afford\w*)\b|\$\s?\d/iu;
+
+/** Putting an input on a field. Endings are closed so that "additional", "prices dropped" or "digital" are not verbs here. */
+const APPLICATION_VERB = /\b(?:appl(?:y|ies|ied|ying)|add(?:s|ed|ing)?|us(?:e|es|ed|ing)|put(?:s|ting)?|spread(?:s|ing)?|broadcast(?:s|ing)?|sprinkl(?:e|es|ed|ing)|scatter(?:s|ed|ing)?|plac(?:e|es|ed|ing)|drop(?:s|ping)?|dig(?:s|ging)?|work(?:s|ed|ing)? in|feed(?:s|ing)?|band(?:s|ed|ing)?|split(?:s|ting)?|top[- ]?dress\w*|side[- ]?dress\w*|incorporat(?:e|es|ed|ing)|giv(?:e|es|en|ing)|mix(?:es|ed|ing)?|fertili[sz](?:e|es|ed|ing))\b/iu;
+/** An amount for an area or a plant: the shape of a rate, whatever the words around it. */
+const AREA_AMOUNT_CUE = /\b(?:per|each|every|for each|for every|an?)\s+(?:acre|ha|hectare|plant|hole|planting hole|stand|row|square met(?:re|er))s?\b|\bat planting\b/iu;
+const APPLICATION_CUE = { test: (text: string) => APPLICATION_VERB.test(text) || AREA_AMOUNT_CUE.test(text) };
+/** What a sentence after the fertiliser's name applies: "it", "them", "some", or a measure ("one bottle top"). */
+const REFERRED_AMOUNT = /\b(?:it|them|some|this|that|these|those)\b|\b(?:a|an|one|two|three|four|five|half(?: a)?|\d+(?:[.,]\d+)?)\s*(?:handfuls?|bottle ?tops?|tea ?spoons?|table ?spoons?|cups?|spoons?|kgs?|g|grams?|bags?|sacks?|tins?|pinch(?:es)?)\b/iu;
+
+/** Named active ingredients: telling a farmer to use one is a prescription, with or without a rate. */
+const PESTICIDE_PRODUCT = /\b(?:mancozeb|glyphosate|chlorpyrifos|cypermethrin|paraquat|atrazine|lambda-?cyhalothrin|imidacloprid|emamectin|metalaxyl|copper oxychloride|dimethoate)\b/iu;
+
+/** English answers: the only language whose sentences this check reads for price talk. */
+const isEnglish = (language?: string) => /^en(?:[-_]|$)/i.test(language ?? '');
+
+const sentencesOf = (text: string) => text.split(/(?<=[.!?;])\s+|\n+/u).filter(sentence => sentence.trim());
+
+/**
+ * Whether the answer tells the farmer to put fertiliser or a named pesticide on the crop. In an
+ * English answer a sentence about fertiliser counts unless it is only about buying or price (a
+ * cost, a subsidy, where to buy) with no application verb and no amount for an area or a plant.
+ * In other languages, and when the language is unknown, any fertiliser word counts.
+ */
+function instructsInputUse(answerText: string, language?: string): boolean {
+  if (!isEnglish(language)) return mentionsFertiliser(answerText);
+  const sentences = sentencesOf(answerText);
+  const aboutFertiliser = mentionsFertiliser(answerText);
+  return sentences.some(sentence => {
+    if (PESTICIDE_PRODUCT.test(sentence) && APPLICATION_CUE.test(sentence)) return true;
+    if (!aboutFertiliser) return false;
+    if (mentionsFertiliser(sentence)) return APPLICATION_CUE.test(sentence) || !PRICE_CUE.test(sentence);
+    // In an answer about fertiliser, a rate needs no name: "Two bottle tops for each plant is enough."
+    if (AREA_AMOUNT_CUE.test(sentence)) return true;
+    // A later sentence may apply it without its name: "Buy DAP from the agro-dealer. Then sprinkle it around the plants."
+    return APPLICATION_VERB.test(sentence) && REFERRED_AMOUNT.test(sentence);
+  });
+}
+
+/**
+ * Whether an answer gives advice that must not reach a farmer without claim-level evidence.
+ * `language` is the answer's language: only an English answer's fertiliser price talk is let through.
+ */
+export function isHighImpactAgronomicAdvice(question: string, answer: string, language?: string): boolean {
   const q = question.normalize('NFKC');
   const a = answer.normalize('NFKC');
   const answerText = a.replace(/\b(?:not a verified field diagnosis or locally authorized treatment)\b/iu, '');
   const all = `${q}\n${a}`;
-  const intervention = /\b(apply|spray|mix|dose|treat|treatment|fertili[sz]e|lime|inoculat\w*|eradicate|uproot|burn|destroy|remove infected|remove and destroy|cut down|prun\w*|pulvéris\w*|trait\w*|appliqu\w*|mélang\w*|fertiliz\w*|fertilis\w*|fumig\w*|elimin\w*|arranc\w*|rocí\w*|pulveriz\w*|aplic\w*|mistur\w*|combater|remov\w*)\b/iu.test(answerText) ||
+  const intervention = /\b(apply|spray|mix|dose|treat|treatment|lime|inoculat\w*|eradicate|uproot|burn|destroy|remove infected|remove and destroy|cut down|prun\w*|pulvéris\w*|trait\w*|appliqu\w*|mélang\w*|fumig\w*|elimin\w*|arranc\w*|rocí\w*|pulveriz\w*|aplic\w*|mistur\w*|combater|remov\w*)\b/iu.test(answerText) ||
+    instructsInputUse(answerText, language) ||
     /(?:ondoa|nyunyiza|tibu|tumia|teketeza|ng'oa|喷洒|施用|治疗|清除|拔除|销毁)/iu.test(answerText);
-  const agrochemical = /\b(pesticid\w*|insecticid\w*|fungicid\w*|fongicid\w*|herbicid\w*|acaricid\w*|nematicid\w*|fertili[sz]\w*|lime|mancozeb|glyphosate|chlorpyrifos|cypermethrin|paraquat|atrazine)\b/iu.test(all);
-  const prescriptiveRate = /\b\d+(?:[.,]\d+)?\s*(?:kg|g|ml|m?l|lit(?:er|re)s?)\s*(?:\/|per)\s*(?:ha|hectare|acre|l(?:itre)?|water)\b|\b(?:dose|dosage|application rate|spray volume|mixing rate|pre.harvest interval|re.entry interval)\b/iu.test(a);
+  const agrochemical = /\b(pesticid\w*|insecticid\w*|fungicid\w*|fongicid\w*|herbicid\w*|acaricid\w*|nematicid\w*|lime)\b/iu.test(all) ||
+    mentionsFertiliser(all) || PESTICIDE_PRODUCT.test(all);
+  const prescriptiveRate = /\b\d+(?:[.,]\d+)?\s*(?:kg|g|ml|m?l|lit(?:er|re)s?)\s*(?:\/|per|par|por|kwa)\s*(?:ha|hectare|hectárea|acre|ekari|l(?:itre)?|litro|lita|water|maji)\b|\b(?:dose|dosage|application rate|spray volume|mixing rate|pre.harvest interval|re.entry interval)\b/iu.test(a);
   const diseaseTerm = /\b(disease|pest|fung\w*|bacter\w*|virus|blight|rust|wilt|rot|mosaic|larva|insect|crop|plant|soil|nutrient|enfermedad|plaga|maladie|ravageur|maïs|milho|doença|praga|roya|mildiou|necrosis|necrose|ukungu|wadudu|mmea|ugonjwa)\b/iu.test(all) ||
     /(?:magonjwa|kutu|vimelea|wadudu|mimea|病害|病虫害|锈病|枯萎病|腐病|霉病|病毒|真菌|叶斑)/u.test(all);
   const diseaseIntervention = intervention && diseaseTerm;
@@ -517,7 +570,8 @@ export function buildObservationContext(problem: string, recordedKinds: Observat
       ? 'soil_or_nutrition'
       : /\b(weather|rainfall|drought|dry spell|irrigat\w*|water stress|flood)\b/u.test(text)
         ? 'weather_or_water'
-        : /\b(disease|pest|symptom|leaf|blight|rust|wilt|rot|mosaic|fungus|virus|insect|armyworm|locust)\b/u.test(text)
+        // Plurals count too: "yellow leaves" or "pests on the cobs" describe a plant-health problem.
+        : /\b(diseases?|pests?|symptoms?|leaf|leaves|blights?|rusts?|wilt\w*|rot|rots|rotting|mosaic|fung(?:us|i|al)|virus(?:es)?|insects?|armyworms?|locusts?)\b/u.test(text)
           ? 'disease_or_pest'
           : 'general';
   const known = {
@@ -642,6 +696,8 @@ const OBSERVATION_GAPS: Record<ObservationContext['problemType'], Array<[Observa
 export interface PreDeliveryInput {
   question: string;
   answer: string;
+  /** The answer's language code, when known. */
+  language?: string;
   safetyPassed: boolean;
   quarantineAlert: boolean;
   citationCount: number;
@@ -665,7 +721,7 @@ export interface PreDeliveryDecision {
  * agronomic-safety screens, and before it is persisted or pushed to the farmer.
  */
 export function decidePreDelivery(input: PreDeliveryInput): PreDeliveryDecision {
-  const highImpact = isHighImpactAgronomicAdvice(input.question, input.answer);
+  const highImpact = isHighImpactAgronomicAdvice(input.question, input.answer, input.language);
   const claimsReady = input.claimEvidence.length > 0 &&
     input.claimEvidence.every(claim => claim.decisionReady);
   let status: PreDeliveryDecision['status'];

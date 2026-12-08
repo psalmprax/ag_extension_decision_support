@@ -5,7 +5,10 @@ import router from '@/routes/knowledge/ingest';
 import { config } from '@/config';
 import { RAGV2Service } from '@/services/ragV2Service';
 
-jest.mock('@/services/sessionService', () => ({ isSessionValid: jest.fn().mockResolvedValue(true) }));
+jest.mock('@/services/sessionService', () => ({
+    isSessionValid: jest.fn().mockResolvedValue(true),
+    sessionStatus: jest.fn().mockResolvedValue({ valid: true, isDemo: false }),
+}));
 jest.mock('@/services/ragV2Service', () => ({
     RAGV2Service: {
         initializeSchema: jest.fn().mockResolvedValue(undefined),

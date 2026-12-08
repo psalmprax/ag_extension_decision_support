@@ -152,11 +152,93 @@ describe('high-impact advice classification', () => {
     })).toMatchObject({ status: 'withhold_prescription', requiresHumanReview: true });
   });
   it.each([
+    'Yellow leaves spreading from the field edge',
+    'Pests on the young cobs',
+    'Symptoms seen on three farms',
+    'Insects eating the beans',
+    'Armyworms in the maize',
+    'Plants wilting after rain',
+  ])('classifies a plant-health problem in the plural as one: %s', problem => {
+    expect(buildObservationContext(problem).problemType).toBe('disease_or_pest');
+    expect(rankNextObservations(buildObservationContext(problem)).map(check => check.kind)).toContain('field_photo');
+  });
+  it('still calls a problem with no plant-health word general', () => {
+    expect(buildObservationContext('Farmer asks about selling the harvest').problemType).toBe('general');
+  });
+  it.each([
     ['fertilizer for maize', 'irrigation for maize'],
     ['fertiliser for maize', 'irrigating maize'],
   ])('classifies complete fertilizer and irrigation terms', (soilTerm, waterTerm) => {
     expect(buildObservationContext(soilTerm).problemType).toBe('soil_or_nutrition');
     expect(buildObservationContext(waterTerm).problemType).toBe('weather_or_water');
+  });
+  describe('fertiliser: a word in an answer, or an instruction', () => {
+    const PRICE = 'Fertiliser prices rose this month; a 50 kg bag of DAP costs about 3,500 shillings in Nakuru.';
+    it.each([
+      PRICE,
+      'A 50 kg bag of DAP costs KES 3,500 at the depot.',
+      'Fertiliser prices rose this month; DAP is KES 3,500 a bag.',
+      'Ask at your agro-dealer whether the CAN subsidy voucher is still open.',
+      // Sentence by sentence: "use" in another sentence does not make the price an instruction.
+      'DAP costs KES 3,500 a bag at the depot. Use a clean panga when you weed.',
+      'DAP prices dropped to KES 3,200 this month; NCPB depots have additional stock.',
+    ])('an English answer that is only about buying fertiliser is not withheld: %s', answer => {
+      expect(isHighImpactAgronomicAdvice('What does fertiliser cost in Nakuru?', answer, 'en-GB')).toBe(false);
+    });
+    it('the price answer reaches the farmer through the pre-delivery decision', () => {
+      expect(decidePreDelivery({
+        question: 'What does fertiliser cost in Nakuru?', answer: PRICE, language: 'en', safetyPassed: true, quarantineAlert: false,
+        citationCount: 0, claimEvidence: [], jurisdictionKnown: true, observationContext,
+      }).status).toBe('general_guidance');
+    });
+    it('when the language is unknown, "fertiliser" may be the French verb, so it still counts', () => {
+      expect(isHighImpactAgronomicAdvice('What does fertiliser cost in Nakuru?', PRICE)).toBe(true);
+      expect(isHighImpactAgronomicAdvice('Que faire pour mon maïs ?', 'Fertiliser le champ avant le semis.', 'fr')).toBe(true);
+    });
+    it.each([
+      'Apply fertiliser after the first rains.',
+      'Add 2 bags of NPK fertiliser per acre at planting.',
+      'Top-dress with urea when the maize is knee high.',
+      'Put the DAP in the planting hole, not on the seed.',
+      '50 kg of DAP per acre is the usual rate at planting.',
+      'Fertilise the maize again six weeks after planting.',
+      'Fertiliser: 50 kg DAP at planting.',
+      'Sprinkle a handful of fertiliser in each planting hole.',
+      'Scatter fertiliser around the plants after the rains.',
+      'Place a bottle top of fertiliser next to each plant.',
+      'Dig in some fertiliser before planting.',
+      'Ask your officer to test your soil before choosing a fertilizer.',
+      'Top-dress with CAN when the maize is knee high.',
+      'Use the county fertiliser subsidy portal to buy your DAP before planting.',
+      'Use mancozeb on the leaves after rain.',
+      // Price words beside an application verb: still an instruction.
+      'Sprinkle the subsidised fertiliser around the young plants.',
+      'Dig the fertiliser you bought into the ridges.',
+      // A price sentence, then the rate in a sentence that does not name the fertiliser.
+      'Fertiliser costs KES 3,500 a bag at the depot. Put one bottle top in every planting hole.',
+      'DAP is sold at KES 3,500 per bag; at planting, put one bottle top in each hole.',
+      'Subsidised fertiliser is at the NCPB depot. Two bottle tops for each plant is enough.',
+      'Buy DAP from the agro-dealer. Then sprinkle it around the plants.',
+      'Fertiliser costs KES 3,500 at the depot. It is cheaper at the NCPB. Sprinkle a handful around the young plants.',
+    ])('an English fertiliser or product instruction is still held for evidence: %s', answer => {
+      expect(isHighImpactAgronomicAdvice('How should I feed my maize?', answer, 'en')).toBe(true);
+    });
+    it.each([
+      ['fr', 'Le sol doit être fertilisé avant le semis.'],
+      ['fr', 'Fertilisez le maïs après la pluie.'],
+      ['es', 'Fertilice el maíz después de la lluvia.'],
+      ['pt', 'É preciso fertilizar o milho depois da chuva.'],
+      ['fr', "Appliquez 50 kg d'engrais par hectare au semis."],
+      ['sw', 'Weka mbolea gramu 5 kila shimo wakati wa kupanda.'],
+      ['es', 'Use 2 sacos de abono por hectárea.'],
+      ['pt', 'Coloque adubo ao redor de cada planta.'],
+      // A rate with "per" in the answer's own language.
+      ['fr', 'Comptez 20 ml par litre.'],
+      ['es', 'Son 20 ml por litro.'],
+      ['sw', 'Changanya 20 ml kwa lita moja.'],
+    ])('fertilising written in %s is an instruction: %s', (language, answer) => {
+      expect(isHighImpactAgronomicAdvice('?', answer, language)).toBe(true);
+    });
   });
   it('classifies the generated answer before its appended no-evidence notice', () => {
     const { validateAdvisoryCitations } = jest.requireActual('@/services/knowledge/advisoryPolicy') as typeof import('@/services/knowledge/advisoryPolicy');

@@ -65,6 +65,15 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          # The whole history, for the shipped-migrations check below.
+          fetch-depth: 0
+
+      # A migration that has run on a server never changes: Prisma does not re-apply it. Nothing is
+      # deployed while this revision edits or removes one, compared with master or on this branch's
+      # own line since the guard was added (ci-cd.yml runs the same check; a deploy waits for none).
+      - name: Shipped migrations are unchanged
+        run: node scripts/migrations-immutable-check.cjs --history origin/master
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -994,12 +1003,15 @@ jobs:
             # Uploads lived inside the backend container until it had a volume; copy them
             # out before the recreate and back into the volume after (no-op once on a volume).
             bash ../scripts/preserve-uploads.sh save
-            if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --force-recreate --remove-orphans --no-build traefik backend frontend agent-zero crew-ai discovery-scraper ettametta-ollama; then
+            # The proxy keeps running through a deploy: compose recreates it, and starts the socket proxy
+            # it depends on, only when their settings or image change. Force-recreating it on every deploy
+            # left the site unreachable from the end of the build until the cutover.
+            if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --no-build traefik || ! docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --force-recreate --remove-orphans --no-build backend frontend agent-zero crew-ai discovery-scraper ettametta-ollama; then
               echo "Compose up failed with container conflict. Cleaning up conflicting shells and retrying..."
               docker rm -f ag-dashboard-db ag-dashboard-redis ag-traefik 2>/dev/null || true
               bash ../scripts/free-web-ports.sh ag-extension-dashboard
               docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --build app-db redis
-              if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --force-recreate --remove-orphans --no-build traefik backend frontend agent-zero crew-ai discovery-scraper ettametta-ollama; then
+              if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --no-build traefik || ! docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --force-recreate --remove-orphans --no-build backend frontend agent-zero crew-ai discovery-scraper ettametta-ollama; then
                 if [ -n "$PREV_BACKEND_ID" ]; then
                   echo "Cutover failed; restoring the previous backend image..."
                   sed -i '/^BACKEND_IMAGE_ID=/d' .env

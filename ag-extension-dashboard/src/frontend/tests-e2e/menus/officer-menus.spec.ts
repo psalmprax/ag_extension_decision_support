@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { SEEDED } from '../helpers/auth';
 import { JOURNEY, apiAs, expectPaymentsSwitchedOff, openMenu, signedIn } from '../helpers/journey';
-import { AI_UNAVAILABLE, CANNED_AI, apiData, statTile } from './menuStories';
+import { AI_UNAVAILABLE, CANNED_AI, STAND_IN_AI, apiData, statTile } from './menuStories';
 
 /**
  * What an extension officer expects from each page in their menu, checked against the
@@ -161,6 +161,8 @@ test.describe('an extension officer works through every menu page', () => {
     await composer.fill('How do I tell fall armyworm damage from stalk borer damage in maize?');
     await composer.press('Enter');
     const response = await reply;
+    // With the stand-in AI (CI) there is always an answer to check.
+    if (STAND_IN_AI) expect(response.ok(), `the AI answered: ${response.status()}`).toBe(true);
     if (response.ok()) {
       const answer: string = (await response.json()).data.messages.at(-1).content;
       await expect(page.getByText(answer.slice(0, 40)).first()).toBeVisible();

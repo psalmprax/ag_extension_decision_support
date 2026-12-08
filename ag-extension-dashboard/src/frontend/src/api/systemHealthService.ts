@@ -31,3 +31,33 @@ export const triggerRecovery = async (component: string): Promise<{ success: boo
   const response = await apiClient.post(`/system/health/recover/${component}`);
   return response.data;
 };
+
+/** Uploads accepted while the virus scanner was down, and any found infected afterwards. */
+export interface UploadScanSummary {
+  scannerConfigured: boolean;
+  awaitingScan: number;
+  oldestAwaitingAt: string | null;
+  quarantined: number;
+  /** The scanner answered with an error for each of several attempts. */
+  scanFailed: number;
+  /** The most recent uploads to look at: found infected, or not scannable. */
+  attention: Array<{ id: string; name: string; owner: string; uploadedAt: string; scanStatus: 'infected' | 'infected_unremoved' | 'scan_failed'; detail: string | null }>;
+}
+
+export interface UploadRescanResult {
+  scanned: number;
+  infected: number;
+  failed: number;
+  scannerUnavailable: boolean;
+}
+
+/** Scans the waiting uploads now, instead of at the next scheduled run. */
+export const rescanWaitingUploads = async (): Promise<UploadRescanResult> => {
+  const response = await apiClient.post<{ success: boolean; data: UploadRescanResult }>('/system/health/uploads/rescan');
+  return response.data.data;
+};
+
+export const fetchUploadScanSummary = async (): Promise<UploadScanSummary> => {
+  const response = await apiClient.get<{ success: boolean; data: UploadScanSummary }>('/system/health/uploads');
+  return response.data.data;
+};

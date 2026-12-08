@@ -13,6 +13,7 @@ jest.mock('@/services/uploadAttachments', () => ({ linkAttachments: (...args: un
 jest.mock('@/services/vectorService', () => ({ VectorService: { upsertDocument: (...args: unknown[]) => mockUpsert(...args) } }));
 
 import { reviewRecording, sendRecording, isValidRecordingSignature, recordingUrl } from '@/services/partners/recordingLibrary';
+import { partnerScope } from '@/services/partners/partners';
 
 const RECORDING = {
     id: 'rec-1', partner_id: 'p-1', partner_name: 'Farm Radio Trust', title: 'Fall armyworm scouting', speaker: 'Dr. Wanjiru',
@@ -79,5 +80,13 @@ describe('sending partner recordings', () => {
         const sig = new URL(recordingUrl('rec-1')).searchParams.get('sig');
         expect(isValidRecordingSignature('rec-1', sig)).toBe(true);
         expect(isValidRecordingSignature('rec-2', sig)).toBe(false);
+    });
+});
+
+describe('which partners an account sees', () => {
+    it('a system administrator sees every partner; the demo administrator only its organisation\'s grants', async () => {
+        expect(await partnerScope({ userId: 'admin-1', role: 'admin' }, 1)).toEqual({ sql: 'TRUE', params: [] });
+        const demo = await partnerScope({ userId: 'demo-admin', role: 'admin', isDemo: true }, 1);
+        expect(demo.sql).not.toBe('TRUE');
     });
 });

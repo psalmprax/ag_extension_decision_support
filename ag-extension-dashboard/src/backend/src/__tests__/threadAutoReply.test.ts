@@ -45,6 +45,20 @@ beforeEach(() => {
     jest.mocked(usageService.hasAllowance).mockResolvedValue(true);
 });
 
+describe('an automatic answer is grounded for the farmer\'s organisation', () => {
+    it('passes the farmer\'s organisation, whoever the requester row is', async () => {
+        await answerFarmerInThread(toThreadForReply(row({ farmer_tenant_id: 'tenant-of-farmer' })), 'officer_unavailable');
+        expect(generateAdvisoryAnswer).toHaveBeenCalledWith(expect.objectContaining({
+            requester: expect.objectContaining({ userId: 'officer-1' }), tenantId: 'tenant-of-farmer',
+        }));
+    });
+
+    it('a farmer with no organisation gets no organisation, not the requester\'s', async () => {
+        await answerFarmerInThread(toThreadForReply(row({ farmer_tenant_id: null })), 'officer_unavailable');
+        expect(generateAdvisoryAnswer).toHaveBeenCalledWith(expect.objectContaining({ tenantId: null }));
+    });
+});
+
 describe('AI answers follow the plan of whoever is charged for them', () => {
     it("charges the officer's AI quota for an automatic answer", async () => {
         await expect(answerFarmerInThread(toThreadForReply(row()), 'officer_unavailable')).resolves.toBe('answered');

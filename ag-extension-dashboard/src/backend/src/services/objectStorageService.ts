@@ -59,6 +59,8 @@ interface PresignedUrlOptions {
   contentType?: string;
   expiresInSeconds?: number;
   filename?: string;
+  /** For an upload: the exact size in bytes, signed into the URL so storage refuses any other. */
+  contentLength?: number;
 }
 
 const BACKEND_RULES: Array<{
@@ -422,6 +424,25 @@ class ObjectStorageService {
     return false;
   }
 
+  /** The stored object's size in bytes, without downloading it; null when it does not exist. */
+  public async objectSize(key: string): Promise<number | null> {
+    const cleanKey = this.sanitizeKey(key);
+    try {
+      return (await fs.stat(this.getLocalPath(cleanKey))).size;
+    } catch {
+      // Not on local disk: check cloud storage.
+    }
+    if (this.s3Client && this.config.bucket) {
+      try {
+        const head = await this.s3Client.send(new HeadObjectCommand({ Bucket: this.config.bucket, Key: cleanKey }));
+        return typeof head.ContentLength === 'number' ? head.ContentLength : null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
   public async getPresignedUploadUrl(options: PresignedUrlOptions): Promise<string> {
     const cleanKey = this.sanitizeKey(options.key);
     if (!this.s3Client || !this.config.bucket) {
@@ -432,6 +453,7 @@ class ObjectStorageService {
       Bucket: this.config.bucket,
       Key: cleanKey,
       ContentType: options.contentType || 'application/octet-stream',
+      ...(options.contentLength ? { ContentLength: options.contentLength } : {}),
     });
 
     return getSignedUrl(this.s3Client, command, {

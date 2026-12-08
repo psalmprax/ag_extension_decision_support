@@ -63,8 +63,9 @@
       "name": "Knowledge guides",
       "menuItem": "knowledge",
       "status": "partial",
-      "evidence": "Approved advice waits for a second person before it answers questions, driven through Reports; the Knowledge page itself is tested only against stubbed responses.",
+      "evidence": "In a browser on a real backend: an officer adds a guide, a manager approves it and is told it does not answer questions yet, and the system administrator marks it as the organisation's own text, with the reason in the audit log (a manager cannot). Approved advice waits for a second person before it answers questions, driven through Reports. A knowledge search shows its sources or says none matched. Asking the assistant on the Knowledge page is tested only against stubbed responses.",
       "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/guide-ownership.spec.ts::an officer adds a guide, a manager approves it, and the administrator marks it as the organisation’s own text",
         "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/reviewed-advice-to-knowledge.spec.ts",
         "ag-extension-dashboard/src/frontend/tests/knowledge-base.spec.ts"
       ]
@@ -171,6 +172,18 @@
       "evidence": "Every service on record is shown with its real state to the system administrator.",
       "proof": [
         "ag-extension-dashboard/src/frontend/tests-e2e/menus/admin-menus.spec.ts::System: every service on record is shown with its real state"
+      ]
+    },
+    {
+      "id": "data-sources",
+      "name": "Data sources and publisher rights",
+      "menuItem": "data_sources",
+      "status": "working",
+      "evidence": "The system administrator opens Data sources from the System menu, sees what each outside source may be used for now, records a publisher's permission for one exact product (with the uses its terms allow and what was checked), and revokes it; the features that depend on it follow at once.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/publisher-rights.spec.ts::an administrator records FAO’s permission for producer prices, the landing page shows them, and revoking it takes them away",
+        "ag-extension-dashboard/src/backend/src/__tests__/dataSourcePolicies.routes.test.ts",
+        "ag-extension-dashboard/src/frontend/src/pages/dataSources/__tests__/DataSources.test.tsx"
       ]
     },
     {
@@ -308,10 +321,12 @@
     {
       "id": "photo-storage",
       "name": "Photo storage",
-      "status": "working",
-      "evidence": "Through the API on a real backend: a photo comes back exactly as uploaded, only to people who may see it, and survives a site update.",
+      "status": "partial",
+      "evidence": "On a real backend: a photo comes back exactly as uploaded, and only to people who may see it (through the API), and every photo on the farmer's conversation page opens (in a browser). That photos survive a site update is checked only on a live site, by the live user stories, which fail while uploads are kept on the app container's own disk; it is not proven in CI, so the entry stays partial until a live run passes it (the third proof runs only on a live site).",
       "proof": [
-        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/photos-are-kept.spec.ts::a photo comes back exactly as uploaded, and only to people who may see it"
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/photos-are-kept.spec.ts::a photo comes back exactly as uploaded, and only to people who may see it",
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/photos-are-kept.spec.ts::every photo on the farmer’s conversation page opens",
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/photos-are-kept.spec.ts::on a live site, photos are kept where an update of the site does not remove them"
       ]
     },
     {
@@ -346,8 +361,9 @@
       "id": "market-prices",
       "name": "Market prices",
       "status": "partial",
-      "evidence": "The price service is tested on a real backend through the API: Kenya producer prices in USD with FAOSTAT attribution, and a country with no price feed is refused rather than shown Kenya’s. No browser test opens the price screens.",
+      "evidence": "Producer prices are withheld until an administrator records FAO's permission; once it is recorded the public landing card shows them in a browser, with FAOSTAT's credit, and revoking it takes them away at once (CI answers FAOSTAT's API with a stand-in). The API refuses a country with no price feed rather than showing Kenya's. No browser test opens the in-app price trend card.",
       "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/publisher-rights.spec.ts::an administrator records FAO’s permission for producer prices, the landing page shows them, and revoking it takes them away",
         "ag-extension-dashboard/src/frontend/tests-e2e/market-prices.spec.ts"
       ]
     },
@@ -408,10 +424,12 @@
     {
       "id": "upload-virus-scan",
       "name": "Upload virus scanning",
-      "status": "partial",
-      "evidence": "Against a stand-in scanner: clean files pass, infected files are refused, and uploads are refused while the scanner is down unless CLAMD_FAIL_OPEN=true, which the deployed compose file sets by default.",
+      "status": "working",
+      "evidence": "Uploads accepted while the virus scanner is down wait on System health and are scanned when it is back: the clean photo is still served, the infected file is removed and no longer served. Infected files are refused at upload while the scanner answers.",
       "proof": [
-        "ag-extension-dashboard/src/backend/src/__tests__/malwareScan.test.ts"
+        "ag-extension-dashboard/src/frontend/tests-e2e/pilot-readiness/upload-virus-scan.spec.ts::uploads accepted while the virus scanner is down wait on System health, and are scanned when it is back",
+        "ag-extension-dashboard/src/backend/src/__tests__/malwareScan.test.ts",
+        "ag-extension-dashboard/src/backend/src/__tests__/uploadRescan.test.ts"
       ]
     },
     {
@@ -421,6 +439,16 @@
       "evidence": "An AI answer that names a pesticide ends with a reminder, in the farmer’s language, to check its local registration; answers that withhold a rate already say this.",
       "proof": [
         "ag-extension-dashboard/src/backend/src/__tests__/advisoryPolicy.test.ts"
+      ]
+    },
+    {
+      "id": "decision-cases",
+      "name": "Problem cases",
+      "status": "working",
+      "evidence": "An officer opens a case for a farmer's problem from the farmer's page, records what was checked (and sees what to check next change), gives advice and closes it with a reason; every step is kept in order and another region's officer cannot read it. Off on deployed sites until DECISION_CASES_ENABLED=true.",
+      "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/decision-cases.spec.ts::an officer opens a problem case for a farmer, records each step, and closes it",
+        "ag-extension-dashboard/src/backend/src/__tests__/decisionCases.postgres.integration.test.ts"
       ]
     }
   ]

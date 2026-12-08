@@ -13,7 +13,9 @@ export function FarmerRecordingsSection({ farmerId, farmerName }: { farmerId: st
   const [recordings, setRecordings] = useState<PartnerRecording[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [sending, setSending] = useState<string | null>(null);
-  const staff = role === 'admin' || role === 'regional_manager' || role === 'extension_officer';
+  // The demo is read-only and has no partner library: its sessions are refused before the API is reached.
+  const demo = useAppStore(state => state.isDemo || state.user?.isDemo === true);
+  const staff = !demo && (role === 'admin' || role === 'regional_manager' || role === 'extension_officer');
 
   const load = useCallback(async () => {
     try {

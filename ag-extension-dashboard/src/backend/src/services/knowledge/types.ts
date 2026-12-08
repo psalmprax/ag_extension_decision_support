@@ -21,6 +21,8 @@ export interface ReasonOptions {
     soil?: string;
     water?: string;
     goal?: string;
+    /** The asker's organisation: a partner recording grounds an answer only where it holds the partner's grant. */
+    tenantId?: string | null;
 }
 
 export interface AskOptions extends ReasonOptions {

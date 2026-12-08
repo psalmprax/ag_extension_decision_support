@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fsPromises from 'fs/promises';
 import { objectStorage, resolveBackendType, ObjectNotFoundError } from '@/services/objectStorageService';
 import {
@@ -262,6 +263,8 @@ describe('Object Storage & Media Pipeline', () => {
       });
 
       expect(result.id).toBe('video-rec-1');
+      // No scanner is configured here: the upload is recorded as not scanned.
+      expect(queryMock.mock.calls[1][1]?.at(-1)).toBe('skipped');
       // Only stored bytes count: deleted uploads and files lost from storage do not.
       expect(queryMock.mock.calls[0][1]).toEqual(['officer-1', ['deleted', 'missing']]);
       expect(result.storageKey).toMatch(/^[a-f0-9-]+\.mp4$/);
@@ -300,28 +303,57 @@ describe('Object Storage & Media Pipeline', () => {
       })).rejects.toThrow(/Presigned upload URLs require cloud object storage/);
     });
 
-    it('confirms a direct upload when object is present in storage', async () => {
-      const testKey = 'test-direct-confirm.mp4';
-      await objectStorage.putObject({
-        key: testKey,
-        buffer: Buffer.from('direct upload test binary content'),
-        contentType: 'video/mp4',
-      });
+    const MP4 = Buffer.concat([Buffer.from([0x00, 0x00, 0x00, 0x18]), Buffer.from('ftypmp42'), Buffer.from('field walk video')]);
 
-      queryMock.mockResolvedValueOnce(mockQueryResult([{
-        id: 'confirm-rec-1',
-        original_name: 'test-direct.mp4',
-        mime_type: 'video/mp4',
-        size_bytes: 33,
-        sha256: 'abc123sha256',
-      }]));
+    it('confirms a direct upload only after the checks an API upload gets, and records them', async () => {
+      const testKey = 'test-direct-confirm.mp4';
+      await objectStorage.putObject({ key: testKey, buffer: MP4, contentType: 'video/mp4' });
+      queryMock
+        .mockResolvedValueOnce(mockQueryResult([{ mime_type: 'video/mp4', size_bytes: MP4.length }])) // the pending record
+        .mockResolvedValueOnce(mockQueryResult([{
+          id: 'confirm-rec-1', original_name: 'test-direct.mp4', mime_type: 'video/mp4', size_bytes: MP4.length, sha256: 'computed',
+        }]));
 
       const confirmed = await confirmDirectUpload(testKey, 'officer-1');
       expect(confirmed.id).toBe('confirm-rec-1');
-      expect(confirmed.storageKey).toBe(testKey);
-      expect(confirmed.size).toBe(33);
+      const [sql, params] = queryMock.mock.calls[1]!;
+      expect(sql).toMatch(/SET status = 'active', sha256 = \$3, scan_status = \$4/);
+      // The real hash of the stored bytes, and no scanner configured in tests.
+      expect(params).toEqual([testKey, 'officer-1', crypto.createHash('sha256').update(MP4).digest('hex'), 'skipped']);
 
       await objectStorage.deleteObject(testKey);
+    });
+
+    it.each([
+      ['content that is not the declared type', Buffer.from('MZ not a video at all, an executable'), 'video/mp4', 36, /does not match the declared type/],
+      ['a size other than the one declared', MP4, 'video/mp4', MP4.length + 10, /does not match the declared size/],
+    ])('refuses a direct upload with %s, and removes the file', async (_case, buffer, mimeType, declaredSize, message) => {
+      const testKey = 'test-direct-refused.mp4';
+      await objectStorage.putObject({ key: testKey, buffer, contentType: mimeType });
+      queryMock
+        .mockResolvedValueOnce(mockQueryResult([{ mime_type: mimeType, size_bytes: declaredSize }]))
+        .mockResolvedValueOnce(mockQueryResult([]));
+
+      await expect(confirmDirectUpload(testKey, 'officer-1')).rejects.toThrow(message);
+      expect(await objectStorage.hasObject(testKey)).toBe(false);
+      expect(queryMock.mock.calls[1]![0]).toMatch(/SET status = 'deleted'/);
+      expect(queryMock.mock.calls.some(([sql]) => /SET status = 'active'/.test(String(sql)))).toBe(false);
+    });
+  });
+
+  describe('A direct upload larger than declared', () => {
+    it('is refused from its stored size, without being read into memory', async () => {
+      const testKey = 'test-direct-oversized.mp4';
+      await objectStorage.putObject({ key: testKey, buffer: Buffer.alloc(4096, 1), contentType: 'video/mp4' });
+      queryMock.mockResolvedValueOnce(mockQueryResult([{ mime_type: 'video/mp4', size_bytes: 16 }])).mockResolvedValueOnce(mockQueryResult([]));
+      const read = jest.spyOn(objectStorage, 'getObject');
+      try {
+        await expect(confirmDirectUpload(testKey, 'officer-1')).rejects.toThrow(/does not match the declared size/);
+        expect(read).not.toHaveBeenCalled();
+        expect(await objectStorage.hasObject(testKey)).toBe(false);
+      } finally {
+        read.mockRestore();
+      }
     });
   });
 

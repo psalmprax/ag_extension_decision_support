@@ -1136,6 +1136,12 @@ model UploadRecord {
   sizeBytes    Int       @map("size_bytes")
   sha256       String    @db.Char(64)
   status       String    @default("active") @db.VarChar(20)
+  /// clean | pending (not scanned yet) | skipped (no scanner was set up) | infected | infected_unremoved (its file could not be removed) | scan_failed (the scanner could not check it)
+  scanStatus   String?   @map("scan_status") @db.VarChar(20)
+  scanAttempts Int       @default(0) @map("scan_attempts")
+  scanAttemptedAt DateTime? @map("scan_attempted_at") @db.Timestamp(6)
+  /// The infected signature, or why the scanner could not check it
+  scanDetail   String?   @map("scan_detail") @db.VarChar(200)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(6)
   owner        User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
@@ -1151,6 +1157,7 @@ model UploadRecord {
   partnerRecordings      PartnerRecording[]
 
   @@index([tenantId])
+  @@index([scanStatus])
   @@map("upload_records")
 }
 

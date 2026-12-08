@@ -4,7 +4,10 @@ import request from 'supertest';
 import { config } from '@/config';
 
 const create = jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...data }));
-jest.mock('@/services/sessionService', () => ({ isSessionValid: jest.fn().mockResolvedValue(true) }));
+jest.mock('@/services/sessionService', () => ({
+    isSessionValid: jest.fn().mockResolvedValue(true),
+    sessionStatus: jest.fn().mockResolvedValue({ valid: true, isDemo: false }),
+}));
 jest.mock('@/services/prismaService', () => ({ getPrisma: () => ({ knowledgeArticle: { create } }) }));
 const upsertDocument = jest.fn();
 jest.mock('@/services/vectorService', () => ({ VectorService: { upsertDocument: (...a: unknown[]) => upsertDocument(...a) } }));
@@ -48,7 +51,8 @@ describe('adding a guide to the knowledge base', () => {
 
     it('leaves uploaded documents unclassified until their ownership or reuse rights are verified', async () => {
         upsertDocument.mockRejectedValue(new Error('no embedding provider'));
-        await upload('regional_manager');
+        // Saved, and said so: with no embedding provider the guide is found by its words until the backfill.
+        expect((await upload('regional_manager')).status).toBe(201);
         const id = create.mock.calls[0][0].data.id;
         expect(create.mock.calls[0][0].data.sourceUrl).toContain('/uploads/');
         expect(upsertDocument).toHaveBeenCalledWith(id, expect.any(String), expect.any(Object));
