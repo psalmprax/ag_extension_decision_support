@@ -31,7 +31,7 @@ const NAV_LINKS: ReadonlyArray<{ href: string; labelKey: string; fallback: strin
   { href: TALKING_ASSISTANT_HASH, labelKey: 'ui_navbar_voice_advisor', fallback: 'Farm advisor', bar: 8 },
 ];
 
-/** The space between two links in the bar (gap-6), in pixels. */
+/** The space between two links (gap-6) at the usual 16px text size; the bar reads the real one. */
 const BAR_GAP = 24;
 const BAR_LINK = 'whitespace-nowrap text-sm text-[#9db2a6] hover:text-white transition-colors';
 
@@ -63,7 +63,8 @@ export function Navbar() {
   };
 
   const links = NAV_LINKS.map(link => ({ ...link, label: t(link.labelKey, { defaultValue: link.fallback }) }));
-  const candidates = links.filter(link => link.bar !== undefined);
+  // A link whose label is missing stays in the menu, so it cannot stop the bar from measuring.
+  const candidates = links.filter(link => link.bar !== undefined && link.label.trim() !== '');
 
   // Measure each candidate in an unseen copy of the bar, and the room the bar has, then show the
   // most important links that fit. Again whenever the room, the language or the fonts change.
@@ -73,10 +74,12 @@ export function Navbar() {
   const labels = candidates.map(link => link.label).join('\n');
   useLayoutEffect(() => {
     const measure = () => {
-      const widths = [...(ruler.current?.children ?? [])].map(child => (child as HTMLElement).offsetWidth);
-      // A pixel to spare, so rounding never makes the last link touch the buttons.
-      const available = (slot.current?.clientWidth ?? 0) - 1;
-      const fit = linksThatFit(widths, candidates.map(link => link.bar ?? Infinity), available, BAR_GAP);
+      // Widths to the fraction of a pixel, rounded so the links never take more room than counted.
+      const widths = [...(ruler.current?.children ?? [])].map(child => Math.ceil(child.getBoundingClientRect().width));
+      const available = (slot.current?.getBoundingClientRect().width ?? 0) - 1;
+      // The gap is in rem, so it widens with a larger text setting: read it rather than assume it.
+      const gap = ruler.current ? parseFloat(getComputedStyle(ruler.current).columnGap) || BAR_GAP : BAR_GAP;
+      const fit = linksThatFit(widths, candidates.map(link => link.bar ?? Infinity), available, Math.ceil(gap));
       const next = new Set(fit.map(index => candidates[index].href));
       setInBar(previous => (previous.size === next.size && [...next].every(href => previous.has(href)) ? previous : next));
     };

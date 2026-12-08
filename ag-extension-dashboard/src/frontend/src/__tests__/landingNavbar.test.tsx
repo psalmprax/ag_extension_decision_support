@@ -1,10 +1,11 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { LanguageProvider } from '@/lib/LanguageContext';
 import { Navbar } from '@/pages/landing/sections/Navbar';
 import { linksThatFit } from '@/pages/landing/sections/navFit';
+import english from '../../public/locales/en.json';
 
 const renderNavbar = async () => {
   render(
@@ -35,29 +36,56 @@ describe('landing page menu', () => {
 
   describe('with room in the bar for some links', () => {
     // jsdom lays nothing out, so give each label 8px a letter and the bar 400px of room.
-    const saved = {
-      offsetWidth: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth'),
-      clientWidth: Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth'),
-    };
+    // Fractional widths, as a browser gives them: each label 7.6px a letter (spaces at the ends take
+    // none, as in a browser), the bar 400.4px.
+    const original = Element.prototype.getBoundingClientRect;
+    let room = 400.4;
     beforeEach(() => {
-      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
-        configurable: true,
-        get(this: HTMLElement) { return (this.textContent ?? '').length * 8; },
-      });
-      Object.defineProperty(Element.prototype, 'clientWidth', {
-        configurable: true,
-        get(this: Element) { return this.getAttribute('data-testid') === 'landing-bar-links' ? 400 : 0; },
-      });
+      room = 400.4;
+      Element.prototype.getBoundingClientRect = function (this: Element) {
+        const width = this.getAttribute('data-testid') === 'landing-bar-links' ? room : (this.textContent ?? '').trim().length * 7.6;
+        return { x: 0, y: 0, top: 0, left: 0, bottom: 0, right: width, width, height: 0, toJSON: () => ({}) } as DOMRect;
+      };
     });
     afterEach(() => {
-      if (saved.offsetWidth) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', saved.offsetWidth);
-      if (saved.clientWidth) Object.defineProperty(Element.prototype, 'clientWidth', saved.clientWidth);
+      Element.prototype.getBoundingClientRect = original;
+    });
+
+    it('leaves a link whose translation is blank to the menu, and still fills the bar', async () => {
+      // A blank label measures nothing; counted, it would stop the bar from showing any link.
+      // The test setup serves the locale files; this once, English with the FAQ label blank.
+      vi.mocked(globalThis.fetch).mockImplementationOnce(
+        async () => ({ ok: true, json: async () => ({ ...english, ui_navbar_faq: ' ' }) }) as Response,
+      );
+      await renderNavbar();
+      const bar = screen.getByRole('navigation', { name: 'Main' });
+      // 61 + 92 + 107 and two gaps fill 308 of 399; "For organisations" (130px) does not fit.
+      expect(within(bar).getAllByRole('link').map(link => link.textContent)).toEqual([
+        'Services', 'How it works', 'Trust & safety',
+      ]);
+    });
+
+    it('counts the gap the page really uses and rounds every width up', async () => {
+      // A text setting of 17px makes gap-6 25.5px. The four top links then need 61 + 92 + 107 + 23
+      // and three 26px gaps: 361px, one more than the 360.2 this bar has, so FAQ goes to the menu.
+      // Counting 24px gaps, or unrounded widths or gaps, would have squeezed it in.
+      room = 361.2;
+      const real = window.getComputedStyle.bind(window);
+      vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) =>
+        element.classList.contains('w-max') ? ({ columnGap: '25.5px' } as CSSStyleDeclaration) : real(element, pseudo),
+      );
+      await renderNavbar();
+      const bar = screen.getByRole('navigation', { name: 'Main' });
+      expect(within(bar).getAllByRole('link').map(link => link.textContent)).toEqual([
+        'Services', 'How it works', 'Trust & safety',
+      ]);
     });
 
     it('shows the most important links that fit, and the menu lists only the rest', async () => {
       await renderNavbar();
       const bar = screen.getByRole('navigation', { name: 'Main' });
-      // 64 + 96 + 112 + 24 pixels of labels and three 24px gaps fill 368 of 399; "For organisations" does not fit.
+      // Labels of 61, 92, 107 and 23px (each rounded up) and three 24px gaps fill 355 of 399;
+      // "For organisations" (130px) does not fit.
       expect(within(bar).getAllByRole('link').map(link => link.textContent)).toEqual([
         'Services', 'How it works', 'Trust & safety', 'FAQ',
       ]);

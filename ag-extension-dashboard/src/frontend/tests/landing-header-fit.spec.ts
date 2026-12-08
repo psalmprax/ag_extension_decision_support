@@ -121,7 +121,8 @@ test.describe('@release landing top bar on phones', () => {
  * "Farm advisor" ran under the language switch; in Swahili and French several items overlapped.
  * The bar now shows only the links that fit (navFit.ts) and the menu lists the rest.
  */
-const DESKTOP_WIDTHS = [768, 1024, 1280, 1440, 1536, 1920];
+// 1700px is about where the report came from; 1366 and 1600 are common laptop and monitor widths.
+const DESKTOP_WIDTHS = [768, 1024, 1280, 1366, 1440, 1536, 1600, 1700, 1920];
 
 async function measureBarItems(page: Page) {
   return page.evaluate(() => {
@@ -156,6 +157,14 @@ async function measureBarItems(page: Page) {
         if (overlap) faults.push(`"${name(a.element)}" overlaps "${name(b.element)}"`);
       }
     });
+    // Every link in the bar sits inside the room set aside for links, so it cannot reach the buttons.
+    const room = document.querySelector('[data-testid="landing-bar-links"]')?.getBoundingClientRect();
+    for (const item of items) {
+      if (item.element.tagName !== 'A' || !room) continue;
+      if (item.box.left < room.left - 0.5 || item.box.right > room.right + 0.5) {
+        faults.push(`"${name(item.element)}" spills out of the room for links`);
+      }
+    }
     const width = document.documentElement.clientWidth;
     if (items.some(item => item.box.left < 0 || item.box.right > width)) faults.push('runs off the screen');
     if (document.documentElement.scrollWidth > width) faults.push('the page scrolls sideways');
@@ -175,6 +184,25 @@ test.describe('@release landing top bar on tablets and desktops', () => {
       for (const width of DESKTOP_WIDTHS) {
         await page.setViewportSize({ width, height: 720 });
         // The bar re-measures when its room changes; let it settle.
+        await page.waitForTimeout(100);
+        const bar = await measureBarItems(page);
+        if (!bar) problems.push(`${language} ${width}px: no top bar`);
+        else if (bar.faults.length) problems.push(`${language} ${width}px: ${bar.faults.join(', ')}`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('with a larger text setting, nothing in the bar wraps or overlaps', async ({ page }) => {
+    // Some people set their browser's text size above 16px; the gaps between links widen with it.
+    await prepare(page, 1280);
+    const problems: string[] = [];
+    for (const language of ['en', 'fr', 'sw', 'ar']) {
+      await openLandingIn(page, language);
+      await page.addStyleTag({ content: 'html { font-size: 20px !important; }' });
+      // Every 24px from 1024 to 1920: whether the last link fits depends on the exact width.
+      for (let width = 1024; width <= 1920; width += 24) {
+        await page.setViewportSize({ width, height: 720 });
         await page.waitForTimeout(100);
         const bar = await measureBarItems(page);
         if (!bar) problems.push(`${language} ${width}px: no top bar`);
