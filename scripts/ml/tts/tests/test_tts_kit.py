@@ -342,8 +342,20 @@ class TrainingStateTest(unittest.TestCase):
         self.assertIsNone(kit.resume_point([], 5))
 
     def test_an_epoch_without_an_optimizer_step_is_not_saved(self):
-        self.assertIn("No optimizer step", kit.epoch_problem(0))
-        self.assertIsNone(kit.epoch_problem(1))
+        self.assertIn("NaN or infinite", kit.epoch_problem(0, 0))
+        warm = kit.SCALER_WARMUP_STEPS
+        self.assertIn(f"skipped all {warm}", kit.epoch_problem(0, warm))
+        self.assertIsNone(kit.epoch_problem(1, warm))
+        self.assertIsNone(kit.epoch_problem(1, 1))
+
+    def test_skips_while_the_fp16_scaler_warms_up_are_not_a_failure(self):
+        warm = kit.SCALER_WARMUP_STEPS
+        self.assertIsNone(kit.epoch_problem(0, 1))  # one smoke step overflowed: normal at the start
+        self.assertIsNone(kit.epoch_problem(0, warm - 1))
+        self.assertIn("still finding its scale", kit.epoch_warning(0, warm - 1))
+        self.assertIsNone(kit.epoch_warning(0, warm))  # that one is a failure, not a warning
+        self.assertIsNone(kit.epoch_warning(1, 1))
+        self.assertIsNone(kit.epoch_warning(0, 0))
 
     def test_persisting_every_few_epochs_and_on_stop(self):
         self.assertEqual([e for e in range(6) if kit.should_persist(e, 2, False)], [1, 3, 5])

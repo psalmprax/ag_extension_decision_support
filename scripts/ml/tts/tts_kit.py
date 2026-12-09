@@ -631,12 +631,34 @@ def resume_point(present: Iterable[int], epochs_done: int) -> Optional[int]:
     return max(usable) if usable else None
 
 
-def epoch_problem(updates: int) -> Optional[str]:
-    """Why an epoch must not be saved as trained, or None."""
-    if updates == 0:
-        return ("No optimizer step succeeded in this epoch (every batch was skipped, or the float16 "
-                "scaler skipped every step), so nothing was learnt. Run train again with --precision "
-                "fp32 --fresh, or use a GPU with bfloat16 (L4, A100).")
+# The float16 loss scaler starts at 65536 and halves after each step that overflows, so a few
+# skipped steps at the start of fp16 training are normal. Only this many skipped in a row,
+# with none succeeding, means the scaler cannot find a workable scale.
+SCALER_WARMUP_STEPS = 8
+SMOKE_OPTIMIZER_STEPS = 4  # Per smoke epoch, so the scaler's warm-up cannot hide the optimizer.
+
+
+def epoch_problem(updates: int, attempts: int) -> Optional[str]:
+    """Why an epoch must not be saved as trained, or None.
+
+    `attempts` counts the optimizer steps tried (one per gradient-accumulation cycle),
+    `updates` those the float16 scaler did not skip."""
+    if attempts == 0:
+        return ("Every batch in this epoch had a NaN or infinite loss, so no optimizer step was even "
+                "tried and nothing was learnt. Run train again with --precision fp32 --fresh, or use "
+                "a GPU with bfloat16 (L4, A100).")
+    if updates == 0 and attempts >= SCALER_WARMUP_STEPS:
+        return (f"The float16 scaler skipped all {attempts} optimizer steps in this epoch, so nothing "
+                "was learnt. Run train again with --precision fp32 --fresh, or use a GPU with "
+                "bfloat16 (L4, A100).")
+    return None
+
+
+def epoch_warning(updates: int, attempts: int) -> Optional[str]:
+    """A note for an epoch saved although no step succeeded yet (the scaler still warming up)."""
+    if updates == 0 and 0 < attempts < SCALER_WARMUP_STEPS:
+        return (f"No optimizer step succeeded yet ({attempts} tried; the float16 scaler is still "
+                "finding its scale). Training continues; the next epoch starts from these weights.")
     return None
 
 

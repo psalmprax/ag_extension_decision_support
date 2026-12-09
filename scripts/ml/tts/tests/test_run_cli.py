@@ -379,7 +379,7 @@ class TrainOrchestrationTest(unittest.TestCase):
         self.assertEqual(quiet(["prepare", "--language", "lug", "--smoke", "--source", f"local:{csv_path}",
                                 *self.dirs])[0], 0)
         self.assertEqual(quiet(["train", "--language", "lug", "--smoke", "--gpu", "Tesla T4,7.5,15", *self.dirs])[0], 0)
-        self.assertEqual(self.max_steps, 8)  # T4: batch 1, 8 batches per optimizer step
+        self.assertEqual(self.max_steps, 32)  # T4: batch 1, 8 batches per optimizer step, 4 steps
 
     def test_fresh_neither_restores_nor_keeps_the_saved_run(self):
         self.train()

@@ -640,8 +640,9 @@ def cmd_train(args: argparse.Namespace) -> int:
         plan = dataclasses.replace(plan, batch_size=args.batch_size,
                                    grad_accum=max(1, math.ceil(args.effective_batch / args.batch_size)))
     if args.smoke and plan.ok:
-        # Enough batches for one optimizer step, so the smoke run also exercises the optimizer.
-        args.max_steps = max(args.max_steps, plan.grad_accum)
+        # Enough batches for several optimizer steps, so the smoke run exercises the optimizer
+        # even when the float16 scaler skips its first steps while it finds a scale.
+        args.max_steps = max(args.max_steps, plan.grad_accum * kit.SMOKE_OPTIMIZER_STEPS)
     log(json.dumps({"plan": plan.__dict__}, indent=2))
     if args.plan_only:
         return 0 if plan.ok else 2
@@ -724,7 +725,8 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
     start = kit.resume_point(checkpoint_epochs(local), state.epochs_done)
     if state.epochs_done and (start is None or start != state.epochs_done - 1):
         state.epochs_done = 0 if start is None else start + 1  # Redo epochs whose checkpoint is missing.
-        log(f"The checkpoint for the last recorded epoch is missing; continuing after epoch {start}.")
+        log("The checkpoint for the last recorded epoch is missing; "
+            + (f"continuing after epoch {start}." if start is not None else "starting again from epoch 0."))
     if start is not None:
         latest = local / "checkpoints" / f"epoch-{start}" / "model.safetensors"
         result = qwen.model.load_state_dict(load_file(str(latest)), strict=False)
@@ -770,7 +772,7 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
             epoch_start = time.time()
             model.train()
             bad_in_a_row = 0
-            updates = 0
+            updates = attempts = 0
             for step, batch in enumerate(train_loader):
                 with accelerator.accumulate(model):
                     with accelerator.autocast():  # The loss calls submodules, so model.forward's autocast never runs.
@@ -788,8 +790,9 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
                     if accelerator.sync_gradients:
                         accelerator.clip_grad_norm_(model.parameters(), 1.0)
                     optimizer.step()
-                    if accelerator.sync_gradients and not accelerator.optimizer_step_was_skipped:
-                        updates += 1
+                    if accelerator.sync_gradients:
+                        attempts += 1
+                        updates += not accelerator.optimizer_step_was_skipped
                     optimizer.zero_grad()
                 if step % 10 == 0:
                     log(f"epoch {epoch} step {step} loss {loss.item():.4f}")
@@ -797,9 +800,12 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
                     handle.flush()
                 if args.max_steps and step + 1 >= args.max_steps:
                     break
-            problem = kit.epoch_problem(updates)
+            problem = kit.epoch_problem(updates, attempts)
             if problem:
                 raise SystemExit(problem)
+            warning = kit.epoch_warning(updates, attempts)
+            if warning:
+                log(f"epoch {epoch}: {warning}")
             val_loss = validation_loss(model, val_loader, holder, accelerator) if val_loader is not None else math.nan
             log(f"epoch {epoch} validation loss {val_loss:.4f}")
             save_checkpoint(accelerator.unwrap_model(model), base_dir, local / "checkpoints" / f"epoch-{epoch}",
@@ -1150,7 +1156,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def apply_smoke(args: argparse.Namespace) -> argparse.Namespace:
-    """A smoke run trains two short epochs (at least one optimizer step each, see cmd_train)
+    """A smoke run trains two short epochs (several optimizer steps each, see cmd_train)
     and stops after the first as a time budget would; running train again resumes it, so the
     notebook's smoke run exercises every part of training, resuming included."""
     if args.step == "train" and args.smoke and not args.max_steps:
