@@ -3,7 +3,7 @@ import { mockDemoBackend, signInAs, stubEmptyAppData } from './helpers/app';
 
 /**
  * Every screen fits a phone: nothing runs past the screen's edge at 320 and 360px, even where an
- * outer box clips it, and the page never scrolls sideways. Content that scrolls sideways on
+ * outer box clips it, the page never scrolls sideways, and no form field is under 16px. Content that scrolls sideways on
  * purpose (a table, a row of chips) is left out. Advisory Studio's header once ran 37px past the
  * edge of a 360px phone and cut the description and the blocks under it.
  */
@@ -38,6 +38,9 @@ async function pastTheEdge(page: Page) {
     if (document.documentElement.scrollWidth > width + 1) out.push(`the page scrolls sideways (${document.documentElement.scrollWidth}px)`);
     for (const element of document.body.querySelectorAll('*')) {
       if (element.closest('[aria-hidden="true"]') || getComputedStyle(element).visibility === 'hidden') continue;
+      // Off-screen landing sections are skipped (content-visibility: auto) and keep the size they
+      // had before a resize until they scroll into view; they are laid out afresh then.
+      if (element.checkVisibility?.({ contentVisibilityAuto: true }) === false) continue;
       const box = element.getBoundingClientRect();
       if (box.width < 1 || box.height < 1 || (box.right <= width + 1 && box.left >= -1)) continue;
       // Name only the outermost element past the edge.
@@ -50,8 +53,20 @@ async function pastTheEdge(page: Page) {
   });
 }
 
+/** Form fields under 16px: an iPhone zooms the page into them when they are tapped, and stays zoomed. */
+async function smallFields(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('input, select, textarea')]
+      .filter(field => !['checkbox', 'radio', 'range', 'file', 'color', 'hidden'].includes((field as HTMLInputElement).type))
+      .filter(field => field.getBoundingClientRect().width > 0 && getComputedStyle(field).visibility !== 'hidden')
+      .filter(field => parseFloat(getComputedStyle(field).fontSize) < 16)
+      .map(field => `${field.tagName.toLowerCase()} "${field.getAttribute('aria-label') || field.getAttribute('placeholder') || field.getAttribute('name') || ''}" at ${getComputedStyle(field).fontSize}`)
+      .slice(0, 4)
+  );
+}
+
 for (const [who, { user, tab, paths }] of Object.entries(SCREENS)) {
-  test(`@release ${who}: every screen fits a phone's width`, async ({ page }) => {
+  test(`@release ${who}: every screen fits a phone's width, with fields big enough not to zoom`, async ({ page }) => {
     test.setTimeout(300_000);
     await mockDemoBackend(page, () => undefined);
     await stubEmptyAppData(page);
@@ -69,7 +84,7 @@ for (const [who, { user, tab, paths }] of Object.entries(SCREENS)) {
       for (const width of [320, 360]) {
         await page.setViewportSize({ width, height: 780 });
         await page.waitForTimeout(250);
-        const faults = await pastTheEdge(page);
+        const faults = [...(await pastTheEdge(page)), ...(await smallFields(page))];
         if (faults.length) problems.push(`${path} at ${width}px: ${faults.join('; ')}`);
       }
     }
