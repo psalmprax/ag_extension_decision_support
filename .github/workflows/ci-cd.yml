@@ -74,6 +74,9 @@ jobs:
 
       - name: Script tests (port handling, live smoke)
         run: node --test scripts/*.test.cjs
+
+      - name: Assurance gates (safety, tenancy, provenance, evidence, claims)
+        run: npm run assurance:check
   
       - name: Validate locale translations
         run: |

@@ -55,14 +55,14 @@ for the store upload steps.
 - **Enterprise Security & Identity Hardening** — RFC 6238 TOTP Authenticator (2FA), brute-force account lockout, SHA-256 session invalidation, and GeoIP login auditing
 - **Zero-Connectivity Field Edge** — On-device visual disease classification via HTML5 canvas, WGS-84 geodesic parcel boundary tracing & acreage calculation
 - **Voice channels** — transcription and synthesis are available when the relevant providers are configured; IVR broadcast prototypes are not production-enabled by default.
-- **Satellite Earth Observation & Sentinel-2 NDVI Indexing** — 10m multispectral NDVI/EVI/NDWI calculation, crop stress anomaly detection, and Sentinel Hub parcel band ingestion (fails loud with an explicit "unconfigured" error when Sentinel Hub credentials are absent)
-- **Multi-Tenant Agribusiness Federation** — Organization-Region-Cooperative hierarchical tenancy, custom chemical restrictions, and white-label branding *(demo-scale: two seeded tenants in a registry with fail-closed compliance checks; tenant CRUD/multi-DB tenancy is not implemented yet)*
+- **Satellite NDVI** — NDVI for a point from Sentinel Hub (10 m) when its credentials are configured, or from NASA GIBS (250 m) when a NASA key is; with neither, no satellite reading is returned (never an estimate). NASA POWER daily rain and temperature are reported as weather, not crop health
+- **Organisations** — users belong to an organisation (tenant) whose data they share; admins set its name, region, currency, release language and capabilities. Organisation sign-up and separate databases per organisation are not implemented
 - **Durable Offline Mutation Queue & Stateful Conflict Reconciliation** — Cryptographic idempotency keys, dual IndexedDB/localStorage persistence, and exponential backoff retry
 - **Unified Multi-Cloud Object Storage** — S3-compatible architecture supporting the cheapest raw storage (Backblaze B2 @ $0.006/GB) and zero-egress streaming (Cloudflare R2), with direct presigned uploads, dual local caching, and report archival (see [`docs/MEDIA_OBJECT_STORAGE_GUIDE.md`](./docs/MEDIA_OBJECT_STORAGE_GUIDE.md))
 
 > 📖 **Complete Architecture Documentation**: See [`ARCHITECTURE_PILLARS.md`](./ARCHITECTURE_PILLARS.md) for full data models, algorithmic formulas, and API contracts.
 >
-> 📜 **Prototype capabilities**: credit, trade, traceability, telemetry, mechanization, pest and tenant pillar routes are specification-phase and return 501 except for the explicitly enabled production routes. Prototype routes can only be enabled in explicitly configured development or test environments, and responses are labeled as prototypes. See [`docs/PILLAR_SERVICES_DECISION.md`](./docs/PILLAR_SERVICES_DECISION.md) and `routes/pillars/index.ts`; do not treat prototype outputs as verified production services.
+> 📜 **Removed prototypes**: the credit, trade, traceability, telemetry, mechanization, soil carbon, ROI, IVR and tenant-federation pillar routes were removed (2026-11-20 and 2026-11-21); nothing answers at those paths. The pillar routes still served are `POST /pillars/hazard/evaluate` and the speech routes (`routes/pillars/index.ts`). See [`docs/PILLAR_SERVICES_DECISION.md`](./docs/PILLAR_SERVICES_DECISION.md).
 
 The public demo and landing-page simulator show scripted examples, not live retrieval, delivery, measurements or field activity. No messages or visits are sent or queued by these previews. Diagnostic suggestions require qualified local confirmation, and provider-dependent features require deployment configuration.
 
