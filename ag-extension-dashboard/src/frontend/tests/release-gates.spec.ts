@@ -22,7 +22,8 @@ test.describe('@release public accessibility gates', () => {
     await page.goto('/login', { waitUntil: 'domcontentloaded' });
 
     const email = page.getByLabel(/email/i);
-    const password = page.getByLabel(/password/i);
+    // The field, not its show/hide button ("Show password").
+    const password = page.getByLabel('Password', { exact: true });
     await expect(email).toBeVisible();
     await expect(password).toBeVisible();
 

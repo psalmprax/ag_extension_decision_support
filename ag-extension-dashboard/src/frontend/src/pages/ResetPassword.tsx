@@ -125,7 +125,7 @@ export const ResetPassword: React.FC = () => {
                 {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
                 {t('ui_reset_password_update_password')}
               </button>
-              <button type="button" onClick={() => navigate('/login')} className="w-full text-sm text-gray-500 hover:text-gray-700 flex items-center justify-center gap-1">
+              <button type="button" onClick={() => navigate('/login')} className="w-full text-sm text-gray-500 hover:text-gray-700 dark:text-theme-text-muted dark:hover:text-white flex items-center justify-center gap-1">
                 <ArrowLeft className="w-3.5 h-3.5" /> {t('ui_reset_password_back_to_sign_in')}
               </button>
             </>

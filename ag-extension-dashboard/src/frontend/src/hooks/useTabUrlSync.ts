@@ -59,7 +59,8 @@ interface TabUrlSyncOptions {
  * ever, each effect re-triggering the other. Tracking the previous values makes
  * the side that changed the source of truth, so one pass settles it.
  */
-export function useTabUrlSync({ activeTab, setActiveTab, signedIn, onUnknownPath }: TabUrlSyncOptions) {
+/** Returns the current address, for the role check (useRoleTabGuard). */
+export function useTabUrlSync({ activeTab, setActiveTab, signedIn, onUnknownPath }: TabUrlSyncOptions): string {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const prevPathRef = useRef<string | null>(null);
@@ -90,4 +91,5 @@ export function useTabUrlSync({ activeTab, setActiveTab, signedIn, onUnknownPath
       if (targetPath && pathname !== targetPath) navigate(targetPath);
     }
   }, [pathname, activeTab, signedIn, navigate, setActiveTab]);
+  return pathname;
 }

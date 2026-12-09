@@ -170,8 +170,6 @@ export function AdvisoryStudioPage() {
       description={t('advisory_studio_desc', { defaultValue: 'Build step-by-step advice for a crop and preview what officers see on their phones.' })} />
     <div className="min-h-screen bg-white dark:bg-theme-bg-primary text-slate-800 dark:text-theme-text-primary flex flex-col rounded-lg border border-slate-900/[0.08] dark:border-white/[0.08] overflow-hidden">
       <header className="min-h-16 border-b border-slate-900/[0.08] dark:border-white/[0.08] bg-slate-50 dark:bg-white/[0.04] backdrop-blur-md px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 z-20 shrink-0">
-        {/* The name field is sized to the name; on a phone it gives way rather than push the
-            header past the screen's edge (it cut the description and the blocks below). */}
         <div className="flex items-center gap-3 min-w-0 max-w-full">
           <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-2">

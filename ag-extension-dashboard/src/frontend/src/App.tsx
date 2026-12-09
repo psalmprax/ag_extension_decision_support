@@ -1,7 +1,6 @@
 import React from 'react';
 import { useState, Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
 import { logout as apiLogout } from '@/api/authService';
 import { fetchFarmers } from '@/api/farmerService';
 import { generateReport, Report } from '@/api/reportService';
@@ -47,7 +46,6 @@ type SignedInAppProps = ReturnType<typeof useAppAuth>;
  */
 function App({ user, isOfficer }: SignedInAppProps) {
   const { t, language } = useLanguage();
-  const { pathname } = useLocation();
   const {
     darkMode,
     sidebarOpen,
@@ -71,7 +69,7 @@ function App({ user, isOfficer }: SignedInAppProps) {
     void ensurePersistentQueueStorage();
   }, []);
 
-  useTabUrlSync({
+  const pathname = useTabUrlSync({
     activeTab,
     setActiveTab,
     signedIn: Boolean(storeUser),
