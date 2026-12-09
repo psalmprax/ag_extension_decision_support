@@ -144,20 +144,20 @@ async function underTheBarsAtTheEnd(page: Page) {
   return page.evaluate(async () => {
     const bars = '[data-testid="mobile-tab-bar"], [data-testid="floating-ai-button"]';
     const scroller = [document.querySelector('main'), document.scrollingElement].find(el => el && el.scrollHeight > el.clientHeight + 1);
-    if (scroller) {
-      scroller.scrollTop = scroller.scrollHeight;
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    }
-    const covers = [...document.querySelectorAll(bars)].map(el => el.getBoundingClientRect()).filter(box => box.width > 0);
+    // Straight to the end (the page scrolls smoothly otherwise, and would still be on its way).
+    scroller?.scrollTo({ top: scroller.scrollHeight, behavior: 'instant' });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const out = [...document.querySelectorAll<HTMLElement>('main a[href], main button, main input, main select, main textarea')]
       .filter(control => !control.closest(bars) && getComputedStyle(control).visibility !== 'hidden')
       .filter(control => {
+        // Where a tap on it would land: a bar there means it cannot be tapped (read-out-only
+        // 1px controls are left out).
         const box = control.getBoundingClientRect();
-        if (box.width < 1 || box.height < 1) return false;
-        return covers.some(c => box.left < c.right - 1 && c.left < box.right - 1 && box.top < c.bottom - 1 && c.top < box.bottom - 1);
+        if (box.width < 2 || box.height < 2 || box.bottom < 0 || box.top > window.innerHeight) return false;
+        return Boolean(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest(bars));
       })
       .map(control => `"${(control.textContent || control.getAttribute('aria-label') || control.getAttribute('placeholder') || control.tagName).trim().slice(0, 30)}" under a bar at the end of the page`);
-    if (scroller) scroller.scrollTop = 0;
+    scroller?.scrollTo({ top: 0, behavior: 'instant' });
     return out.slice(0, 4);
   });
 }

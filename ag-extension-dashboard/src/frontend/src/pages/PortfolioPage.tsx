@@ -278,8 +278,8 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
           <motion.div
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 30 }}
-            className="fixed bottom-[calc(8.25rem+env(safe-area-inset-bottom))] md:bottom-8 left-1/2 -translate-x-1/2 z-[1050] backdrop-blur-xl bg-slate-900/95 border border-slate-700/80 dark:border-white/10 shadow-xl rounded-xl px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between sm:justify-start gap-2 sm:gap-4 flex-wrap w-[calc(100%-1.5rem)] max-w-xl md:w-auto"
+            exit={{ opacity: 0, y: 30 }} data-testid="farmer-selection-dock"
+            className="fixed bottom-[calc(8.25rem+env(safe-area-inset-bottom)+var(--ai-button-lift,0px))] md:bottom-8 left-1/2 -translate-x-1/2 z-[1050] backdrop-blur-xl bg-slate-900/95 border border-slate-700/80 dark:border-white/10 shadow-xl rounded-xl px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between sm:justify-start gap-2 sm:gap-4 flex-wrap w-[calc(100%-1.5rem)] max-w-xl md:w-auto"
           >
             <div className="flex items-center gap-2 pe-2 border-e border-white/10 text-xs">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />

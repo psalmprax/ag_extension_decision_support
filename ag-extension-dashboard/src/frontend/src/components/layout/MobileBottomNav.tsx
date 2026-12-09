@@ -138,12 +138,13 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   // when the labels would not fit beside it: then the bar takes the whole width and the AI button
   // sits above it (FloatingAIPill reads --ai-button-lift).
   const menuLabel = t('nav_menu', { defaultValue: 'Menu' });
-  const bar = useRef<HTMLDivElement>(null);
+  // Every label as the active tab sets it (font-medium), so the layout does not change with the tab.
+  const ruler = useRef<HTMLDivElement>(null);
   const [fitsBeside, setFitsBeside] = useState(true);
   const labelKey = [...navItems.map(item => item.label), menuLabel].join('|');
   useLayoutEffect(() => {
     const measure = () => {
-      const labels = [...(bar.current?.querySelectorAll<HTMLElement>('[data-tab-label]') ?? [])];
+      const labels = [...(ruler.current?.children ?? [])] as HTMLElement[];
       setFitsBeside(tabsFitBesideAiButton(labels.map(label => label.scrollWidth), window.innerWidth));
     };
     measure();
@@ -151,7 +152,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     // The labels widen once the page's own font has loaded, or with a larger text setting.
     void document.fonts?.ready.then(measure);
     const labels = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    bar.current?.querySelectorAll('[data-tab-label]').forEach(label => labels?.observe(label));
+    [...(ruler.current?.children ?? [])].forEach(label => labels?.observe(label));
     return () => {
       window.removeEventListener('resize', measure);
       labels?.disconnect();
@@ -170,7 +171,14 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 
   return (
     <nav aria-label={t('nav_mobile_bar', { defaultValue: 'Main' })} data-testid="mobile-tab-bar" className={navClass}>
-      <div ref={bar} className="flex items-center gap-0.5 w-full">
+      <div aria-hidden="true" className="absolute h-0 w-0 overflow-hidden invisible pointer-events-none">
+        <div ref={ruler} className="flex w-max">
+          {[...navItems.map(item => item.label), menuLabel].map((label, index) => (
+            <span key={index} className="text-[11px] leading-none font-medium whitespace-nowrap">{label}</span>
+          ))}
+        </div>
+      </div>
+      <div className="flex items-center gap-0.5 w-full">
         {navItems.map(item => {
           const isActive = activeTab === item.id;
           const isLocked = isMenuItemLocked(user, item);

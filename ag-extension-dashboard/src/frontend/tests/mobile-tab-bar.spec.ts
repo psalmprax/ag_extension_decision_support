@@ -55,7 +55,10 @@ async function measure(page: Page) {
  */
 async function faintTabLabels(page: Page) {
   return page.evaluate(() => {
+    const unreadable: string[] = [];
     const parse = (value: string) => {
+      // Tokens in another colour space (oklch, color-mix) would be read wrongly: say so instead.
+      if (!value.startsWith('rgb')) unreadable.push(value);
       const parts = (value.match(/[\d.]+/g) ?? []).map(Number);
       return { r: parts[0] ?? 0, g: parts[1] ?? 0, b: parts[2] ?? 0, a: parts.length > 3 ? parts[3] : 1 };
     };
@@ -86,16 +89,18 @@ async function faintTabLabels(page: Page) {
       const ratio = (light + 0.05) / (dark + 0.05);
       if (ratio < 4.5) out.push(`"${label.textContent?.trim()}" at ${ratio.toFixed(2)}:1`);
     }
-    return out;
+    if (!bar.querySelector('[aria-current="page"]')) out.push('no tab is shown as the current one, so its pill went unchecked');
+    return unreadable.length ? [...out, `colours this check cannot read: ${[...new Set(unreadable)].join(', ')}`] : out;
   });
 }
 
 /** The bars' own labels, padlocks and AI button: readable in light and dark, big enough to tap. */
-async function barsThemselves(page: Page) {
+async function barsThemselves(page: Page, barTabPath: string) {
   const problems: string[] = [];
   for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width: 360, height: 720 });
-    await page.goto(`/visits?lang=en&theme=${theme}`, { waitUntil: 'domcontentloaded' });
+    // A screen of the bar's own, so the selected tab's pill is checked too.
+    await page.goto(`${barTabPath}?lang=en&theme=${theme}`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('mobile-tab-bar')).toBeVisible({ timeout: 90_000 });
     const faint = await faintTabLabels(page);
     if (faint.length) problems.push(`tab labels too faint in ${theme} mode: ${faint.join(', ')}`);
@@ -117,7 +122,7 @@ async function barsThemselves(page: Page) {
   return problems;
 }
 
-for (const [role, user, tab] of [['officer', OFFICER, 'dashboard'], ['farmer', FARMER, 'farmer_dashboard']] as const) {
+for (const [role, user, tab, barTabPath] of [['officer', OFFICER, 'dashboard', '/portfolio'], ['farmer', FARMER, 'farmer_dashboard', '/dashboard']] as const) {
   test(`@release ${role}: every tab stays in the phone tab bar and can be tapped, in every width and language`, async ({ page }) => {
     test.setTimeout(240_000);
     await mockDemoBackend(page, () => undefined);
@@ -140,11 +145,44 @@ for (const [role, user, tab] of [['officer', OFFICER, 'dashboard'], ['farmer', F
         // The AI button stays beside the bar only while every label fits there.
         else if (bar.aiBeside && bar.cut.length) problems.push(`${language} ${width}px: beside the AI button, cut: ${bar.cut.join(', ')}`);
       }
+      // The same place for the AI button with one of the bar's tabs selected (its label set heavier).
+      await page.setViewportSize({ width: 360, height: 720 });
+      await page.waitForTimeout(250);
+      const onVisits = (await measure(page))?.aiBeside;
+      await page.goto(`${barTabPath}?lang=${language}`, { waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('mobile-tab-bar')).toBeVisible({ timeout: 90_000 });
+      await page.waitForTimeout(250);
+      const onBarTab = (await measure(page))?.aiBeside;
+      if (onVisits !== onBarTab) problems.push(`${language} 360px: the AI button moves when a tab is selected`);
     }
-    problems.push(...(await barsThemselves(page)));
+    problems.push(...(await barsThemselves(page, barTabPath)));
     expect(problems).toEqual([]);
   });
 }
+
+test('@release the AI button stays put when a tab is selected, even where the labels only just fit', async ({ page }) => {
+  // A selected tab's label is set heavier. Measured from the labels as shown, the AI button jumped
+  // between beside and above the bar on switching tabs wherever the labels only just fitted; the
+  // English labels cross that line between 334 and 346px.
+  await mockDemoBackend(page, () => undefined);
+  await signInAs(page, OFFICER);
+  await languageFromQuery(page);
+  const placeAt = async (path: string) => {
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.goto(`${path}?lang=en`, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('mobile-tab-bar')).toBeVisible({ timeout: 90_000 });
+    await page.evaluate(() => document.fonts.ready);
+    const places: string[] = [];
+    for (let width = 334; width <= 346; width++) {
+      await page.setViewportSize({ width, height: 720 });
+      await page.waitForTimeout(150);
+      places.push(`${width}: ${(await measure(page))?.aiBeside ? 'beside' : 'above'}`);
+    }
+    return places;
+  };
+  // Field visits is not one of the bar's tabs; Farmers is, so its label is set heavier there.
+  expect(await placeAt('/portfolio')).toEqual(await placeAt('/visits'));
+});
 
 test('@release in English at 360px the AI button stays beside the tab bar, with every label whole', async ({ page }) => {
   await mockDemoBackend(page, () => undefined);
@@ -157,4 +195,24 @@ test('@release in English at 360px the AI button stays beside the tab bar, with 
   await page.waitForTimeout(250);
   const bar = await measure(page);
   expect(bar).toMatchObject({ faults: [], aiShown: true, aiBeside: true, cut: [] });
+});
+
+test('@release the Farmers selection bar stays clear of the AI button, beside or above the tab bar', async ({ page }) => {
+  // The selection bar sat to clear the AI button beside the tab bar; raised above it (here at
+  // 320px), the button tucked 14px under the selection bar.
+  await mockDemoBackend(page, () => undefined);
+  await signInAs(page, OFFICER);
+  await languageFromQuery(page);
+  for (const width of [320, 360]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.goto('/portfolio?lang=en', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Select all' }).click({ timeout: 90_000 });
+    const dock = page.getByTestId('farmer-selection-dock');
+    await expect(dock).toBeVisible();
+    await page.waitForTimeout(400);
+    const [d, a] = await Promise.all([dock.boundingBox(), page.getByTestId('floating-ai-button').boundingBox()]);
+    expect(d && a, 'both on screen').toBeTruthy();
+    const overlap = d && a && d.x < a.x + a.width && a.x < d.x + d.width && d.y < a.y + a.height && a.y < d.y + d.height;
+    expect(overlap, `at ${width}px the selection bar and the AI button overlap`).toBeFalsy();
+  }
 });
