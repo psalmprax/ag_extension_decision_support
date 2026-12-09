@@ -23,6 +23,12 @@ const FLOW_TABS: Record<string, string> = {
  * no farmer tab stored, a farmer opening /knowledge from a link was sent to
  * their dashboard, because this saw the default 'dashboard' and replaced it last.
  */
+/** Whether a role whose menu holds these tabs may open this tab (a flow counts as its menu page). */
+export function canOpenTab(tab: string, menuTabIds: readonly string[]): boolean {
+  const flowPage = FLOW_TABS[tab];
+  return menuTabIds.includes(tab) || (flowPage !== undefined && menuTabIds.includes(flowPage));
+}
+
 export function useRoleTabGuard(
   activeTab: string,
   setActiveTab: (tab: string) => void,
@@ -36,8 +42,7 @@ export function useRoleTabGuard(
   useEffect(() => {
     const ids = menuKey ? menuKey.split('|') : [];
     if (!signedIn || ids.length === 0) return;
-    const flowPage = FLOW_TABS[activeTab];
-    if (ids.includes(activeTab) || (flowPage !== undefined && ids.includes(flowPage))) return;
+    if (canOpenTab(activeTab, ids)) return;
     setActiveTab(addressTab && ids.includes(addressTab) ? addressTab : ids[0]);
   }, [activeTab, setActiveTab, menuKey, signedIn, addressTab]);
 }

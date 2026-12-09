@@ -69,14 +69,6 @@ function App({ user, isOfficer }: SignedInAppProps) {
     void ensurePersistentQueueStorage();
   }, []);
 
-  const pathname = useTabUrlSync({
-    activeTab,
-    setActiveTab,
-    signedIn: Boolean(storeUser),
-    onUnknownPath: path =>
-      addNotification({ type: 'warning', message: t('page_not_found', { defaultValue: 'There is no page at {path}.', path }) }),
-  });
-
   const { headingClass } = useThemeClasses();
 
   // Theme, auth, and bootstrap hooks
@@ -304,6 +296,14 @@ function App({ user, isOfficer }: SignedInAppProps) {
     if (!effectiveUser || !item.roles.includes(effectiveUser.role)) return false;
     if ((isDemo && item.hiddenInDemo) || item.hiddenFor?.(effectiveUser)) return false;
     return true;
+  });
+  const pathname = useTabUrlSync({
+    activeTab,
+    setActiveTab,
+    signedIn: Boolean(storeUser),
+    onUnknownPath: path =>
+      addNotification({ type: 'warning', message: t('page_not_found', { defaultValue: 'There is no page at {path}.', path }) }),
+    menuTabIds: navItems.map(item => item.id),
   });
   useRoleTabGuard(activeTab, setActiveTab, navItems.map(item => item.id), Boolean(effectiveUser), PATH_TO_TAB[pathname]);
 
