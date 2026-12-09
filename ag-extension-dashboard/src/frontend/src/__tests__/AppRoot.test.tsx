@@ -12,6 +12,10 @@ vi.mock('../App', () => {
 });
 vi.mock('../pages/LandingPage', () => ({ LandingPage: () => <div>landing page</div> }));
 vi.mock('../pages/Login', () => ({ Login: () => <div>sign-in page</div> }));
+vi.mock('../pages/TeleCallJoinPage', async () => {
+  const { useParams } = await import('react-router-dom');
+  return { TeleCallJoinPage: () => <div>call join page for {useParams().roomId}</div> };
+});
 
 const renderAt = (path: string) => render(
   <QueryClientProvider client={new QueryClient()}>
@@ -39,5 +43,20 @@ describe('AppRoot', () => {
     renderAt('/dashboard');
     expect(await screen.findByText('signed-in app')).toBeInTheDocument();
     expect(loaded.signedInApp).toBe(1);
+  });
+
+  it("opens a signed-in farmer's call invite on the join page, not the app", async () => {
+    // The farmer is signed in on their phone and taps the officer's link: the app used to say
+    // "There is no page at /tele-call/…" and show their officer chat instead.
+    const farmer: User = { id: 'f1', firstName: 'Chisomo', lastName: 'Banda', email: 'farmer@example.org', role: 'farmer' };
+    useAppStore.setState({ user: farmer });
+    renderAt('/tele-call/tele-89eee549d34d00af1e932d0b4cef8869');
+    expect(await screen.findByText('call join page for tele-89eee549d34d00af1e932d0b4cef8869')).toBeInTheDocument();
+    expect(screen.queryByText('signed-in app')).not.toBeInTheDocument();
+  });
+
+  it('opens a call invite on the join page for a visitor too, who is asked to sign in there', async () => {
+    renderAt('/tele-call/tele-89eee549');
+    expect(await screen.findByText('call join page for tele-89eee549')).toBeInTheDocument();
   });
 });
