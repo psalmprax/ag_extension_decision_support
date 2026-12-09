@@ -176,13 +176,17 @@ class VoiceChoiceTest(unittest.TestCase):
 
     def test_test_sentences_are_held_out_from_the_chosen_voice(self):
         with tempfile.TemporaryDirectory() as tmp:
-            rows = [(i, 2.0, f"Sentence number {i} read", "A") for i in self.ids("a", {"train": 40, "validation": 3})]
+            # Speaker A's training clips include two whose id hashes into the test slice.
+            pool = [i for i in self.ids("a", {"train": 400})]
+            held_slice = kit.split_own_recordings([f"own_{i}" for i in pool])
+            chosen = [i for i in pool if held_slice[f"own_{i}"] == "test"][:2]
+            chosen += [i for i in pool if held_slice[f"own_{i}"] == "train"][:38]
+            rows = [(i, 2.0, f"Sentence number {i} read", "A") for i in chosen + self.ids("a", {"validation": 3})]
             rows += [(i, 2.0, f"Sentence number {i} read", "B") for i in self.ids("b", {"train": 5, "test": 3})]
             data, report = self.prepare(Path(tmp), rows)
             test = {r["id"] for r in run.read_jsonl(data / "test_raw.jsonl")}
             validation = {r["id"] for r in run.read_jsonl(data / "validation_raw.jsonl")}
-            self.assertTrue(test)
-            self.assertTrue(all(t.startswith("own_a") for t in test), test)
+            self.assertEqual(test, {f"own_{i}" for i in chosen[:2]})  # the test slice, not another slice
             self.assertFalse(test & validation)
             self.assertTrue(any("No test clips of this voice" in note for note in report["notes"]))
 
