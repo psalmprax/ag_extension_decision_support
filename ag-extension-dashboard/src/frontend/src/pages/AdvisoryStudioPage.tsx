@@ -170,16 +170,18 @@ export function AdvisoryStudioPage() {
       description={t('advisory_studio_desc', { defaultValue: 'Build step-by-step advice for a crop and preview what officers see on their phones.' })} />
     <div className="min-h-screen bg-white dark:bg-theme-bg-primary text-slate-800 dark:text-theme-text-primary flex flex-col rounded-lg border border-slate-900/[0.08] dark:border-white/[0.08] overflow-hidden">
       <header className="min-h-16 border-b border-slate-900/[0.08] dark:border-white/[0.08] bg-slate-50 dark:bg-white/[0.04] backdrop-blur-md px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 z-20 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <div>
-            <div className="flex items-center gap-2">
+        {/* The name field is sized to the name; on a phone it gives way rather than push the
+            header past the screen's edge (it cut the description and the blocks below). */}
+        <div className="flex items-center gap-3 min-w-0 max-w-full">
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
               <input
                 type="text"
                 value={title} onChange={(e) => setTitle(e.target.value)}
                 size={Math.max(12, Math.min(title.length + 1, 48))} aria-label={t('advisory_studio_protocol_name', { defaultValue: 'Protocol name' })}
-                className="font-medium text-base bg-transparent border-b border-transparent hover:border-slate-900/[0.08] dark:hover:border-white/[0.08] focus:border-emerald-400 focus:outline-none text-slate-900 dark:text-white transition px-1"
+                className="min-w-0 font-medium text-base bg-transparent border-b border-transparent hover:border-slate-900/[0.08] dark:hover:border-white/[0.08] focus:border-emerald-400 focus:outline-none text-slate-900 dark:text-white transition px-1"
               />
-              <span className="px-2 py-0.5 text-xs tabular-nums rounded bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-theme-text-secondary">
+              <span className="shrink-0 px-2 py-0.5 text-xs tabular-nums rounded bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-theme-text-secondary">
                 {status === 'published'
                   ? t('advisory_status_published', { version, defaultValue: 'Published, version {version}' })
                   : t('advisory_status_draft', { defaultValue: 'Draft' })}

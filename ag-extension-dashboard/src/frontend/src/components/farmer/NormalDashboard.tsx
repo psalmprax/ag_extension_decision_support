@@ -58,7 +58,7 @@ function renderUsdaCard(data: UsdaBenchmarkResult | null | undefined, loading: b
           <Loader2 className="w-6 h-6 text-primary-500 animate-spin" />
         </div>
       ) : !metrics ? (
-        <div className="text-center py-10 text-gray-500 text-xs font-medium">
+        <div className="text-center py-10 text-slate-600 dark:text-theme-text-muted text-xs font-medium">
           <Globe className="w-8 h-8 text-gray-300 dark:text-gray-600 mx-auto mb-3" />
           {t('benchmarks_none', { defaultValue: 'No benchmark data available' })}
         </div>
@@ -215,7 +215,7 @@ export const NormalDashboard: React.FC<NormalDashboardProps> = ({ stats, statsLo
                 </div>
               ))
             ) : (
-              <div className="text-center py-10 text-gray-500 text-xs font-medium">
+              <div className="text-center py-10 text-slate-600 dark:text-theme-text-muted text-xs font-medium">
                 {t('ui_normal_dashboard_no_price_data_available')}
               </div>
             )}
@@ -235,7 +235,7 @@ export const NormalDashboard: React.FC<NormalDashboardProps> = ({ stats, statsLo
               {t('farmer_start_chat')}
             </button>
           </div>
-          <MessageSquare className="absolute -bottom-8 -end-8 w-40 h-40 text-white/5 transition-transform" />
+          <MessageSquare aria-hidden="true" className="absolute -bottom-8 -end-8 w-40 h-40 text-white/5 transition-transform" />
         </div>
       </div>
 

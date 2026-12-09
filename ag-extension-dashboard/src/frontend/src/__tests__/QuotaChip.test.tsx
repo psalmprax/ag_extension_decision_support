@@ -19,6 +19,12 @@ describe('QuotaChip', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('shows nothing rather than "{remaining} of {limit}" when the numbers are missing', () => {
+    const partial = { allowed: true, isFree: true } as unknown as KnowledgeQuotaData;
+    const { container } = render(<QuotaChip quota={partial} onUpgrade={() => {}} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it('renders questions left for free/demo user with full quota', () => {
     const quota: KnowledgeQuotaData = {
       allowed: true,

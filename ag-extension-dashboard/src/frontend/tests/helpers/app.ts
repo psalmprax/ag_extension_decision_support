@@ -107,3 +107,29 @@ export async function signInAs(page: Page, user: Record<string, unknown>, active
     [user, activeTab] as const
   );
 }
+
+/**
+ * Empty but well-formed replies for the screens' own data, so each screen draws as it would for a
+ * new account instead of its error page. Register after mockDemoBackend: later routes win.
+ */
+export async function stubEmptyAppData(page: Page) {
+  const replies: Record<string, unknown> = {
+    '/api/campaigns/outreach-stats': { totals: { total: 0, sent: 0, failed: 0, queued: 0, processing: 0, sentRate: 0 }, byChannel: [], recentFailures: [] },
+    '/api/ai/diseases/history': { items: [], limit: 20, offset: 0 },
+    '/api/ai/telemetry/summary': { totalRequests: 0, totalErrors: 0, avgResponseTimeMs: 0, totalTokensUsed: 0, totalCostUsd: 0, toolUsage: {}, agentUsage: {}, errorRate: 0 },
+    '/api/analytics/dashboard': {
+      overview: { totalFarmers: 0, totalOfficers: 0, activeConversations: 0, visitsThisMonth: 0, avgSatisfaction: 0, queriesResolved: 0, avgConversationsPerFarmer: 0 },
+      trends: { farmersGrowth: 0, conversationsGrowth: 0, visitsGrowth: 0, satisfactionChange: 0 },
+      timeline: [],
+      geography: [],
+    },
+    '/api/analytics/performance': { timeline: [], byOfficer: [], metrics: { avgResponseTime: null, resolutionRate: null, satisfactionScore: null, followUpRate: null } },
+    '/api/system/health/uploads': { scannerConfigured: true, awaitingScan: 0, oldestAwaitingAt: null, quarantined: 0, scanFailed: 0, attention: [] },
+  };
+  await page.route(url => url.pathname.startsWith('/api/') && !(url.pathname in replies) && url.pathname !== '/api/auth/me' && url.pathname !== '/api/external/weather', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: [] }) })
+  );
+  await page.route(url => url.pathname in replies, route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: replies[new URL(route.request().url()).pathname] }) })
+  );
+}
