@@ -71,7 +71,7 @@ describe('TeleCallJoinPage', () => {
   });
 
   it('gives a farmer a way back to their officer chat, the page being shown without the app menus', async () => {
-    useAppStore.setState({ user: FARMER_USER });
+    useAppStore.setState({ user: { ...FARMER_USER, planName: 'Pro' } });
     await renderJoinPage();
     expect(screen.getByRole('link', { name: 'My officer' })).toHaveAttribute('href', '/my-officer');
   });

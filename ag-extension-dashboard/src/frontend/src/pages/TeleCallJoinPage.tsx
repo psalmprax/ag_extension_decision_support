@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { Video, AlertCircle } from 'lucide-react';
 import { VideoCall } from '@/components/VideoCall';
 import { useAppStore } from '@/store/useAppStore';
 import { hasAuthSession } from '@/hooks/useAppAuth';
+import { lacksPaidAccess } from '@/lib/planAccess';
 import { useLanguage } from '@/lib/LanguageContext';
 import { CALL_MUTED, CALL_TEXT } from '@/components/videoCall/callStyles';
 
@@ -22,6 +23,7 @@ export function TeleCallJoinPage() {
   const { roomId } = useParams<{ roomId: string }>();
   const location = useLocation();
   const user = useAppStore(s => s.user);
+  const [inCall, setInCall] = useState(false);
 
   if (!roomId || !ROOM_ID_PATTERN.test(roomId)) {
     return (
@@ -43,8 +45,10 @@ export function TeleCallJoinPage() {
   }
 
   const name = `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
-  // Shown full screen, without the app's menus: the way back to where the farmer talks to their officer.
-  const back = user.role === 'farmer' ? { to: '/my-officer', label: t('nav_officerchat') } : { to: '/dashboard', label: t('nav_home') };
+  // Shown full screen, without the app's menus: the way back to where the farmer talks to their
+  // officer, or home for anyone else and for a farmer whose plan leaves the officer chat locked.
+  const toOfficer = user.role === 'farmer' && !lacksPaidAccess(user, 'chat');
+  const back = toOfficer ? { to: '/my-officer', label: t('nav_officerchat') } : { to: '/dashboard', label: t('nav_home') };
   return (
     <div className={PAGE}>
       <div className={`${CARD} max-w-4xl overflow-hidden`}>
@@ -56,14 +60,15 @@ export function TeleCallJoinPage() {
             <h1 className={`text-base font-medium leading-6 ${CALL_TEXT}`}>{t('call_window_title', { defaultValue: 'Video call' })}</h1>
             {name && <p className={`text-sm truncate ${CALL_MUTED}`}>{t('call_joining_as', { defaultValue: 'Joining as {name}', name })}</p>}
           </div>
-          <Link
+          {/* Hidden during the call: one tap would leave it. */}
+          {!inCall && <Link
             to={back.to}
             className="ms-auto shrink-0 inline-flex items-center h-10 px-3 rounded-lg text-sm font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/[0.12]"
           >
             {back.label}
-          </Link>
+          </Link>}
         </header>
-        <VideoCall roomId={roomId} userId={user.id} userName={name || t('call_participant', { defaultValue: 'Participant' })} isHost={false} />
+        <VideoCall roomId={roomId} userId={user.id} userName={name || t('call_participant', { defaultValue: 'Participant' })} isHost={false} onInCallChange={setInCall} />
       </div>
     </div>
   );
