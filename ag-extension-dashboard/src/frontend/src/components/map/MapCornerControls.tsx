@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Crosshair, Maximize2, Search } from 'lucide-react';
 import { useLanguage } from '@/lib/LanguageContext';
 
-const MAP_CONTROL = 'h-9 min-w-9 px-2 rounded-md bg-white/95 dark:bg-theme-bg-primary/95 text-slate-700 dark:text-theme-text-primary border border-slate-900/[0.1] dark:border-white/[0.12] shadow-sm hover:bg-white dark:hover:bg-theme-bg-secondary transition-colors flex items-center justify-center gap-1.5 text-sm';
+/** A button on the map: white over any tile layer, as the map's own controls. */
+export const MAP_CONTROL = 'h-9 min-w-9 px-2 rounded-md bg-white/95 dark:bg-theme-bg-primary/95 text-slate-700 dark:text-theme-text-primary border border-slate-900/[0.1] dark:border-white/[0.12] shadow-sm hover:bg-white dark:hover:bg-theme-bg-secondary transition-colors flex items-center justify-center gap-1.5 text-sm';
 
 interface MapCornerControlsProps {
   onLocate: () => void;

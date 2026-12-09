@@ -181,7 +181,7 @@ test.describe('an extension officer works through every menu page', () => {
     const response = await reply;
     // A 503 is the server saying the assistant is down and nothing matched; the page must say so.
     expect(response.status() < 500 || response.status() === 503, `knowledge search failed: ${response.status()}`).toBe(true);
-    await expect(page.getByText(/Sources|No sources matched|not available right now|is unavailable/).first()).toBeVisible();
+    await expect(page.getByText(/Sources|not available right now|is unavailable/).first()).toBeVisible();
   });
 
   test('Billing: still opens for my paid plan, but nothing can be bought while payments are off', async ({ request }) => {

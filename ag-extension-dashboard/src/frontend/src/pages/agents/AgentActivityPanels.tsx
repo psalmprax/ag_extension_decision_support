@@ -21,12 +21,14 @@ const iconClass = 'h-4 w-4 text-slate-500 dark:text-theme-text-muted';
 /** Tasks by state, in the order a task moves through them. Colour marks only success and failure. */
 const QueuePanel: React.FC<{ status: QueueStatus | null }> = ({ status }) => {
   const { t } = useLanguage();
-  const rows: RankedBarRow[] = status
+  // Counts only when the service sent all four: a partial reply drew "NaN tasks" and NaN bars.
+  const counted = status && [status.queued, status.active, status.completed, status.failed].every(Number.isFinite) ? status : null;
+  const rows: RankedBarRow[] = counted
     ? [
-        { label: t('agents_queue_queued', { defaultValue: 'Queued' }), value: status.queued, color: STATUS_COLOR.neutral },
-        { label: t('agents_queue_active', { defaultValue: 'Running' }), value: status.active, color: STATUS_COLOR.neutral },
-        { label: t('agents_queue_completed', { defaultValue: 'Completed' }), value: status.completed, color: STATUS_COLOR.good },
-        { label: t('agents_queue_failed', { defaultValue: 'Failed' }), value: status.failed, color: STATUS_COLOR.bad },
+        { label: t('agents_queue_queued', { defaultValue: 'Queued' }), value: counted.queued, color: STATUS_COLOR.neutral },
+        { label: t('agents_queue_active', { defaultValue: 'Running' }), value: counted.active, color: STATUS_COLOR.neutral },
+        { label: t('agents_queue_completed', { defaultValue: 'Completed' }), value: counted.completed, color: STATUS_COLOR.good },
+        { label: t('agents_queue_failed', { defaultValue: 'Failed' }), value: counted.failed, color: STATUS_COLOR.bad },
       ]
     : [];
   const total = rows.reduce((sum, row) => sum + row.value, 0);

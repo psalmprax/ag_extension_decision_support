@@ -170,12 +170,11 @@ function Memory() {
                 <Plus className="w-4 h-4" />
                 <span>{t('ui_memory_add_memory')}</span>
               </button>
-              <button
-                onClick={() => reload()}
-                disabled={isRefreshing}
+              <button onClick={() => reload()} disabled={isRefreshing}
+                aria-label={t('ui_farmer_detail_panel_refresh', { defaultValue: 'Refresh' })}
                 className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] dark:text-white border border-slate-200 dark:border-white/10 text-xs font-medium rounded-xl transition-all flex items-center gap-2 disabled:opacity-50"
               >
-                <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
               </button>
             </div>
           </>

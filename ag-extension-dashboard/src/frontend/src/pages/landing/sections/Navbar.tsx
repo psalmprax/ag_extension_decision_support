@@ -35,12 +35,21 @@ const NAV_LINKS: ReadonlyArray<{ href: string; labelKey: string; fallback: strin
 const BAR_GAP = 24;
 const BAR_MEASUREMENT_SAFETY_MARGIN = 1;
 const BAR_LINK = 'whitespace-nowrap text-sm text-[#9db2a6] hover:text-white transition-colors';
+/** The menu button. Before the logo it is the app header's size (40px), so the logo lines up with
+ * the app's; on phones 36px. It never shrinks, so it stays easy to tap. */
+const MENU_BUTTON =
+  'shrink-0 items-center justify-center rounded-md text-[#9db2a6] hover:text-white hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400';
 
 export function Navbar() {
   const { t } = useLanguage();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuButton = useRef<HTMLButtonElement>(null);
+  // Two menu buttons, one shown at each width (MENU_BUTTON); this is the one that opened the menu.
+  const menuButton = useRef<HTMLButtonElement | null>(null);
+  const toggleMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
+    menuButton.current = event.currentTarget;
+    setMenuOpen(prev => !prev);
+  };
 
   // Escape closes the menu and gives focus back to the button that opened it.
   useEffect(() => {
@@ -48,7 +57,11 @@ export function Navbar() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       setMenuOpen(false);
-      menuButton.current?.focus();
+      // If the window crossed 768px while open, the opener is hidden now: use the one on screen.
+      const shown = (button: HTMLElement) => button.getClientRects().length > 0;
+      const opener = menuButton.current;
+      const onScreen = [...document.querySelectorAll<HTMLElement>('[data-landing-menu-button]')].find(shown);
+      (opener && shown(opener) ? opener : onScreen ?? opener)?.focus();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -94,6 +107,14 @@ export function Navbar() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [labels]);
 
+  const menuButtonProps = {
+    type: 'button' as const,
+    'aria-label': menuOpen ? t('landing_menu_close', { defaultValue: 'Close menu' }) : t('landing_menu_open', { defaultValue: 'Open menu' }),
+    'aria-expanded': menuOpen,
+    'data-landing-menu-button': '',
+    onClick: toggleMenu,
+  };
+
   return (
     <>
       {/* Dims the page and covers the floating assistant button (z-[60]); a click outside closes the menu. */}
@@ -101,19 +122,34 @@ export function Navbar() {
         <div data-testid="landing-menu-backdrop" aria-hidden="true" onClick={() => setMenuOpen(false)}
           className="fixed inset-0 z-[65] bg-black/40" />
       )}
+      {/* Laid out as the app's own header (AppHeader), so the logo is in the same place on both:
+          full width, the same edges, 64px tall with its line, below the notch, and from 768px the
+          menu button before the logo. */}
       <nav aria-label={t('landing_nav_main', { defaultValue: 'Main' })}
-        className={`fixed top-0 start-0 end-0 ${menuOpen ? 'z-[70]' : 'z-50'} bg-[#0d1a14]/90 backdrop-blur border-b border-white/[0.08]`}>
-        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
-          <button
-            type="button"
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            aria-label={t('app_title')}
-            className="flex shrink-0 items-center gap-2.5 text-start rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-          >
-            <img src={LOGO_ICON_SRC} alt="" width={28} height={28} className="w-7 h-7 object-contain" />
-            {/* Below 360px the logo alone, so the sign-up button keeps its label on one line. */}
-            <span className="hidden min-[360px]:inline whitespace-nowrap text-base font-medium text-white">{t('app_title')}</span>
-          </button>
+        className={`fixed top-0 start-0 end-0 ${menuOpen ? 'z-[70]' : 'z-50'} pt-[env(safe-area-inset-top)] bg-[#0d1a14]/90 backdrop-blur border-b border-white/[0.08]`}>
+        <div className="w-full px-3 sm:px-5 h-[calc(4rem-1px)] flex items-center justify-between gap-1 sm:gap-4">
+          {/* When the bar is short of room (a narrow phone, a long sign-up label, a wider font),
+              this group gives way first (shrink-[999]), down to the logo alone (min-w-7); from
+              768px, down to the menu button and the logo (40 + 8 + 28px). */}
+          <div className="flex min-w-7 md:min-w-[76px] shrink-[999] items-center gap-1 sm:gap-2">
+            <button {...menuButtonProps} className={`hidden md:flex h-10 w-10 ${MENU_BUTTON}`}>
+              {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              aria-label={t('app_title')}
+              className="flex min-w-0 items-center text-start rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              {/* The name sits beside the logo while there is room for all of it; with less, it
+                  wraps to a second line, which is clipped, so the logo stands alone. The button
+                  keeps the name as its accessible name either way. */}
+              <span data-testid="landing-logo-and-name" className="flex h-7 min-w-0 flex-wrap items-center gap-x-2 sm:gap-x-2.5 overflow-hidden">
+                <img src={LOGO_ICON_SRC} alt="" width={28} height={28} className="w-7 h-7 shrink-0 object-contain" />
+                <span className="whitespace-nowrap text-base font-medium leading-7 text-white">{t('app_title')}</span>
+              </span>
+            </button>
+          </div>
 
           {/* The room for links: whatever the logo and the buttons leave. Phones use the menu. */}
           <div ref={slot} data-testid="landing-bar-links" className="relative hidden sm:flex flex-1 min-w-0 items-center justify-center gap-6">
@@ -146,15 +182,9 @@ export function Navbar() {
             >
               {t('ui_demo_page_get_started')}
             </button>
-            {/* Some sections are only in the menu, so the button shows at every width. */}
-            <button
-              ref={menuButton}
-              type="button"
-              aria-label={menuOpen ? t('landing_menu_close', { defaultValue: 'Close menu' }) : t('landing_menu_open', { defaultValue: 'Open menu' })}
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen(prev => !prev)}
-              className="h-9 w-9 flex items-center justify-center rounded-md text-[#9db2a6] hover:text-white hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-            >
+            {/* Some sections are only in the menu, so there is a menu button at every width: here
+                on phones, before the logo from 768px. */}
+            <button {...menuButtonProps} className={`flex md:hidden h-9 w-9 ${MENU_BUTTON}`}>
               {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
@@ -167,9 +197,9 @@ export function Navbar() {
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.2, ease: 'easeOut' }}
-              className="bg-[#0d1a14] border-b border-white/[0.08] max-h-[calc(100dvh-4rem)] overflow-y-auto"
+              className="bg-[#0d1a14] border-b border-white/[0.08] max-h-[calc(100dvh-4rem-env(safe-area-inset-top))] overflow-y-auto"
             >
-              <div className="max-w-6xl w-full mx-auto px-6 py-4">
+              <div className="w-full px-3 sm:px-5 py-4">
                 <nav aria-label={t('landing_nav_sections', { defaultValue: 'Page sections' })} className="flex flex-col">
                   {links.filter(link => !inBar.has(link.href)).map(link => (
                     <a

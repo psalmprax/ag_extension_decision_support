@@ -82,7 +82,7 @@ const EmptyResult: React.FC = () => {
       <h3 className={PANEL_HEADING}>{t('diagnosis_result_title', { defaultValue: 'Result' })}</h3>
       <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
         <ImageOff className="w-8 h-8 text-slate-400" aria-hidden="true" />
-        <p className="text-sm text-slate-600 dark:text-theme-text-muted max-w-xs">{t('ui_image_analysis_tab_upload_a_specimen_photo_on_the_left')}</p>
+        <p className="text-sm text-slate-600 dark:text-theme-text-muted max-w-xs">{t('image_analysis_choose_photo_to_check', { defaultValue: 'Choose a leaf photo to check it.' })}</p>
       </div>
     </div>
   );

@@ -30,3 +30,7 @@ export const AUTH_CARD = 'bg-[#13241b] border border-white/[0.08] rounded-lg p-7
 
 /** A square icon button beside a message box (add a photo, share a location). */
 export const MESSAGE_TOOL_BUTTON = 'flex items-center justify-center w-10 h-10 rounded-lg border border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-theme-text-secondary hover:bg-slate-100 dark:hover:bg-white/[0.06] disabled:opacity-50';
+
+/** The show/hide button inside a password field: a 40px target (it was 16px, too small to tap). Pad the field's end by pe-12. */
+export const PASSWORD_TOGGLE =
+  'absolute end-1 top-1/2 -translate-y-1/2 h-10 w-10 inline-flex items-center justify-center rounded-md text-white/70 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400';

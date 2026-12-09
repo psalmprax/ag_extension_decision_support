@@ -358,7 +358,7 @@ export const RagKnowledgeGraphCanvas: React.FC<RagKnowledgeGraphCanvasProps> = (
               className={`px-2.5 py-1 rounded-lg font-medium text-xxs transition-all cursor-pointer ${
                 activeCategory === cat
                   ? 'bg-primary-600 text-white'
-                  : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-theme-bg-tertiary'
+                  : 'text-slate-600 dark:text-theme-text-muted hover:bg-gray-100 dark:hover:bg-theme-bg-tertiary'
               }`}
             >
               {cat}

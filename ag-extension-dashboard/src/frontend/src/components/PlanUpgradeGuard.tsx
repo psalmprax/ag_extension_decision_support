@@ -41,7 +41,7 @@ export const PlanUpgradeGuard: React.FC<PlanUpgradeGuardProps> = ({
   const CategoryIcon = details.icon;
 
   return (
-    <div className="min-h-[70vh] flex items-center justify-center p-4 md:p-8">
+    <div data-testid="plan-gate" className="min-h-[70vh] flex items-center justify-center p-4 md:p-8">
       <div className="max-w-xl w-full rounded-lg bg-white dark:bg-white/[0.03] border border-slate-900/[0.08] dark:border-white/[0.08] p-6 sm:p-8">
         <p className="flex items-center gap-2 text-sm text-slate-500 dark:text-theme-text-muted">
           <Lock className="w-4 h-4" aria-hidden="true" />

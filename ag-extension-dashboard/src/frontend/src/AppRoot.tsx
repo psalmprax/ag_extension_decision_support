@@ -1,10 +1,11 @@
-import React, { Suspense, lazy } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { Routes, Route, Navigate, useMatch } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { useAppTheme } from './hooks/useAppTheme';
-import { useAppAuth } from './hooks/useAppAuth';
+import { hasAuthSession, useAppAuth } from './hooks/useAppAuth';
+import { safeStorage } from '@/lib/safeStorage';
 
 // Every page is its own chunk, so a visitor downloads only the page they open.
 const LandingPage = lazy(() => import('./pages/LandingPage').then(m => ({ default: m.LandingPage })));
@@ -21,6 +22,14 @@ const DiagnosisPage = lazy(() => import('./pages/DiagnosisPage').then(m => ({ de
 /** The signed-in app (header, sidebar, every tab), downloaded only once someone has signed in. */
 const SignedInApp = lazy(() => import('./App'));
 
+/** An officer's video-call invite: the farmer joins from here, full screen, signed in or not. */
+const CALL_INVITE = '/tele-call/:roomId';
+const callJoinPage = (
+  <div className="min-h-screen bg-slate-950">
+    <TeleCallJoinPage />
+  </div>
+);
+
 const PageLoading: React.FC = () => (
   <div className="min-h-screen flex items-center justify-center">
     <Loader2 className="w-8 h-8 animate-spin text-green-600" />
@@ -36,11 +45,30 @@ export const AppRoot: React.FC = () => {
   const { themeName, darkMode, user: storeUser, setUser } = useAppStore();
   useAppTheme(themeName, darkMode);
   const { user, isOfficer } = useAppAuth(storeUser, setUser);
+  const callInvite = useMatch(CALL_INVITE);
+  // On a call link, a remembered user whose session has lapsed is signed out here, so the join page
+  // asks them to sign in and comes back; kept, they saw the call page but could not connect.
+  const lapsedOnCall = Boolean(callInvite && storeUser && !hasAuthSession());
+  useEffect(() => {
+    if (!lapsedOnCall) return;
+    setUser(null);
+    safeStorage.remove('user');
+  }, [lapsedOnCall, setUser]);
 
-  if (user || storeUser) {
+  if ((user || storeUser) && !lapsedOnCall) {
+    // The join page needs a signed-in person, yet it was listed only among the signed-out pages:
+    // a signed-in farmer's invite went to the app, which said there was no page at the link.
     return (
       <Suspense fallback={<PageLoading />}>
-        <SignedInApp user={user} isOfficer={isOfficer} />
+        {callInvite ? (
+          <AppErrorBoundary componentName="TeleCallJoin">
+            <Routes>
+              <Route path={CALL_INVITE} element={callJoinPage} />
+            </Routes>
+          </AppErrorBoundary>
+        ) : (
+          <SignedInApp user={user} isOfficer={isOfficer} />
+        )}
       </Suspense>
     );
   }
@@ -56,14 +84,7 @@ export const AppRoot: React.FC = () => {
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/verify-email" element={<VerifyEmail />} />
-          <Route
-            path="/tele-call/:roomId"
-            element={
-              <div className="min-h-screen bg-slate-950">
-                <TeleCallJoinPage />
-              </div>
-            }
-          />
+          <Route path={CALL_INVITE} element={callJoinPage} />
           <Route path="/demo" element={<DemoPage />} />
           <Route path="/demo/rag" element={<DemoPage initialTab="rag" />} />
           <Route path="/demo/synthesis" element={<DemoPage initialTab="synthesis" />} />

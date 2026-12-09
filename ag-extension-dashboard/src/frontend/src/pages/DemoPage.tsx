@@ -5,7 +5,7 @@ import { Brain, Smartphone, Database, ArrowLeft, Play, Activity, CheckCircle, Ma
 import { UssdGatewayTester } from '@/components/telecom/UssdGatewayTester';
 import { AgroEcosystemCanvasScrubber } from '@/components/canvas-ui/AgroEcosystemCanvasScrubber';
 import { useLanguage } from '@/lib/LanguageContext';
-import { tabButtonClass } from '@/components/ui/controlStyles';
+import { TAB_ROW, tabButtonClass } from '@/components/ui/controlStyles';
 import { LOGO_ICON_SRC } from '@/lib/brandAssets';
 
 export function DemoPage({
@@ -125,7 +125,7 @@ export function DemoPage({
           <p className="mt-3 text-base text-[#c5d3cb]">{t('ui_demo_page_explore_illustrative_examples_this_s')}</p>
         </div>
 
-        <div className="flex gap-1 mb-6 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0" role="tablist" aria-label={t('demo_tabs_label', { defaultValue: 'Examples' })}>
+        <div className={`${TAB_ROW} mb-6`} role="tablist" aria-label={t('demo_tabs_label', { defaultValue: 'Examples' })}>
           {tabs.map(tab => (
             <button
               key={tab.key}

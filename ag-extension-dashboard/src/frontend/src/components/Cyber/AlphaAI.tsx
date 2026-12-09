@@ -321,7 +321,7 @@ export const AlphaAI: React.FC = () => {
                 {t('ai_agronomist_recording', { defaultValue: 'Recording. Tap the microphone again to stop.' })}
               </p>
             )}
-            <div className="flex items-end gap-2 bg-slate-50 dark:bg-white/[0.03] border border-slate-900/[0.1] dark:border-white/[0.1] rounded-xl p-1.5 focus-within:ring-2 focus-within:ring-emerald-600">
+            <div className="flex flex-wrap sm:flex-nowrap items-end gap-2 bg-slate-50 dark:bg-white/[0.03] border border-slate-900/[0.1] dark:border-white/[0.1] rounded-xl p-1.5 focus-within:ring-2 focus-within:ring-emerald-600">
               <button type="button" onClick={handleImageUploadSim} aria-label={t('ai_agronomist_add_photo', { defaultValue: 'Add a leaf photo' })} className={COMPOSER_ICON}>
                 <ImageIcon className="w-[18px] h-[18px]" aria-hidden="true" />
               </button>
@@ -346,14 +346,14 @@ export const AlphaAI: React.FC = () => {
                 aria-label={t('ai_agronomist_question', { defaultValue: 'Your question' })}
                 placeholder={t('ai_agronomist_placeholder', { defaultValue: 'For example: lower maize leaves turning yellow after rain' })}
                 rows={1}
-                className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-white/40 outline-none resize-none px-1 py-2 max-h-28"
+                className="w-full basis-full order-first sm:basis-auto sm:order-none bg-transparent text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-white/40 outline-none resize-none px-1 py-2 min-h-[3.5rem] sm:min-h-0 max-h-28"
               />
               <button
                 type="button"
                 onClick={() => handleSendMessage()}
                 disabled={!inputPrompt.trim() || isProcessing}
                 aria-label={t('ai_agronomist_send', { defaultValue: 'Send question' })}
-                className="h-10 w-10 shrink-0 inline-flex items-center justify-center rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white"
+                className="ms-auto sm:ms-0 h-10 w-10 shrink-0 inline-flex items-center justify-center rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white"
               >
                 <Send className="w-4 h-4" aria-hidden="true" />
               </button>

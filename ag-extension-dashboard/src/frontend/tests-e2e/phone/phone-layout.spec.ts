@@ -30,8 +30,10 @@ async function widerThanScreen(page: Page): Promise<string[]> {
  * end of the page has nowhere to move to, so the page needs room below it.
  */
 async function textStuckUnderChatButton(page: Page): Promise<string[]> {
-  const button = page.getByRole('button', { name: /agronomic assistant/i });
-  if (!(await button.count())) return [];
+  // Not found, this used to return nothing and pass: the button was renamed in November and
+  // nothing was checked until it failed loudly.
+  const button = page.getByRole('button', { name: 'Open the assistant' });
+  await expect(button, 'the landing page chat button').toBeVisible();
   await scrollToEnd(page);
   const box = await button.boundingBox();
   if (!box) return [];
