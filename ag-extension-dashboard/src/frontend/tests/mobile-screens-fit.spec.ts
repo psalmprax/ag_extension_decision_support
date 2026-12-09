@@ -98,6 +98,27 @@ async function wrappedBarLabels(page: Page) {
   });
 }
 
+/**
+ * Every tab in view and every label whole: a tab row a phone has to scroll sideways hid two of the
+ * demo's five examples, and the demo animation's step buttons were cut to "W… C… S… A…".
+ */
+async function hiddenTabsAndCutLabels(page: Page) {
+  return page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const out: string[] = [];
+    for (const tab of document.querySelectorAll('[role="tab"]')) {
+      const box = tab.getBoundingClientRect();
+      if (box.width > 0 && (box.right > width + 1 || box.left < -1)) out.push(`tab "${(tab.textContent ?? '').trim()}" off-screen`);
+    }
+    for (const button of document.querySelectorAll<HTMLElement>('main button, [role="tablist"] button')) {
+      if (button.getBoundingClientRect().width > 0 && getComputedStyle(button).textOverflow === 'ellipsis' && button.scrollWidth > button.clientWidth + 1) {
+        out.push(`"${(button.textContent ?? '').trim()}" cut`);
+      }
+    }
+    return out.slice(0, 4);
+  });
+}
+
 for (const [who, { user, tab, paths }] of Object.entries(SCREENS)) {
   test(`@release ${who}: every screen fits a phone's width, with fields big enough not to zoom`, async ({ page }) => {
     test.setTimeout(300_000);
@@ -117,7 +138,12 @@ for (const [who, { user, tab, paths }] of Object.entries(SCREENS)) {
       for (const width of [320, 360]) {
         await page.setViewportSize({ width, height: 780 });
         await page.waitForTimeout(250);
-        const faults = [...(await pastTheEdge(page)), ...(await smallFields(page)), ...(await wrappedBarLabels(page))];
+        const faults = [
+          ...(await pastTheEdge(page)),
+          ...(await smallFields(page)),
+          ...(await wrappedBarLabels(page)),
+          ...(await hiddenTabsAndCutLabels(page)),
+        ];
         if (faults.length) problems.push(`${path} at ${width}px: ${faults.join('; ')}`);
       }
     }
