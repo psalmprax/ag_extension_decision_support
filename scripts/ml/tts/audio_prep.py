@@ -27,8 +27,12 @@ def read_audio(source: AudioInput) -> tuple[np.ndarray, int]:
     if sf is not None:
         handle = io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else source
         samples, rate = sf.read(handle, dtype="float32", always_2d=False)
-        return np.asarray(samples, dtype=np.float32), int(rate)
-    return _read_pcm_wav(source)
+        samples, rate = np.asarray(samples, dtype=np.float32), int(rate)
+    else:
+        samples, rate = _read_pcm_wav(source)
+    if not np.isfinite(samples).all():
+        raise ValueError("audio contains NaN or infinite samples")
+    return samples, rate
 
 
 def _read_pcm_wav(source: AudioInput) -> tuple[np.ndarray, int]:
@@ -71,15 +75,17 @@ def trim_silence(samples: np.ndarray, rate: int, top_db: float = 40.0, frame_ms:
     """Cut leading and trailing frames quieter than the loudest frame minus top_db, keeping
     pad_ms either side. Long silences teach the model to pause or to stop late."""
     frame = max(1, int(rate * frame_ms / 1000))
-    count = len(samples) // frame
-    if count == 0:
+    if len(samples) == 0:
         return samples
-    frames = samples[: count * frame].reshape(count, frame)
-    rms = np.sqrt(np.mean(frames.astype(np.float64) ** 2, axis=1))
+    # Every frame, the last one over the samples it has: speech at the very end must count.
+    bounds = list(range(0, len(samples), frame))
+    rms = np.array([np.sqrt(np.mean(samples[b:b + frame].astype(np.float64) ** 2)) for b in bounds])
     peak = float(rms.max())
     if peak <= 0.0:
         return samples[:0]
     loud = np.nonzero(20.0 * np.log10(np.maximum(rms, 1e-12) / peak) > -top_db)[0]
+    if len(loud) == 0:
+        return samples[:0]
     pad = int(rate * pad_ms / 1000)
     start = max(0, int(loud[0]) * frame - pad)
     end = min(len(samples), (int(loud[-1]) + 1) * frame + pad)

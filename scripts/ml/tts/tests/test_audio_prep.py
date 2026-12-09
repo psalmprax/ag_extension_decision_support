@@ -5,6 +5,7 @@ import tempfile
 import unittest
 import wave
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -76,6 +77,26 @@ class ProcessTest(unittest.TestCase):
         trimmed = audio_prep.trim_silence(clip, rate)
         self.assertAlmostEqual(len(trimmed) / rate, 1.2, delta=0.06)  # 1 s of tone, 100 ms each side
         self.assertEqual(len(audio_prep.trim_silence(np.zeros(rate, np.float32), rate)), 0)
+
+    def test_trim_hears_speech_in_the_last_partial_frame(self):
+        rate = 24_000  # 25 ms frames are 600 samples
+        clip = np.concatenate([np.zeros(600), tone(300 / rate, rate)]).astype(np.float32)
+        trimmed = audio_prep.trim_silence(clip, rate)
+        self.assertGreaterEqual(len(trimmed), 300)
+        self.assertLessEqual(len(trimmed), len(clip))
+        np.testing.assert_array_equal(trimmed[-300:], clip[-300:])
+
+    def test_non_finite_audio_is_rejected_when_read(self):
+        class FakeSoundfile:
+            @staticmethod
+            def read(handle, dtype, always_2d):
+                return np.array([0.1, np.nan, 0.2], np.float32), 16_000
+        with mock.patch.dict(sys.modules, {"soundfile": FakeSoundfile}):
+            with self.assertRaises(ValueError):
+                audio_prep.read_audio(b"float wav with a NaN")
+            FakeSoundfile.read = staticmethod(lambda handle, dtype, always_2d: (np.array([0.1, 0.2], np.float32), 8000))
+            samples, rate = audio_prep.read_audio(b"fine")
+        self.assertEqual((len(samples), rate), (2, 8000))
 
     def test_trim_keeps_quiet_speech_within_top_db(self):
         rate = 16_000

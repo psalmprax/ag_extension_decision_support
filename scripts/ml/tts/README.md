@@ -29,8 +29,11 @@ python scripts/ml/tts/run.py setup
 python scripts/ml/tts/run.py prepare  --language lug
 python scripts/ml/tts/run.py train    --language lug --base 0.6b
 python scripts/ml/tts/run.py evaluate --language lug --base 0.6b
-python scripts/ml/tts/run.py publish  --language lug --base 0.6b --repo-id your-name/gpexts-lug-voice
+python scripts/ml/tts/run.py publish  --language lug --base 0.6b    # model folder in save/export
 ```
+
+To upload the model folder to a private Hugging Face repository instead, set `HF_TOKEN` to a token
+with write access and add `--repo-id your-name/gpexts-lug-voice` to `publish`.
 
 `python scripts/ml/tts/run.py train --language lug --plan-only --gpu "Tesla T4,7.5,15"` shows how a
 GPU would be used without one.
