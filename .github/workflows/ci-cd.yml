@@ -283,6 +283,30 @@ jobs:
           cd ag-extension-browser-ext
           test -n "$(find .output -name manifest.json -print -quit)"
 
+  # Voice training kit (scripts/ml/tts): its decisions, audio handling, data preparation from
+  # local recordings, training orchestration and the Colab/Kaggle notebook. Training itself needs
+  # a GPU; the notebook's smoke run on Colab or Kaggle checks it.
+  voice-training-kit:
+    if: github.event_name != 'pull_request' || github.head_ref != 'stage' || github.event.pull_request.head.repo.full_name != github.repository
+    name: Voice training kit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.11'
+
+      - name: Install numpy and scipy
+        run: python -m pip install 'numpy>=1.26' 'scipy>=1.11'
+
+      - name: Run the kit's tests
+        run: python -m unittest discover -s scripts/ml/tts/tests -v
+
   # Migration replay gate: every migration must apply cleanly to a fresh
   # database AND the replayed schema must match prisma/schema.prisma.
   # Catches migration SQL bugs and schema/migration drift that dev-side
