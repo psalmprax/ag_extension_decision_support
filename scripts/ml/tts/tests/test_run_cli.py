@@ -340,6 +340,7 @@ class TrainOrchestrationTest(unittest.TestCase):
         def fake_train(args, lang, plan, state, local, saved, base_dir, checkout, has_validation, budget_s):
             self.trained.append((state.epochs_done, plan.optimizer, has_validation, budget_s))
             self.max_steps = args.max_steps
+            self.grad_accum = plan.grad_accum
             state.updates = (state.updates or 0) + 4 * (args.epochs - state.epochs_done)  # steps that learnt
             state.epochs_done = args.epochs
             state.early_stopped = self.stop_early
@@ -389,6 +390,19 @@ class TrainOrchestrationTest(unittest.TestCase):
                                 *self.dirs])[0], 0)
         self.assertEqual(quiet(["train", "--language", "lug", "--smoke", "--gpu", "Tesla T4,7.5,15", *self.dirs])[0], 0)
         self.assertEqual(self.max_steps, 32)  # T4: batch 1, 8 batches per optimizer step, 4 steps
+
+    def test_a_smoke_run_keeping_few_clips_of_its_voice_still_makes_its_steps(self):
+        # Prepare caps the smoke clips before it picks the voice, so two voices halve them.
+        root = Path(self.tmp.name)
+        csv_path = write_clips(root / "voices", [(f"v{i:03d}", 2.0, f"Sentence number {i:03d} read here",
+                                                  "A" if i % 2 else "B") for i in range(60)])
+        self.assertEqual(quiet(["prepare", "--language", "lug", "--smoke", "--source", f"local:{csv_path}",
+                                *self.dirs])[0], 0)
+        kept = len(run.read_jsonl(root / "work" / "data" / "lug-smoke" / "train_raw.jsonl"))
+        self.assertLess(kept, run.SMOKE_CLIPS["train"])
+        self.assertEqual(quiet(["train", "--language", "lug", "--smoke", "--gpu", "Tesla T4,7.5,15", *self.dirs])[0], 0)
+        self.assertEqual(self.max_steps, self.grad_accum * kit.SMOKE_OPTIMIZER_STEPS)
+        self.assertGreaterEqual(kept // self.grad_accum, kit.SMOKE_OPTIMIZER_STEPS)
 
     def test_fresh_neither_restores_nor_keeps_the_saved_run(self):
         self.train()
@@ -649,7 +663,15 @@ class PublishTest(unittest.TestCase):
         for step in ("publish", "evaluate"):
             with self.assertRaises(SystemExit) as stop:
                 run.main([step, "--language", "lug", *self.dirs])
-            self.assertIn("has learnt nothing", str(stop.exception))
+            self.assertIn("checkpoints are the base model", str(stop.exception))
+
+    def test_a_state_from_before_steps_were_counted_is_still_published(self):
+        local = Path(self.tmp.name) / "work" / "runs" / "lug-0.6b"
+        old = json.loads((local / "training_state.json").read_text())
+        del old["updates"], old["skipped_in_a_row"]
+        (local / "training_state.json").write_text(json.dumps(old))
+        code, output = self.publish()
+        self.assertEqual(code, 0, output)
 
     def test_refuses_another_checkpoint_than_the_one_evaluated(self):
         with self.assertRaises(SystemExit) as stop:

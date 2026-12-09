@@ -642,10 +642,6 @@ def cmd_train(args: argparse.Namespace) -> int:
     if plan.ok and args.batch_size:
         plan = dataclasses.replace(plan, batch_size=args.batch_size,
                                    grad_accum=max(1, math.ceil(args.effective_batch / args.batch_size)))
-    if args.smoke and plan.ok:
-        # Enough batches for several optimizer steps, so the smoke run exercises the optimizer
-        # even when the float16 scaler skips its first steps while it finds a scale.
-        args.max_steps = max(args.max_steps, plan.grad_accum * kit.SMOKE_OPTIMIZER_STEPS)
     log(json.dumps({"plan": plan.__dict__}, indent=2))
     if args.plan_only:
         return 0 if plan.ok else 2
@@ -658,6 +654,12 @@ def cmd_train(args: argparse.Namespace) -> int:
     data = data_dir(dirs, lang.code, args.smoke)
     if not (data / "train_raw.jsonl").exists():
         raise SystemExit(f"No prepared data in {data}: run the prepare step first.")
+    if args.smoke:
+        # Several optimizer steps per smoke epoch, so the smoke run exercises the optimizer even
+        # when the float16 scaler skips its first steps while it finds a scale.
+        plan = kit.smoke_plan(plan, len(read_jsonl(data / "train_raw.jsonl")))
+        args.max_steps = max(args.max_steps, plan.grad_accum * kit.SMOKE_OPTIMIZER_STEPS)
+        log(f"Smoke run: {plan.batch_size} clip(s) per batch, {plan.grad_accum} batch(es) per optimizer step.")
     local, saved = run_dirs(dirs, lang.code, args.base, args.smoke)
     if not args.fresh:
         restore(local, [saved, *earlier_runs(local.name)])
@@ -907,8 +909,8 @@ def trained_run(dirs: kit.Dirs, lang: kit.Language, base: str, smoke: bool) -> t
     state = read_state(local)
     if state is None:
         raise SystemExit(f"No training in {local} or {saved}: run the train step first.")
-    problem = kit.run_problem(state)
-    if problem:  # Its checkpoints are the base model's weights: nothing to evaluate or publish.
+    problem = kit.untrained_problem(state)
+    if problem:
         raise SystemExit(problem)
     return local, saved, state
 
