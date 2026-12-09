@@ -237,7 +237,7 @@ function DeploymentSection({ deployment }: { deployment?: Record<string, unknown
       </h4>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="p-3 rounded-xl border bg-slate-50 dark:bg-white/[0.02] border-slate-200 dark:border-white/10 text-xs">
-          <p className="text-xxs font-medium text-slate-500 dark:text-white/40"><code>NODE_ENV</code></p>
+          <p className="text-xxs font-medium text-slate-500 dark:text-theme-text-muted"><code>NODE_ENV</code></p>
           <p className="text-xs font-mono font-medium text-slate-900 dark:text-white mt-0.5">{String(deployment.node_env ?? 'production')}</p>
         </div>
         <div className={`p-3 rounded-xl border text-xs ${prodOk ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300' : 'bg-rose-500/10 border-rose-500/25 text-rose-700 dark:text-rose-300'}`}>
@@ -283,10 +283,10 @@ function DiagnosticsPanel({ diagnostics }: { diagnostics: DiagnosticResult }) {
           <Activity className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
           {t('ui_system_health_infrastructure_diagnostic_telemetry')}
           {diagnostics.cached && (
-            <span className="text-xxs text-slate-500 dark:text-white/40 font-mono">{t('ui_system_health_cached')}</span>
+            <span className="text-xxs text-slate-500 dark:text-theme-text-muted font-mono">{t('ui_system_health_cached')}</span>
           )}
         </h3>
-        <span className="text-xs text-slate-500 dark:text-white/40 font-mono">
+        <span className="text-xs text-slate-500 dark:text-theme-text-muted font-mono">
           {new Date(diagnostics.timestamp).toLocaleTimeString(appLocale())}
         </span>
       </div>
@@ -454,7 +454,7 @@ function RecoveryLogList({
           <Shield className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
           {t('system_health_recovery_log') || 'Recovery log'}
         </h3>
-        <span className="text-xs text-slate-500 dark:text-white/40 font-mono">Live</span>
+        <span className="text-xs text-slate-500 dark:text-theme-text-muted font-mono">Live</span>
       </div>
 
       <div className="space-y-2.5 max-h-96 overflow-y-auto custom-scrollbar pe-1" tabIndex={0} aria-label="Recovery log">
@@ -479,11 +479,11 @@ function RecoveryLogList({
                     {action.component}: <span className="font-normal text-slate-600 dark:text-white/70">{action.action}</span>
                   </p>
                   {action.details && (
-                    <p className="text-xxs font-mono text-slate-500 dark:text-white/40 mt-0.5">{action.details}</p>
+                    <p className="text-xxs font-mono text-slate-500 dark:text-theme-text-muted mt-0.5">{action.details}</p>
                   )}
                 </div>
               </div>
-              <div className="text-end font-mono text-xxs text-slate-500 dark:text-white/40">
+              <div className="text-end font-mono text-xxs text-slate-500 dark:text-theme-text-muted">
                 <span className={`inline-block px-2 py-0.5 rounded-full font-medium text-xxs mb-1 ${action.success ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-rose-500/20 text-rose-700 dark:text-rose-300'}`}>
                   {action.success ? 'Success' : 'Failed'}
                 </span>

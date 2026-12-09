@@ -74,6 +74,13 @@ describe('assistant task panels', () => {
     expect(screen.getByText('Failed').closest('li')).toHaveTextContent('2');
   });
 
+  it('shows no counts rather than "NaN tasks" when the service sent only part of them', () => {
+    const partial = { queued: 2 } as unknown as { queued: number; active: number; completed: number; failed: number };
+    render(<AgentActivityPanels queueStatus={partial} handoffs={[]} />);
+    expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+    expect(screen.getByText('No tasks yet')).toBeInTheDocument();
+  });
+
   it('says there are no tasks rather than drawing an empty ring', () => {
     render(<AgentActivityPanels queueStatus={{ queued: 0, active: 0, completed: 0, failed: 0 }} handoffs={[]} />);
     expect(screen.getByText('No tasks yet')).toBeInTheDocument();

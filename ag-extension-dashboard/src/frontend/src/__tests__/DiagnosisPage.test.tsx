@@ -47,6 +47,8 @@ describe('DiagnosisPage Component', () => {
     });
     expect(backBtn).toBeDefined();
     expect(backBtn.getAttribute('href')).toBe('/');
+    // The sign-in button says what it does (it said "Welcome back", the sign-in page's heading).
+    expect(within(screen.getByRole('banner')).getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/login');
 
     // Verify clinic title and guarantees
     expect(screen.getByRole('heading', { level: 1, name: 'Disease diagnosis' })).toBeDefined();

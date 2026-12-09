@@ -92,7 +92,7 @@ export function SMSComposerPanel({
               className={`px-3 py-1 text-xxs font-medium rounded-lg transition-all ${
                 sendMode === 'single'
                   ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-white/40 dark:hover:text-white'
+                  : 'text-slate-500 hover:text-slate-800 dark:text-theme-text-muted dark:hover:text-white'
               }`}
             >
               {t('sms_single_tab') || 'Single'}
@@ -102,7 +102,7 @@ export function SMSComposerPanel({
               className={`px-3 py-1 text-xxs font-medium rounded-lg transition-all ${
                 sendMode === 'bulk'
                   ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-white/40 dark:hover:text-white'
+                  : 'text-slate-500 hover:text-slate-800 dark:text-theme-text-muted dark:hover:text-white'
               }`}
             >
               {t('sms_bulk_tab') || 'Bulk Cohort'}

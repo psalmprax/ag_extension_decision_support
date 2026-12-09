@@ -482,10 +482,10 @@ export const FloatingAIPill: React.FC<FloatingAIPillProps> = ({
           <motion.div
             initial={{ opacity: 0, scale: 0.9, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.9, y: 16 }}
-            className={`fixed bottom-[calc(env(safe-area-inset-bottom)+0.625rem)] end-3 md:bottom-6 md:end-6 z-[1000] items-center gap-2 ${hideOnPhone ? 'hidden md:flex' : 'flex'}`}
+            exit={{ opacity: 0, scale: 0.9, y: 16 }} data-testid="floating-ai-button"
+            className={`fixed bottom-[calc(env(safe-area-inset-bottom)+0.625rem+var(--ai-button-lift,0px))] end-3 md:bottom-6 md:end-6 z-[1000] items-center gap-2 ${hideOnPhone ? 'hidden md:flex' : 'flex'}`}
           >
-            {/* Phones: a round glass button beside the tab bar, as iOS places its search button. */}
+            {/* Phones: a round glass button beside the tab bar (above it when the tab labels need the width). */}
             <button
               onClick={() => setIsOpen(true)}
               className="flex items-center justify-center gap-2 h-16 w-16 md:h-11 md:w-auto md:ps-3 md:pe-4 rounded-full max-md:ios-glass md:bg-emerald-700 md:hover:bg-emerald-800 text-emerald-800 dark:text-emerald-200 md:text-white md:dark:text-white text-sm font-medium md:shadow-lg md: transition-colors"

@@ -19,15 +19,15 @@ export function DiagnosisPage() {
     >
       {/* ── Top Header Navigation Bar ── */}
       <header className="sticky top-0 start-0 end-0 z-40 px-4 sm:px-6 h-16 bg-[#0d1a14] border-b border-white/[0.08] flex items-center justify-between">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          {/* On phones the arrow alone (its name is read out), so no translation wraps the bar. */}
           <Link
             to="/"
-            className="inline-flex items-center gap-2 h-9 px-3 rounded-md text-[#c5d3cb] hover:text-white hover:bg-white/[0.06] text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            className="inline-flex shrink-0 items-center gap-2 h-10 min-w-10 justify-center px-2 sm:px-3 whitespace-nowrap rounded-md text-[#c5d3cb] hover:text-white hover:bg-white/[0.06] text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
             aria-label={t('common_back_to_landing', { defaultValue: 'Back to landing page' })}
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             <span className="hidden sm:inline">{t('common_back_to_landing', { defaultValue: 'Back to landing page' })}</span>
-            <span className="sm:hidden">{t('common_back_to_home', { defaultValue: 'Back to home' })}</span>
           </Link>
 
           <div className="hidden md:flex items-center gap-2.5 ps-2 border-s border-white/10">
@@ -53,9 +53,9 @@ export function DiagnosisPage() {
           </Link>
           <Link
             to="/login"
-            className="inline-flex items-center h-9 px-4 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors"
+            className="inline-flex shrink-0 items-center h-9 px-4 whitespace-nowrap rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors"
           >
-            {t('login_title', { defaultValue: 'Sign In' })}
+            {t('login_sign_in', { defaultValue: 'Sign in' })}
           </Link>
         </div>
       </header>
@@ -74,7 +74,7 @@ export function DiagnosisPage() {
       </main>
 
       {/* ── Footer ── */}
-      <footer className="w-full border-t border-white/5 py-6 px-4 text-center text-xs text-slate-500 relative z-10">
+      <footer className="w-full border-t border-white/5 py-6 px-4 text-center text-xs text-[#9db2a6] relative z-10">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
           <p>© {new Date().getFullYear()} {t('ui_diagnosis_page_gpexts_decision_support_free_agronom')}</p>
           <div className="flex items-center gap-4 text-slate-400">

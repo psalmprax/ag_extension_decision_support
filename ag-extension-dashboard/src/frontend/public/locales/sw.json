@@ -3643,5 +3643,13 @@
     "kb_ownership_unused_rights": "Hairuhusiwi katika majibu: hakuna haki zilizorekodiwa za mchapishaji wake ({publisher})",
     "kb_ownership_unused_unknown": "Hairuhusiwi katika majibu: chanzo chake hakijulikani",
     "kb_ownership_not_publishers": "Hii ilitoka {site}. Shirika langu liliiandika, si {site}.",
-    "kb_ownership_still_used": "Bado itaruhusiwa katika majibu: iliandikwa ndani ya programu, au haki za mchapishaji wake zimerekodiwa."
+    "kb_ownership_still_used": "Bado itaruhusiwa katika majibu: iliandikwa ndani ya programu, au haki za mchapishaji wake zimerekodiwa.",
+    "image_analysis_choose_photo_to_check": "Chagua picha ya jani ili kuikagua.",
+    "password_show": "Onyesha nenosiri",
+    "password_hide": "Ficha nenosiri",
+    "mcp_health_tools_available": "Zana zinazopatikana",
+    "mcp_health_protocol_version": "Toleo la itifaki",
+    "mcp_health_server_version": "Toleo la seva",
+    "mcp_health_unavailable": "Haipatikani",
+    "verify_email_page_label": "Thibitisha barua pepe yako"
 }

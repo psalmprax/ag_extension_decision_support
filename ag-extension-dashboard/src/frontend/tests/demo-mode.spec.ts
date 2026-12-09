@@ -52,6 +52,8 @@ test.describe('Demo mode network isolation', () => {
     await expect(page.getByText('Asking the AI is not included in this account')).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole('link', { name: 'Ask us for access' })).toHaveAttribute('href', /^mailto:info@gpfed\.com/);
     await expect(page.getByRole('searchbox', { name: 'Search the guides' })).toHaveCount(0);
+    // No box to type in, so nothing may say to type a question above.
+    await expect(page.getByText('Type a question above', { exact: false })).toHaveCount(0);
     await page.getByRole('button', { name: /Document library/ }).first().click();
 
     await page.waitForTimeout(1000);

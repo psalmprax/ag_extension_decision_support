@@ -553,7 +553,7 @@ export const KnowledgeBase: React.FC = () => {
                   }
                 />
               </motion.div>
-            ) : (
+            ) : !aiLocked && (
               <div className="backdrop-blur-xl bg-slate-50 dark:bg-theme-bg-secondary/40 border border-slate-200 dark:border-white/5 rounded-xl p-12 text-center space-y-3">
                 <Compass className="w-10 h-10 text-emerald-600/40 dark:text-emerald-400/40 mx-auto" />
                 <h4 className="text-base font-medium text-slate-900 dark:text-white">{t('ui_index_spatial_knowledge_engine_ready')}</h4>

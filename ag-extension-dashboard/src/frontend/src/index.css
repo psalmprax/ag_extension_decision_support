@@ -434,3 +434,16 @@
     }
   }
 }
+
+/*
+ * Phones: form fields at 16px. An iPhone zooms the page into any field with smaller text when it is
+ * tapped and leaves it zoomed, in Safari and in the installed app; on the sign-up form nine fields
+ * were 14px. Fields set larger on purpose (text-lg and up) keep their size.
+ */
+@media (max-width: 767px) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden'], [type='submit'], [type='button'], [type='reset'], [type='image'], [class*='text-lg'], [class*='text-xl'], [class*='text-2xl'], [class*='text-3xl'], [class*='text-4xl']),
+  select:not([class*='text-lg'], [class*='text-xl'], [class*='text-2xl']),
+  textarea:not([class*='text-lg'], [class*='text-xl'], [class*='text-2xl']) {
+    font-size: 16px;
+  }
+}

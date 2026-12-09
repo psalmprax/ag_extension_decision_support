@@ -3643,5 +3643,13 @@
     "kb_ownership_unused_rights": "Not allowed in answers: no rights are recorded for its publisher ({publisher})",
     "kb_ownership_unused_unknown": "Not allowed in answers: its source is not known",
     "kb_ownership_not_publishers": "This came from {site}. My organisation wrote it, not {site}.",
-    "kb_ownership_still_used": "It will still be allowed in answers: it was written in the app, or its publisher’s rights are recorded."
+    "kb_ownership_still_used": "It will still be allowed in answers: it was written in the app, or its publisher’s rights are recorded.",
+    "image_analysis_choose_photo_to_check": "Hitamo ifoto y'ikibabi kugira ngo uyigenzure.",
+    "password_show": "Show password",
+    "password_hide": "Hide password",
+    "mcp_health_tools_available": "Tools available",
+    "mcp_health_protocol_version": "Protocol version",
+    "mcp_health_server_version": "Server version",
+    "mcp_health_unavailable": "Unavailable",
+    "verify_email_page_label": "Confirm your email"
 }

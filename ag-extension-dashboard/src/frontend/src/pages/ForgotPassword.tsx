@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AuthNarrowFrame } from '@/components/auth/AuthLayout';
 import { Mail, ArrowLeft, Loader2, CheckCircle, AlertCircle } from 'lucide-react';
 import { requestPasswordReset } from '@/api/authService';
 import { useLanguage } from '@/lib/LanguageContext';
@@ -36,7 +37,7 @@ export const ForgotPassword: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-theme-bg-secondary flex items-center justify-center p-4">
+    <AuthNarrowFrame label={t('ui_forgot_password_reset_password')}>
       <div
         className={`w-full max-w-md bg-white dark:bg-theme-bg-tertiary rounded-lg shadow-2xl overflow-hidden`}
       >
@@ -109,6 +110,6 @@ export const ForgotPassword: React.FC = () => {
           )}
         </form>
       </div>
-    </div>
+    </AuthNarrowFrame>
   );
 };

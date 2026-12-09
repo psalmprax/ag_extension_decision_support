@@ -341,7 +341,7 @@ const KnowledgeGraphView: React.FC<{
         </span>
       </div>
 
-      <div className="h-[420px] rounded-xl overflow-hidden border border-slate-200 dark:border-white/10 bg-slate-950 relative">
+      <div data-testid="knowledge-graph-box" className="min-h-[420px] rounded-xl overflow-hidden border border-slate-200 dark:border-white/10 bg-white dark:bg-theme-bg-primary p-3 relative">
         <RagKnowledgeGraphCanvas
           className="w-full h-full"
           customNodes={customGraphNodes}

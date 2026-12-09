@@ -10,7 +10,7 @@ import { login, demoLogin, type AuthResponse } from '@/api/authService';
 import { PhoneSignInForm } from '@/components/auth/PhoneSignInForm';
 import { getApiErrorMessage } from '@/lib/apiError';
 import { AuthLayout } from '@/components/auth/AuthLayout';
-import { AUTH_CARD, AUTH_INPUT, AUTH_SUBMIT } from '@/components/ui/controlStyles';
+import { AUTH_CARD, AUTH_INPUT, AUTH_SUBMIT, PASSWORD_TOGGLE } from '@/components/ui/controlStyles';
 import { safeStorage } from '@/lib/safeStorage';
 
 interface LoginProps {
@@ -190,8 +190,8 @@ export function Login({ onDemo }: LoginProps) {
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute end-3 top-1/2 -translate-y-1/2 text-white/70 hover:text-white transition-colors p-1"
-                    aria-label={showPassword ? 'Hide secret' : 'Show secret'}
+                    className={PASSWORD_TOGGLE}
+                    aria-label={showPassword ? t('password_hide', { defaultValue: 'Hide password' }) : t('password_show', { defaultValue: 'Show password' })}
                   >
                     {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                   </button>

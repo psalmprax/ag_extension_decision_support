@@ -169,7 +169,7 @@ export const FarmerOfficerChatPage: React.FC<ThreadPageProps> = ({
             language={language}
             reload={id => void loadFarmerMessages(id)}
           />
-          <form onSubmit={e => void send(e)} className="flex items-center gap-2 p-3">
+          <form onSubmit={e => void send(e)} className="flex flex-wrap sm:flex-nowrap items-center gap-2 p-3">
             <ChatPhotoButton
               resolveTarget={resolvePhotoTarget}
               caption={farmerChatInput}
@@ -199,13 +199,13 @@ export const FarmerOfficerChatPage: React.FC<ThreadPageProps> = ({
                 realtime.notifyTyping();
               }}
               placeholder={t('farmer_chat_write_to_officer', { defaultValue: 'Write to your officer…' })}
-              className="flex-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-theme-bg-primary px-3 py-2 text-sm text-slate-900 dark:text-white"
+              className="flex-1 min-w-0 basis-full order-first sm:basis-0 sm:order-none rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-theme-bg-primary px-3 py-2 text-sm text-slate-900 dark:text-white"
             />
             <button
               type="submit"
               disabled={sending || Boolean(pendingShare) || !farmerChatInput.trim()}
               aria-label={t('chat_send_message', { defaultValue: 'Send message' })}
-              className="flex items-center justify-center w-10 h-10 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50"
+              className="ms-auto sm:ms-0 flex items-center justify-center w-10 h-10 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50"
             >
               {sending ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Send className="w-4 h-4" aria-hidden="true" />}
             </button>

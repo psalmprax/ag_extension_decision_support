@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { canOpenTab } from './useRoleTabGuard';
 
 export const TAB_TO_PATH: Record<string, string> = {
   dashboard: '/dashboard',
@@ -28,10 +29,27 @@ export const TAB_TO_PATH: Record<string, string> = {
   advisory_studio: '/advisory-studio',
 };
 
+/**
+ * Tabs shown at another tab's address. The farmer's own dashboard is the farmer's /dashboard:
+ * without this, a farmer sent there from a screen they cannot open (say /billing) kept that
+ * address over their dashboard.
+ */
+const TAB_ALIAS_PATH: Record<string, string> = { farmer_dashboard: '/dashboard' };
+
 export const PATH_TO_TAB: Record<string, string> = {
   ...Object.fromEntries(Object.entries(TAB_TO_PATH).map(([tab, path]) => [path, tab])),
   '/diagnosis': 'disease_diagnosis',
 };
+
+/**
+ * The address for a newly selected tab, if it has one other than the current address. Leaving a
+ * tab this person cannot open means the role check swapped it, so its address is replaced.
+ */
+function nextAddress(activeTab: string, leftTab: string, pathname: string, menu?: readonly string[]) {
+  const path = TAB_TO_PATH[activeTab] ?? TAB_ALIAS_PATH[activeTab];
+  if (!path || path === pathname) return null;
+  return { path, replace: Boolean(menu?.length) && !canOpenTab(leftTab, menu ?? []) };
+}
 
 /** Paths that belong to the public site or sign-in, where a signed-in person may still land. */
 export const SIGNED_OUT_PATHS = /^\/(?:$|login|register|signin|signup|forgot-password|reset-password|verify-email|demo(?:\/|$))/;
@@ -42,6 +60,13 @@ interface TabUrlSyncOptions {
   signedIn: boolean;
   /** Tells the person an address matched no screen; receives the address. */
   onUnknownPath: (path: string) => void;
+  /**
+   * The tabs this person's menu holds. When the role check (useRoleTabGuard) swaps a tab outside
+   * them for one inside, the new address replaces the old one: pushed, Back led to the address
+   * that cannot open, which sent the person forward again, so a farmer who followed a link to
+   * /portfolio could not go back past it.
+   */
+  menuTabIds?: readonly string[];
 }
 
 /**
@@ -52,17 +77,21 @@ interface TabUrlSyncOptions {
  * ever, each effect re-triggering the other. Tracking the previous values makes
  * the side that changed the source of truth, so one pass settles it.
  */
-export function useTabUrlSync({ activeTab, setActiveTab, signedIn, onUnknownPath }: TabUrlSyncOptions) {
+/** Returns the current address, for the role check (useRoleTabGuard). */
+export function useTabUrlSync({ activeTab, setActiveTab, signedIn, onUnknownPath, menuTabIds }: TabUrlSyncOptions): string {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const prevPathRef = useRef<string | null>(null);
   const prevTabRef = useRef(activeTab);
   const onUnknownPathRef = useRef(onUnknownPath);
   onUnknownPathRef.current = onUnknownPath;
+  const menuRef = useRef(menuTabIds);
+  menuRef.current = menuTabIds;
 
   useEffect(() => {
     const pathChanged = prevPathRef.current === null || prevPathRef.current !== pathname;
     const tabChanged = prevTabRef.current !== activeTab;
+    const leftTab = prevTabRef.current;
     prevPathRef.current = pathname;
     prevTabRef.current = activeTab;
 
@@ -79,8 +108,10 @@ export function useTabUrlSync({ activeTab, setActiveTab, signedIn, onUnknownPath
       }
     } else if (tabChanged && !pathChanged) {
       // Tab click: mirror the active tab in the URL.
-      const targetPath = TAB_TO_PATH[activeTab];
-      if (targetPath && pathname !== targetPath) navigate(targetPath);
+      const next = nextAddress(activeTab, leftTab, pathname, menuRef.current);
+      if (next?.replace) navigate(next.path, { replace: true });
+      else if (next) navigate(next.path);
     }
   }, [pathname, activeTab, signedIn, navigate, setActiveTab]);
+  return pathname;
 }

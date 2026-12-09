@@ -111,7 +111,7 @@ const WorldMonitor: React.FC = () => {
           }}
         >
           {(['region', 'crop', 'county'] as const).map(key => (
-            <label key={key} className="text-sm text-slate-600 dark:text-white/70 flex-1 sm:flex-none">
+            <label key={key} className="text-sm text-slate-600 dark:text-white/70 basis-full sm:basis-auto sm:flex-none">
               {t(`map_filter_${key}`, { defaultValue: key === 'county' ? 'County' : key === 'crop' ? 'Crop' : 'Region' })}
               <input
                 value={filters[key] || ''}

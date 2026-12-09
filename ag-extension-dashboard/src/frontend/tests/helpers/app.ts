@@ -91,3 +91,71 @@ export async function languageFromQuery(page: Page) {
     if (language) window.localStorage.setItem('preferred_language', language);
   });
 }
+
+/**
+ * Signed in as this person, as the app restores a session: the stored profile, and /api/auth/me.
+ * Opening a page with ?theme=dark shows it in dark mode.
+ */
+export async function signInAs(page: Page, user: Record<string, unknown>, activeTab = 'dashboard') {
+  await page.route(url => url.pathname === '/api/auth/me', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: user }) })
+  );
+  await page.addInitScript(
+    ([stored, tab]) => {
+      window.localStorage.setItem(
+        'ag-extension-storage',
+        JSON.stringify({
+          state: {
+            user: stored,
+            isDemo: Boolean(stored.isDemo),
+            darkMode: new URL(window.location.href).searchParams.get('theme') === 'dark',
+            sidebarOpen: false,
+            activeTab: tab,
+          },
+          version: 0,
+        })
+      );
+    },
+    [user, activeTab] as const
+  );
+}
+
+/** A 1×1 transparent PNG, drawn at a tile's 256px. */
+const BLANK_TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+
+/**
+ * Empty but well-formed replies for the screens' own data, so each screen draws as it would for a
+ * new account instead of its error page. Register after mockDemoBackend: later routes win.
+ */
+export async function stubEmptyAppData(page: Page) {
+  const replies: Record<string, unknown> = {
+    '/api/campaigns/outreach-stats': { totals: { total: 0, sent: 0, failed: 0, queued: 0, processing: 0, sentRate: 0 }, byChannel: [], recentFailures: [] },
+    '/api/ai/diseases/history': { items: [], limit: 20, offset: 0 },
+    '/api/ai/telemetry/summary': { totalRequests: 0, totalErrors: 0, avgResponseTimeMs: 0, totalTokensUsed: 0, totalCostUsd: 0, toolUsage: {}, agentUsage: {}, errorRate: 0 },
+    '/api/analytics/dashboard': {
+      overview: { totalFarmers: 0, totalOfficers: 0, activeConversations: 0, visitsThisMonth: 0, avgSatisfaction: 0, queriesResolved: 0, avgConversationsPerFarmer: 0 },
+      trends: { farmersGrowth: 0, conversationsGrowth: 0, visitsGrowth: 0, satisfactionChange: 0 },
+      timeline: [],
+      geography: [],
+    },
+    '/api/analytics/performance': { timeline: [], byOfficer: [], metrics: { avgResponseTime: null, resolutionRate: null, satisfactionScore: null, followUpRate: null } },
+    '/api/system/health/uploads': { scannerConfigured: true, awaitingScan: 0, oldestAwaitingAt: null, quarantined: 0, scanFailed: 0, attention: [] },
+    '/api/worldmonitor/layers': { farmers: [], ndviPoints: [], pestSwarm: { clusters: [] }, soilHorizon: null, coverage: null },
+    // A new organisation's settings (backend DEFAULT_TURN_TAKING).
+    '/api/chatbot/turn-taking': {
+      tenantId: null,
+      settings: { aiFallbackMinutes: 30, workingHours: { start: '08:00', end: '17:00', days: [1, 2, 3, 4, 5, 6], timezone: 'Africa/Nairobi' }, aiPauseAfterOfficerMinutes: 120, smsAiDailyLimit: 10 },
+    },
+  };
+  await page.route(url => url.pathname.startsWith('/api/') && !(url.pathname in replies) && url.pathname !== '/api/auth/me' && url.pathname !== '/api/external/weather', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: [] }) })
+  );
+  // Map tiles from the stand-in too: a blank tile, so maps draw the same here and in CI (one
+  // fetches the real tiles, the other may not reach them).
+  await page.route(url => /(^|\.)(tile\.openstreetmap\.org|arcgisonline\.com|opentopomap\.org)$/.test(url.hostname), route =>
+    route.fulfill({ status: 200, contentType: 'image/png', body: BLANK_TILE })
+  );
+  await page.route(url => url.pathname in replies, route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: replies[new URL(route.request().url()).pathname] }) })
+  );
+}

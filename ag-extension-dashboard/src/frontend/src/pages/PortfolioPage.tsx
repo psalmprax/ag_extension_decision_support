@@ -134,7 +134,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
             className="w-full p-3.5 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-white/[0.02] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-white/30 focus:ring-1 focus:ring-emerald-500/40 outline-none text-xs resize-none"
           />
           <div className="flex items-center justify-between pt-1">
-            <span className="text-xxs text-slate-500 dark:text-white/40 font-mono tabular-nums">{t('ui_ussd_gateway_tester_characters', { length: bulkSmsMessage.length })}</span>
+            <span className="text-xxs text-slate-500 dark:text-theme-text-muted font-mono tabular-nums">{t('ui_ussd_gateway_tester_characters', { length: bulkSmsMessage.length })}</span>
             <button
               onClick={handleBulkSMS}
               className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium rounded-xl transition-colors flex items-center gap-2"
@@ -216,7 +216,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
                     {/* Telemetry Details */}
                     <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.02] border border-slate-200/80 dark:border-white/5 text-xs">
                       <div className="space-y-0.5">
-                        <span className="text-xxs font-medium text-slate-500 dark:text-white/40 block">
+                        <span className="text-xxs font-medium text-slate-500 dark:text-theme-text-muted block">
                           {t('farmer_register_location')}
                         </span>
                         <p className="font-medium text-slate-800 dark:text-white/90 truncate">
@@ -224,7 +224,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
                         </p>
                       </div>
                       <div className="space-y-0.5">
-                        <span className="text-xxs font-medium text-slate-500 dark:text-white/40 block">
+                        <span className="text-xxs font-medium text-slate-500 dark:text-theme-text-muted block">
                           {t('ui_portfolio_page_land_holding')}
                         </span>
                         <p className="font-medium text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
@@ -278,8 +278,8 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
           <motion.div
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 30 }}
-            className="fixed bottom-[calc(8.25rem+env(safe-area-inset-bottom))] md:bottom-8 left-1/2 -translate-x-1/2 z-[1050] backdrop-blur-xl bg-slate-900/95 border border-slate-700/80 dark:border-white/10 shadow-xl rounded-xl px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between sm:justify-start gap-2 sm:gap-4 flex-wrap w-[calc(100%-1.5rem)] max-w-xl md:w-auto"
+            exit={{ opacity: 0, y: 30 }} data-testid="farmer-selection-dock"
+            className="fixed bottom-[calc(8.25rem+env(safe-area-inset-bottom)+var(--ai-button-lift,0px))] md:bottom-8 left-1/2 -translate-x-1/2 z-[1050] backdrop-blur-xl bg-slate-900/95 border border-slate-700/80 dark:border-white/10 shadow-xl rounded-xl px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between sm:justify-start gap-2 sm:gap-4 flex-wrap w-[calc(100%-1.5rem)] max-w-xl md:w-auto"
           >
             <div className="flex items-center gap-2 pe-2 border-e border-white/10 text-xs">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />

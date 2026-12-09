@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AuthNarrowFrame } from '@/components/auth/AuthLayout';
 import { Lock, Loader2, CheckCircle, AlertCircle, ArrowLeft } from 'lucide-react';
 import { resetPassword } from '@/api/authService';
 import { getApiErrorMessage } from '@/lib/apiError';
@@ -52,7 +53,7 @@ export const ResetPassword: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-theme-bg-secondary flex items-center justify-center p-4">
+    <AuthNarrowFrame label={t('ui_reset_password_choose_a_new_password')}>
       <div className="w-full max-w-md bg-white dark:bg-theme-bg-tertiary rounded-lg shadow-2xl overflow-hidden">
         <div className="p-8 bg-primary-700 text-white">
           <h1 className="text-2xl font-medium">{t('ui_reset_password_choose_a_new_password')}</h1>
@@ -124,14 +125,14 @@ export const ResetPassword: React.FC = () => {
                 {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
                 {t('ui_reset_password_update_password')}
               </button>
-              <button type="button" onClick={() => navigate('/login')} className="w-full text-sm text-gray-500 hover:text-gray-700 flex items-center justify-center gap-1">
+              <button type="button" onClick={() => navigate('/login')} className="w-full text-sm text-gray-500 hover:text-gray-700 dark:text-theme-text-muted dark:hover:text-white flex items-center justify-center gap-1">
                 <ArrowLeft className="w-3.5 h-3.5" /> {t('ui_reset_password_back_to_sign_in')}
               </button>
             </>
           )}
         </form>
       </div>
-    </div>
+    </AuthNarrowFrame>
   );
 };
 

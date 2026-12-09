@@ -95,7 +95,7 @@ export function FieldToolsCard() {
                 subtitle={t('fieldtools_works_offline', { defaultValue: 'Calculators that work offline' })}
             />
 
-            <div className="flex gap-1.5 mb-3">
+            <div className="flex flex-wrap gap-1.5 mb-3">
                 {tabs.map(({ key, label, Icon }) => (
                     <button
                         key={key}

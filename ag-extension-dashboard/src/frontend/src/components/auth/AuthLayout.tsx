@@ -19,6 +19,44 @@ interface AuthLayoutProps {
   children: React.ReactNode;
 }
 
+/** The back link and the language switch, at the top of every sign-in page. */
+export const AuthTopBar: React.FC = () => {
+  const { t } = useLanguage();
+  return (
+    <header className="flex items-center justify-between">
+      {/* Negative margins line the arrow and the globe up with the column's edges; the hover area stays padded. */}
+      <Link
+        to="/"
+        className="-ms-3 inline-flex items-center gap-2 h-9 px-3 rounded-md text-[#c5d3cb] hover:text-white hover:bg-white/[0.06] text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+        aria-label={t('common_back_to_landing', { defaultValue: 'Back to landing page' })}
+      >
+        <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+        <span className="hidden sm:inline">{t('common_back_to_landing', { defaultValue: 'Back to landing page' })}</span>
+        <span className="sm:hidden">{t('common_back_to_home', { defaultValue: 'Back to home' })}</span>
+      </Link>
+      <LanguageSwitcher compact className="-me-2.5" />
+    </header>
+  );
+};
+
+/**
+ * A short sign-in step (forgot password, new password, email check) in the same dark frame as
+ * sign-in, with the back link and the language switch: people arrive at these from an email link,
+ * and the pages had neither, so a Swahili reader could not switch language there.
+ */
+export const AuthNarrowFrame: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <div
+    className="dark surface-dark min-h-[100dvh] bg-[#0d1a14] text-[#e6eee9] flex flex-col items-center p-4 sm:p-6"
+    role="main"
+    aria-label={label}
+  >
+    <div className="w-full max-w-md my-auto flex flex-col gap-4 sm:gap-6">
+      <AuthTopBar />
+      {children}
+    </div>
+  </div>
+);
+
 /**
  * Shared frame for sign-in and registration: the dark field-green page, a
  * back link and language switcher, a field photo with one plain sentence on
@@ -50,19 +88,7 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ label, headline, body, w
       </div>
 
       <div className={`w-full ${wide ? 'max-w-xl lg:max-w-6xl' : 'max-w-md lg:max-w-5xl'} relative z-10 my-auto flex flex-col gap-4 sm:gap-6`}>
-        <header className="flex items-center justify-between">
-          {/* Negative margins line the arrow and the globe up with the column's edges; the hover area stays padded. */}
-          <Link
-            to="/"
-            className="-ms-3 inline-flex items-center gap-2 h-9 px-3 rounded-md text-[#c5d3cb] hover:text-white hover:bg-white/[0.06] text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-            aria-label={t('common_back_to_landing', { defaultValue: 'Back to landing page' })}
-          >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            <span className="hidden sm:inline">{t('common_back_to_landing', { defaultValue: 'Back to landing page' })}</span>
-            <span className="sm:hidden">{t('common_back_to_home', { defaultValue: 'Back to home' })}</span>
-          </Link>
-          <LanguageSwitcher compact className="-me-2.5" />
-        </header>
+        <AuthTopBar />
 
         <div className="grid lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
           <div

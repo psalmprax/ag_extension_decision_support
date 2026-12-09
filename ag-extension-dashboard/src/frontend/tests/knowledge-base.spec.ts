@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 
 const DEMO_USER = {
   id: 'demo-farmer-1',
@@ -93,6 +94,44 @@ async function submitQuery(page: Page, query = 'Maize Fall Armyworm IPM control'
   }
 }
 
+/** A grounded answer with one source, as the server sends it. */
+const GROUNDED_ANSWER = {
+  success: true,
+  data: {
+    answer:
+      '### Verified Agro-RAG Synthesis: Fall Armyworm IPM\n\n' +
+      '**Action Thresholds:** Apply Bacillus thuringiensis (Bt) or Spinetoram when 20% of whorls in vegetative stage show leaf skeletonization.\n\n' +
+      '**Biological & Cultural Controls:** Monitor maize whorls and use locally approved biological controls.',
+    contextUsed: [
+      {
+        content: 'FAO Integrated Pest Management Guidelines for Spodoptera frugiperda in Sub-Saharan Africa.',
+        score: 0.92,
+        metadata: { title: 'FAO Fall Armyworm IPM Manual', crop: 'Maize', category: 'IPM' },
+      },
+    ],
+    cached: false,
+    citations: [
+      {
+        sourceId: 'fao-faw-2024',
+        title: 'FAO Fall Armyworm IPM Manual',
+        category: 'IPM',
+        excerpt: 'Threshold 20% whorl infestation in vegetative stage.',
+        score: 0.92,
+      },
+    ],
+    evidenceStatus: 'verified_sources',
+    visuals: {
+      kpis: [
+        { label: 'Infestation Threshold', value: '20% Whorls', status: 'good' },
+        { label: 'Recommended Bio-control', value: 'Bt / Neem', status: 'good' },
+      ],
+      charts: [],
+      images: [],
+      videos: [],
+    },
+  },
+};
+
 test.describe('@e2e Knowledge Base Synthesis & Answer Rendering', () => {
   test.setTimeout(180_000);
 
@@ -106,42 +145,7 @@ test.describe('@e2e Knowledge Base Synthesis & Answer Rendering', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          data: {
-            answer:
-              '### Verified Agro-RAG Synthesis: Fall Armyworm IPM\n\n' +
-              '**Action Thresholds:** Apply Bacillus thuringiensis (Bt) or Spinetoram when 20% of whorls in vegetative stage show leaf skeletonization.\n\n' +
-              '**Biological & Cultural Controls:** Monitor maize whorls and use locally approved biological controls.',
-            contextUsed: [
-              {
-                content: 'FAO Integrated Pest Management Guidelines for Spodoptera frugiperda in Sub-Saharan Africa.',
-                score: 0.92,
-                metadata: { title: 'FAO Fall Armyworm IPM Manual', crop: 'Maize', category: 'IPM' },
-              },
-            ],
-            cached: false,
-            citations: [
-              {
-                sourceId: 'fao-faw-2024',
-                title: 'FAO Fall Armyworm IPM Manual',
-                category: 'IPM',
-                excerpt: 'Threshold 20% whorl infestation in vegetative stage.',
-                score: 0.92,
-              },
-            ],
-            evidenceStatus: 'verified_sources',
-            visuals: {
-              kpis: [
-                { label: 'Infestation Threshold', value: '20% Whorls', status: 'good' },
-                { label: 'Recommended Bio-control', value: 'Bt / Neem', status: 'good' },
-              ],
-              charts: [],
-              images: [],
-              videos: [],
-            },
-          },
-        }),
+        body: JSON.stringify(GROUNDED_ANSWER),
       });
     });
 
@@ -153,6 +157,36 @@ test.describe('@e2e Knowledge Base Synthesis & Answer Rendering', () => {
     await expect(page.getByText('Verified Agro-RAG Synthesis', { exact: false })).toBeVisible({ timeout: 10000 });
     await expect(page.getByText('Action Thresholds', { exact: false })).toBeVisible();
     await expect(page.getByText('Biological & Cultural Controls', { exact: false })).toBeVisible();
+  });
+
+  test('the related-topics graph keeps its filter labels readable in light mode, and whole on a phone', async ({ page }) => {
+    // The graph sits in a dark box; its filter labels, set for a light page, were slate-600 on it.
+    await mockDemoBackend(page);
+    await page.route(url => url.pathname === '/api/knowledge/ask', route =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(GROUNDED_ANSWER) })
+    );
+    await openKnowledgeBase(page);
+    await page.setViewportSize({ width: 360, height: 780 });
+    // The menu, open at desktop width, stays open as a drawer: close it as a person would.
+    const backdrop = page.locator('div.fixed.inset-0.md\\:hidden');
+    if (await backdrop.isVisible()) await backdrop.click({ position: { x: 340, y: 400 } });
+    await expect(backdrop).toBeHidden();
+    await submitQuery(page, 'What are the biological control thresholds for Fall Armyworm in maize?');
+    await expect(page.getByText('Answer based on the sources below')).toBeVisible({ timeout: 15000 });
+    await page.getByRole('button', { name: /Related topics/ }).click();
+    const graph = page.getByTestId('knowledge-graph-box');
+    await expect(graph.getByRole('button', { name: 'fao', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(false);
+    const { violations } = await new AxeBuilder({ page }).include('[data-testid="knowledge-graph-box"]').withRules(['color-contrast']).analyze();
+    expect(violations.flatMap(v => v.nodes.map(node => node.html))).toEqual([]);
+    // On a phone the filters and the search take two rows; the box clips what it holds, so it
+    // must be tall enough for both rows and the whole graph under them.
+    const clipped = await graph.evaluate(box => {
+      const edge = box.getBoundingClientRect().bottom;
+      const canvas = box.querySelector('canvas')?.parentElement?.getBoundingClientRect();
+      return canvas ? Math.max(0, Math.round(canvas.bottom - edge)) : -1;
+    });
+    expect(clipped, 'px of the graph cut off at the bottom of its box').toBe(0);
   });
 
   test('renders an honest no-answer state when backend returns 502/error', async ({

@@ -31,7 +31,7 @@ import { hasAuthSession, type useAppAuth } from './hooks/useAppAuth';
 import { useAppModalState } from './hooks/useAppModalState';
 import { useAppQueries } from './hooks/useAppQueries';
 import { useAppMenuActions } from './hooks/useAppMenuActions';
-import { useTabUrlSync } from './hooks/useTabUrlSync';
+import { PATH_TO_TAB, useTabUrlSync } from './hooks/useTabUrlSync';
 import { fetchUnreadCount } from '@/api/notificationService';
 import { ensurePersistentQueueStorage } from '@/api/syncQueueService';
 import { OfflineQueueBanner } from './components/common/OfflineQueueBanner';
@@ -68,14 +68,6 @@ function App({ user, isOfficer }: SignedInAppProps) {
     // browser storage pressure (eviction = silent field-data loss).
     void ensurePersistentQueueStorage();
   }, []);
-
-  useTabUrlSync({
-    activeTab,
-    setActiveTab,
-    signedIn: Boolean(storeUser),
-    onUnknownPath: path =>
-      addNotification({ type: 'warning', message: t('page_not_found', { defaultValue: 'There is no page at {path}.', path }) }),
-  });
 
   const { headingClass } = useThemeClasses();
 
@@ -305,7 +297,15 @@ function App({ user, isOfficer }: SignedInAppProps) {
     if ((isDemo && item.hiddenInDemo) || item.hiddenFor?.(effectiveUser)) return false;
     return true;
   });
-  useRoleTabGuard(activeTab, setActiveTab, navItems.map(item => item.id), Boolean(effectiveUser));
+  const pathname = useTabUrlSync({
+    activeTab,
+    setActiveTab,
+    signedIn: Boolean(storeUser),
+    onUnknownPath: path =>
+      addNotification({ type: 'warning', message: t('page_not_found', { defaultValue: 'There is no page at {path}.', path }) }),
+    menuTabIds: navItems.map(item => item.id),
+  });
+  useRoleTabGuard(activeTab, setActiveTab, navItems.map(item => item.id), Boolean(effectiveUser), PATH_TO_TAB[pathname]);
 
   return (
     <>
@@ -377,12 +377,12 @@ function App({ user, isOfficer }: SignedInAppProps) {
 
           <main
             id="main-content" tabIndex={0} aria-label="Main content"
-            className={`flex-1 overflow-y-auto overflow-x-hidden outline-none transition-all duration-300 ${sidebarOpen ? 'md:ms-64' : ''} relative pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-20`}
+            className={`flex-1 overflow-y-auto overflow-x-hidden outline-none transition-all duration-300 ${sidebarOpen ? 'md:ms-64' : ''} relative pb-[calc(7rem+env(safe-area-inset-bottom)+var(--ai-button-lift,0px))] md:pb-20`}
           >
             <AppErrorBoundary componentName="MainContent">
               <Suspense
                 fallback={
-                  <div className="p-6">
+                  <div className="p-6" data-testid="screen-loading">
                     <Loader2 className="w-8 h-8 animate-spin text-primary-400" />
                   </div>
                 }

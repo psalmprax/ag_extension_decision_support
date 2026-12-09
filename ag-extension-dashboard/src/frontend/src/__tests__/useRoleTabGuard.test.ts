@@ -9,6 +9,18 @@ describe('useRoleTabGuard', () => {
     expect(setActiveTab).toHaveBeenCalledWith('farmer_dashboard');
   });
 
+  it('replaces a tab the role cannot open with the one the address names, when it can open that', () => {
+    const setActiveTab = vi.fn();
+    renderHook(() => useRoleTabGuard('dashboard', setActiveTab, ['farmer_dashboard', 'knowledge'], true, 'knowledge'));
+    expect(setActiveTab).toHaveBeenCalledWith('knowledge');
+  });
+
+  it('ignores an address naming a tab the role cannot open', () => {
+    const setActiveTab = vi.fn();
+    renderHook(() => useRoleTabGuard('dashboard', setActiveTab, ['farmer_dashboard', 'knowledge'], true, 'portfolio'));
+    expect(setActiveTab).toHaveBeenCalledWith('farmer_dashboard');
+  });
+
   it('leaves a tab the role can open alone', () => {
     const setActiveTab = vi.fn();
     renderHook(() => useRoleTabGuard('knowledge', setActiveTab, ['farmer_dashboard', 'knowledge'], true));
