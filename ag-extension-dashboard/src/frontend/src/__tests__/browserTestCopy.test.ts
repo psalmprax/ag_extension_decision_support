@@ -26,15 +26,15 @@ const rawSource = walk(path.join(root, 'src'))
   .filter(file => /\.tsx?$/.test(file) && !/__tests__|\.test\.tsx?$/.test(file))
   .map(read)
   .join('\n');
-// Comments are not shown, and an English default beside a key is shown only if the key is missing.
-const appSource = rawSource
-  .replace(/\/\*[\s\S]*?\*\//g, '')
-  .replace(/(^|\s)\/\/.*$/gm, '$1')
-  .replace(/defaultValue:\s*(['"`])(?:(?!\1)[^\\]|\\.)*\1/g, '');
+// Comments are not shown, and a key named only in one ("replaces ui_old_key") is not used. A
+// comment opens after a space or bracket, not inside a string as in accept="image/*".
+const uncommented = rawSource.replace(/(^|[\s{(])\/\*[\s\S]*?\*\//g, '$1').replace(/(^|\s)\/\/.*$/gm, '$1');
+// An English default beside a key is shown only if the key is missing.
+const appSource = uncommented.replace(/defaultValue:\s*(['"`])(?:(?!\1)[^\\]|\\.)*\1/g, '');
 
-const quoted = new Set([...rawSource.matchAll(/['"`]([a-z][a-z0-9_]+)['"`]/g)].map(match => match[1]));
+const quoted = new Set([...uncommented.matchAll(/['"`]([a-z][a-z0-9_]+)['"`]/g)].map(match => match[1]));
 // Keys built from a prefix inside t(…), as t(`fieldtools_tab_${tab}`) or t('crop_' + id).
-const prefixes = [...rawSource.matchAll(/\bt\(\s*(?:`([a-z][a-z0-9_]*_)\$\{|['"]([a-z][a-z0-9_]*_)['"]\s*\+)/g)].map(match => match[1] ?? match[2]);
+const prefixes = [...uncommented.matchAll(/\bt\(\s*(?:`([a-z][a-z0-9_]*_)\$\{|['"]([a-z][a-z0-9_]*_)['"]\s*\+)/g)].map(match => match[1] ?? match[2]);
 const isUsed = (key: string) => quoted.has(key) || prefixes.some(prefix => key.startsWith(prefix));
 const localesDir = path.join(root, 'public/locales');
 // In every language the app speaks: the pilot journeys look for Swahili.
@@ -48,24 +48,18 @@ const PLACEHOLDER = /\{\{?\w+\}?\}/g;
 const hasPlaceholder = (value: string) => /\{\{?\w+\}?\}/.test(value);
 // All the shown text, one piece per line, so anchored patterns can match a whole translation.
 const shown = [...translations, appSource].join('\n').toLowerCase();
-// The fixed words of translations with {placeholders}, which the screen fills in.
-const fixedParts = translations
-  .filter(value => hasPlaceholder(value))
-  .flatMap(value => value.split(PLACEHOLDER))
-  .map(part => part.trim().toLowerCase())
-  .filter(Boolean);
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const filledIn = translations
   .filter(value => hasPlaceholder(value) && value.replace(PLACEHOLDER, '').trim().length >= 6)
   .map(value => new RegExp(`^${value.split(PLACEHOLDER).map(escapeRegExp).join('.{1,40}')}$`, 'i'));
-const isShown = (piece: string) => shown.includes(piece) || fixedParts.some(part => part.includes(piece));
 
-const REGEX_SYNTAX = '^$.*+?(){}|';
+const REGEX_SYNTAX = '^$.*+?()|';
 const ESCAPED_LITERAL = /[.()+*?[\]{}^$|\\/-]/;
-/** Where a [character class] that starts at i ends. */
-function classEnd(pattern: string, i: number): number {
+/** Where a [character class] or {m,n} quantifier that starts at i ends. */
+function blockEnd(pattern: string, i: number): number {
+  const close = pattern[i] === '[' ? ']' : '}';
   let j = i;
-  while (j < pattern.length && pattern[j] !== ']') j += pattern[j] === '\\' ? 2 : 1;
+  while (j < pattern.length && pattern[j] !== close) j += pattern[j] === '\\' ? 2 : 1;
   return j;
 }
 
@@ -79,13 +73,71 @@ function wordsOf(pattern: string): string[] {
       const next = pattern[++i] ?? '';
       if (ESCAPED_LITERAL.test(next)) pieces[pieces.length - 1] += next;
       else pieces.push('');
-    } else if (char === '[') {
-      i = classEnd(pattern, i);
+    } else if (char === '[' || char === '{') {
+      i = blockEnd(pattern, i);
       pieces.push('');
     } else if (REGEX_SYNTAX.includes(char) || /\d/.test(char)) pieces.push('');
     else pieces[pieces.length - 1] += char;
   }
   return pieces.map(text => text.trim().toLowerCase()).filter(text => text.length >= 6);
+}
+
+/** Where the token at i ends: an escape, a [character class], or one character. */
+function tokenEnd(pattern: string, i: number): number {
+  if (pattern[i] === '\\') return i + 1;
+  return pattern[i] === '[' ? blockEnd(pattern, i) : i;
+}
+
+/** Where the (…) group that opens at i closes. */
+function groupEnd(pattern: string, i: number): number {
+  let depth = 0;
+  for (let j = i; j < pattern.length; j = tokenEnd(pattern, j) + 1) {
+    if (pattern[j] === '(') depth++;
+    if (pattern[j] === ')' && --depth === 0) return j;
+  }
+  return pattern.length;
+}
+
+/** The pattern split at each | outside groups and character classes. */
+function alternatives(pattern: string): string[] {
+  const parts = [''];
+  for (let i = 0; i < pattern.length; i++) {
+    const end = pattern[i] === '(' ? groupEnd(pattern, i) : tokenEnd(pattern, i);
+    if (pattern[i] === '|') parts.push('');
+    else parts[parts.length - 1] += pattern.slice(i, end + 1);
+    i = end;
+  }
+  return parts;
+}
+
+/** The pattern without its top-level (…) groups of alternatives, and those groups' insides. */
+function choiceGroups(pattern: string): { rest: string; groups: string[] } {
+  const groups: string[] = [];
+  let rest = '';
+  for (let i = 0; i < pattern.length; i++) {
+    const end = pattern[i] === '(' ? groupEnd(pattern, i) : tokenEnd(pattern, i);
+    const inside = pattern[i] === '(' ? pattern.slice(i + 1, end).replace(/^\?(?::|<\w+>)/, '') : '';
+    if (alternatives(inside).length > 1) groups.push(inside);
+    rest += alternatives(inside).length > 1 ? ' ' : pattern.slice(i, end + 1);
+    i = end;
+  }
+  return { rest, groups };
+}
+
+/**
+ * Whether a pattern's own words are shown: every word, in every choice of its alternatives, since a
+ * choice the app never shows is dead text (as "No sources matched" was). Null when it has no word
+ * of six letters or more to judge by.
+ */
+function patternShown(pattern: string): boolean | null {
+  const choices = alternatives(pattern);
+  if (choices.length > 1) {
+    const verdicts = choices.map(patternShown);
+    return verdicts.includes(false) ? false : verdicts.includes(true) ? true : null;
+  }
+  const { rest, groups } = choiceGroups(pattern);
+  const verdicts = [...wordsOf(rest).map(word => shown.includes(word)), ...groups.map(patternShown).filter((verdict): verdict is boolean => verdict !== null)];
+  return verdicts.length ? verdicts.every(Boolean) : null;
 }
 
 interface LookedFor {
@@ -108,11 +160,8 @@ function judgePattern(where: string, source: string, flags: string): LookedFor {
   } catch {
     return { where, text: `/${source}/${flags}: cannot read this pattern`, found: false };
   }
-  const words = wordsOf(source);
-  // A pattern of a screen's own words passes when every one of them is shown (any one, for a
-  // pattern of alternatives); one with no word of six letters or more must match a shown line.
-  const allShown = source.includes('|') ? words.some(isShown) : words.every(isShown);
-  const found = source.includes('${') || (words.length > 0 ? allShown : regex.test(shown));
+  // A pattern with no word of six letters or more must match a shown line as a whole.
+  const found = source.includes('${') || (patternShown(source) ?? regex.test(shown));
   return { where, text: `/${source}/${flags}`, found };
 }
 
