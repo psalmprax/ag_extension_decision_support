@@ -44,6 +44,12 @@ class NotebookTest(unittest.TestCase):
         called = set(re.findall(r'step\("([a-z]+)"', self.code))
         self.assertEqual(called, steps)
 
+    def test_kit_names_it_uses_exist(self):
+        import tts_kit
+        for module, prefix in ((run, "kit_run."), (tts_kit, "tts_kit.")):
+            for name in set(re.findall(re.escape(prefix) + r"([A-Za-z_]+)", self.code)):
+                self.assertTrue(hasattr(module, name), f"{prefix}{name}")
+
     def test_step_arguments_parse(self):
         settings = {"LANGUAGE": "lug", "BASE": "0.6b", "EPOCHS": 10, "SMOKE": True, "SPEAKER": "auto"}
         common = ["--language", "lug", "--smoke"]

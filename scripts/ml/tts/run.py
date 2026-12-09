@@ -25,6 +25,8 @@ from __future__ import annotations
 import argparse
 import collections
 import csv
+import dataclasses
+import glob
 import hashlib
 import json
 import math
@@ -66,10 +68,6 @@ def resolve_dirs(args: argparse.Namespace) -> kit.Dirs:
 
 def data_dir(dirs: kit.Dirs, code: str, smoke: bool) -> Path:
     return Path(dirs.work) / "data" / (code + ("-smoke" if smoke else ""))
-
-
-def run_dir(dirs: kit.Dirs, code: str, base: str, smoke: bool) -> Path:
-    return Path(dirs.save) / "runs" / kit.run_name(code, base, smoke)
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -125,13 +123,20 @@ def local_rows(csv_path: Path, speaker: str = "own") -> Iterator[RawRow]:
         yield RawRow(f"own_{clip_id}", roles[clip_id], row.get("speaker") or speaker, row["text"], str(audio))
 
 
-def hub_rows(lang: kit.Language, role: str) -> Iterator[RawRow]:
+def dataset_revision(lang: kit.Language) -> str:
+    """The dataset's current commit, so every split of a run reads the same version."""
+    from huggingface_hub import HfApi
+
+    return HfApi().dataset_info(lang.source.repo).sha
+
+
+def hub_rows(lang: kit.Language, role: str, revision: str) -> Iterator[RawRow]:
     from datasets import Audio, load_dataset
 
     src = lang.source
     config = src.config.format(code=lang.code)
-    log(f"Reading {src.repo} ({config}, {src.splits[role]}) ...")
-    ds = load_dataset(src.repo, config, split=src.splits[role], streaming=True)
+    log(f"Reading {src.repo}@{revision[:8]} ({config}, {src.splits[role]}) ...")
+    ds = load_dataset(src.repo, config, split=src.splits[role], streaming=True, revision=revision)
     ds = ds.cast_column(src.audio_column, Audio(decode=False))
     for index, row in enumerate(ds):
         audio = row[src.audio_column] or {}
@@ -160,8 +165,16 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     clips: dict[str, list[kit.Clip]] = {"train": [], "validation": [], "test": []}
     train_seconds = 0.0
 
-    def take(row: RawRow, role: str) -> None:
+    named = args.speaker not in ("auto", "all")
+    speakers_seen: set[str] = set()
+
+    def take(row: RawRow, role: str, extra: bool = False) -> None:
         nonlocal train_seconds
+        if role == "train" and not extra and row.speaker is not None:
+            speakers_seen.add(row.speaker)
+        if named and role == "train" and not extra and row.speaker is not None and row.speaker != args.speaker:
+            skipped["another speaker"] += 1
+            return
         text = kit.clean_text(row.text)
         try:
             samples, rate = audio_prep.read_audio(row.audio)
@@ -190,13 +203,15 @@ def cmd_prepare(args: argparse.Namespace) -> int:
             return True
         return role == "train" and max_hours is not None and train_seconds >= max_hours * 3600
 
+    revision = ""
     if args.source.startswith("local:"):
         for row in local_rows(Path(args.source[len("local:"):])):
             if not full(row.role):
                 take(row, row.role)
     elif args.source == "hub":
+        revision = dataset_revision(lang)
         for role in ("train", "validation", "test"):
-            for row in hub_rows(lang, role):
+            for row in hub_rows(lang, role, revision):
                 if full(role):
                     break
                 take(row, role)
@@ -206,10 +221,12 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     for extra_csv in args.extra or []:
         for row in local_rows(Path(extra_csv.removeprefix("local:"))):
             row = row._replace(id=f"extra_{row.id}", role="train")
-            take(row, "train")
+            take(row, "train", extra=True)
             extra_ids.add(row.id)
     extra = sum(1 for c in clips["train"] if c.id in extra_ids)
 
+    if named and not any(c.speaker == args.speaker for c in clips["train"]):
+        raise SystemExit(f"Speaker {args.speaker!r} has no usable training clips; speakers: {sorted(speakers_seen)}")
     if not clips["train"]:
         raise SystemExit(f"No usable training clips (skipped: {dict(skipped)}).")
     try:
@@ -227,17 +244,24 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     overlap: dict[str, int] = {}
     for role in ("validation", "test"):
         same_voice = [c for c in clips[role] if kit.keeps(choice, c)]
-        if clips[role] and not same_voice:
+        if role == "validation" and not same_voice:
+            # Other voices' loss would rise as this voice is learnt and stop training early.
+            ours = [c for c in kept["train"] if c.id not in extra_ids]
+            remaining, same_voice = kit.hold_out(ours)
+            kept["train"] = remaining + [c for c in kept["train"] if c.id in extra_ids]
+            train_texts = [c.text for c in kept["train"]]
+            notes.append(f"No validation clips of this voice: {len(same_voice)} of its training clips held out.")
+        elif clips[role] and not same_voice:
             notes.append(f"Speaker {choice.speaker} has no {role} clips; all speakers' {role} clips kept.")
             same_voice = clips[role]
         kept[role], overlap[role] = kit.drop_overlap(same_voice, train_texts)
-    for role, role_clips in clips.items():
-        keep_paths = {c.path for c in kept[role]}
+    keep_paths = {c.path for role_clips in kept.values() for c in role_clips}  # Held-out clips moved role.
+    for role_clips in clips.values():
         for clip in role_clips:
             if clip.path not in keep_paths:
                 Path(clip.path).unlink(missing_ok=True)
 
-    ref = kit.choose_reference(kept["train"])
+    ref = kit.choose_reference([c for c in kept["train"] if c.id not in extra_ids] or kept["train"])
     ref_path = out / "ref.wav"
     shutil.copyfile(ref.path, ref_path)
     for role, role_clips in kept.items():
@@ -246,6 +270,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     report = {
         "language": lang.code,
         "source": args.source if args.source != "hub" else lang.source.repo,
+        "source_revision": revision if args.source == "hub" else None,
         "licence": lang.licence,
         "speaker": choice.speaker,
         "notes": notes,
@@ -272,7 +297,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
 
 
 # ----------------------------------------------------------------------------------------------
-# GPU, Qwen3-TTS checkout and model files
+# GPU, Qwen3-TTS checkout, model files and where runs are kept
 # ----------------------------------------------------------------------------------------------
 
 def detect_gpus() -> list[kit.Gpu]:
@@ -290,6 +315,7 @@ def detect_gpus() -> list[kit.Gpu]:
 def ensure_qwen_checkout(dirs: kit.Dirs) -> Path:
     """The upstream fine-tuning data loader, at the pinned commit."""
     checkout = Path(dirs.work) / "Qwen3-TTS"
+
     def head() -> str:
         return subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], capture_output=True,
                               text=True, check=False).stdout.strip()
@@ -299,6 +325,12 @@ def ensure_qwen_checkout(dirs: kit.Dirs) -> Path:
         subprocess.run(["git", "-C", str(checkout), "fetch", "--quiet", "origin", kit.QWEN_TTS_COMMIT], check=False)
         subprocess.run(["git", "-C", str(checkout), "checkout", "--quiet", kit.QWEN_TTS_COMMIT], check=True)
     return checkout
+
+
+def kit_commit() -> str:
+    result = subprocess.run(["git", "-C", str(Path(__file__).resolve().parent), "rev-parse", "HEAD"],
+                            capture_output=True, text=True, check=False)
+    return result.stdout.strip() or "unknown"
 
 
 def base_snapshot(base: str) -> Path:
@@ -316,18 +348,113 @@ def checkpoint_epochs(run: Path) -> list[int]:
     return sorted(found)
 
 
+def checkpoint_stamp(checkpoint: Path) -> str:
+    """Which save of a checkpoint this is: a later run's epoch-3 is not this run's epoch-3."""
+    info = checkpoint / "checkpoint.json"
+    return info.read_text(encoding="utf-8") if info.exists() else ""
+
+
 def assemble(base_dir: Path, checkpoint: Path, out: Path) -> Path:
-    """A loadable model folder: the base model's files with the checkpoint's weights and config."""
+    """A loadable model folder: the base model's files (its speech tokenizer included) with the
+    checkpoint's weights and config at the top level."""
     marker = out / ".assembled-from"
-    if marker.exists() and marker.read_text() == str(checkpoint.resolve()):
+    stamp = f"{checkpoint.resolve()}\n{checkpoint_stamp(checkpoint)}"
+    if marker.exists() and marker.read_text(encoding="utf-8") == stamp:
         return out
     if out.exists():
         shutil.rmtree(out)
-    shutil.copytree(base_dir, out, ignore=shutil.ignore_patterns("model.safetensors", "config.json", ".cache"))
+    top = str(base_dir)
+
+    def replaced(folder: str, names: list[str]) -> set[str]:
+        if os.path.abspath(folder) == os.path.abspath(top):
+            return {n for n in names if n in ("model.safetensors", "config.json", ".cache")}
+        return set()
+
+    shutil.copytree(base_dir, out, ignore=replaced)
     for name in ("model.safetensors", "config.json"):
         shutil.copyfile(checkpoint / name, out / name)
-    marker.write_text(str(checkpoint.resolve()))
+    marker.write_text(stamp, encoding="utf-8")
     return out
+
+
+def run_dirs(dirs: kit.Dirs, code: str, base: str, smoke: bool) -> tuple[Path, Path]:
+    """(local, saved): training writes every epoch to the fast local disk; the saved folder
+    (Drive on Colab, /kaggle/working on Kaggle) gets a copy every few epochs and at the end."""
+    name = kit.run_name(code, base, smoke)
+    return Path(dirs.work) / "runs" / name, Path(dirs.save) / "runs" / name
+
+
+def read_state(run: Path) -> Optional[kit.TrainingState]:
+    path = run / "training_state.json"
+    return kit.TrainingState.from_json(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def earlier_runs(name: str) -> list[Path]:
+    if kit.detect_platform(os.environ, os.path.exists) != "kaggle":
+        return []
+    return [Path(p) for p in kit.kaggle_previous_runs(name, glob.glob)]
+
+
+RUN_FILES = ("training_state.json", "training_log.csv")
+
+
+def restore(local: Path, sources: list[Path]) -> None:
+    """Bring the run that went furthest (saved folder, or an earlier Kaggle version's output)
+    into the local folder, so training, evaluation and publishing continue from it."""
+    if read_state(local) is not None:
+        return  # The local folder is this session's working copy: never older than what it saved.
+    chosen = kit.pick_resume_source([(str(s), read_state(s)) for s in sources])
+    if chosen is None:
+        return
+    source = Path(chosen)
+    log(f"Continuing from {source} (epoch {read_state(source).epochs_done}).")
+    shutil.rmtree(local / "checkpoints", ignore_errors=True)
+    local.mkdir(parents=True, exist_ok=True)
+    for name in RUN_FILES:
+        if (source / name).exists():
+            shutil.copyfile(source / name, local / name)
+    if (source / "checkpoints").exists():
+        shutil.copytree(source / "checkpoints", local / "checkpoints")
+
+
+def persist(local: Path, saved: Path, keep: set[int]) -> bool:
+    """Copy the kept checkpoints and the run's state to the saved folder. A failure (a full
+    Google Drive, most often) is reported, not fatal: the local copies are still there."""
+    try:
+        (saved / "checkpoints").mkdir(parents=True, exist_ok=True)
+        for epoch in sorted(keep):
+            source = local / "checkpoints" / f"epoch-{epoch}"
+            target = saved / "checkpoints" / f"epoch-{epoch}"
+            if target.exists() and checkpoint_stamp(target) == checkpoint_stamp(source):
+                continue
+            partial = target.with_name(target.name + ".partial")
+            shutil.rmtree(partial, ignore_errors=True)
+            shutil.copytree(source, partial)
+            shutil.rmtree(target, ignore_errors=True)
+            partial.rename(target)
+        for epoch in checkpoint_epochs(saved):
+            if epoch not in keep:
+                shutil.rmtree(saved / "checkpoints" / f"epoch-{epoch}")
+        for name in RUN_FILES:
+            if (local / name).exists():
+                shutil.copyfile(local / name, saved / name)
+    except OSError as error:
+        log(f"Could not save checkpoints to {saved} ({error}). Training goes on, and they are still in "
+            f"{local}. On Google Drive the quota may be full: replaced checkpoints sit in Drive's trash "
+            "until it is emptied.")
+        return False
+    log(f"Saved epochs {sorted(keep)} to {saved}.")
+    return True
+
+
+def forget_saved_run(saved: Path) -> None:
+    """--fresh: the saved run is replaced, so it cannot be picked up again by mistake."""
+    try:
+        for name in RUN_FILES:
+            (saved / name).unlink(missing_ok=True)
+        shutil.rmtree(saved / "checkpoints", ignore_errors=True)
+    except OSError as error:
+        log(f"Could not clear the earlier run in {saved} ({error}); remove it by hand before resuming.")
 
 
 # ----------------------------------------------------------------------------------------------
@@ -407,13 +534,8 @@ def save_checkpoint(model, base_dir: Path, out: Path, speaker: str, speaker_embe
     from safetensors.torch import save_file
 
     out.mkdir(parents=True, exist_ok=True)
-    config = json.loads((base_dir / "config.json").read_text(encoding="utf-8"))
-    config["tts_model_type"] = "custom_voice"
-    talker = config.get("talker_config", {})
-    talker["spk_id"] = {speaker: kit.SPEAKER_TOKEN_ID}
-    talker["spk_is_dialect"] = {speaker: False}
-    config["talker_config"] = talker
-    write_json(out / "config.json", config)
+    base_config = json.loads((base_dir / "config.json").read_text(encoding="utf-8"))
+    write_json(out / "config.json", kit.checkpoint_config(base_config, speaker))
     weights = {}
     for name, tensor in model.state_dict().items():
         if name.startswith("speaker_encoder"):
@@ -443,7 +565,10 @@ def cmd_train(args: argparse.Namespace) -> int:
     lang = kit.LANGUAGES[args.language]
     gpus = [kit.parse_gpu(args.gpu)] if args.gpu else detect_gpus()
     plan = kit.plan_training(gpus, args.base, args.precision, args.optimizer, args.effective_batch)
-    log(json.dumps({"plan": plan.__dict__}, indent=2, default=list))
+    if plan.ok and args.batch_size:
+        plan = dataclasses.replace(plan, batch_size=args.batch_size,
+                                   grad_accum=max(1, math.ceil(args.effective_batch / args.batch_size)))
+    log(json.dumps({"plan": plan.__dict__}, indent=2))
     if args.plan_only:
         return 0 if plan.ok else 2
     if not plan.ok:
@@ -455,19 +580,23 @@ def cmd_train(args: argparse.Namespace) -> int:
     data = data_dir(dirs, lang.code, args.smoke)
     if not (data / "train_raw.jsonl").exists():
         raise SystemExit(f"No prepared data in {data}: run the prepare step first.")
-    run = run_dir(dirs, lang.code, args.base, args.smoke)
-    (run / "codes").mkdir(parents=True, exist_ok=True)
+    local, saved = run_dirs(dirs, lang.code, args.base, args.smoke)
+    restore(local, [saved, *earlier_runs(local.name)])
     key = kit.settings_key(language=lang.code, base=args.base, lr=args.lr, effective_batch=args.effective_batch,
                            precision=plan.precision, data=file_hash(data / "train_raw.jsonl"), smoke=args.smoke)
-    state_path = run / "training_state.json"
-    existing = kit.TrainingState.from_json(state_path.read_text()) if state_path.exists() else None
+    existing = read_state(local)
     decision, why = kit.resume_decision(existing, key, args.fresh)
     log(why)
     if decision == "conflict":
         raise SystemExit(why)
+    if decision == "finished":
+        return 0
     if decision == "start":
-        shutil.rmtree(run / "checkpoints", ignore_errors=True)
-        (run / "training_log.csv").unlink(missing_ok=True)
+        shutil.rmtree(local / "checkpoints", ignore_errors=True)
+        for name in RUN_FILES:
+            (local / name).unlink(missing_ok=True)
+        if existing is not None:
+            forget_saved_run(saved)
         state = kit.TrainingState(language=lang.code, base=args.base, key=key)
     else:
         assert existing is not None
@@ -477,19 +606,25 @@ def cmd_train(args: argparse.Namespace) -> int:
         return 0
 
     checkout = ensure_qwen_checkout(dirs)
-    ref_path = run / "ref.wav"
+    (local / "codes").mkdir(parents=True, exist_ok=True)
+    ref_path = local / "ref.wav"
     shutil.copyfile(data / "ref.wav", ref_path)
-    encode_codes(data / "train_raw.jsonl", run / "codes" / "train.jsonl", ref_path)
+    encode_codes(data / "train_raw.jsonl", local / "codes" / "train.jsonl", ref_path)
     has_validation = bool(read_jsonl(data / "validation_raw.jsonl"))
     if has_validation:
-        encode_codes(data / "validation_raw.jsonl", run / "codes" / "validation.jsonl", ref_path)
+        encode_codes(data / "validation_raw.jsonl", local / "codes" / "validation.jsonl", ref_path)
     base_dir = base_snapshot(args.base)
-    train_model(args, lang, plan, state, run, base_dir, checkout, has_validation)
+    budget = args.time_budget_minutes
+    if budget is None:
+        budget = kit.default_time_budget(kit.detect_platform(os.environ, os.path.exists))
+    train_model(args, lang, plan, state, local, saved, base_dir, checkout, has_validation,
+                budget * 60 if budget else None)
     return 0
 
 
 def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPlan, state: kit.TrainingState,
-                run: Path, base_dir: Path, checkout: Path, has_validation: bool) -> None:
+                local: Path, saved: Path, base_dir: Path, checkout: Path, has_validation: bool,
+                budget_s: Optional[float]) -> None:
     import torch
     from accelerate import Accelerator
     from qwen_tts.inference.qwen3_tts_model import Qwen3TTSModel
@@ -505,9 +640,9 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
     dtype = torch.bfloat16 if plan.load_dtype == "bfloat16" else torch.float32
     qwen = Qwen3TTSModel.from_pretrained(str(base_dir), dtype=dtype, attn_implementation=plan.attn)
     config = AutoConfig.from_pretrained(str(base_dir))
-    epochs_present = checkpoint_epochs(run)
+    epochs_present = checkpoint_epochs(local)
     if epochs_present:
-        latest = run / "checkpoints" / f"epoch-{epochs_present[-1]}" / "model.safetensors"
+        latest = local / "checkpoints" / f"epoch-{epochs_present[-1]}" / "model.safetensors"
         result = qwen.model.load_state_dict(load_file(str(latest)), strict=False)
         stray = [k for k in result.missing_keys if not k.startswith("speaker_encoder")] + list(result.unexpected_keys)
         if stray:
@@ -516,34 +651,33 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
     for param in qwen.model.speaker_encoder.parameters():
         param.requires_grad_(False)
 
-    def loader(name: str, shuffle: bool):  # noqa: ANN202
-        rows = read_jsonl(run / "codes" / f"{name}.jsonl")
-        dataset = TTSDataset(rows, qwen.processor, config)
-        return DataLoader(dataset, batch_size=plan.batch_size, shuffle=shuffle, collate_fn=dataset.collate_fn,
-                          num_workers=2)
+    def dataset(name: str):  # noqa: ANN202
+        return TTSDataset(read_jsonl(local / "codes" / f"{name}.jsonl"), qwen.processor, config)
 
-    train_loader = loader("train", True)
-    val_loader = loader("validation", False) if has_validation else None
+    train_set = dataset("train")
+    train_loader = DataLoader(train_set, batch_size=plan.batch_size, shuffle=True,
+                              collate_fn=train_set.collate_fn, num_workers=2)
+    val_loader = None
+    if has_validation:
+        val_set = dataset("validation")
+        val_loader = DataLoader(val_set, batch_size=plan.batch_size, shuffle=False,
+                                collate_fn=val_set.collate_fn, num_workers=2)
     params = [p for p in qwen.model.parameters() if p.requires_grad]
     optimizer = make_optimizer(plan, params, args.lr)
     model, optimizer, train_loader = accelerator.prepare(qwen.model, optimizer, train_loader)
     if val_loader is not None:
         val_loader = accelerator.prepare(val_loader)
-
     holder: dict = {}
-    budget = args.time_budget_minutes * 60 if args.time_budget_minutes else None
+    memory_probe(model, train_set, plan, holder, accelerator)
+
     started = time.time()
-    last_epoch: Optional[float] = None
-    log_path = run / "training_log.csv"
+    log_path = local / "training_log.csv"
     new_log = not log_path.exists()
     with log_path.open("a", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         if new_log:
             writer.writerow(["time", "epoch", "step", "loss"])
         for epoch in range(state.epochs_done, args.epochs):
-            if not kit.time_for_another_epoch(time.time() - started, last_epoch, budget):
-                state.stopped = "The time budget would run out during the next epoch; run train again to continue."
-                break
             epoch_start = time.time()
             model.train()
             bad_in_a_row = 0
@@ -573,20 +707,48 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
                     break
             val_loss = validation_loss(model, val_loader, holder, accelerator) if val_loader is not None else math.nan
             log(f"epoch {epoch} validation loss {val_loss:.4f}")
-            save_checkpoint(accelerator.unwrap_model(model), base_dir, run / "checkpoints" / f"epoch-{epoch}",
+            save_checkpoint(accelerator.unwrap_model(model), base_dir, local / "checkpoints" / f"epoch-{epoch}",
                             kit.speaker_name(lang.code), holder["speaker"], epoch, val_loss)
             stop, why = kit.record_epoch(state, epoch, val_loss, args.patience)
-            for old in kit.checkpoints_to_delete(checkpoint_epochs(run), state.best_epoch, epoch):
-                shutil.rmtree(run / "checkpoints" / f"epoch-{old}", ignore_errors=True)
-            (run / "training_state.json").write_text(state.to_json(), encoding="utf-8")
-            last_epoch = time.time() - epoch_start
+            for old in kit.checkpoints_to_delete(checkpoint_epochs(local), state.best_epoch, epoch):
+                shutil.rmtree(local / "checkpoints" / f"epoch-{old}", ignore_errors=True)
+            out_of_time = not kit.time_for_another_epoch(time.time() - started, time.time() - epoch_start, budget_s)
+            last = epoch + 1 >= args.epochs
             if stop:
                 state.stopped = why
+            elif out_of_time and not last:
+                state.stopped = "The time budget would run out during the next epoch; run train again to continue."
+            elif last:
+                state.stopped = f"Trained {state.epochs_done} epochs."
+            handle.flush()
+            (local / "training_state.json").write_text(state.to_json(), encoding="utf-8")
+            if kit.should_persist(epoch, args.save_every, stopping=stop or out_of_time or last):
+                persist(local, saved, set(checkpoint_epochs(local)))
+            if stop or out_of_time:
                 break
-        else:
-            state.stopped = f"Trained {state.epochs_done} epochs."
-    (run / "training_state.json").write_text(state.to_json(), encoding="utf-8")
-    log(f"{state.stopped} Best epoch: {state.best_epoch}. Checkpoints: {checkpoint_epochs(run)} in {run}")
+    log(f"{state.stopped} Best epoch: {state.best_epoch}. Checkpoints: {checkpoint_epochs(local)} in {local}")
+
+
+def memory_probe(model, train_set, plan: kit.TrainPlan, holder: dict, accelerator) -> None:  # noqa: ANN001
+    """Run the longest clips through a forward and backward pass before training, so a GPU
+    that is too small fails in the first minute instead of hours in."""
+    import torch
+
+    lengths = sorted(range(len(train_set)), key=lambda i: len(train_set.data_list[i]["audio_codes"]), reverse=True)
+    batch = train_set.collate_fn([train_set[i] for i in lengths[:plan.batch_size]])
+    batch = {k: v.to(accelerator.device) for k, v in batch.items()}
+    torch.cuda.reset_peak_memory_stats()
+    try:
+        with accelerator.autocast():
+            loss = forward_loss(model, batch, holder)
+        accelerator.backward(loss)
+    except torch.cuda.OutOfMemoryError as error:
+        raise SystemExit(f"The longest training clips do not fit in GPU memory with batch {plan.batch_size}. "
+                         "Run train again with --batch-size 1, or prepare with shorter clips.") from error
+    finally:
+        model.zero_grad(set_to_none=True)
+    log(f"Memory check on the longest clips: peak {torch.cuda.max_memory_allocated() / kit.GIB:.1f} GB "
+        f"(planned about {plan.est_memory_gb} GB).")
 
 
 def validation_loss(model, val_loader, holder: dict, accelerator) -> float:  # noqa: ANN001
@@ -609,11 +771,13 @@ def validation_loss(model, val_loader, holder: dict, accelerator) -> float:  # n
 # evaluate
 # ----------------------------------------------------------------------------------------------
 
-def load_state(run: Path) -> kit.TrainingState:
-    path = run / "training_state.json"
-    if not path.exists():
-        raise SystemExit(f"No training in {run}: run the train step first.")
-    return kit.TrainingState.from_json(path.read_text(encoding="utf-8"))
+def trained_run(dirs: kit.Dirs, lang: kit.Language, base: str, smoke: bool) -> tuple[Path, Path, kit.TrainingState]:
+    local, saved = run_dirs(dirs, lang.code, base, smoke)
+    restore(local, [saved, *earlier_runs(local.name)])
+    state = read_state(local)
+    if state is None:
+        raise SystemExit(f"No training in {local} or {saved}: run the train step first.")
+    return local, saved, state
 
 
 def cmd_evaluate(args: argparse.Namespace) -> int:
@@ -628,19 +792,18 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         raise SystemExit(kit.NO_GPU)
     dirs = resolve_dirs(args)
     data = data_dir(dirs, lang.code, args.smoke)
-    run = run_dir(dirs, lang.code, args.base, args.smoke)
-    state = load_state(run)
-    epoch = kit.pick_checkpoint(checkpoint_epochs(run), state.best_epoch, args.checkpoint)
-    model_dir = assemble(base_snapshot(args.base), run / "checkpoints" / f"epoch-{epoch}",
-                         Path(dirs.work) / "assembled" / f"{run.name}-epoch-{epoch}")
+    local, saved, state = trained_run(dirs, lang, args.base, args.smoke)
+    epoch = kit.pick_checkpoint(checkpoint_epochs(local), state.best_epoch, args.checkpoint)
+    model_dir = assemble(base_snapshot(args.base), local / "checkpoints" / f"epoch-{epoch}",
+                         Path(dirs.work) / "assembled" / f"{local.name}-epoch-{epoch}")
     tests = sorted(read_jsonl(data / "test_raw.jsonl"), key=lambda row: row["id"])
     tests = tests[: (4 if args.smoke else args.max_sentences)]
     if not tests:
         raise SystemExit(f"No test sentences in {data}: run the prepare step first.")
-    out = run / "eval"
+    out = saved / "eval"
     shutil.rmtree(out, ignore_errors=True)
     (out / "model").mkdir(parents=True)
-    bf16 = torch.cuda.is_available() and torch.cuda.get_device_capability(0) >= (8, 0)
+    bf16 = torch.cuda.get_device_capability(0) >= (8, 0)
     tts = Qwen3TTSModel.from_pretrained(str(model_dir), device_map="cuda:0",
                                         dtype=torch.bfloat16 if bf16 else torch.float32, attn_implementation="sdpa")
     synth: dict[str, tuple[np.ndarray, int]] = {}
@@ -666,19 +829,21 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
                 per_sentence.append({"id": row["id"], "text": row["text"], "real_heard": a, "model_heard": b,
                                      "real_cer": round(kit.char_error_rate(row["text"], a), 4),
                                      "model_cer": round(kit.char_error_rate(row["text"], b), 4)})
-        except (OSError, ValueError, RuntimeError) as error:
-            asr_error = f"{type(error).__name__}: {error}"
-            log(f"Speech recogniser {asr_model} could not run ({asr_error}); judge by listening.")
+        except Exception as error:  # The check is optional; the synthesised speech is kept either way.
+            asr_error = f"{asr_model}: {type(error).__name__}: {error}"
+            per_sentence = []
+            log(f"Speech recogniser could not run ({asr_error}); judge by listening.")
     verdict = kit.judge([p["real_cer"] for p in per_sentence], [p["model_cer"] for p in per_sentence],
-                        asr_available=bool(per_sentence))
+                        asr_available=bool(per_sentence), asr_error=asr_error)
     write_listening_test(out, tests, real, synth)
     write_json(out / "eval.json", {"checkpoint": f"epoch-{epoch}", "asr_model": asr_model, "asr_error": asr_error,
                                    "verdict": verdict.__dict__, "sentences": per_sentence, "created": now()})
     report = json.loads((data / "data_report.json").read_text(encoding="utf-8"))
     manifest = kit.build_manifest(lang, base=args.base, data_report=report, state=state, verdict=verdict,
                                   checkpoint=f"epoch-{epoch}", smoke=args.smoke, created=now())
-    write_json(run / "manifest.json", manifest)
-    (run / "MODEL_CARD.md").write_text(kit.model_card(manifest), encoding="utf-8")
+    manifest["kit_commit"] = kit_commit()
+    write_json(saved / "manifest.json", manifest)
+    (saved / "MODEL_CARD.md").write_text(kit.model_card(manifest), encoding="utf-8")
     log(f"{verdict.status}: {verdict.summary}\nSamples and the listening test are in {out}")
     return 0
 
@@ -706,8 +871,9 @@ def transcribe(model_id: str, lang: kit.Language, real: list, synth: list) -> tu
 
 
 def write_listening_test(out: Path, tests: list[dict], real: dict, synth: dict) -> None:
-    """Pairs for native speakers: real recording and model, in random order. key.csv says which
-    is which; keep it away from listeners."""
+    """Pairs for native speakers: real recording and model, in random order, both trimmed and
+    levelled the same way so loudness and silence do not give the answer away. key.csv says
+    which is which; keep it away from listeners."""
     import audio_prep
 
     folder = out / "listening"
@@ -715,11 +881,12 @@ def write_listening_test(out: Path, tests: list[dict], real: dict, synth: dict) 
     ids = [row["id"] for row in tests]
     sheet, key = kit.blind_pairs(ids, seed=7)
     sounds = {"real": real, "model": synth}
+    files = {row["id"]: row for row in sheet}
     for pair in key:
         for side in ("a", "b"):
             samples, rate = sounds[pair[side]][pair["id"]]
-            audio_prep.write_wav(str(folder / f"{kit.safe_name(pair['id'])}_{side}.wav"),
-                                 audio_prep.resample(audio_prep.to_mono(samples), rate, kit.SAMPLE_RATE), kit.SAMPLE_RATE)
+            audio_prep.write_wav(str(folder / files[pair["id"]][side]),
+                                 audio_prep.prepare_clip(samples, rate, kit.SAMPLE_RATE), kit.SAMPLE_RATE)
     texts = {row["id"]: row["text"] for row in tests}
     with (folder / "sheet.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
@@ -740,39 +907,45 @@ def write_listening_test(out: Path, tests: list[dict], real: dict, synth: dict) 
 def cmd_publish(args: argparse.Namespace) -> int:
     lang = kit.LANGUAGES[args.language]
     dirs = resolve_dirs(args)
-    run = run_dir(dirs, lang.code, args.base, args.smoke)
-    state = load_state(run)
-    epoch = kit.pick_checkpoint(checkpoint_epochs(run), state.best_epoch, args.checkpoint)
-    if not (run / "manifest.json").exists():
+    local, saved, state = trained_run(dirs, lang, args.base, args.smoke)
+    epoch = kit.pick_checkpoint(checkpoint_epochs(local), state.best_epoch, args.checkpoint)
+    if not (saved / "manifest.json").exists():
         raise SystemExit("Run the evaluate step first: it writes the manifest and model card.")
-    folder = Path(dirs.save) / "export" / f"{run.name}-epoch-{epoch}"
-    assemble(base_snapshot(args.base), run / "checkpoints" / f"epoch-{epoch}", folder)
-    shutil.copyfile(run / "MODEL_CARD.md", folder / "README.md")
-    shutil.copyfile(run / "manifest.json", folder / "manifest.json")
-    if (run / "eval" / "eval.json").exists():
-        shutil.copyfile(run / "eval" / "eval.json", folder / "eval.json")
+    token = os.environ.get("HF_TOKEN")
+    if args.repo_id and not token:
+        raise SystemExit("Publishing needs HF_TOKEN (a write token). Add it as a secret named HF_TOKEN in "
+                         "Colab (key icon) or Kaggle (Add-ons > Secrets); the notebook passes it on.")
+    # Uploads are assembled on the scratch disk; without an upload the folder goes where it lasts.
+    root = Path(dirs.work) if args.repo_id else Path(dirs.save)
+    folder = assemble(base_snapshot(args.base), local / "checkpoints" / f"epoch-{epoch}",
+                      root / "export" / f"{local.name}-epoch-{epoch}")
+    shutil.copyfile(saved / "MODEL_CARD.md", folder / "README.md")
+    shutil.copyfile(saved / "manifest.json", folder / "manifest.json")
+    if (saved / "eval" / "eval.json").exists():
+        shutil.copyfile(saved / "eval" / "eval.json", folder / "eval.json")
     log(f"Model folder ready: {folder}")
     if not args.repo_id:
         return 0
+    upload_private(folder, args.repo_id, f"GPExts {lang.name} voice, {local.name} epoch {epoch}")
+    return 0
+
+
+def upload_private(folder: Path, repo_id: str, message: str) -> None:
+    """Upload to a private repository only: the recordings' licence still needs review."""
     from huggingface_hub import HfApi
     from huggingface_hub.utils import RepositoryNotFoundError
 
-    if not os.environ.get("HF_TOKEN"):
-        raise SystemExit("Publishing needs HF_TOKEN (a write token). Add it as a secret named HF_TOKEN in "
-                         "Colab (key icon) or Kaggle (Add-ons > Secrets); the notebook passes it on.")
     api = HfApi()
     try:
-        if not api.repo_info(args.repo_id, repo_type="model").private:
-            raise SystemExit(f"{args.repo_id} is public. This kit only uploads to private repositories; "
+        if not api.repo_info(repo_id, repo_type="model").private:
+            raise SystemExit(f"{repo_id} is public. This kit only uploads to private repositories; "
                              "pick another name or make it private first.")
     except RepositoryNotFoundError:
-        api.create_repo(args.repo_id, repo_type="model", private=True)
-        log(f"Created private repository {args.repo_id}.")
-    api.upload_folder(folder_path=str(folder), repo_id=args.repo_id, repo_type="model",
-                      ignore_patterns=[".assembled-from"],
-                      commit_message=f"GPExts {lang.name} voice, {run.name} epoch {epoch}")
-    log(f"Uploaded to https://huggingface.co/{args.repo_id} (private).")
-    return 0
+        api.create_repo(repo_id, repo_type="model", private=True)
+        log(f"Created private repository {repo_id}.")
+    api.upload_folder(folder_path=str(folder), repo_id=repo_id, repo_type="model",
+                      ignore_patterns=[".assembled-from"], commit_message=message)
+    log(f"Uploaded to https://huggingface.co/{repo_id} (private).")
 
 
 # ----------------------------------------------------------------------------------------------
@@ -808,7 +981,11 @@ def parser() -> argparse.ArgumentParser:
     train.add_argument("--precision", default="auto", choices=["auto", "bf16", "fp16", "fp32"])
     train.add_argument("--optimizer", default="auto", choices=["auto", "adamw", "adamw8bit"])
     train.add_argument("--patience", type=int, default=3, help="Stop after this many epochs without improvement")
-    train.add_argument("--time-budget-minutes", type=float, default=None)
+    train.add_argument("--time-budget-minutes", type=float, default=None,
+                       help="Stop between epochs before this runs out (default: 600 on Kaggle, none elsewhere)")
+    train.add_argument("--save-every", type=int, default=2,
+                       help="Copy checkpoints to the save folder every N epochs, and when training stops")
+    train.add_argument("--batch-size", type=int, default=0, help="Override the planned batch size")
     train.add_argument("--max-steps", type=int, default=0, help="Stop each epoch after this many batches")
     train.add_argument("--fresh", action="store_true", help="Start again from the base model")
     train.add_argument("--plan-only", action="store_true", help="Print how the GPU would be used and stop")

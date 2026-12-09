@@ -182,6 +182,21 @@ def default_dirs(platform: str, *, drive_mounted: bool = False, kaggle_run_type:
                 "Local run: files stay in ./tts-work.")
 
 
+KAGGLE_BUDGET_MINUTES = 600  # Sessions end after 12 hours; this leaves time for the other steps.
+
+
+def default_time_budget(platform: str) -> Optional[float]:
+    """Minutes of training before stopping between epochs, when none is given."""
+    return float(KAGGLE_BUDGET_MINUTES) if platform == "kaggle" else None
+
+
+def kaggle_previous_runs(name: str, glob: Callable[[str], list[str]]) -> list[str]:
+    """Run folders of earlier saved versions attached as input (Add input > your notebook's
+    output), where Kaggle mounts them under /kaggle/input."""
+    found = glob(f"/kaggle/input/*/gpexts-tts/runs/{name}") + glob(f"/kaggle/input/*/*/gpexts-tts/runs/{name}")
+    return sorted(set(found))
+
+
 def run_name(code: str, base: str, smoke: bool) -> str:
     return f"{code}-{base}" + ("-smoke" if smoke else "")
 
@@ -358,6 +373,17 @@ def safe_name(clip_id: str) -> str:
     return cleaned[:120]
 
 
+def hold_out(clips: Sequence[Clip], share: float = 0.05) -> tuple[list[Clip], list[Clip]]:
+    """(train, held out): about `share` of the clips, chosen by a hash of each id so the choice
+    is the same on every run; at least one once there are 20 clips."""
+    roles = split_own_recordings([c.id for c in clips], share)
+    held = [c for c in clips if roles[c.id] == "validation"]
+    if not held and len(clips) >= 20:
+        held = [clips[-1]]
+    held_ids = {c.id for c in held}
+    return [c for c in clips if c.id not in held_ids], held
+
+
 def qwen_raw_line(audio_path: str, text: str, ref_audio_path: str) -> dict[str, str]:
     """One line of the upstream recipe's input JSONL. 'Auto' matches how the model is
     trained (no language token) and how it is asked to speak these languages."""
@@ -380,8 +406,8 @@ class TrainPlan:
     ok: bool
     reason: str
     base: str = ""
-    precision: str = ""  # bf16 | fp16 | fp32 (what accelerate calls mixed precision; fp32 = none)
-    load_dtype: str = ""  # dtype of the weights being trained
+    precision: str = ""  # bf16 | fp16 | fp32: the compute precision (what accelerate calls mixed precision)
+    load_dtype: str = ""  # dtype of the weights being trained: float32 master weights, or bfloat16
     optimizer: str = ""  # adamw | adamw8bit
     batch_size: int = 0
     grad_accum: int = 0
@@ -395,18 +421,23 @@ NO_GPU = ("Training needs a GPU. Colab: Runtime > Change runtime type > T4 GPU. 
           "Kaggle: Settings > Accelerator > GPU T4 x2 (Internet on).")
 
 
-def estimate_memory_gb(parameters: int, weight_bytes: int, optimizer: str) -> float:
+def estimate_memory_gb(parameters: int, weight_bytes: int, optimizer: str, autocast: bool = False) -> float:
+    """Weights, gradients and optimizer state, plus the 16-bit copies of float32 weights that
+    autocast keeps during a step, plus headroom for activations."""
     state_bytes = 2 if optimizer == "adamw8bit" else 2 * weight_bytes
-    return parameters * (weight_bytes * 2 + state_bytes) / GIB + HEADROOM_GB
+    copy_bytes = 2 if autocast and weight_bytes == 4 else 0
+    return parameters * (weight_bytes * 2 + state_bytes + copy_bytes) / GIB + HEADROOM_GB
 
 
 def plan_training(gpus: Sequence[Gpu], base: str, precision: str = "auto", optimizer: str = "auto",
                   effective_batch: int = 8) -> TrainPlan:
     """How to fine-tune `base` on these GPUs, or why it cannot be done.
 
-    bfloat16 needs a GPU of compute capability 8.0 or newer (A100, L4, H100). Older GPUs (T4,
-    P100: what Colab and Kaggle give for free) train in float16 mixed precision on float32
-    weights, with an 8-bit optimizer when plain AdamW would not fit. One GPU is used.
+    Compute is bfloat16 on GPUs of compute capability 8.0 or newer (A100, L4, H100) and float16
+    on older ones (T4, P100: what Colab and Kaggle give for free). Weights stay in float32 while
+    they fit, with plain AdamW or else an 8-bit optimizer; only when neither fits does a
+    bfloat16 GPU train bfloat16 weights directly, as the upstream recipe does (small updates
+    round away in bfloat16). One GPU is used.
     """
     if base not in BASE_MODELS:
         return TrainPlan(False, f"Unknown base model {base!r}; choose one of {sorted(BASE_MODELS)}.")
@@ -422,35 +453,38 @@ def plan_training(gpus: Sequence[Gpu], base: str, precision: str = "auto", optim
     if precision == "bf16" and not bf16_native:
         return TrainPlan(False, f"{gpu.name} has no native bfloat16 (compute capability "
                                 f"{gpu.capability[0]}.{gpu.capability[1]}); use fp16 or fp32.")
-    weight_bytes = 2 if precision == "bf16" else 4
-    params = BASE_MODELS[base].parameters
-    choices = ["adamw", "adamw8bit"] if optimizer == "auto" else [optimizer]
-    if any(o not in ("adamw", "adamw8bit") for o in choices):
+    if optimizer not in ("auto", "adamw", "adamw8bit"):
         return TrainPlan(False, f"Unknown optimizer {optimizer!r}; choose auto, adamw or adamw8bit.")
-    fitting = [o for o in choices if estimate_memory_gb(params, weight_bytes, o) <= usable]
+    weights = [4, 2] if precision == "bf16" else [4]
+    optimizers = ["adamw", "adamw8bit"] if optimizer == "auto" else [optimizer]
+    params = BASE_MODELS[base].parameters
+    autocast = precision != "fp32"
+    options = [(w, o, estimate_memory_gb(params, w, o, autocast)) for w in weights for o in optimizers]
+    fitting = [option for option in options if option[2] <= usable]
     if not fitting:
-        need = estimate_memory_gb(params, weight_bytes, choices[-1])
+        need = min(option[2] for option in options)
         hint = "Use --base 0.6b or a larger GPU." if base != "0.6b" else "Use a larger GPU."
-        return TrainPlan(False, f"{base} needs about {need:.1f} GB in {precision} with {choices[-1]}; "
+        return TrainPlan(False, f"{base} needs about {need:.1f} GB in {precision}; "
                                 f"{gpu.name} has {usable:.1f} GB usable. {hint}")
-    chosen = fitting[0]
-    batch = 8 if usable >= 38 else 4 if usable >= 22 else 2
+    weight_bytes, chosen, need = fitting[0]
+    batch = 8 if usable >= 38 else 4 if usable >= 22 else 2 if usable >= 16 else 1
     warnings: list[str] = []
     if chosen == "adamw8bit" and tuple(gpu.capability) < (7, 0):
         warnings.append(f"bitsandbytes may not support {gpu.name}; if the optimizer fails to load, "
                         "switch the accelerator to a T4.")
     if len(gpus) > 1:
         warnings.append(f"{len(gpus)} GPUs found; training uses one.")
+    load_dtype = "float32" if weight_bytes == 4 else "bfloat16"
     return TrainPlan(
         ok=True,
-        reason=f"{base} on {gpu.name}: {precision}, {chosen}, batch {batch}.",
+        reason=f"{base} on {gpu.name}: {precision} compute, {load_dtype} weights, {chosen}, batch {batch}.",
         base=base,
         precision=precision,
-        load_dtype="bfloat16" if precision == "bf16" else "float32",
+        load_dtype=load_dtype,
         optimizer=chosen,
         batch_size=batch,
         grad_accum=max(1, math.ceil(effective_batch / batch)),
-        est_memory_gb=round(estimate_memory_gb(params, weight_bytes, chosen), 1),
+        est_memory_gb=round(need, 1),
         warnings=tuple(warnings),
     )
 
@@ -483,6 +517,7 @@ class TrainingState:
     val_losses: dict[str, float] = field(default_factory=dict)
     best_epoch: Optional[int] = None
     stopped: str = ""
+    early_stopped: bool = False
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2)
@@ -493,13 +528,16 @@ class TrainingState:
 
 
 def resume_decision(existing: Optional[TrainingState], key: str, fresh: bool) -> tuple[str, str]:
-    """('start' | 'resume' | 'conflict', why)."""
+    """('start' | 'resume' | 'finished' | 'conflict', why)."""
     if existing is None or fresh:
         return "start", "Starting from the base model." if existing is None else \
             "Starting again from the base model (--fresh); earlier checkpoints are replaced."
     if existing.key != key:
         return "conflict", ("This run folder was trained with different settings. Use the same "
                             "settings, pass --fresh to start over, or pick another --save-dir.")
+    if existing.early_stopped:
+        return "finished", (f"Training already stopped because validation loss stopped improving "
+                            f"(best: epoch {existing.best_epoch}). Use --fresh to train again.")
     return "resume", f"Resuming after epoch {existing.epochs_done}."
 
 
@@ -514,8 +552,36 @@ def record_epoch(state: TrainingState, epoch: int, val_loss: float, patience: in
         return False, ""
     stale = epoch - state.best_epoch
     if stale >= patience:
+        state.early_stopped = True
         return True, f"Validation loss has not improved for {stale} epochs (best: epoch {state.best_epoch})."
     return False, ""
+
+
+def should_persist(epoch: int, save_every: int, stopping: bool) -> bool:
+    """Copy checkpoints to lasting storage every `save_every` epochs and when training stops.
+    Fewer copies matter on Google Drive: replaced checkpoints sit in its trash, which counts
+    against the 15 GB free quota until it is emptied."""
+    return stopping or save_every <= 1 or (epoch + 1) % save_every == 0
+
+
+def pick_resume_source(candidates: Sequence[tuple[str, Optional[TrainingState]]]) -> Optional[str]:
+    """The place whose training went furthest; on a tie the first listed (the local folder)."""
+    best: Optional[tuple[str, int]] = None
+    for place, state in candidates:
+        if state is not None and (best is None or state.epochs_done > best[1]):
+            best = (place, state.epochs_done)
+    return best[0] if best else None
+
+
+def checkpoint_config(base_config: Mapping[str, object], speaker: str) -> dict[str, object]:
+    """The base model's config turned into a one-voice model's, as the upstream recipe does."""
+    config = json.loads(json.dumps(base_config))
+    config["tts_model_type"] = "custom_voice"
+    talker = dict(config.get("talker_config") or {})
+    talker["spk_id"] = {speaker: SPEAKER_TOKEN_ID}
+    talker["spk_is_dialect"] = {speaker: False}
+    config["talker_config"] = talker
+    return config
 
 
 def checkpoints_to_delete(present: Iterable[int], best: Optional[int], latest: int) -> list[int]:
@@ -573,12 +639,14 @@ class Verdict:
 
 
 def judge(real: Sequence[float], synth: Sequence[float], *, asr_available: bool,
-          rules: EvalRules = EvalRules()) -> Verdict:
+          rules: EvalRules = EvalRules(), asr_error: str = "") -> Verdict:
     """Screening check before people listen; not a quality score.
 
     Real recordings and synthetic speech of the same sentences are read back by the same
     recogniser, so its own weakness in the language cancels out.
     """
+    if asr_error:
+        return Verdict("no_asr", f"The speech recogniser could not run ({asr_error}): judge it by listening.")
     if not asr_available:
         return Verdict("no_asr", "No speech recogniser is set for this language: judge it by listening.")
     if not synth or len(real) != len(synth):
@@ -610,7 +678,8 @@ def blind_pairs(ids: Sequence[str], seed: int = 0) -> tuple[list[dict[str, str]]
     key: list[dict[str, str]] = []
     for clip_id in ids:
         real_first = rng.random() < 0.5
-        sheet.append({"id": clip_id, "a": f"{clip_id}_a.wav", "b": f"{clip_id}_b.wav"})
+        name = safe_name(clip_id)
+        sheet.append({"id": clip_id, "a": f"{name}_a.wav", "b": f"{name}_b.wav"})
         key.append({"id": clip_id, "a": "real" if real_first else "model",
                     "b": "model" if real_first else "real"})
     return sheet, key
@@ -641,6 +710,7 @@ def build_manifest(lang: Language, *, base: str, data_report: Mapping[str, objec
             "licence": lang.licence,
             "provider": lang.provider,
             "attribution": source.attribution,
+            "revision": data_report.get("source_revision"),
             "report": dict(data_report),
         },
         "training": asdict(state) if state else None,

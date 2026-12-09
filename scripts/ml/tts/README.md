@@ -14,9 +14,9 @@ compared it with the current voice and the licence question below has been answe
 choose *Runtime > Change runtime type > T4 GPU*, set `LANGUAGE`, and run all cells. Checkpoints go to
 Google Drive (`MyDrive/gpexts-tts`), so a new session continues where the last one stopped.
 
-**Kaggle:** *Create > New notebook*, then *File > Import notebook* and give it the GitHub URL of
-`scripts/ml/tts/train_tts.ipynb` on the `stage` branch. Set *Accelerator* to *GPU T4 x2* and turn
-*Internet* on. For a full run use *Save Version > Save & Run All*: the session runs to the end
+**Kaggle:** create a notebook, choose *File > Import Notebook* and paste the GitHub link of
+[`scripts/ml/tts/train_tts.ipynb`](https://github.com/psalmprax/ag_extension_decision_support/blob/stage/scripts/ml/tts/train_tts.ipynb)
+under *Link*. Set *Accelerator* to *GPU T4 x2* and turn *Internet* on. For a full run use *Save Version > Save & Run All*: the session runs to the end
 without the browser open and `/kaggle/working/gpexts-tts` becomes the version's output.
 
 Run it once with `SMOKE = True` (a few clips and training steps) to check the pipeline, then with
@@ -41,13 +41,19 @@ GPU would be used without one.
 | --- | --- | --- |
 | `setup` | Installs Qwen3-TTS from a pinned commit, plus `datasets`, `soundfile` and `bitsandbytes` | |
 | `prepare` | Reads the recordings, cleans the text, trims silence, resamples to 24 kHz, levels loudness, drops clips whose length and text cannot match, keeps one speaker (the one with the most audio unless `--speaker` names another), and removes test sentences that also occur in training | `work/data/<language>` |
-| `train` | Turns clips into speech codes, fine-tunes, and saves a checkpoint per epoch (best and latest kept). Stops when validation loss has not improved for 3 epochs, at `--epochs`, or before `--time-budget-minutes` runs out. Run it again to continue | `save/runs/<language>-<base>` |
-| `evaluate` | Speaks up to 50 unseen test sentences, reads them and the real recordings back with a speech recogniser, and writes a listening test | `.../eval` |
-| `publish` | Builds a complete model folder; with `--repo-id`, uploads it to a private Hugging Face repository | `save/export` |
+| `train` | Turns clips into speech codes, checks that the longest clips fit in GPU memory, fine-tunes, and saves a checkpoint per epoch (best and latest kept). Copies them to the save folder every `--save-every` epochs (2) and when it stops. Stops when validation loss has not improved for 3 epochs (final until `--fresh`), at `--epochs`, or before `--time-budget-minutes` runs out (600 on Kaggle). Run it again to continue | `work/runs/...`, copied to `save/runs/<language>-<base>` |
+| `evaluate` | Speaks up to 50 unseen test sentences, reads them and the real recordings back with a speech recogniser, and writes a listening test | `save/runs/.../eval` |
+| `publish` | Builds a complete model folder (about 2.5 GB for 0.6b); with `--repo-id`, uploads it to a private Hugging Face repository instead of keeping it | `save/export` |
 
 On a free T4 or P100 the kit trains the 0.6b model in float16 on float32 weights with an 8-bit
-optimizer (about 11.5 GB). The 1.7b model needs a GPU with bfloat16 and about 18 GB (L4, A100).
-Only one GPU is used.
+optimizer, one clip at a time with gradient accumulation (about 13 GB planned). On GPUs with
+bfloat16 (L4, A100) it computes in bfloat16 and keeps float32 weights where they fit; the 1.7b model
+needs one of those. `train --plan-only` prints the plan; only one GPU is used.
+
+Each 0.6b checkpoint is about 1.8 GB. On Colab, replaced checkpoints go to Google Drive's trash,
+which counts against the 15 GB free quota until it is emptied; if Drive fills up, training carries
+on and says so, with the checkpoints still on the runtime's disk. On Kaggle, continue a run in a new
+version by adding the earlier version's output as input.
 
 ## Languages
 
