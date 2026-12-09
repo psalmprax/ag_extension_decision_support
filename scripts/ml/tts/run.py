@@ -105,7 +105,10 @@ class RawRow(NamedTuple):
     audio: Union[bytes, str]
 
 
-SMOKE_CLIPS = {"train": 24, "validation": 4, "test": 4}
+# Smoke training clips: enough for kit.SMOKE_OPTIMIZER_STEPS optimizer steps per epoch at the
+# default effective batch of 8, so the float16 scaler's warm-up (up to 7 skips) cannot use up
+# the smoke run's steps.
+SMOKE_CLIPS = {"train": 32, "validation": 4, "test": 4}
 
 
 def local_rows(csv_path: Path, speaker: str = "own") -> Iterator[RawRow]:
@@ -904,6 +907,9 @@ def trained_run(dirs: kit.Dirs, lang: kit.Language, base: str, smoke: bool) -> t
     state = read_state(local)
     if state is None:
         raise SystemExit(f"No training in {local} or {saved}: run the train step first.")
+    problem = kit.run_problem(state)
+    if problem:  # Its checkpoints are the base model's weights: nothing to evaluate or publish.
+        raise SystemExit(problem)
     return local, saved, state
 
 

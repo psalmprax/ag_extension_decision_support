@@ -675,10 +675,10 @@ def epoch_problem(state: TrainingState, attempts: int, nonfinite: int) -> Option
 
 
 def run_problem(state: TrainingState) -> Optional[str]:
-    """Why a run that has ended must not count as trained, or None."""
+    """Why a run must not count as trained (when it ends) or be evaluated or published, or None."""
     if state.updates == 0:
-        return ("Training ended without a single optimizer step changing the weights (the float16 "
-                "scaler skipped every one), so the voice learnt nothing. " + SWITCH_PRECISION)
+        return ("No optimizer step in this run has changed the weights (the float16 scaler skipped "
+                "every one), so the voice has learnt nothing. " + SWITCH_PRECISION)
     return None
 
 

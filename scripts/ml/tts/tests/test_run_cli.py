@@ -340,6 +340,7 @@ class TrainOrchestrationTest(unittest.TestCase):
         def fake_train(args, lang, plan, state, local, saved, base_dir, checkout, has_validation, budget_s):
             self.trained.append((state.epochs_done, plan.optimizer, has_validation, budget_s))
             self.max_steps = args.max_steps
+            state.updates = (state.updates or 0) + 4 * (args.epochs - state.epochs_done)  # steps that learnt
             state.epochs_done = args.epochs
             state.early_stopped = self.stop_early
             (local / "training_state.json").write_text(state.to_json())
@@ -371,6 +372,14 @@ class TrainOrchestrationTest(unittest.TestCase):
         self.assertEqual(self.trained[0][3], 540 * 60)
         self.assertEqual(self.train("--epochs", "4", "--time-budget-minutes", "30")[0], 0)
         self.assertEqual(self.trained[1][3], 30 * 60)
+
+    def test_a_smoke_epoch_has_room_for_the_scaler_warm_up(self):
+        for gpu in ("Tesla T4,7.5,15", "NVIDIA L4,8.9,22.5", "NVIDIA A100-SXM4-40GB,8.0,40"):
+            plan = kit.plan_training([kit.parse_gpu(gpu)], "0.6b")  # default effective batch
+            batches = min(-(-run.SMOKE_CLIPS["train"] // plan.batch_size), plan.grad_accum * kit.SMOKE_OPTIMIZER_STEPS)
+            self.assertGreaterEqual(batches // plan.grad_accum, kit.SMOKE_OPTIMIZER_STEPS, gpu)
+        # Two smoke epochs leave room for the longest warm-up the kit accepts (7 skips).
+        self.assertGreaterEqual(2 * kit.SMOKE_OPTIMIZER_STEPS, kit.SCALER_WARMUP_STEPS)
 
     def test_smoke_training_reaches_an_optimizer_step(self):
         root = Path(self.tmp.name)
@@ -604,7 +613,7 @@ class PublishTest(unittest.TestCase):
         self.dirs = ["--work-dir", str(root / "work"), "--save-dir", str(root / "save")]
         local = root / "work" / "runs" / "lug-0.6b"
         self.saved = root / "save" / "runs" / "lug-0.6b"
-        state = kit.TrainingState("lug", "0.6b", "k", epochs_done=3, best_epoch=1)
+        state = kit.TrainingState("lug", "0.6b", "k", epochs_done=3, best_epoch=1, updates=12)
         local.mkdir(parents=True)
         (local / "training_state.json").write_text(state.to_json())
         self.best = fake_checkpoint(local / "checkpoints" / "epoch-1", '{"saved": "first"}')
@@ -631,6 +640,16 @@ class PublishTest(unittest.TestCase):
         folder = Path(self.tmp.name) / "save" / "export" / "lug-0.6b-epoch-1"
         self.assertEqual((folder / "model.safetensors").read_bytes(), b"weights")
         self.assertEqual((folder / "README.md").read_text(), "card")
+
+    def test_a_run_that_learnt_nothing_is_neither_evaluated_nor_published(self):
+        local = Path(self.tmp.name) / "work" / "runs" / "lug-0.6b"
+        state = kit.TrainingState.from_json((local / "training_state.json").read_text())
+        state.updates = 0
+        (local / "training_state.json").write_text(state.to_json())
+        for step in ("publish", "evaluate"):
+            with self.assertRaises(SystemExit) as stop:
+                run.main([step, "--language", "lug", *self.dirs])
+            self.assertIn("has learnt nothing", str(stop.exception))
 
     def test_refuses_another_checkpoint_than_the_one_evaluated(self):
         with self.assertRaises(SystemExit) as stop:
