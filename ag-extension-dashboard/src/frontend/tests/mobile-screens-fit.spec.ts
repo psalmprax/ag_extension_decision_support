@@ -30,6 +30,7 @@ const SCREENS: Record<string, { user: Record<string, unknown> | null; tab?: stri
 async function pastTheEdge(page: Page) {
   return page.evaluate(() => {
     const width = document.documentElement.clientWidth;
+    const mapLayers = ':is(.leaflet-tile-pane, .leaflet-overlay-pane, .leaflet-shadow-pane, .leaflet-marker-pane)';
     const scrollsSideways = (element: Element) => {
       for (let parent = element.parentElement; parent; parent = parent.parentElement) {
         const overflow = getComputedStyle(parent).overflowX;
@@ -40,7 +41,10 @@ async function pastTheEdge(page: Page) {
     const out: string[] = [];
     if (document.documentElement.scrollWidth > width + 1) out.push(`the page scrolls sideways (${document.documentElement.scrollWidth}px)`);
     for (const element of document.body.querySelectorAll('*')) {
-      if (element.closest('[aria-hidden="true"]') || getComputedStyle(element).visibility === 'hidden') continue;
+      // Left out: what is hidden, and a map's tiles, shapes and markers, which lie past the map's
+      // edges by design. The map box, its buttons and any popup are still checked.
+      const hidden = element.closest('[aria-hidden="true"]') || getComputedStyle(element).visibility === 'hidden';
+      if (hidden || element.closest(mapLayers)) continue;
       // Off-screen landing sections are skipped (content-visibility: auto) and keep the size they
       // had before a resize until they scroll into view; they are laid out afresh then.
       if (element.checkVisibility?.({ contentVisibilityAuto: true }) === false) continue;

@@ -120,6 +120,9 @@ export async function signInAs(page: Page, user: Record<string, unknown>, active
   );
 }
 
+/** A 1×1 transparent PNG, drawn at a tile's 256px. */
+const BLANK_TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+
 /**
  * Empty but well-formed replies for the screens' own data, so each screen draws as it would for a
  * new account instead of its error page. Register after mockDemoBackend: later routes win.
@@ -140,6 +143,11 @@ export async function stubEmptyAppData(page: Page) {
   };
   await page.route(url => url.pathname.startsWith('/api/') && !(url.pathname in replies) && url.pathname !== '/api/auth/me' && url.pathname !== '/api/external/weather', route =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: [] }) })
+  );
+  // Map tiles from the stand-in too: a blank tile, so maps draw the same here and in CI (one
+  // fetches the real tiles, the other may not reach them).
+  await page.route(url => /(^|\.)(tile\.openstreetmap\.org|arcgisonline\.com|opentopomap\.org)$/.test(url.hostname), route =>
+    route.fulfill({ status: 200, contentType: 'image/png', body: BLANK_TILE })
   );
   await page.route(url => url.pathname in replies, route =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: replies[new URL(route.request().url()).pathname] }) })
