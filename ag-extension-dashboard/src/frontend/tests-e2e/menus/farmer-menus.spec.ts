@@ -49,7 +49,7 @@ test.describe('a farmer works through every menu page', () => {
     await openMenu(page, 'Disease diagnosis');
     await expect(page.getByRole('tab', { name: 'Leaf photo' })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Testing' })).toHaveCount(0);
-    await expect(page.getByText('Choose a leaf photo on the left to check it.')).toBeVisible();
+    await expect(page.getByText('Choose a leaf photo to check it.')).toBeVisible();
     await page.getByRole('tab', { name: 'Soil' }).click();
     const picker = page.getByRole('combobox', { name: /farmer/i });
     await expect(picker).toHaveValue(JOURNEY.farmer.id);
