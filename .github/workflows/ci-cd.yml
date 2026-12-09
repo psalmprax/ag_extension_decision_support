@@ -294,7 +294,7 @@ jobs:
     strategy:
       matrix:
         # The Python versions Colab and Kaggle have shipped recently.
-        python: ['3.11', '3.12']
+        python: ['3.11', '3.12', '3.13']
 
     steps:
       - name: Checkout code

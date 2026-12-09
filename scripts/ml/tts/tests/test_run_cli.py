@@ -198,6 +198,17 @@ class VoiceChoiceTest(unittest.TestCase):
             self.assertEqual(run.pinned_revision(dirs, "lug", False, True), "")
             self.assertEqual(run.pinned_revision(dirs, "lug", True, False), "")
 
+    def test_a_kaggle_version_reuses_the_dataset_version_of_an_earlier_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dirs = kit.Dirs(f"{tmp}/work", f"{tmp}/save", True, "")
+            earlier = Path(tmp) / "input" / "data_report.json"
+            earlier.parent.mkdir()
+            earlier.write_text(json.dumps({"source_revision": "fedcba987"}))
+            with mock.patch.dict("os.environ", {"KAGGLE_KERNEL_RUN_TYPE": "Batch"}), \
+                    mock.patch.object(run.kit, "kaggle_earlier_outputs", return_value=[str(earlier)]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(run.pinned_revision(dirs, "lug", False, False), "fedcba987")
+
     def test_prepare_keeps_its_report_in_the_save_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             rows = [(i, 2.0, f"Sentence number {i} read", "A") for i in self.ids("a", {"train": 20, "test": 2})]

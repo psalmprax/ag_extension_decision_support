@@ -269,6 +269,7 @@ class PlanTest(unittest.TestCase):
         self.assertAlmostEqual(kit.optimizer_state_gb(10**9, 4, "adamw8bit"), 2e9 / kit.GIB)
         self.assertEqual(kit.memory_verdict(10.0, 1.7, 15.0)[0], "ok")
         self.assertEqual(kit.memory_verdict(12.0, 1.7, 15.0)[0], "tight")  # 13.7 > 13.5
+        self.assertEqual(kit.memory_verdict(12.3, 1.7, 15.0)[0], "too_big")  # 14.0 > 13.95
         status, message = kit.memory_verdict(21.0, 14.4, 36.0)  # fp32 AdamW on 1.7b: the step would not fit
         self.assertEqual(status, "too_big")
         self.assertIn("adamw8bit", message)
@@ -339,6 +340,9 @@ class TrainingStateTest(unittest.TestCase):
         self.assertEqual(kit.kaggle_previous_runs("lug-0.6b", lambda pattern: found.get(pattern, [])),
                          ["/kaggle/input/me/v4/gpexts-tts/runs/lug-0.6b", "/kaggle/input/v3/gpexts-tts/runs/lug-0.6b"])
         self.assertEqual(kit.default_time_budget("kaggle"), 540.0)
+        reports = {"/kaggle/input/*/gpexts-tts/data/lug/data_report.json": ["/kaggle/input/v2/gpexts-tts/data/lug/data_report.json"]}
+        self.assertEqual(kit.kaggle_earlier_outputs("data/lug/data_report.json", lambda p: reports.get(p, [])),
+                         ["/kaggle/input/v2/gpexts-tts/data/lug/data_report.json"])
         self.assertIsNone(kit.default_time_budget("colab"))
 
     def test_checkpoint_config_names_the_voice(self):
