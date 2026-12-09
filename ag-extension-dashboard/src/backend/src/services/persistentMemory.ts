@@ -63,27 +63,7 @@ class PersistentMemory {
         return;
       }
 
-      await query(`
-        CREATE TABLE IF NOT EXISTS agent_memories (
-          id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-          user_id VARCHAR(255) NOT NULL,
-          category VARCHAR(100) NOT NULL DEFAULT 'general',
-          key VARCHAR(255) NOT NULL,
-          value TEXT NOT NULL,
-          embedding FLOAT[],
-          created_at TIMESTAMP DEFAULT NOW(),
-          last_accessed_at TIMESTAMP DEFAULT NOW(),
-          access_count INTEGER DEFAULT 0,
-          importance FLOAT DEFAULT 0.5,
-          UNIQUE(user_id, category, key)
-        )
-      `);
-
-      await query(`
-        CREATE INDEX IF NOT EXISTS idx_agent_memories_user_category 
-        ON agent_memories(user_id, category)
-      `);
-
+      // agent_memories comes from the migrations (20261115120000_consolidate_runtime_ddl).
       this.initialized = true;
       logger.info('Persistent memory initialized');
     } catch (error) {

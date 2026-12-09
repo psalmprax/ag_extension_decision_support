@@ -51,38 +51,6 @@ type DeliveryOutcome =
 
 export class OutreachWorker {
     private intervalHandle: NodeJS.Timeout | null = null;
-    private tableReady = false;
-
-    async ensureTable(): Promise<boolean> {
-        try {
-            await query(`
-                CREATE TABLE IF NOT EXISTS outreach_messages (
-                    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-                    farmer_id UUID,
-                    recipient VARCHAR(64),
-                    message TEXT NOT NULL,
-                    channel VARCHAR(32) NOT NULL DEFAULT 'sms',
-                    status VARCHAR(20) NOT NULL DEFAULT 'queued',
-                    priority VARCHAR(20) NOT NULL DEFAULT 'normal',
-                    attempts INTEGER NOT NULL DEFAULT 0,
-                    last_error TEXT,
-                    sent_at TIMESTAMPTZ,
-                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-            `);
-            await query(
-                'CREATE INDEX IF NOT EXISTS idx_outreach_messages_status ON outreach_messages(status, created_at)'
-            );
-            this.tableReady = true;
-            return true;
-        } catch (error) {
-            this.tableReady = false;
-            logger.error('Failed to ensure outreach_messages table:', error);
-            return false;
-        }
-    }
-
     start(intervalMs: number = DEFAULT_INTERVAL_MS): void {
         if (this.intervalHandle) return;
         logger.info(`Starting outreach worker with ${Math.round(intervalMs / 1000)}s interval (leader-gated)`);
@@ -106,11 +74,8 @@ export class OutreachWorker {
         try {
             // Leader-gated: the queue is polled on every replica but only the
             // lease holder dispatches, so messages aren't sent multiple times.
+            // outreach_messages comes from the migrations (20260828000000_add_outreach_messages).
             const isLeader = await runIfLeader('outreach-worker', async () => {
-                if (!this.tableReady) {
-                    this.tableReady = await this.ensureTable();
-                    if (!this.tableReady) return false;
-                }
                 const processed = await this.processQueue();
                 if (processed > 0) {
                     logger.info(`Outreach worker delivered ${processed} queued message(s)`);

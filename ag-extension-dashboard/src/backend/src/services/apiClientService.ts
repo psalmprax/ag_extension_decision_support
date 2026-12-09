@@ -67,59 +67,10 @@ function randomSecret(): string {
 }
 
 class ApiClientService {
-    private initialized = false;
-
-    async ensureTables(): Promise<void> {
-        if (this.initialized) return;
-
-        await query(`
-            CREATE TABLE IF NOT EXISTS api_clients (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                owner_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                name VARCHAR(120) NOT NULL,
-                status VARCHAR(30) NOT NULL DEFAULT 'active',
-                monthly_quota INTEGER NOT NULL DEFAULT 1000,
-                current_period_start TIMESTAMP NOT NULL DEFAULT NOW(),
-                current_period_end TIMESTAMP NOT NULL DEFAULT (NOW() + INTERVAL '1 month'),
-                created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-                updated_at TIMESTAMP NOT NULL DEFAULT NOW()
-            )
-        `);
-
-        await query(`
-            CREATE TABLE IF NOT EXISTS api_keys (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                client_id UUID NOT NULL REFERENCES api_clients(id) ON DELETE CASCADE,
-                name VARCHAR(120) NOT NULL,
-                key_prefix VARCHAR(80) NOT NULL,
-                key_hash VARCHAR(128) NOT NULL UNIQUE,
-                status VARCHAR(30) NOT NULL DEFAULT 'active',
-                last_used_at TIMESTAMP,
-                expires_at TIMESTAMP,
-                created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-                updated_at TIMESTAMP NOT NULL DEFAULT NOW()
-            )
-        `);
-
-        await query(`
-            CREATE TABLE IF NOT EXISTS api_usage_events (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                client_id UUID NOT NULL REFERENCES api_clients(id) ON DELETE CASCADE,
-                api_key_id UUID REFERENCES api_keys(id) ON DELETE SET NULL,
-                endpoint VARCHAR(160) NOT NULL,
-                units INTEGER NOT NULL DEFAULT 1,
-                metadata JSONB,
-                created_at TIMESTAMP NOT NULL DEFAULT NOW()
-            )
-        `);
-
-        await query('CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash)');
-        await query('CREATE INDEX IF NOT EXISTS idx_api_usage_client_period ON api_usage_events(client_id, created_at)');
-        this.initialized = true;
-    }
+    // api_clients, api_keys and api_usage_events come from the migrations
+    // (20260614143047_sync_schema_to_prisma, indexes in 20261115120000_consolidate_runtime_ddl).
 
     async createClient(ownerUserId: string, name: string, monthlyQuota: number = 1000, keyName: string = 'Default key') {
-        await this.ensureTables();
         const clientResult = await query(`
             INSERT INTO api_clients (owner_user_id, name, monthly_quota)
             VALUES ($1, $2, $3)
@@ -132,7 +83,6 @@ class ApiClientService {
     }
 
     async createKey(clientId: string, name: string, expiresAt?: string) {
-        await this.ensureTables();
         const secret = randomSecret();
         const token = `agx_${clientId}.${secret}`;
         const prefix = token.slice(0, 22);
@@ -148,7 +98,6 @@ class ApiClientService {
     }
 
     async listClients(ownerUserId?: string): Promise<ApiClientListRow[]> {
-        await this.ensureTables();
         const params: string[] = [];
         let where = '';
         if (ownerUserId) {
@@ -172,7 +121,6 @@ class ApiClientService {
     }
 
     async listKeys(clientId: string): Promise<ApiKeyRow[]> {
-        await this.ensureTables();
         const result = await query<ApiKeyRow>(`
             SELECT id, client_id, name, key_prefix, status, last_used_at, expires_at, created_at
             FROM api_keys
@@ -184,7 +132,6 @@ class ApiClientService {
 
     /** Revoke a key; `ownerUserId` (everyone but an administrator) limits it to their own clients' keys. */
     async revokeKey(keyId: string, ownerUserId?: string) {
-        await this.ensureTables();
         const result = await query(`
             UPDATE api_keys k SET status = 'revoked', updated_at = NOW()
             WHERE k.id = $1
@@ -195,7 +142,6 @@ class ApiClientService {
     }
 
     async validateApiKey(token: string): Promise<ApiKeyValidationResult | null> {
-        await this.ensureTables();
         const [clientPart] = token.replace(/^Bearer\s+/i, '').split('.');
         const clientId = clientPart?.replace(/^agx_/, '');
         if (!clientId || !/^[0-9a-f-]{36}$/i.test(clientId)) return null;
@@ -232,7 +178,6 @@ class ApiClientService {
     }
 
     async checkAndRecordUsage(clientId: string, apiKeyId: string | undefined, endpoint: string, units: number = 1, metadata: any = {}) {
-        await this.ensureTables();
         const clientResult = await query('SELECT * FROM api_clients WHERE id = $1', [clientId]);
         const client = clientResult.rows[0];
         if (!client || client.status !== 'active') return { allowed: false, current: 0, limit: 0 };
