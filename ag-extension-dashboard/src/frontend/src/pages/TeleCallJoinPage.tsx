@@ -1,8 +1,9 @@
 import React from 'react';
-import { Navigate, useLocation, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { Video, AlertCircle } from 'lucide-react';
 import { VideoCall } from '@/components/VideoCall';
 import { useAppStore } from '@/store/useAppStore';
+import { hasAuthSession } from '@/hooks/useAppAuth';
 import { useLanguage } from '@/lib/LanguageContext';
 import { CALL_MUTED, CALL_TEXT } from '@/components/videoCall/callStyles';
 
@@ -35,12 +36,15 @@ export function TeleCallJoinPage() {
   }
 
   // Socket signaling requires an authenticated session; farmers sign in with
-  // their own account, then return straight back to this join screen.
-  if (!user) {
+  // their own account, then return straight back to this join screen. A remembered user whose
+  // session has lapsed (it lasts a week) signs in too: the call could not connect without one.
+  if (!user || !hasAuthSession()) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
 
   const name = `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
+  // Shown full screen, without the app's menus: the way back to where the farmer talks to their officer.
+  const back = user.role === 'farmer' ? { to: '/my-officer', label: t('nav_officerchat') } : { to: '/dashboard', label: t('nav_home') };
   return (
     <div className={PAGE}>
       <div className={`${CARD} max-w-4xl overflow-hidden`}>
@@ -52,6 +56,12 @@ export function TeleCallJoinPage() {
             <h1 className={`text-base font-medium leading-6 ${CALL_TEXT}`}>{t('call_window_title', { defaultValue: 'Video call' })}</h1>
             {name && <p className={`text-sm truncate ${CALL_MUTED}`}>{t('call_joining_as', { defaultValue: 'Joining as {name}', name })}</p>}
           </div>
+          <Link
+            to={back.to}
+            className="ms-auto shrink-0 inline-flex items-center h-10 px-3 rounded-lg text-sm font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/[0.12]"
+          >
+            {back.label}
+          </Link>
         </header>
         <VideoCall roomId={roomId} userId={user.id} userName={name || t('call_participant', { defaultValue: 'Participant' })} isHost={false} />
       </div>

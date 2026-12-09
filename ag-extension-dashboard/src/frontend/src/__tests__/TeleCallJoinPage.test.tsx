@@ -34,9 +34,16 @@ async function renderJoinPage(roomId = 'tele-254712345601') {
   return result;
 }
 
+const OFFICER_USER: User = { id: 'officer-1', firstName: 'Ann', lastName: 'Mwale', email: 'ann@example.com', role: 'extension_officer' };
+// The session cookie the browser keeps for a week after sign-in (hasAuthSession reads it).
+const setSession = (on: boolean) => {
+  document.cookie = on ? 'ag_csrf=test-token; path=/' : 'ag_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
+};
+
 describe('TeleCallJoinPage', () => {
   beforeEach(() => {
     useAppStore.setState({ user: null });
+    setSession(true);
   });
 
   it('redirects unauthenticated visitors to login (socket signaling requires a session)', async () => {
@@ -53,6 +60,26 @@ describe('TeleCallJoinPage', () => {
     // Guest mode renders the real WebRTC pre-call view with a Join button
     expect(screen.getByRole('button', { name: /Join call/i })).toBeInTheDocument();
     expect(screen.queryByText('Login page')).not.toBeInTheDocument();
+  });
+
+  it('sends a remembered farmer whose session has lapsed to sign in, as the call cannot connect without one', async () => {
+    useAppStore.setState({ user: FARMER_USER });
+    setSession(false);
+    await renderJoinPage();
+    expect(screen.getByText('Login page')).toBeInTheDocument();
+    expect(screen.queryByText(/Joining as/)).not.toBeInTheDocument();
+  });
+
+  it('gives a farmer a way back to their officer chat, the page being shown without the app menus', async () => {
+    useAppStore.setState({ user: FARMER_USER });
+    await renderJoinPage();
+    expect(screen.getByRole('link', { name: 'My officer' })).toHaveAttribute('href', '/my-officer');
+  });
+
+  it('gives anyone else a way back to their home screen', async () => {
+    useAppStore.setState({ user: OFFICER_USER });
+    await renderJoinPage();
+    expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/dashboard');
   });
 
   it('shows an honest error for a malformed room id', async () => {

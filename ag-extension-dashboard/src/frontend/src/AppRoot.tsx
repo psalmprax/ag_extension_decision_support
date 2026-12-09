@@ -1,10 +1,11 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { Routes, Route, Navigate, useMatch } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { useAppTheme } from './hooks/useAppTheme';
-import { useAppAuth } from './hooks/useAppAuth';
+import { hasAuthSession, useAppAuth } from './hooks/useAppAuth';
+import { safeStorage } from '@/lib/safeStorage';
 
 // Every page is its own chunk, so a visitor downloads only the page they open.
 const LandingPage = lazy(() => import('./pages/LandingPage').then(m => ({ default: m.LandingPage })));
@@ -45,8 +46,16 @@ export const AppRoot: React.FC = () => {
   useAppTheme(themeName, darkMode);
   const { user, isOfficer } = useAppAuth(storeUser, setUser);
   const callInvite = useMatch(CALL_INVITE);
+  // On a call link, a remembered user whose session has lapsed is signed out here, so the join page
+  // asks them to sign in and comes back; kept, they saw the call page but could not connect.
+  const lapsedOnCall = Boolean(callInvite && storeUser && !hasAuthSession());
+  useEffect(() => {
+    if (!lapsedOnCall) return;
+    setUser(null);
+    safeStorage.remove('user');
+  }, [lapsedOnCall, setUser]);
 
-  if (user || storeUser) {
+  if ((user || storeUser) && !lapsedOnCall) {
     // The join page needs a signed-in person, yet it was listed only among the signed-out pages:
     // a signed-in farmer's invite went to the app, which said there was no page at the link.
     return (

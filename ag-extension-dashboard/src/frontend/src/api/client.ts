@@ -123,25 +123,36 @@ export const getRetryDelay = (retryCount: number): number => {
   return RETRY_DELAY * Math.pow(RETRY_BACKOFF, retryCount);
 };
 
+/** Pages a signed-out visitor may stay on when their session is lost. */
+const PUBLIC_ROUTES = [
+  '/',
+  '/login',
+  '/signin',
+  '/register',
+  '/signup',
+  '/forgot-password',
+  '/reset-password',
+  '/verify-email',
+  '/diagnosis',
+  '/disease-diagnosis',
+  '/demo',
+  '/knowledge',
+  '/advisory-studio',
+];
+
+/**
+ * Whether a lost session sends this page to /login. Public pages stay. A video-call link sends the
+ * farmer to sign in itself and back to the call; reloaded to /login here, the way back was lost and
+ * the farmer landed on their dashboard instead of the call.
+ */
+export function leavesForLogin(pathname: string): boolean {
+  return !PUBLIC_ROUTES.includes(pathname) && !pathname.startsWith('/tele-call/');
+}
+
 function forceLogout(): void {
   safeStorage.remove('user');
   window.dispatchEvent(new Event('auth-unauthorized'));
-  const publicRoutes = [
-    '/',
-    '/login',
-    '/signin',
-    '/register',
-    '/signup',
-    '/forgot-password',
-    '/reset-password',
-    '/verify-email',
-    '/diagnosis',
-    '/disease-diagnosis',
-    '/demo',
-    '/knowledge',
-    '/advisory-studio',
-  ];
-  if (!publicRoutes.includes(window.location.pathname)) {
+  if (leavesForLogin(window.location.pathname)) {
     window.location.href = '/login';
   }
 }
