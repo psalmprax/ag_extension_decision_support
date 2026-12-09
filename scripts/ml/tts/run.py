@@ -123,6 +123,18 @@ def local_rows(csv_path: Path, speaker: str = "own") -> Iterator[RawRow]:
         yield RawRow(f"own_{clip_id}", roles[clip_id], row.get("speaker") or speaker, row["text"], str(audio))
 
 
+def pinned_revision(dirs: kit.Dirs, code: str, smoke: bool, latest: bool) -> str:
+    """The dataset version an earlier prepare used (kept in the save folder), so a new session
+    prepares the same clips and training can continue; --latest-data takes the newest."""
+    report = Path(dirs.save) / "data" / (code + ("-smoke" if smoke else "")) / "data_report.json"
+    if latest or not report.exists():
+        return ""
+    revision = json.loads(report.read_text(encoding="utf-8")).get("source_revision") or ""
+    if revision:
+        log(f"Using the dataset version of the earlier run ({revision[:8]}); --latest-data takes the newest.")
+    return revision
+
+
 def dataset_revision(lang: kit.Language) -> str:
     """The dataset's current commit, so every split of a run reads the same version."""
     from huggingface_hub import HfApi
@@ -209,7 +221,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
             if not full(row.role):
                 take(row, row.role)
     elif args.source == "hub":
-        revision = dataset_revision(lang)
+        revision = pinned_revision(dirs, lang.code, args.smoke, args.latest_data) or dataset_revision(lang)
         for role in ("train", "validation", "test"):
             for row in hub_rows(lang, role, revision):
                 if full(role):
@@ -244,16 +256,14 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     overlap: dict[str, int] = {}
     for role in ("validation", "test"):
         same_voice = [c for c in clips[role] if kit.keeps(choice, c)]
-        if role == "validation" and not same_voice:
-            # Other voices' loss would rise as this voice is learnt and stop training early.
+        if not same_voice:
+            # Other voices would mislead both: validation loss rises on them as this voice is
+            # learnt, and listeners would tell the model from a real recording by the voice.
             ours = [c for c in kept["train"] if c.id not in extra_ids]
-            remaining, same_voice = kit.hold_out(ours)
+            remaining, same_voice = kit.hold_out(ours, bucket=role)
             kept["train"] = remaining + [c for c in kept["train"] if c.id in extra_ids]
             train_texts = [c.text for c in kept["train"]]
-            notes.append(f"No validation clips of this voice: {len(same_voice)} of its training clips held out.")
-        elif clips[role] and not same_voice:
-            notes.append(f"Speaker {choice.speaker} has no {role} clips; all speakers' {role} clips kept.")
-            same_voice = clips[role]
+            notes.append(f"No {role} clips of this voice: {len(same_voice)} of its training clips held out.")
         kept[role], overlap[role] = kit.drop_overlap(same_voice, train_texts)
     keep_paths = {c.path for role_clips in kept.values() for c in role_clips}  # Held-out clips moved role.
     for role_clips in clips.values():
@@ -292,6 +302,12 @@ def cmd_prepare(args: argparse.Namespace) -> int:
         report["notes"].append(f"Some source audio is sampled at {sorted(low_rates)} Hz: the voice cannot "
                                "sound brighter than its recordings.")
     write_json(out / "data_report.json", report)
+    try:
+        kept_report = Path(dirs.save) / "data" / out.name
+        kept_report.mkdir(parents=True, exist_ok=True)
+        write_json(kept_report / "data_report.json", report)
+    except OSError as error:
+        log(f"Could not keep the data report in {dirs.save} ({error}); the next session may read a newer dataset.")
     log(json.dumps(report, indent=2, ensure_ascii=False))
     return 0
 
@@ -568,6 +584,9 @@ def cmd_train(args: argparse.Namespace) -> int:
     if plan.ok and args.batch_size:
         plan = dataclasses.replace(plan, batch_size=args.batch_size,
                                    grad_accum=max(1, math.ceil(args.effective_batch / args.batch_size)))
+    if args.smoke and plan.ok:
+        # Enough batches for one optimizer step, so the smoke run also exercises the optimizer.
+        args.max_steps = max(args.max_steps, plan.grad_accum)
     log(json.dumps({"plan": plan.__dict__}, indent=2))
     if args.plan_only:
         return 0 if plan.ok else 2
@@ -581,7 +600,8 @@ def cmd_train(args: argparse.Namespace) -> int:
     if not (data / "train_raw.jsonl").exists():
         raise SystemExit(f"No prepared data in {data}: run the prepare step first.")
     local, saved = run_dirs(dirs, lang.code, args.base, args.smoke)
-    restore(local, [saved, *earlier_runs(local.name)])
+    if not args.fresh:
+        restore(local, [saved, *earlier_runs(local.name)])
     key = kit.settings_key(language=lang.code, base=args.base, lr=args.lr, effective_batch=args.effective_batch,
                            precision=plan.precision, data=file_hash(data / "train_raw.jsonl"), smoke=args.smoke)
     existing = read_state(local)
@@ -595,7 +615,7 @@ def cmd_train(args: argparse.Namespace) -> int:
         shutil.rmtree(local / "checkpoints", ignore_errors=True)
         for name in RUN_FILES:
             (local / name).unlink(missing_ok=True)
-        if existing is not None:
+        if args.fresh:
             forget_saved_run(saved)
         state = kit.TrainingState(language=lang.code, base=args.base, key=key)
     else:
@@ -730,8 +750,9 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
 
 
 def memory_probe(model, train_set, plan: kit.TrainPlan, holder: dict, accelerator) -> None:  # noqa: ANN001
-    """Run the longest clips through a forward and backward pass before training, so a GPU
-    that is too small fails in the first minute instead of hours in."""
+    """Run the longest clips through a forward and backward pass before training and add the
+    optimizer state the first step will create, so a GPU that is too small fails in the first
+    minute instead of hours in."""
     import torch
 
     lengths = sorted(range(len(train_set)), key=lambda i: len(train_set.data_list[i]["audio_codes"]), reverse=True)
@@ -747,8 +768,14 @@ def memory_probe(model, train_set, plan: kit.TrainPlan, holder: dict, accelerato
                          "Run train again with --batch-size 1, or prepare with shorter clips.") from error
     finally:
         model.zero_grad(set_to_none=True)
-    log(f"Memory check on the longest clips: peak {torch.cuda.max_memory_allocated() / kit.GIB:.1f} GB "
-        f"(planned about {plan.est_memory_gb} GB).")
+    trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    weight_bytes = 2 if plan.load_dtype == "bfloat16" else 4
+    total = torch.cuda.get_device_properties(accelerator.device).total_memory / kit.GIB
+    status, message = kit.memory_verdict(torch.cuda.max_memory_allocated() / kit.GIB,
+                                         kit.optimizer_state_gb(trainable, weight_bytes, plan.optimizer), total)
+    if status == "too_big":
+        raise SystemExit(message)
+    log(message)
 
 
 def validation_loss(model, val_loader, holder: dict, accelerator) -> float:  # noqa: ANN001
@@ -971,6 +998,8 @@ def parser() -> argparse.ArgumentParser:
     prepare.add_argument("--extra", action="append", help="local:PATH.csv of our own recordings to add to training")
     prepare.add_argument("--speaker", default="auto", help="auto (most audio), all, or a speaker id")
     prepare.add_argument("--max-hours", type=float, default=None, help="Stop reading training audio after this")
+    prepare.add_argument("--latest-data", action="store_true",
+                         help="Read the dataset's newest version, not the one an earlier run used")
 
     train = steps.add_parser("train", help="Fine-tune the base model on the prepared clips")
     common(train)

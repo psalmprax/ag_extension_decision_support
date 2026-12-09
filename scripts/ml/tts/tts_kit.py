@@ -182,7 +182,7 @@ def default_dirs(platform: str, *, drive_mounted: bool = False, kaggle_run_type:
                 "Local run: files stay in ./tts-work.")
 
 
-KAGGLE_BUDGET_MINUTES = 600  # Sessions end after 12 hours; this leaves time for the other steps.
+KAGGLE_BUDGET_MINUTES = 540  # Sessions end after 12 hours; this leaves time for the other steps.
 
 
 def default_time_budget(platform: str) -> Optional[float]:
@@ -373,11 +373,12 @@ def safe_name(clip_id: str) -> str:
     return cleaned[:120]
 
 
-def hold_out(clips: Sequence[Clip], share: float = 0.05) -> tuple[list[Clip], list[Clip]]:
+def hold_out(clips: Sequence[Clip], share: float = 0.05, bucket: str = "validation") -> tuple[list[Clip], list[Clip]]:
     """(train, held out): about `share` of the clips, chosen by a hash of each id so the choice
-    is the same on every run; at least one once there are 20 clips."""
+    is the same on every run; at least one once there are 20 clips. `bucket` (validation or
+    test) picks a different slice of the hash, so the two never take the same clips."""
     roles = split_own_recordings([c.id for c in clips], share)
-    held = [c for c in clips if roles[c.id] == "validation"]
+    held = [c for c in clips if roles[c.id] == bucket]
     if not held and len(clips) >= 20:
         held = [clips[-1]]
     held_ids = {c.id for c in held}
@@ -487,6 +488,24 @@ def plan_training(gpus: Sequence[Gpu], base: str, precision: str = "auto", optim
         est_memory_gb=round(need, 1),
         warnings=tuple(warnings),
     )
+
+
+def optimizer_state_gb(trainable: int, weight_bytes: int, optimizer: str) -> float:
+    """Adam's two moments, created at the first optimizer step."""
+    return trainable * (2 if optimizer == "adamw8bit" else 2 * weight_bytes) / GIB
+
+
+def memory_verdict(peak_gb: float, state_gb: float, total_gb: float) -> tuple[str, str]:
+    """('ok' | 'tight' | 'too_big', message) for a forward and backward pass's peak plus the
+    optimizer state that the first step will add."""
+    need = peak_gb + state_gb
+    message = (f"Longest clips: peak {peak_gb:.1f} GB for a step, plus {state_gb:.1f} GB of optimizer state "
+               f"= {need:.1f} of {total_gb:.1f} GB.")
+    if need > total_gb * 0.97:
+        return "too_big", message + " That does not fit: use --batch-size 1, --optimizer adamw8bit or --base 0.6b."
+    if need > total_gb * 0.9:
+        return "tight", message + " Little room is left; if training runs out of memory, use --batch-size 1."
+    return "ok", message
 
 
 def parse_gpu(spec: str) -> Gpu:

@@ -185,6 +185,9 @@ class ClipsTest(unittest.TestCase):
         self.assertEqual(len(train) + len(held), 400)
         self.assertAlmostEqual(len(held) / 400, 0.05, delta=0.03)
         self.assertEqual(kit.hold_out(list(reversed(clips)))[1], [c for c in reversed(clips) if c in held])
+        _, test = kit.hold_out(clips, bucket="test")
+        self.assertTrue(test)
+        self.assertFalse({c.id for c in test} & {c.id for c in held})
         few = [clip(f"x{i}", 3.0) for i in range(20)]
         self.assertGreaterEqual(len(kit.hold_out(few)[1]), 1)
         self.assertEqual(kit.hold_out(few[:3], share=0.0)[1], [])
@@ -260,6 +263,16 @@ class PlanTest(unittest.TestCase):
         self.assertAlmostEqual(kit.estimate_memory_gb(10**9, 4, "adamw8bit", autocast=True), 12e9 / kit.GIB + kit.HEADROOM_GB)
         self.assertAlmostEqual(kit.estimate_memory_gb(10**9, 2, "adamw", autocast=True), 8e9 / kit.GIB + kit.HEADROOM_GB)
 
+    def test_memory_check_adds_the_optimizer_state(self):
+        self.assertAlmostEqual(kit.optimizer_state_gb(10**9, 4, "adamw"), 8e9 / kit.GIB)
+        self.assertAlmostEqual(kit.optimizer_state_gb(10**9, 2, "adamw"), 4e9 / kit.GIB)
+        self.assertAlmostEqual(kit.optimizer_state_gb(10**9, 4, "adamw8bit"), 2e9 / kit.GIB)
+        self.assertEqual(kit.memory_verdict(10.0, 1.7, 15.0)[0], "ok")
+        self.assertEqual(kit.memory_verdict(12.0, 1.7, 15.0)[0], "tight")  # 13.7 > 13.5
+        status, message = kit.memory_verdict(21.0, 14.4, 36.0)  # fp32 AdamW on 1.7b: the step would not fit
+        self.assertEqual(status, "too_big")
+        self.assertIn("adamw8bit", message)
+
     def test_parse_gpu(self):
         self.assertEqual(kit.parse_gpu("Tesla T4, 7.5, 15"), T4)
         self.assertEqual(kit.parse_gpu("X,8,40").capability, (8, 0))
@@ -325,7 +338,7 @@ class TrainingStateTest(unittest.TestCase):
                  "/kaggle/input/*/*/gpexts-tts/runs/lug-0.6b": ["/kaggle/input/me/v4/gpexts-tts/runs/lug-0.6b"]}
         self.assertEqual(kit.kaggle_previous_runs("lug-0.6b", lambda pattern: found.get(pattern, [])),
                          ["/kaggle/input/me/v4/gpexts-tts/runs/lug-0.6b", "/kaggle/input/v3/gpexts-tts/runs/lug-0.6b"])
-        self.assertEqual(kit.default_time_budget("kaggle"), 600.0)
+        self.assertEqual(kit.default_time_budget("kaggle"), 540.0)
         self.assertIsNone(kit.default_time_budget("colab"))
 
     def test_checkpoint_config_names_the_voice(self):
