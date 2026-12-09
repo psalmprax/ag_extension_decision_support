@@ -3644,5 +3644,7 @@
     "kb_ownership_unused_unknown": "Hairuhusiwi katika majibu: chanzo chake hakijulikani",
     "kb_ownership_not_publishers": "Hii ilitoka {site}. Shirika langu liliiandika, si {site}.",
     "kb_ownership_still_used": "Bado itaruhusiwa katika majibu: iliandikwa ndani ya programu, au haki za mchapishaji wake zimerekodiwa.",
-    "image_analysis_choose_photo_to_check": "Chagua picha ya jani ili kuikagua."
+    "image_analysis_choose_photo_to_check": "Chagua picha ya jani ili kuikagua.",
+    "password_show": "Onyesha nenosiri",
+    "password_hide": "Ficha nenosiri"
 }

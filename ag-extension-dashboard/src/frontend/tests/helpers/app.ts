@@ -92,7 +92,10 @@ export async function languageFromQuery(page: Page) {
   });
 }
 
-/** Signed in as this person, as the app restores a session: the stored profile, and /api/auth/me. */
+/**
+ * Signed in as this person, as the app restores a session: the stored profile, and /api/auth/me.
+ * Opening a page with ?theme=dark shows it in dark mode.
+ */
 export async function signInAs(page: Page, user: Record<string, unknown>, activeTab = 'dashboard') {
   await page.route(url => url.pathname === '/api/auth/me', route =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: user }) })
@@ -101,7 +104,16 @@ export async function signInAs(page: Page, user: Record<string, unknown>, active
     ([stored, tab]) => {
       window.localStorage.setItem(
         'ag-extension-storage',
-        JSON.stringify({ state: { user: stored, isDemo: Boolean(stored.isDemo), sidebarOpen: false, activeTab: tab }, version: 0 })
+        JSON.stringify({
+          state: {
+            user: stored,
+            isDemo: Boolean(stored.isDemo),
+            darkMode: new URL(window.location.href).searchParams.get('theme') === 'dark',
+            sidebarOpen: false,
+            activeTab: tab,
+          },
+          version: 0,
+        })
       );
     },
     [user, activeTab] as const

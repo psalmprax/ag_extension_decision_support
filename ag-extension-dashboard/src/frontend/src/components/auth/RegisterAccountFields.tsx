@@ -1,6 +1,7 @@
 import React from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { useLanguage } from '@/lib/LanguageContext';
+import { PASSWORD_TOGGLE } from '@/components/ui/controlStyles';
 import {
   FIELD_INPUT_CLASS,
   FIELD_LABEL_CLASS,
@@ -16,7 +17,7 @@ interface RegisterAccountFieldsProps {
   onToggleConfirmPassword: () => void;
 }
 
-const SECRET_INPUT_CLASS = `${FIELD_INPUT_CLASS} pe-10`;
+const SECRET_INPUT_CLASS = `${FIELD_INPUT_CLASS} pe-12`;
 
 export function RegisterAccountFields({
   formData,
@@ -102,8 +103,8 @@ export function RegisterAccountFields({
             <button
               type="button"
               onClick={onTogglePassword}
-              className="absolute end-3 top-1/2 -translate-y-1/2 text-white/70 hover:text-white transition-colors"
-              aria-label={showPassword ? 'Hide secret' : 'Show secret'}
+              className={PASSWORD_TOGGLE}
+              aria-label={showPassword ? t('password_hide', { defaultValue: 'Hide password' }) : t('password_show', { defaultValue: 'Show password' })}
             >
               {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
@@ -128,8 +129,8 @@ export function RegisterAccountFields({
             <button
               type="button"
               onClick={onToggleConfirmPassword}
-              className="absolute end-3 top-1/2 -translate-y-1/2 text-white/70 hover:text-white transition-colors"
-              aria-label={showConfirmPassword ? 'Hide secret' : 'Show secret'}
+              className={PASSWORD_TOGGLE}
+              aria-label={showConfirmPassword ? t('password_hide', { defaultValue: 'Hide password' }) : t('password_show', { defaultValue: 'Show password' })}
             >
               {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>

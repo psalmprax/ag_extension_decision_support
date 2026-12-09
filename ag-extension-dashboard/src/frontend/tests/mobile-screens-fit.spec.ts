@@ -1,10 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { mockDemoBackend, signInAs, stubEmptyAppData } from './helpers/app';
 
 /**
  * Every screen fits a phone: nothing runs past the screen's edge at 320 and 360px, even where an
- * outer box clips it, the page never scrolls sideways, no form field is under 16px, and no
- * button or link in a header or tab bar wraps onto a second line. Content that scrolls sideways on
+ * outer box clips it, the page never scrolls sideways, no form field is under 16px, no button or
+ * link in a header or tab bar wraps onto a second line, and text contrast and tap targets pass
+ * axe in light and dark mode. Content that scrolls sideways on
  * purpose (a table, a row of chips) is left out. Advisory Studio's header once ran 37px past the
  * edge of a 360px phone and cut the description and the blocks under it.
  */
@@ -119,6 +121,20 @@ async function hiddenTabsAndCutLabels(page: Page) {
   });
 }
 
+/**
+ * Contrast and tap targets (axe). The floating tab bar and AI button are set aside while axe runs:
+ * they cover whatever the page has scrolled under them, which axe would count against those
+ * controls. Grey-500 text on the dark theme failed on five screens, and password and slider
+ * targets were 16px and 4px.
+ */
+async function axeFaults(page: Page, rules: string[]) {
+  const aside = '[data-testid="mobile-tab-bar"], [data-testid="floating-ai-button"]';
+  await page.evaluate(selector => document.querySelectorAll<HTMLElement>(selector).forEach(el => el.style.setProperty('visibility', 'hidden')), aside);
+  const { violations } = await new AxeBuilder({ page }).withRules(rules).analyze();
+  await page.evaluate(selector => document.querySelectorAll<HTMLElement>(selector).forEach(el => el.style.removeProperty('visibility')), aside);
+  return violations.flatMap(v => v.nodes.slice(0, 2).map(node => `${v.id}: ${node.html.replace(/\s+/g, ' ').slice(0, 80)}`));
+}
+
 for (const [who, { user, tab, paths }] of Object.entries(SCREENS)) {
   test(`@release ${who}: every screen fits a phone's width, with fields big enough not to zoom`, async ({ page }) => {
     test.setTimeout(300_000);
@@ -135,6 +151,8 @@ for (const [who, { user, tab, paths }] of Object.entries(SCREENS)) {
       await page.evaluate(() => document.fonts.ready);
       // A screen showing its error page would pass without being checked.
       expect(await page.getByText('Something went wrong').count(), `${path} shows its error page`).toBe(0);
+      const axe = await axeFaults(page, ['color-contrast', 'target-size']);
+      if (axe.length) problems.push(`${path}: ${axe.join('; ')}`);
       for (const width of [320, 360]) {
         await page.setViewportSize({ width, height: 780 });
         await page.waitForTimeout(250);
@@ -145,6 +163,16 @@ for (const [who, { user, tab, paths }] of Object.entries(SCREENS)) {
           ...(await hiddenTabsAndCutLabels(page)),
         ];
         if (faults.length) problems.push(`${path} at ${width}px: ${faults.join('; ')}`);
+      }
+    }
+    // Contrast and targets once more in dark mode (the public pages are dark already).
+    if (user) {
+      for (const path of paths) {
+        await page.goto(`${path}?theme=dark`, { waitUntil: 'domcontentloaded' });
+        await expect(page.locator('h1:visible, h2:visible, button:visible').first()).toBeVisible({ timeout: 90_000 });
+        await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
+        const faults = await axeFaults(page, ['color-contrast']);
+        if (faults.length) problems.push(`${path} in dark mode: ${faults.join('; ')}`);
       }
     }
     expect(problems).toEqual([]);

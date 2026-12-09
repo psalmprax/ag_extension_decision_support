@@ -31,7 +31,8 @@ describe('Page readiness — Accessibility & smoke', () => {
     await settleLanguage();
     expectAccessibleLandmarks(container);
     expectFormControlsLabelled(container);
-    const password = screen.getByLabelText(/password/i);
+    // The field, not its show/hide button ("Show password").
+    const password = screen.getByLabelText(/password/i, { selector: 'input' });
     expect(password).toBeInTheDocument();
     // No icon-only button left without an aria-label
     expectNoOrphanButtons(container);

@@ -67,7 +67,7 @@ export const ImageUploadViewfinder: React.FC<{
                   <span className="text-xs font-medium text-emerald-400 hover:text-emerald-300">
                     {t('diagnosis_photo_pick', { defaultValue: 'Take or choose a photo of the leaf' })}
                   </span>
-                  <p className="text-xs text-slate-500 mt-1">
+                  <p className="text-xs text-slate-500 dark:text-theme-text-muted mt-1">
                     {t('diagnosis_photo_formats', { defaultValue: 'JPG or PNG, up to 10 MB' })}
                   </p>
                 </label>

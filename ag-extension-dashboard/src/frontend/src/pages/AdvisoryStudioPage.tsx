@@ -260,7 +260,7 @@ export function AdvisoryStudioPage() {
               <Layers className="w-3.5 h-3.5 text-slate-400" />
               <span>{t('ui_advisory_studio_page_agronomic_blocks')}</span>
             </h3>
-            <p className="text-xs text-slate-500 mb-3">{t('ui_advisory_studio_page_click_block_to_insert_into_workflow')}</p>
+            <p className="text-xs text-slate-500 dark:text-theme-text-muted mb-3">{t('ui_advisory_studio_page_click_block_to_insert_into_workflow')}</p>
 
             <div className="space-y-2">
               {PALETTE_ITEMS.map((item) => (

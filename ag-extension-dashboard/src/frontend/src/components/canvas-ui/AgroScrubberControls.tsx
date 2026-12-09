@@ -71,7 +71,8 @@ export function AgroScrubberControls({
         aria-label={t('scrubber_timeline', { defaultValue: 'Season timeline' })}
         value={progress}
         onChange={e => onScrub(parseFloat(e.target.value))}
-        className="w-full h-1 rounded-lg appearance-none cursor-pointer accent-emerald-500 bg-white/[0.12]"
+        // A 24px target to grab; the 4px track is the background, painted inside the padding.
+        className="w-full h-6 py-2.5 bg-clip-content rounded-lg appearance-none cursor-pointer accent-emerald-500 bg-white/[0.12]"
       />
     </div>
   );

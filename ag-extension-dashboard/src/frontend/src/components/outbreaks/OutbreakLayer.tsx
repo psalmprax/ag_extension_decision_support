@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import L from 'leaflet';
 import { CircleMarker, Popup } from 'react-leaflet';
 import { Biohazard } from 'lucide-react';
 import { outbreakService, OutbreakCluster } from '@/api/efficacyService';
 import { useLanguage } from '@/lib/LanguageContext';
+import { cn } from '@/lib/cn';
+import { MAP_CONTROL } from '@/components/map/MapCornerControls';
 
 /**
  * Outbreak layer for FarmerMap: k-anonymized disease clusters from field reports, as scaled
@@ -14,6 +17,15 @@ import { useLanguage } from '@/lib/LanguageContext';
 export function OutbreakLayer() {
   const { t } = useLanguage();
   const [enabled, setEnabled] = useState(false);
+  const control = useRef<HTMLDivElement | null>(null);
+  const label = t('ui_outbreak_layer_outbreaks');
+
+  // A tap on the button is not a tap on the map.
+  useEffect(() => {
+    if (!control.current) return;
+    L.DomEvent.disableClickPropagation(control.current);
+    L.DomEvent.disableScrollPropagation(control.current);
+  }, []);
 
   const { data } = useQuery({
     queryKey: ['outbreak-clusters'],
@@ -24,16 +36,24 @@ export function OutbreakLayer() {
 
   return (
     <>
-      <button
-        onClick={() => setEnabled(prev => !prev)}
-        aria-pressed={enabled}
-        className={`flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-medium rounded-xl transition-all ${
-          enabled ? 'bg-red-500/20 text-red-300 border border-red-500/40' : 'text-white/60 hover:text-white hover:bg-white/5'
-        }`}
-      >
-        <Biohazard className="w-3.5 h-3.5" />
-        {t('ui_outbreak_layer_outbreaks')}
-      </button>
+      {/* A map control on the second row at the start edge, as the layer switcher is at the end
+          edge: it had no place of its own and sat under the find-me and search buttons, in white
+          text meant for a dark map. On phones the icon alone, so it never meets the switcher. */}
+      <div className="leaflet-top leaflet-left" style={{ marginTop: '56px', marginLeft: '12px' }}>
+        <div ref={control} className="leaflet-control !m-0">
+          <button
+            type="button"
+            onClick={() => setEnabled(prev => !prev)}
+            aria-pressed={enabled}
+            aria-label={label}
+            title={label}
+            className={cn(MAP_CONTROL, enabled && 'bg-red-50 text-red-800 border-red-300 dark:bg-red-500/20 dark:text-red-200 dark:border-red-500/40')}
+          >
+            <Biohazard className="w-4 h-4" aria-hidden="true" />
+            <span className="hidden sm:inline">{label}</span>
+          </button>
+        </div>
+      </div>
       {enabled && (data || [])
         .filter((c: OutbreakCluster) => c.centroid)
         .map(c => (
