@@ -6,10 +6,11 @@ import io
 import json
 import sys
 import tempfile
+import types
 import unittest
 import wave
-from unittest import mock
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -131,6 +132,58 @@ class PrepareLocalTest(unittest.TestCase):
                                  (1, 2, kit.SAMPLE_RATE))
                 self.assertAlmostEqual(handle.getnframes() / kit.SAMPLE_RATE, 2.2, delta=0.06)
 
+class VoiceChoiceTest(unittest.TestCase):
+    """Which clips train, validate and give the reference voice."""
+
+    @staticmethod
+    def ids(prefix, counts):
+        pool = kit.split_own_recordings([f"{prefix}{i:03d}" for i in range(2000)])
+        return [i for role, n in counts.items() for i in sorted(k for k, r in pool.items() if r == role)[:n]]
+
+    def prepare(self, root, rows, *extra_args, extra_rows=None):
+        argv = ["prepare", "--language", "lug", "--source", f"local:{write_clips(root / 'rec', rows)}",
+                "--work-dir", str(root / "work"), "--save-dir", str(root / "save"), *extra_args]
+        if extra_rows:
+            argv += ["--extra", f"local:{write_clips(root / 'officer', extra_rows)}"]
+        code, output = quiet(argv)
+        self.assertEqual(code, 0, output)
+        data = root / "work" / "data" / "lug"
+        return data, json.loads((data / "data_report.json").read_text())
+
+    def test_reference_comes_from_the_dataset_voice_not_our_recordings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = [(i, 2.0, f"Sentence number {i} read", "A") for i in self.ids("a", {"train": 25, "test": 2})]
+            extra = [(f"o{i}", 6.0, "Ekirime kino kyetaaga amazzi mangi nnyo buli lunaku", "officer") for i in range(3)]
+            _, report = self.prepare(Path(tmp), rows, extra_rows=extra)
+            self.assertTrue(report["reference_clip"].startswith("own_a"), report["reference_clip"])
+
+    def test_validation_is_held_out_from_the_chosen_voice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a_ids = self.ids("a", {"train": 40, "test": 2})
+            b_ids = self.ids("b", {"train": 10, "validation": 3})
+            rows = [(i, 2.0, f"Sentence number {i} read", "A") for i in a_ids]
+            rows += [(i, 2.0, f"Sentence number {i} read", "B") for i in b_ids]
+            data, report = self.prepare(Path(tmp), rows)
+            validation = {r["id"] for r in run.read_jsonl(data / "validation_raw.jsonl")}
+            train = {r["id"] for r in run.read_jsonl(data / "train_raw.jsonl")}
+            self.assertTrue(validation)
+            self.assertTrue(all(v.startswith("own_a") for v in validation), validation)
+            self.assertFalse(validation & train)
+            self.assertTrue(any("held out" in note for note in report["notes"]))
+            for role in ("train", "validation", "test"):
+                for row in run.read_jsonl(data / f"{role}_raw.jsonl"):
+                    self.assertTrue(Path(row["audio"]).exists(), row["id"])
+
+    def test_a_named_speaker_is_the_only_voice_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = [(i, 2.0, f"Sentence number {i} read", "A") for i in self.ids("a", {"train": 20})]
+            rows += [(i, 2.0, f"Sentence number {i} read", "B") for i in self.ids("b", {"train": 8})]
+            data, report = self.prepare(Path(tmp), rows, "--speaker", "B")
+            self.assertEqual(report["speaker"], "B")
+            self.assertEqual(report["skipped"]["another speaker"], 20)
+            self.assertEqual(report["clips"]["train"], 8)
+
+
 class SmokePrepareTest(unittest.TestCase):
     def test_running_again_starts_clean(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -188,17 +241,20 @@ class TrainOrchestrationTest(unittest.TestCase):
                                               for i in range(60)])
         self.dirs = ["--work-dir", str(root / "work"), "--save-dir", str(root / "save")]
         self.assertEqual(quiet(["prepare", "--language", "lug", "--source", f"local:{csv_path}", *self.dirs])[0], 0)
-        self.run_dir = root / "save" / "runs" / "lug-0.6b"
+        self.local = root / "work" / "runs" / "lug-0.6b"
+        self.saved = root / "save" / "runs" / "lug-0.6b"
         self.trained, self.encoded = [], []
+        self.stop_early = False
 
         def fake_encode(raw, out, ref):
             self.encoded.append((raw.name, out.name, ref))
             out.write_text("")
 
-        def fake_train(args, lang, plan, state, run_dir, base_dir, checkout, has_validation):
-            self.trained.append((state.epochs_done, plan.optimizer, has_validation))
+        def fake_train(args, lang, plan, state, local, saved, base_dir, checkout, has_validation, budget_s):
+            self.trained.append((state.epochs_done, plan.optimizer, has_validation, budget_s))
             state.epochs_done = args.epochs
-            (run_dir / "training_state.json").write_text(state.to_json())
+            state.early_stopped = self.stop_early
+            (local / "training_state.json").write_text(state.to_json())
 
         patches = [mock.patch.object(run, "ensure_qwen_checkout", return_value=root / "qwen"),
                    mock.patch.object(run, "base_snapshot", return_value=root / "base"),
@@ -215,11 +271,48 @@ class TrainOrchestrationTest(unittest.TestCase):
     def test_first_run_starts_from_the_base_model(self):
         code, output = self.train()
         self.assertEqual(code, 0, output)
-        self.assertEqual(self.trained, [(0, "adamw8bit", True)])
+        self.assertEqual(self.trained, [(0, "adamw8bit", True, None)])
         self.assertEqual([e[:2] for e in self.encoded], [("train_raw.jsonl", "train.jsonl"),
                                                         ("validation_raw.jsonl", "validation.jsonl")])
-        self.assertEqual(self.encoded[0][2], self.run_dir / "ref.wav")
-        self.assertTrue((self.run_dir / "ref.wav").exists())
+        self.assertEqual(self.encoded[0][2], self.local / "ref.wav")
+        self.assertTrue((self.local / "ref.wav").exists())
+
+    def test_kaggle_gets_a_time_budget(self):
+        with mock.patch.dict("os.environ", {"KAGGLE_KERNEL_RUN_TYPE": "Batch"}):
+            self.assertEqual(self.train()[0], 0)
+        self.assertEqual(self.trained[0][3], 600 * 60)
+        self.assertEqual(self.train("--epochs", "4", "--time-budget-minutes", "30")[0], 0)
+        self.assertEqual(self.trained[1][3], 30 * 60)
+
+    def test_an_early_stop_is_final_until_fresh(self):
+        self.stop_early = True
+        self.train()
+        code, output = self.train("--epochs", "8")
+        self.assertEqual(code, 0)
+        self.assertIn("already stopped", output)
+        self.assertEqual(len(self.trained), 1)
+        self.train("--epochs", "8", "--fresh")
+        self.assertEqual([t[0] for t in self.trained], [0, 0])
+
+    def test_a_new_session_continues_from_the_saved_run(self):
+        self.train()
+        self.saved.mkdir(parents=True, exist_ok=True)
+        (self.saved / "training_state.json").write_text((self.local / "training_state.json").read_text())
+        import shutil
+        shutil.rmtree(self.local)  # the session's local disk is gone
+        self.assertEqual(self.train("--epochs", "5")[0], 0)
+        self.assertEqual([t[0] for t in self.trained], [0, 3])
+
+    def test_a_kaggle_version_continues_from_an_earlier_output(self):
+        earlier = Path(self.tmp.name) / "input" / "gpexts-tts" / "runs" / "lug-0.6b"
+        self.train()
+        earlier.mkdir(parents=True)
+        (earlier / "training_state.json").write_text((self.local / "training_state.json").read_text())
+        import shutil
+        shutil.rmtree(self.local)
+        with mock.patch.object(run, "earlier_runs", return_value=[earlier]):
+            self.assertEqual(self.train("--epochs", "5")[0], 0)
+        self.assertEqual([t[0] for t in self.trained], [0, 3])
 
     def test_a_finished_run_is_not_trained_again(self):
         self.train()
@@ -235,7 +328,7 @@ class TrainOrchestrationTest(unittest.TestCase):
 
     def test_different_settings_need_fresh(self):
         self.train()
-        checkpoint = self.run_dir / "checkpoints" / "epoch-2"
+        checkpoint = self.local / "checkpoints" / "epoch-2"
         checkpoint.mkdir(parents=True)
         (checkpoint / "model.safetensors").write_bytes(b"weights")
         with self.assertRaises(SystemExit) as stop:
@@ -244,6 +337,178 @@ class TrainOrchestrationTest(unittest.TestCase):
         self.assertEqual(self.train("--lr", "1e-5", "--epochs", "6", "--fresh")[0], 0)
         self.assertEqual([t[0] for t in self.trained], [0, 0])
         self.assertFalse(checkpoint.exists())
+
+
+def fake_checkpoint(folder: Path, stamp: str, weights: bytes = b"weights") -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "model.safetensors").write_bytes(weights)
+    (folder / "config.json").write_text('{"tts_model_type": "custom_voice"}')
+    (folder / "checkpoint.json").write_text(stamp)
+    return folder
+
+
+class ModelFilesTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def test_assembled_folder_keeps_the_speech_tokenizer(self):
+        base = self.root / "base"
+        (base / "speech_tokenizer").mkdir(parents=True)
+        for name, text in (("config.json", "base config"), ("model.safetensors", "base weights"),
+                           ("vocab.json", "vocab"), ("speech_tokenizer/config.json", "codec config"),
+                           ("speech_tokenizer/model.safetensors", "codec weights")):
+            (base / name).write_text(text)
+        checkpoint = fake_checkpoint(self.root / "ckpt", "first", b"tuned")
+        out = run.assemble(base, checkpoint, self.root / "out")
+        self.assertEqual((out / "model.safetensors").read_bytes(), b"tuned")
+        self.assertIn("custom_voice", (out / "config.json").read_text())
+        self.assertEqual((out / "speech_tokenizer" / "config.json").read_text(), "codec config")
+        self.assertEqual((out / "speech_tokenizer" / "model.safetensors").read_text(), "codec weights")
+        self.assertEqual((out / "vocab.json").read_text(), "vocab")
+        # The same path saved again by a later run must not reuse the old weights.
+        fake_checkpoint(checkpoint, "second", b"retrained")
+        run.assemble(base, checkpoint, self.root / "out")
+        self.assertEqual((out / "model.safetensors").read_bytes(), b"retrained")
+
+    def test_persist_copies_kept_checkpoints_and_state(self):
+        local, saved = self.root / "local", self.root / "saved"
+        fake_checkpoint(local / "checkpoints" / "epoch-1", "e1")
+        fake_checkpoint(local / "checkpoints" / "epoch-2", "e2")
+        (local / "training_state.json").write_text("{}")
+        fake_checkpoint(saved / "checkpoints" / "epoch-0", "old")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(run.persist(local, saved, {1, 2}))
+            self.assertEqual(run.checkpoint_epochs(saved), [1, 2])
+            self.assertEqual((saved / "training_state.json").read_text(), "{}")
+            fake_checkpoint(local / "checkpoints" / "epoch-2", "e2 again", b"newer")
+            self.assertTrue(run.persist(local, saved, {2}))
+        self.assertEqual(run.checkpoint_epochs(saved), [2])
+        self.assertEqual((saved / "checkpoints" / "epoch-2" / "model.safetensors").read_bytes(), b"newer")
+
+    def test_persist_failure_is_reported_not_fatal(self):
+        local = self.root / "local"
+        fake_checkpoint(local / "checkpoints" / "epoch-0", "e0")
+        blocked = self.root / "drive-full"
+        blocked.write_text("a file where a folder should be")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertFalse(run.persist(local, blocked / "run", {0}))
+        self.assertIn("Training goes on", out.getvalue())
+
+    def test_restore_only_fills_an_empty_local_folder(self):
+        local, saved = self.root / "local", self.root / "saved"
+        state = kit.TrainingState("lug", "0.6b", "k", epochs_done=4)
+        saved.mkdir()
+        (saved / "training_state.json").write_text(state.to_json())
+        fake_checkpoint(saved / "checkpoints" / "epoch-3", "e3")
+        with contextlib.redirect_stdout(io.StringIO()):
+            run.restore(local, [saved])
+        self.assertEqual(run.read_state(local).epochs_done, 4)
+        self.assertEqual(run.checkpoint_epochs(local), [3])
+        (saved / "training_state.json").write_text(kit.TrainingState("lug", "0.6b", "k", epochs_done=9).to_json())
+        run.restore(local, [saved])
+        self.assertEqual(run.read_state(local).epochs_done, 4)
+
+
+class ListeningTestFilesTest(unittest.TestCase):
+    def test_sheet_names_files_that_exist_and_levels_match(self):
+        import audio_prep
+        rate = 24_000
+        tests = [{"id": "own_Ekyalo kya Musa's", "text": "Ekyalo kya Musa"}, {"id": "lug_449", "text": "Onaasaala"}]
+        quiet_tone = np.concatenate([np.zeros(rate // 2), tone(1.0, rate, amplitude=0.02)]).astype(np.float32)
+        loud_tone = tone(1.0, rate, amplitude=0.6)
+        real = {t["id"]: (quiet_tone, rate) for t in tests}
+        synth = {t["id"]: (loud_tone, rate) for t in tests}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            run.write_listening_test(out, tests, real, synth)
+            with (out / "listening" / "sheet.csv").open(encoding="utf-8") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual([r["id"] for r in rows], [t["id"] for t in tests])
+            for row in rows:
+                levels = []
+                for side in ("a", "b"):
+                    samples, _ = audio_prep._read_pcm_wav(str(out / "listening" / row[side]))
+                    levels.append(20 * np.log10(np.sqrt(np.mean(samples.astype(np.float64) ** 2))))
+                self.assertAlmostEqual(levels[0], levels[1], delta=0.5)
+            key = (out / "listening_key.csv").read_text(encoding="utf-8")
+            self.assertIn("real", key)
+            self.assertFalse((out / "listening" / "listening_key.csv").exists())
+
+
+class FakeHub:
+    """Stands in for huggingface_hub, recording what would be uploaded."""
+
+    def __init__(self, private=None):
+        self.private, self.created, self.uploaded = private, [], []
+        hub = self
+
+        class RepositoryNotFoundError(Exception):
+            pass
+
+        class HfApi:
+            def repo_info(self, repo_id, repo_type):
+                if hub.private is None:
+                    raise RepositoryNotFoundError(repo_id)
+                return types.SimpleNamespace(private=hub.private)
+
+            def create_repo(self, repo_id, repo_type, private):
+                hub.created.append((repo_id, private))
+
+            def upload_folder(self, **kwargs):
+                hub.uploaded.append(kwargs["repo_id"])
+
+        self.modules = {"huggingface_hub": types.SimpleNamespace(HfApi=HfApi),
+                        "huggingface_hub.utils": types.SimpleNamespace(RepositoryNotFoundError=RepositoryNotFoundError)}
+
+
+class UploadTest(unittest.TestCase):
+    def upload(self, hub):
+        with mock.patch.dict(sys.modules, hub.modules), contextlib.redirect_stdout(io.StringIO()):
+            run.upload_private(Path("/tmp/folder"), "me/voice", "message")
+
+    def test_refuses_a_public_repository(self):
+        hub = FakeHub(private=False)
+        with self.assertRaises(SystemExit) as stop:
+            self.upload(hub)
+        self.assertIn("is public", str(stop.exception))
+        self.assertEqual(hub.uploaded, [])
+
+    def test_creates_a_private_repository_when_missing(self):
+        hub = FakeHub(private=None)
+        self.upload(hub)
+        self.assertEqual((hub.created, hub.uploaded), ([("me/voice", True)], ["me/voice"]))
+
+    def test_uploads_to_an_existing_private_repository(self):
+        hub = FakeHub(private=True)
+        self.upload(hub)
+        self.assertEqual((hub.created, hub.uploaded), ([], ["me/voice"]))
+
+
+class HubRowsTest(unittest.TestCase):
+    def test_reads_the_pinned_revision_and_skips_rows_without_audio(self):
+        calls = {}
+
+        class Stream:
+            def cast_column(self, column, feature):
+                calls["cast"] = (column, feature)
+                return iter([{"id": "lug_1", "speaker_id": 4, "text": "Kasooli", "audio": {"bytes": b"RIFF"}},
+                             {"id": None, "speaker_id": None, "text": None, "audio": {"path": "a.wav", "bytes": None}},
+                             {"id": "lug_3", "speaker_id": 4, "text": "x", "audio": None}])
+
+        def load_dataset(repo, config, split, streaming, revision):
+            calls["load"] = (repo, config, split, streaming, revision)
+            return Stream()
+
+        fake = types.SimpleNamespace(load_dataset=load_dataset, Audio=lambda decode: ("Audio", decode))
+        with mock.patch.dict(sys.modules, {"datasets": fake}), contextlib.redirect_stdout(io.StringIO()):
+            rows = list(run.hub_rows(kit.LANGUAGES["lug"], "validation", "abc123"))
+        self.assertEqual(calls["load"], ("google/WaxalNLP", "lug_tts", "validation", True, "abc123"))
+        self.assertEqual(calls["cast"], ("audio", ("Audio", False)))
+        self.assertEqual([(r.id, r.speaker, r.text, r.audio) for r in rows],
+                         [("lug_1", "4", "Kasooli", b"RIFF"), ("lug_validation_1", None, "", "a.wav")])
 
 
 class PlanOnlyTest(unittest.TestCase):

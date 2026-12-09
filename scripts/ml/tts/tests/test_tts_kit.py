@@ -179,6 +179,16 @@ class ClipsTest(unittest.TestCase):
         self.assertEqual(kit.safe_name("..."), "clip")
         self.assertEqual(len(kit.safe_name("x" * 500)), 120)
 
+    def test_hold_out_about_five_percent_by_id(self):
+        clips = [clip(f"c{i}", 3.0) for i in range(400)]
+        train, held = kit.hold_out(clips)
+        self.assertEqual(len(train) + len(held), 400)
+        self.assertAlmostEqual(len(held) / 400, 0.05, delta=0.03)
+        self.assertEqual(kit.hold_out(list(reversed(clips)))[1], [c for c in reversed(clips) if c in held])
+        few = [clip(f"x{i}", 3.0) for i in range(20)]
+        self.assertGreaterEqual(len(kit.hold_out(few)[1]), 1)
+        self.assertEqual(kit.hold_out(few[:3], share=0.0)[1], [])
+
     def test_raw_line_asks_for_auto_language(self):
         self.assertEqual(kit.qwen_raw_line("/a.wav", "text", "/ref.wav"),
                          {"audio": "/a.wav", "text": "text", "ref_audio": "/ref.wav", "language": "Auto"})
@@ -195,24 +205,32 @@ class PlanTest(unittest.TestCase):
         plan = kit.plan_training([T4], "0.6b")
         self.assertTrue(plan.ok, plan.reason)
         self.assertEqual((plan.precision, plan.load_dtype, plan.optimizer), ("fp16", "float32", "adamw8bit"))
-        self.assertEqual((plan.batch_size, plan.grad_accum), (2, 4))
+        self.assertEqual((plan.batch_size, plan.grad_accum), (1, 8))  # under 16 GB: one clip at a time
         self.assertLessEqual(plan.est_memory_gb, T4.memory_gb * 0.92)
 
     def test_gradient_accumulation_rounds_up_to_the_effective_batch(self):
-        self.assertEqual(kit.plan_training([T4], "0.6b", effective_batch=9).grad_accum, 5)
-        self.assertEqual(kit.plan_training([T4], "0.6b", effective_batch=1).grad_accum, 1)
+        self.assertEqual(kit.plan_training([L4], "0.6b", effective_batch=9).grad_accum, 5)
+        self.assertEqual(kit.plan_training([L4], "0.6b", effective_batch=1).grad_accum, 1)
 
     def test_t4_cannot_hold_the_large_model(self):
         plan = kit.plan_training([T4], "1.7b")
         self.assertFalse(plan.ok)
         self.assertIn("Use --base 0.6b", plan.reason)
 
-    def test_bf16_gpus_use_bf16_and_plain_adamw(self):
+    def test_bf16_gpus_keep_float32_weights_while_they_fit(self):
+        small = kit.plan_training([L4], "0.6b")
+        self.assertEqual((small.precision, small.load_dtype, small.optimizer), ("bf16", "float32", "adamw"))
+        self.assertEqual(small.batch_size, 2)  # 22.5 GiB leaves 20.7 usable: below the 22 for batch 4
+        big = kit.plan_training([A100_80], "1.7b")
+        self.assertEqual((big.load_dtype, big.optimizer, big.batch_size, big.grad_accum), ("float32", "adamw", 8, 1))
+
+    def test_bf16_weights_only_when_float32_does_not_fit(self):
         plan = kit.plan_training([L4], "1.7b")
         self.assertEqual((plan.ok, plan.precision, plan.load_dtype, plan.optimizer), (True, "bf16", "bfloat16", "adamw"))
-        self.assertEqual(plan.batch_size, 2)  # 22.5 GiB leaves 20.7 usable: below the 22 for batch 4
-        big = kit.plan_training([A100_80], "1.7b")
-        self.assertEqual((big.batch_size, big.grad_accum), (8, 1))
+        mid = kit.plan_training([kit.Gpu("NVIDIA A100-SXM4-40GB", (8, 0), 39.4)], "1.7b")
+        self.assertEqual((mid.load_dtype, mid.optimizer), ("float32", "adamw"))  # 35.3 of 36.2 GB
+        tight = kit.plan_training([kit.Gpu("NVIDIA A10G", (8, 6), 22.0)], "1.7b", optimizer="adamw8bit")
+        self.assertEqual((tight.load_dtype, tight.optimizer), ("bfloat16", "adamw8bit"))
 
     def test_refuses_bf16_without_hardware_support(self):
         plan = kit.plan_training([T4], "0.6b", precision="bf16")
@@ -238,6 +256,9 @@ class PlanTest(unittest.TestCase):
         # 1e9 parameters, float32 weights and gradients (8 bytes) plus 8-bit Adam (2 bytes).
         self.assertAlmostEqual(kit.estimate_memory_gb(10**9, 4, "adamw8bit"), 10e9 / kit.GIB + kit.HEADROOM_GB)
         self.assertAlmostEqual(kit.estimate_memory_gb(10**9, 2, "adamw"), 8e9 / kit.GIB + kit.HEADROOM_GB)
+        # Autocast keeps a 16-bit copy of float32 weights; bfloat16 weights need none.
+        self.assertAlmostEqual(kit.estimate_memory_gb(10**9, 4, "adamw8bit", autocast=True), 12e9 / kit.GIB + kit.HEADROOM_GB)
+        self.assertAlmostEqual(kit.estimate_memory_gb(10**9, 2, "adamw", autocast=True), 8e9 / kit.GIB + kit.HEADROOM_GB)
 
     def test_parse_gpu(self):
         self.assertEqual(kit.parse_gpu("Tesla T4, 7.5, 15"), T4)
@@ -265,10 +286,15 @@ class TrainingStateTest(unittest.TestCase):
         self.assertEqual(state.best_epoch, 1)
         self.assertFalse(kit.record_epoch(state, 2, math.nan, 2)[0])
         self.assertEqual(state.best_epoch, 1)
+        self.assertFalse(state.early_stopped)
         stop, why = kit.record_epoch(state, 3, 2.6, 2)
         self.assertTrue(stop)
         self.assertIn("epoch 1", why)
         self.assertEqual(state.epochs_done, 4)
+        self.assertTrue(state.early_stopped)
+        self.assertEqual(kit.resume_decision(state, "k", False)[0], "finished")
+        self.assertEqual(kit.resume_decision(state, "k", True)[0], "start")
+        self.assertEqual(kit.resume_decision(state, "other", False)[0], "conflict")
 
     def test_without_validation_loss_it_never_stops_early(self):
         state = kit.TrainingState("lug", "0.6b", "k")
@@ -277,8 +303,38 @@ class TrainingStateTest(unittest.TestCase):
         self.assertIsNone(state.best_epoch)
 
     def test_state_round_trips(self):
-        state = kit.TrainingState("lug", "0.6b", "k", 2, {"0": 1.5, "1": 1.2}, 1, "done")
+        state = kit.TrainingState("lug", "0.6b", "k", 2, {"0": 1.5, "1": 1.2}, 1, "done", True)
         self.assertEqual(kit.TrainingState.from_json(state.to_json()), state)
+        older = json.dumps({"language": "lug", "base": "0.6b", "key": "k", "epochs_done": 2})
+        self.assertFalse(kit.TrainingState.from_json(older).early_stopped)
+
+    def test_persisting_every_few_epochs_and_on_stop(self):
+        self.assertEqual([e for e in range(6) if kit.should_persist(e, 2, False)], [1, 3, 5])
+        self.assertEqual([e for e in range(3) if kit.should_persist(e, 1, False)], [0, 1, 2])
+        self.assertTrue(kit.should_persist(0, 3, True))
+
+    def test_resume_from_the_place_that_went_furthest(self):
+        def at(epochs):
+            return kit.TrainingState("lug", "0.6b", "k", epochs_done=epochs)
+        self.assertEqual(kit.pick_resume_source([("a", at(2)), ("b", at(5)), ("c", None)]), "b")
+        self.assertEqual(kit.pick_resume_source([("a", at(3)), ("b", at(3))]), "a")
+        self.assertIsNone(kit.pick_resume_source([("a", None)]))
+
+    def test_kaggle_earlier_versions_and_budget(self):
+        found = {"/kaggle/input/*/gpexts-tts/runs/lug-0.6b": ["/kaggle/input/v3/gpexts-tts/runs/lug-0.6b"],
+                 "/kaggle/input/*/*/gpexts-tts/runs/lug-0.6b": ["/kaggle/input/me/v4/gpexts-tts/runs/lug-0.6b"]}
+        self.assertEqual(kit.kaggle_previous_runs("lug-0.6b", lambda pattern: found.get(pattern, [])),
+                         ["/kaggle/input/me/v4/gpexts-tts/runs/lug-0.6b", "/kaggle/input/v3/gpexts-tts/runs/lug-0.6b"])
+        self.assertEqual(kit.default_time_budget("kaggle"), 600.0)
+        self.assertIsNone(kit.default_time_budget("colab"))
+
+    def test_checkpoint_config_names_the_voice(self):
+        base = {"tts_model_type": "base", "talker_config": {"hidden_size": 1024}}
+        config = kit.checkpoint_config(base, "gpexts_lug")
+        self.assertEqual(config["tts_model_type"], "custom_voice")
+        self.assertEqual(config["talker_config"], {"hidden_size": 1024, "spk_id": {"gpexts_lug": 3000},
+                                                   "spk_is_dialect": {"gpexts_lug": False}})
+        self.assertEqual(base["tts_model_type"], "base")  # the base config is not changed
 
     def test_checkpoints_to_delete(self):
         self.assertEqual(kit.checkpoints_to_delete([0, 1, 2, 3], 1, 3), [0, 2])
@@ -308,6 +364,9 @@ class TrainingStateTest(unittest.TestCase):
 class JudgeTest(unittest.TestCase):
     def test_without_a_recogniser(self):
         self.assertEqual(kit.judge([], [], asr_available=False).status, "no_asr")
+        failed = kit.judge([], [], asr_available=False, asr_error="OSError: gated repo")
+        self.assertEqual(failed.status, "no_asr")
+        self.assertIn("gated repo", failed.summary)
 
     def test_nothing_scored(self):
         self.assertEqual(kit.judge([], [], asr_available=True).status, "fail")
@@ -341,6 +400,8 @@ class JudgeTest(unittest.TestCase):
         self.assertTrue(all("real" not in json.dumps(row) and "model" not in json.dumps(row) for row in sheet))
         self.assertGreater(sum(row["a"] == "real" for row in key), 5)
         self.assertGreater(sum(row["a"] == "model" for row in key), 5)
+        sheet, _ = kit.blind_pairs(["own_Ekyalo kya Musa's"], seed=1)
+        self.assertEqual((sheet[0]["a"], sheet[0]["b"]), ("own_Ekyalo_kya_Musa_s_a.wav", "own_Ekyalo_kya_Musa_s_b.wav"))
 
 
 class ManifestTest(unittest.TestCase):
