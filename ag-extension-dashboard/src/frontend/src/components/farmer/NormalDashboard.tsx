@@ -10,6 +10,8 @@ import { RecentWeather } from '@/components/weather/RecentWeather';
 import { dataStatusLabel } from './dataStatusLabels';
 import type { FarmerStats } from '@/api/farmerService';
 import { MetricCardSkeleton, ChartSkeleton } from '../Skeleton';
+import { useIsTabLocked } from '@/hooks/useIsTabLocked';
+import { LockedMark } from '@/components/ui/LockedMark';
 import { PageHeader } from '@/components/ui/PageHeader';
 
 interface NormalDashboardProps {
@@ -104,6 +106,7 @@ function renderUsdaCard(data: UsdaBenchmarkResult | null | undefined, loading: b
 export const NormalDashboard: React.FC<NormalDashboardProps> = ({ stats, statsLoading, farm }) => {
   const { user, showContextMenu, setActiveTab } = useAppStore();
   const { t } = useLanguage();
+  const isLocked = useIsTabLocked();
 
   const mainCrop = farm?.crops?.[0];
   const farmLocation = farm?.location ?? null;
@@ -230,9 +233,10 @@ export const NormalDashboard: React.FC<NormalDashboardProps> = ({ stats, statsLo
             </p>
             <button
               onClick={() => setActiveTab('aiassistant')}
-              className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs rounded-lg transition-colors active:scale-95"
+              className="inline-flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs rounded-lg transition-colors active:scale-95"
             >
               {t('farmer_start_chat')}
+              {isLocked('aiassistant') && <LockedMark />}
             </button>
           </div>
           <MessageSquare aria-hidden="true" className="absolute -bottom-8 -end-8 w-40 h-40 text-white/5 transition-transform" />
