@@ -1,0 +1,375 @@
+"""Decisions of the voice training kit (tts_kit.py). Standard library only."""
+import json
+import math
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+
+import tts_kit as kit  # noqa: E402
+
+REPO = HERE.parents[3]
+LOCALES = REPO / "ag-extension-dashboard" / "src" / "frontend" / "public" / "locales"
+
+
+def clip(clip_id, seconds, speaker="1", text="a sentence", role="train"):
+    return kit.Clip(clip_id, role, speaker, seconds, text, f"/{clip_id}.wav")
+
+
+class LanguagesTest(unittest.TestCase):
+    def test_licences_follow_waxal_dataset_card_per_provider(self):
+        # The card's table: University of Ghana CC-BY-4.0, every other provider CC-BY-SA-4.0.
+        for code in ("lug", "swa", "nyn", "ach", "hau", "yor", "ibo", "pcm", "ful", "kik", "luo"):
+            self.assertEqual(kit.LANGUAGES[code].licence, kit.CC_BY_SA, code)
+        for code in ("twi", "fat", "ewe", "bau"):
+            self.assertEqual(kit.LANGUAGES[code].licence, kit.CC_BY, code)
+        self.assertEqual(kit.LANGUAGES["nya"].licence, kit.CC_BY_SA)
+
+    def test_app_codes_are_locales_the_app_has(self):
+        for lang in kit.LANGUAGES.values():
+            if lang.app_code:
+                self.assertTrue((LOCALES / f"{lang.app_code}.json").exists(), lang.code)
+
+    def test_waxal_configs_name_the_tts_subset(self):
+        for lang in kit.LANGUAGES.values():
+            if lang.source is kit.WAXAL:
+                self.assertEqual(lang.source.config.format(code=lang.code), f"{lang.code}_tts")
+
+    def test_gated_recognisers_are_marked(self):
+        for lang in kit.LANGUAGES.values():
+            self.assertEqual(lang.asr_gated, lang.asr_model == kit.SUNBIRD_SALT, lang.code)
+
+    def test_readme_table_matches_the_kit(self):
+        readme = (HERE.parent / "README.md").read_text(encoding="utf-8")
+        rows = {}
+        for line in readme.splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) == 6 and cells[0] in kit.LANGUAGES:
+                rows[cells[0]] = cells
+        self.assertEqual(set(rows), set(kit.LANGUAGES))
+        for code, cells in rows.items():
+            lang = kit.LANGUAGES[code]
+            self.assertEqual(cells[4], lang.licence, code)
+            self.assertEqual(cells[2], lang.app_code or "", code)
+            self.assertEqual(cells[5] == "listening only", lang.asr_model is None, code)
+
+
+class PlatformTest(unittest.TestCase):
+    def test_detects_each_platform(self):
+        never = lambda path: False  # noqa: E731
+        self.assertEqual(kit.detect_platform({"KAGGLE_KERNEL_RUN_TYPE": "Batch"}, never), "kaggle")
+        self.assertEqual(kit.detect_platform({}, lambda p: p == "/kaggle/working"), "kaggle")
+        self.assertEqual(kit.detect_platform({"COLAB_RELEASE_TAG": "release"}, never), "colab")
+        self.assertEqual(kit.detect_platform({"COLAB_GPU": "1"}, never), "colab")
+        self.assertEqual(kit.detect_platform({}, lambda p: p == "/content"), "local")
+
+    def test_colab_keeps_work_on_drive_only_when_mounted(self):
+        mounted = kit.default_dirs("colab", drive_mounted=True)
+        self.assertEqual(mounted.save, "/content/drive/MyDrive/gpexts-tts")
+        self.assertTrue(mounted.persistent)
+        bare = kit.default_dirs("colab", drive_mounted=False)
+        self.assertFalse(bare.save.startswith("/content/drive"))
+        self.assertFalse(bare.persistent)
+
+    def test_kaggle_output_is_kept_only_in_a_saved_version(self):
+        batch = kit.default_dirs("kaggle", kaggle_run_type="Batch")
+        self.assertEqual(batch.save, "/kaggle/working/gpexts-tts")
+        self.assertTrue(batch.persistent)
+        self.assertFalse(kit.default_dirs("kaggle", kaggle_run_type="Interactive").persistent)
+
+    def test_local_uses_the_current_folder(self):
+        dirs = kit.default_dirs("local", cwd="/home/me")
+        self.assertEqual((dirs.work, dirs.save), ("/home/me/tts-work/work", "/home/me/tts-work/save"))
+
+    def test_run_and_speaker_names(self):
+        self.assertEqual(kit.run_name("lug", "0.6b", False), "lug-0.6b")
+        self.assertEqual(kit.run_name("lug", "0.6b", True), "lug-0.6b-smoke")
+        self.assertEqual(kit.speaker_name("lug"), "gpexts_lug")
+
+
+class TextTest(unittest.TestCase):
+    def test_apostrophes_and_quotes_become_one_form(self):
+        self.assertEqual(kit.clean_text("Bw’oba n‘Olwokuna ʼya"), "Bw'oba n'Olwokuna 'ya")
+        self.assertEqual(kit.clean_text("“Emmere” «nnungi»"), '"Emmere" "nnungi"')
+
+    def test_composes_marks_and_keeps_tones_case_and_punctuation(self):
+        self.assertEqual(kit.clean_text("Òwé"), "Òwé")
+        self.assertEqual(kit.clean_text("Ọ̀rọ̀, Àgbẹ̀!"), "Ọ̀rọ̀, Àgbẹ̀!")
+
+    def test_whitespace_and_control_characters(self):
+        self.assertEqual(kit.clean_text("  a\t\tb\n c\x00d\x07 "), "a b cd")
+        self.assertEqual(kit.clean_text(""), "")
+
+    def test_cer_text_drops_tones_punctuation_and_case(self):
+        self.assertEqual(kit.normalise_for_cer("Ọ̀rọ̀, ÀGBẸ̀!"), "oro agbe")
+        self.assertEqual(kit.normalise_for_cer("n'Olwokuna"), "n olwokuna")
+
+    def test_edit_distance_and_cer(self):
+        self.assertEqual(kit.edit_distance("kitten", "sitting"), 3)
+        self.assertEqual(kit.edit_distance("", "abc"), 3)
+        self.assertEqual(kit.edit_distance("abc", "abc"), 0)
+        self.assertAlmostEqual(kit.char_error_rate("abcd", "abed"), 0.25)
+        self.assertEqual(kit.char_error_rate("Ọ̀rọ̀", "oro"), 0.0)
+        self.assertEqual(kit.char_error_rate("", ""), 0.0)
+        self.assertEqual(kit.char_error_rate("", "x"), 1.0)
+
+
+class ClipsTest(unittest.TestCase):
+    def test_clip_problems(self):
+        rules = kit.ClipRules()
+        self.assertIsNone(kit.clip_problem("Onaasaala e Juma", 2.0, rules))
+        self.assertEqual(kit.clip_problem(" a ", 2.0, rules), "no text")
+        self.assertEqual(kit.clip_problem("abcdef", 0.99, rules), "too short")
+        self.assertIsNone(kit.clip_problem("abcdef", 1.0, rules))
+        self.assertEqual(kit.clip_problem("abcdef", math.nan, rules), "too short")
+        self.assertEqual(kit.clip_problem("a" * 100, 20.01, rules), "too long")
+        self.assertIsNone(kit.clip_problem("a" * 100, 20.0, rules))
+        self.assertEqual(kit.clip_problem("ab cd", 2.0, rules), "too few characters for its length")
+        self.assertIsNone(kit.clip_problem("abcdef", 2.0, rules))
+        self.assertEqual(kit.clip_problem("a" * 61, 2.0, rules), "too many characters for its length")
+        self.assertIsNone(kit.clip_problem("a" * 60, 2.0, rules))
+
+    def test_choose_speaker_by_most_audio(self):
+        clips = [clip("a", 5, "2"), clip("b", 5, "2"), clip("c", 8, "1"), clip("d", 1, "3")]
+        choice = kit.choose_speaker(clips, "auto")
+        self.assertEqual(choice.speaker, "2")
+        self.assertIn("2 other speaker", choice.reason)
+
+    def test_choose_speaker_ties_named_all_and_missing(self):
+        tie = [clip("a", 5, "9"), clip("b", 5, "10")]
+        self.assertEqual(kit.choose_speaker(tie, "auto").speaker, "10")
+        self.assertEqual(kit.choose_speaker(tie, "9").speaker, "9")
+        self.assertIsNone(kit.choose_speaker(tie, "all").speaker)
+        with self.assertRaises(ValueError):
+            kit.choose_speaker(tie, "7")
+        self.assertIsNone(kit.choose_speaker([clip("a", 5, None)], "auto").speaker)
+
+    def test_keeps(self):
+        choice = kit.SpeakerChoice("1", "")
+        self.assertTrue(kit.keeps(choice, clip("a", 1, "1")))
+        self.assertFalse(kit.keeps(choice, clip("a", 1, "2")))
+        self.assertTrue(kit.keeps(kit.SpeakerChoice(None, ""), clip("a", 1, "2")))
+
+    def test_reference_is_about_six_seconds(self):
+        clips = [clip("a", 2.0), clip("b", 9.0), clip("c", 6.4), clip("d", 5.6), clip("e", 12.0)]
+        self.assertEqual(kit.choose_reference(clips).id, "c")  # 0.4 from 6 either way: lower id wins
+        self.assertEqual(kit.choose_reference([clip("a", 2.0), clip("b", 14.0)]).id, "a")
+        with self.assertRaises(ValueError):
+            kit.choose_reference([])
+
+    def test_drop_overlap_ignores_case_and_punctuation(self):
+        evals = [clip("t1", 3, text="Kasooli kakula."), clip("t2", 3, text="Emmere ennungi")]
+        kept, dropped = kit.drop_overlap(evals, ["kasooli KAKULA"])
+        self.assertEqual([c.id for c in kept], ["t2"])
+        self.assertEqual(dropped, 1)
+
+    def test_own_recordings_split_is_stable_and_about_five_percent_each(self):
+        ids = [f"clip{i}" for i in range(4000)]
+        roles = kit.split_own_recordings(ids)
+        self.assertEqual(roles, kit.split_own_recordings(list(reversed(ids))))
+        share = {r: sum(1 for v in roles.values() if v == r) / len(ids) for r in ("train", "validation", "test")}
+        self.assertAlmostEqual(share["test"], 0.05, delta=0.015)
+        self.assertAlmostEqual(share["validation"], 0.05, delta=0.015)
+
+    def test_safe_name(self):
+        self.assertEqual(kit.safe_name("lug_449"), "lug_449")
+        self.assertEqual(kit.safe_name("../a b/é"), "_a_b__")
+        self.assertEqual(kit.safe_name("..."), "clip")
+        self.assertEqual(len(kit.safe_name("x" * 500)), 120)
+
+    def test_raw_line_asks_for_auto_language(self):
+        self.assertEqual(kit.qwen_raw_line("/a.wav", "text", "/ref.wav"),
+                         {"audio": "/a.wav", "text": "text", "ref_audio": "/ref.wav", "language": "Auto"})
+
+
+T4 = kit.Gpu("Tesla T4", (7, 5), 15.0)
+P100 = kit.Gpu("Tesla P100-PCIE-16GB", (6, 0), 15.9)
+L4 = kit.Gpu("NVIDIA L4", (8, 9), 22.5)
+A100_80 = kit.Gpu("NVIDIA A100-SXM4-80GB", (8, 0), 79.2)
+
+
+class PlanTest(unittest.TestCase):
+    def test_free_t4_trains_small_model_in_fp16_with_8bit_optimizer(self):
+        plan = kit.plan_training([T4], "0.6b")
+        self.assertTrue(plan.ok, plan.reason)
+        self.assertEqual((plan.precision, plan.load_dtype, plan.optimizer), ("fp16", "float32", "adamw8bit"))
+        self.assertEqual((plan.batch_size, plan.grad_accum), (2, 4))
+        self.assertLessEqual(plan.est_memory_gb, T4.memory_gb * 0.92)
+
+    def test_gradient_accumulation_rounds_up_to_the_effective_batch(self):
+        self.assertEqual(kit.plan_training([T4], "0.6b", effective_batch=9).grad_accum, 5)
+        self.assertEqual(kit.plan_training([T4], "0.6b", effective_batch=1).grad_accum, 1)
+
+    def test_t4_cannot_hold_the_large_model(self):
+        plan = kit.plan_training([T4], "1.7b")
+        self.assertFalse(plan.ok)
+        self.assertIn("Use --base 0.6b", plan.reason)
+
+    def test_bf16_gpus_use_bf16_and_plain_adamw(self):
+        plan = kit.plan_training([L4], "1.7b")
+        self.assertEqual((plan.ok, plan.precision, plan.load_dtype, plan.optimizer), (True, "bf16", "bfloat16", "adamw"))
+        self.assertEqual(plan.batch_size, 2)  # 22.5 GiB leaves 20.7 usable: below the 22 for batch 4
+        big = kit.plan_training([A100_80], "1.7b")
+        self.assertEqual((big.batch_size, big.grad_accum), (8, 1))
+
+    def test_refuses_bf16_without_hardware_support(self):
+        plan = kit.plan_training([T4], "0.6b", precision="bf16")
+        self.assertFalse(plan.ok)
+        self.assertIn("no native bfloat16", plan.reason)
+
+    def test_explicit_optimizer_that_does_not_fit(self):
+        self.assertFalse(kit.plan_training([T4], "0.6b", optimizer="adamw").ok)
+        self.assertTrue(kit.plan_training([T4], "0.6b", precision="fp32").ok)
+
+    def test_no_gpu_unknown_base_and_bad_values(self):
+        self.assertEqual(kit.plan_training([], "0.6b").reason, kit.NO_GPU)
+        self.assertFalse(kit.plan_training([T4], "7b").ok)
+        self.assertFalse(kit.plan_training([T4], "0.6b", precision="int4").ok)
+        self.assertFalse(kit.plan_training([T4], "0.6b", optimizer="sgd").ok)
+
+    def test_warnings(self):
+        self.assertTrue(any("bitsandbytes" in w for w in kit.plan_training([P100], "0.6b").warnings))
+        self.assertFalse(kit.plan_training([T4], "0.6b").warnings)
+        self.assertTrue(any("uses one" in w for w in kit.plan_training([T4, T4], "0.6b").warnings))
+
+    def test_memory_estimate(self):
+        # 1e9 parameters, float32 weights and gradients (8 bytes) plus 8-bit Adam (2 bytes).
+        self.assertAlmostEqual(kit.estimate_memory_gb(10**9, 4, "adamw8bit"), 10e9 / kit.GIB + kit.HEADROOM_GB)
+        self.assertAlmostEqual(kit.estimate_memory_gb(10**9, 2, "adamw"), 8e9 / kit.GIB + kit.HEADROOM_GB)
+
+    def test_parse_gpu(self):
+        self.assertEqual(kit.parse_gpu("Tesla T4, 7.5, 15"), T4)
+        self.assertEqual(kit.parse_gpu("X,8,40").capability, (8, 0))
+        with self.assertRaises(ValueError):
+            kit.parse_gpu("Tesla T4")
+
+
+class TrainingStateTest(unittest.TestCase):
+    def test_settings_key(self):
+        self.assertEqual(kit.settings_key(a=1, b="x"), kit.settings_key(b="x", a=1))
+        self.assertNotEqual(kit.settings_key(a=1), kit.settings_key(a=2))
+
+    def test_resume_decision(self):
+        state = kit.TrainingState("lug", "0.6b", "k1", epochs_done=3)
+        self.assertEqual(kit.resume_decision(None, "k1", False)[0], "start")
+        self.assertEqual(kit.resume_decision(state, "k1", False)[0], "resume")
+        self.assertEqual(kit.resume_decision(state, "k2", False)[0], "conflict")
+        self.assertEqual(kit.resume_decision(state, "k2", True)[0], "start")
+
+    def test_record_epoch_tracks_best_and_stops_after_patience(self):
+        state = kit.TrainingState("lug", "0.6b", "k")
+        self.assertEqual(kit.record_epoch(state, 0, 3.0, 2), (False, ""))
+        self.assertFalse(kit.record_epoch(state, 1, 2.5, 2)[0])
+        self.assertEqual(state.best_epoch, 1)
+        self.assertFalse(kit.record_epoch(state, 2, math.nan, 2)[0])
+        self.assertEqual(state.best_epoch, 1)
+        stop, why = kit.record_epoch(state, 3, 2.6, 2)
+        self.assertTrue(stop)
+        self.assertIn("epoch 1", why)
+        self.assertEqual(state.epochs_done, 4)
+
+    def test_without_validation_loss_it_never_stops_early(self):
+        state = kit.TrainingState("lug", "0.6b", "k")
+        for epoch in range(5):
+            self.assertFalse(kit.record_epoch(state, epoch, math.nan, 1)[0])
+        self.assertIsNone(state.best_epoch)
+
+    def test_state_round_trips(self):
+        state = kit.TrainingState("lug", "0.6b", "k", 2, {"0": 1.5, "1": 1.2}, 1, "done")
+        self.assertEqual(kit.TrainingState.from_json(state.to_json()), state)
+
+    def test_checkpoints_to_delete(self):
+        self.assertEqual(kit.checkpoints_to_delete([0, 1, 2, 3], 1, 3), [0, 2])
+        self.assertEqual(kit.checkpoints_to_delete([0, 1, 2], None, 2), [0, 1])
+        self.assertEqual(kit.checkpoints_to_delete([4], 4, 4), [])
+
+    def test_pick_checkpoint(self):
+        self.assertEqual(kit.pick_checkpoint([1, 3], 1, "best"), 1)
+        self.assertEqual(kit.pick_checkpoint([1, 3], None, "best"), 3)
+        self.assertEqual(kit.pick_checkpoint([1, 3], 0, "best"), 3)
+        self.assertEqual(kit.pick_checkpoint([1, 3], 1, "latest"), 3)
+        self.assertEqual(kit.pick_checkpoint([1, 3], 1, "epoch-3"), 3)
+        for wanted in ("epoch-2", "epoch-x", "newest"):
+            with self.assertRaises(ValueError):
+                kit.pick_checkpoint([1, 3], 1, wanted)
+        with self.assertRaises(ValueError):
+            kit.pick_checkpoint([], None, "best")
+
+    def test_time_budget(self):
+        self.assertTrue(kit.time_for_another_epoch(10_000, 500, None))
+        self.assertTrue(kit.time_for_another_epoch(0, None, 60))
+        self.assertFalse(kit.time_for_another_epoch(60, None, 60))
+        self.assertTrue(kit.time_for_another_epoch(100, 100, 210))
+        self.assertFalse(kit.time_for_another_epoch(100, 100, 209))
+
+
+class JudgeTest(unittest.TestCase):
+    def test_without_a_recogniser(self):
+        self.assertEqual(kit.judge([], [], asr_available=False).status, "no_asr")
+
+    def test_nothing_scored(self):
+        self.assertEqual(kit.judge([], [], asr_available=True).status, "fail")
+        self.assertEqual(kit.judge([0.1], [0.1, 0.2], asr_available=True).status, "fail")
+
+    def test_recogniser_that_cannot_read_real_speech(self):
+        verdict = kit.judge([0.36] * 10, [0.36] * 10, asr_available=True)
+        self.assertEqual(verdict.status, "asr_unusable")
+        self.assertEqual(kit.judge([0.35] * 10, [0.35] * 10, asr_available=True).status, "pass")
+
+    def test_pass_and_fail_by_ratio(self):
+        real = [0.10] * 20
+        self.assertEqual(kit.judge(real, [0.17] * 20, asr_available=True).status, "pass")  # limit 0.17
+        verdict = kit.judge(real, [0.18] * 20, asr_available=True)
+        self.assertEqual(verdict.status, "fail")
+        self.assertEqual((verdict.real_cer, verdict.synth_cer, verdict.sentences), (0.1, 0.18, 20))
+
+    def test_fail_on_too_many_broken_sentences(self):
+        real = [0.05] * 20
+        one_bad = [0.0] * 19 + [0.9]  # 5% broken: allowed
+        two_bad = [0.0] * 18 + [0.9, 0.9]
+        self.assertEqual(kit.judge(real, one_bad, asr_available=True).status, "pass")
+        self.assertEqual(kit.judge(real, two_bad, asr_available=True).status, "fail")
+
+    def test_blind_pairs(self):
+        ids = [f"s{i}" for i in range(40)]
+        sheet, key = kit.blind_pairs(ids, seed=3)
+        self.assertEqual(kit.blind_pairs(ids, seed=3), (sheet, key))
+        self.assertEqual([row["id"] for row in sheet], ids)
+        self.assertTrue(all({row["a"], row["b"]} == {"real", "model"} for row in key))
+        self.assertTrue(all("real" not in json.dumps(row) and "model" not in json.dumps(row) for row in sheet))
+        self.assertGreater(sum(row["a"] == "real" for row in key), 5)
+        self.assertGreater(sum(row["a"] == "model" for row in key), 5)
+
+
+class ManifestTest(unittest.TestCase):
+    def manifest(self, smoke=False):
+        verdict = kit.judge([0.1] * 4, [0.1] * 4, asr_available=True)
+        state = kit.TrainingState("lug", "0.6b", "k", 5, {"4": 1.0}, 4, "done")
+        report = {"train_hours": 2.5, "sentences_with_digits": {"train": 0}}
+        return kit.build_manifest(kit.LANGUAGES["lug"], base="0.6b", data_report=report, state=state,
+                                  verdict=verdict, checkpoint="epoch-4", smoke=smoke, created="2026-12-09T00:00:00Z")
+
+    def test_manifest_records_licence_source_and_pins(self):
+        manifest = self.manifest()
+        self.assertEqual(manifest["data"]["licence"], kit.CC_BY_SA)
+        self.assertEqual(manifest["data"]["config"], "lug_tts")
+        self.assertEqual(manifest["app_code"], "lg")
+        self.assertEqual(manifest["qwen_tts_commit"], kit.QWEN_TTS_COMMIT)
+        self.assertEqual(manifest["text_normalisation"], kit.TEXT_NORMALISATION)
+        self.assertEqual(manifest["evaluation"]["status"], "pass")
+        json.dumps(manifest)
+
+    def test_model_card_credits_and_warns(self):
+        card = kit.model_card(self.manifest())
+        self.assertIn(kit.CC_BY_SA, card)
+        self.assertIn("arXiv:2602.02734", card)
+        self.assertIn("private", card)
+        self.assertIn("Training sentences with digits: 0", card)
+        self.assertNotIn("Smoke run", card)
+        self.assertIn("Smoke run", kit.model_card(self.manifest(smoke=True)))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,847 @@
+#!/usr/bin/env python3
+"""
+GPExts voice training kit: fine-tune Qwen3-TTS on studio recordings of one language, on a
+free Colab or Kaggle GPU (train_tts.ipynb runs these steps) or any machine with a GPU.
+
+  python scripts/ml/tts/run.py setup                            # Qwen3-TTS at the pinned commit + packages
+  python scripts/ml/tts/run.py prepare  --language lug           # download, clean, choose one voice
+  python scripts/ml/tts/run.py train    --language lug --base 0.6b
+  python scripts/ml/tts/run.py evaluate --language lug --base 0.6b
+  python scripts/ml/tts/run.py publish  --language lug --base 0.6b [--repo-id you/name]
+
+Every step can be stopped and run again: prepare rewrites its folder, train resumes from the
+last saved epoch, evaluate and publish read what train saved. --smoke runs each step on a
+handful of clips to check the pipeline; its model is not a usable voice.
+
+`train --plan-only --gpu "Tesla T4,7.5,15"` prints how a GPU would be used, without one.
+
+The training loop is adapted from QwenLM/Qwen3-TTS finetuning/sft_12hz.py (Apache-2.0) at the
+commit in tts_kit.QWEN_TTS_COMMIT. Changes: float16 training on float32 weights for GPUs
+without bfloat16, an optional 8-bit optimizer, SDPA attention, validation loss per epoch,
+checkpoints without the base model's unchanged files, resuming, and a time budget.
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import csv
+import hashlib
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterator, NamedTuple, Optional, Union
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import tts_kit as kit  # noqa: E402
+
+
+def log(message: str) -> None:
+    print(message, flush=True)
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ----------------------------------------------------------------------------------------------
+# Folders
+# ----------------------------------------------------------------------------------------------
+
+def resolve_dirs(args: argparse.Namespace) -> kit.Dirs:
+    platform = kit.detect_platform(os.environ, os.path.exists)
+    dirs = kit.default_dirs(platform, drive_mounted=os.path.isdir("/content/drive/MyDrive"),
+                            kaggle_run_type=os.environ.get("KAGGLE_KERNEL_RUN_TYPE", ""),
+                            cwd=os.getcwd())
+    work = args.work_dir or dirs.work
+    save = args.save_dir or dirs.save
+    return kit.Dirs(work, save, dirs.persistent if not args.save_dir else True, dirs.note)
+
+
+def data_dir(dirs: kit.Dirs, code: str, smoke: bool) -> Path:
+    return Path(dirs.work) / "data" / (code + ("-smoke" if smoke else ""))
+
+
+def run_dir(dirs: kit.Dirs, code: str, base: str, smoke: bool) -> Path:
+    return Path(dirs.save) / "runs" / kit.run_name(code, base, smoke)
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    with path.open(encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle if line.strip()]
+
+
+def write_jsonl(path: Path, rows: list[dict]) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("w", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+    tmp.replace(path)
+
+
+def write_json(path: Path, value: object) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(value, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def file_hash(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+
+# ----------------------------------------------------------------------------------------------
+# prepare
+# ----------------------------------------------------------------------------------------------
+
+class RawRow(NamedTuple):
+    id: str
+    role: str
+    speaker: Optional[str]
+    text: str
+    audio: Union[bytes, str]
+
+
+SMOKE_CLIPS = {"train": 24, "validation": 4, "test": 4}
+
+
+def local_rows(csv_path: Path, speaker: str = "own") -> Iterator[RawRow]:
+    """Our own recordings: a CSV with columns audio,text (and optionally id, speaker); audio
+    paths are relative to the CSV. Split into train/validation/test by a hash of the id."""
+    with csv_path.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    missing = {"audio", "text"} - set(rows[0].keys() if rows else set())
+    if missing:
+        raise SystemExit(f"{csv_path} needs columns audio and text (missing: {sorted(missing)}).")
+    ids = [(row.get("id") or Path(row["audio"]).stem) for row in rows]
+    roles = kit.split_own_recordings(ids)
+    for clip_id, row in zip(ids, rows):
+        audio = (csv_path.parent / row["audio"]).resolve()
+        yield RawRow(f"own_{clip_id}", roles[clip_id], row.get("speaker") or speaker, row["text"], str(audio))
+
+
+def hub_rows(lang: kit.Language, role: str) -> Iterator[RawRow]:
+    from datasets import Audio, load_dataset
+
+    src = lang.source
+    config = src.config.format(code=lang.code)
+    log(f"Reading {src.repo} ({config}, {src.splits[role]}) ...")
+    ds = load_dataset(src.repo, config, split=src.splits[role], streaming=True)
+    ds = ds.cast_column(src.audio_column, Audio(decode=False))
+    for index, row in enumerate(ds):
+        audio = row[src.audio_column] or {}
+        data = audio.get("bytes") or audio.get("path")
+        if not data:
+            continue
+        speaker = str(row[src.speaker_column]) if src.speaker_column and row.get(src.speaker_column) is not None else None
+        clip_id = str(row.get("id") or f"{lang.code}_{role}_{index}")
+        yield RawRow(clip_id, role, speaker, row.get(src.text_column) or "", data)
+
+
+def cmd_prepare(args: argparse.Namespace) -> int:
+    import audio_prep
+
+    lang = kit.LANGUAGES[args.language]
+    dirs = resolve_dirs(args)
+    out = data_dir(dirs, lang.code, args.smoke)
+    if out.exists():
+        shutil.rmtree(out)
+    for role in ("train", "validation", "test"):
+        (out / "wavs" / role).mkdir(parents=True, exist_ok=True)
+    max_hours = args.max_hours if args.max_hours is not None else lang.max_hours
+    rules = kit.ClipRules()
+    skipped: collections.Counter[str] = collections.Counter()
+    rates: collections.Counter[int] = collections.Counter()
+    clips: dict[str, list[kit.Clip]] = {"train": [], "validation": [], "test": []}
+    train_seconds = 0.0
+
+    def take(row: RawRow, role: str) -> None:
+        nonlocal train_seconds
+        text = kit.clean_text(row.text)
+        try:
+            samples, rate = audio_prep.read_audio(row.audio)
+        except Exception as error:  # A damaged file is skipped and counted, never fatal.
+            skipped[f"unreadable audio ({type(error).__name__})"] += 1
+            return
+        rates[rate] += 1
+        prepared = audio_prep.prepare_clip(samples, rate, kit.SAMPLE_RATE)
+        secs = audio_prep.seconds(prepared, kit.SAMPLE_RATE)
+        problem = kit.clip_problem(text, secs, rules)
+        if problem:
+            skipped[problem] += 1
+            return
+        path = out / "wavs" / role / f"{kit.safe_name(row.id)}.wav"
+        suffix = 1
+        while path.exists():
+            suffix += 1
+            path = out / "wavs" / role / f"{kit.safe_name(row.id)}-{suffix}.wav"
+        audio_prep.write_wav(str(path), prepared, kit.SAMPLE_RATE)
+        clips[role].append(kit.Clip(row.id, role, row.speaker, secs, text, str(path)))
+        if role == "train":
+            train_seconds += secs
+
+    def full(role: str) -> bool:
+        if args.smoke and len(clips[role]) >= SMOKE_CLIPS[role]:
+            return True
+        return role == "train" and max_hours is not None and train_seconds >= max_hours * 3600
+
+    if args.source.startswith("local:"):
+        for row in local_rows(Path(args.source[len("local:"):])):
+            if not full(row.role):
+                take(row, row.role)
+    elif args.source == "hub":
+        for role in ("train", "validation", "test"):
+            for row in hub_rows(lang, role):
+                if full(role):
+                    break
+                take(row, role)
+    else:
+        raise SystemExit("--source is 'hub' or 'local:PATH.csv'")
+    extra_ids: set[str] = set()
+    for extra_csv in args.extra or []:
+        for row in local_rows(Path(extra_csv.removeprefix("local:"))):
+            row = row._replace(id=f"extra_{row.id}", role="train")
+            take(row, "train")
+            extra_ids.add(row.id)
+    extra = sum(1 for c in clips["train"] if c.id in extra_ids)
+
+    if not clips["train"]:
+        raise SystemExit(f"No usable training clips (skipped: {dict(skipped)}).")
+    try:
+        choice = kit.choose_speaker([c for c in clips["train"] if c.id not in extra_ids] or clips["train"],
+                                    args.speaker)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    notes: list[str] = [choice.reason]
+    if extra:
+        notes.append(f"{extra} of our own recordings added to training: if they are another voice, "
+                     "the model will blend the voices.")
+    kept: dict[str, list[kit.Clip]] = {}
+    kept["train"] = [c for c in clips["train"] if kit.keeps(choice, c) or c.id in extra_ids]
+    train_texts = [c.text for c in kept["train"]]
+    overlap: dict[str, int] = {}
+    for role in ("validation", "test"):
+        same_voice = [c for c in clips[role] if kit.keeps(choice, c)]
+        if clips[role] and not same_voice:
+            notes.append(f"Speaker {choice.speaker} has no {role} clips; all speakers' {role} clips kept.")
+            same_voice = clips[role]
+        kept[role], overlap[role] = kit.drop_overlap(same_voice, train_texts)
+    for role, role_clips in clips.items():
+        keep_paths = {c.path for c in kept[role]}
+        for clip in role_clips:
+            if clip.path not in keep_paths:
+                Path(clip.path).unlink(missing_ok=True)
+
+    ref = kit.choose_reference(kept["train"])
+    ref_path = out / "ref.wav"
+    shutil.copyfile(ref.path, ref_path)
+    for role, role_clips in kept.items():
+        write_jsonl(out / f"{role}_raw.jsonl",
+                    [{**kit.qwen_raw_line(c.path, c.text, str(ref_path)), "id": c.id} for c in role_clips])
+    report = {
+        "language": lang.code,
+        "source": args.source if args.source != "hub" else lang.source.repo,
+        "licence": lang.licence,
+        "speaker": choice.speaker,
+        "notes": notes,
+        "reference_clip": ref.id,
+        "clips": {role: len(v) for role, v in kept.items()},
+        "hours": {role: round(sum(c.seconds for c in v) / 3600, 3) for role, v in kept.items()},
+        "train_hours": round(sum(c.seconds for c in kept["train"]) / 3600, 3),
+        "sentences_with_digits": {role: sum(1 for c in v if any(ch.isdigit() for ch in c.text))
+                                  for role, v in kept.items()},
+        "skipped": dict(skipped),
+        "dropped_as_seen_in_training": overlap,
+        "source_sample_rates": {str(k): v for k, v in sorted(rates.items())},
+        "own_recordings": extra,
+        "smoke": args.smoke,
+        "created": now(),
+    }
+    low_rates = [r for r in rates if r < 22_050]
+    if low_rates:
+        report["notes"].append(f"Some source audio is sampled at {sorted(low_rates)} Hz: the voice cannot "
+                               "sound brighter than its recordings.")
+    write_json(out / "data_report.json", report)
+    log(json.dumps(report, indent=2, ensure_ascii=False))
+    return 0
+
+
+# ----------------------------------------------------------------------------------------------
+# GPU, Qwen3-TTS checkout and model files
+# ----------------------------------------------------------------------------------------------
+
+def detect_gpus() -> list[kit.Gpu]:
+    import torch
+
+    if not torch.cuda.is_available():
+        return []
+    gpus = []
+    for index in range(torch.cuda.device_count()):
+        props = torch.cuda.get_device_properties(index)
+        gpus.append(kit.Gpu(props.name, (props.major, props.minor), props.total_memory / kit.GIB))
+    return gpus
+
+
+def ensure_qwen_checkout(dirs: kit.Dirs) -> Path:
+    """The upstream fine-tuning data loader, at the pinned commit."""
+    checkout = Path(dirs.work) / "Qwen3-TTS"
+    def head() -> str:
+        return subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], capture_output=True,
+                              text=True, check=False).stdout.strip()
+    if not checkout.exists():
+        subprocess.run(["git", "clone", "--quiet", "--filter=blob:none", kit.QWEN_TTS_REPO, str(checkout)], check=True)
+    if head() != kit.QWEN_TTS_COMMIT:
+        subprocess.run(["git", "-C", str(checkout), "fetch", "--quiet", "origin", kit.QWEN_TTS_COMMIT], check=False)
+        subprocess.run(["git", "-C", str(checkout), "checkout", "--quiet", kit.QWEN_TTS_COMMIT], check=True)
+    return checkout
+
+
+def base_snapshot(base: str) -> Path:
+    from huggingface_hub import snapshot_download
+
+    return Path(snapshot_download(kit.BASE_MODELS[base].repo))
+
+
+def checkpoint_epochs(run: Path) -> list[int]:
+    found = []
+    for child in (run / "checkpoints").glob("epoch-*"):
+        number = child.name.split("-", 1)[1]
+        if number.isdigit() and (child / "model.safetensors").exists():
+            found.append(int(number))
+    return sorted(found)
+
+
+def assemble(base_dir: Path, checkpoint: Path, out: Path) -> Path:
+    """A loadable model folder: the base model's files with the checkpoint's weights and config."""
+    marker = out / ".assembled-from"
+    if marker.exists() and marker.read_text() == str(checkpoint.resolve()):
+        return out
+    if out.exists():
+        shutil.rmtree(out)
+    shutil.copytree(base_dir, out, ignore=shutil.ignore_patterns("model.safetensors", "config.json", ".cache"))
+    for name in ("model.safetensors", "config.json"):
+        shutil.copyfile(checkpoint / name, out / name)
+    marker.write_text(str(checkpoint.resolve()))
+    return out
+
+
+# ----------------------------------------------------------------------------------------------
+# setup
+# ----------------------------------------------------------------------------------------------
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    """Install Qwen3-TTS from the pinned checkout and the kit's packages into this Python."""
+    dirs = resolve_dirs(args)
+    Path(dirs.work).mkdir(parents=True, exist_ok=True)
+    checkout = ensure_qwen_checkout(dirs)
+    requirements = Path(__file__).with_name("requirements.txt")
+    subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", str(checkout), "-r", str(requirements)],
+                   check=True)
+    log(json.dumps({"work_dir": dirs.work, "save_dir": dirs.save, "kept_after_session": dirs.persistent,
+                    "note": dirs.note, "qwen_tts_commit": kit.QWEN_TTS_COMMIT}, indent=2))
+    return 0
+
+
+# ----------------------------------------------------------------------------------------------
+# train
+# ----------------------------------------------------------------------------------------------
+
+def encode_codes(raw: Path, out: Path, ref_path: Path) -> None:
+    """Turn each clip into the 12 Hz speech codes the model learns to produce."""
+    import torch
+    from qwen_tts import Qwen3TTSTokenizer
+
+    stamp = out.with_suffix(".source")
+    if out.exists() and stamp.exists() and stamp.read_text() == file_hash(raw):
+        log(f"Reusing {out.name} (same clips as last time).")
+        return
+    rows = read_jsonl(raw)
+    tokenizer = Qwen3TTSTokenizer.from_pretrained(kit.TOKENIZER_MODEL, device_map="cuda:0")
+    encoded = []
+    for start in range(0, len(rows), 16):
+        batch = rows[start:start + 16]
+        result = tokenizer.encode([row["audio"] for row in batch])
+        for row, codes in zip(batch, result.audio_codes):
+            encoded.append({**row, "ref_audio": str(ref_path), "audio_codes": codes.cpu().tolist()})
+        log(f"Encoded {min(start + 16, len(rows))}/{len(rows)} clips of {raw.name}")
+    write_jsonl(out, encoded)
+    stamp.write_text(file_hash(raw))
+    del tokenizer
+    torch.cuda.empty_cache()
+
+
+def forward_loss(model, batch, holder: dict):  # noqa: ANN001 - torch types are imported lazily
+    """Loss for one batch, as in the upstream recipe (talker loss + 0.3 x code-predictor loss)."""
+    speaker_embedding = model.speaker_encoder(batch["ref_mels"].to(model.device).to(model.dtype)).detach()
+    if holder.get("speaker") is None:
+        holder["speaker"] = speaker_embedding[:1].float().cpu()
+    input_ids = batch["input_ids"]
+    codec_ids = batch["codec_ids"]
+    codec_mask = batch["codec_mask"]
+    text_embedding = model.talker.model.text_embedding(input_ids[:, :, 0]) * batch["text_embedding_mask"]
+    codec_embedding = model.talker.model.codec_embedding(input_ids[:, :, 1]) * batch["codec_embedding_mask"]
+    codec_embedding[:, 6, :] = speaker_embedding
+    embeddings = text_embedding + codec_embedding
+    for i in range(1, 16):
+        group = model.talker.code_predictor.get_input_embeddings()[i - 1](codec_ids[:, :, i])
+        embeddings = embeddings + group * codec_mask.unsqueeze(-1)
+    outputs = model.talker(
+        inputs_embeds=embeddings[:, :-1, :],
+        attention_mask=batch["attention_mask"][:, :-1],
+        labels=batch["codec_0_labels"][:, 1:],
+        output_hidden_states=True,
+    )
+    hidden = outputs.hidden_states[0][-1]
+    _, sub_loss = model.talker.forward_sub_talker_finetune(codec_ids[codec_mask], hidden[codec_mask[:, :-1]])
+    return outputs.loss + 0.3 * sub_loss
+
+
+def save_checkpoint(model, base_dir: Path, out: Path, speaker: str, speaker_embedding, epoch: int,
+                    val_loss: float) -> None:
+    import torch
+    from safetensors.torch import save_file
+
+    out.mkdir(parents=True, exist_ok=True)
+    config = json.loads((base_dir / "config.json").read_text(encoding="utf-8"))
+    config["tts_model_type"] = "custom_voice"
+    talker = config.get("talker_config", {})
+    talker["spk_id"] = {speaker: kit.SPEAKER_TOKEN_ID}
+    talker["spk_is_dialect"] = {speaker: False}
+    config["talker_config"] = talker
+    write_json(out / "config.json", config)
+    weights = {}
+    for name, tensor in model.state_dict().items():
+        if name.startswith("speaker_encoder"):
+            continue  # The fine-tuned voice lives in the codec embedding; the base keeps its encoder.
+        tensor = tensor.detach().to("cpu")
+        weights[name] = (tensor.to(torch.bfloat16) if tensor.is_floating_point() else tensor).contiguous()
+    table = weights["talker.model.codec_embedding.weight"]
+    table[kit.SPEAKER_TOKEN_ID] = speaker_embedding[0].to(table.dtype)
+    save_file(weights, str(out / "model.safetensors.tmp"))
+    (out / "model.safetensors.tmp").replace(out / "model.safetensors")
+    write_json(out / "checkpoint.json", {"epoch": epoch, "val_loss": val_loss, "saved": now()})
+
+
+def make_optimizer(plan: kit.TrainPlan, params, lr: float):  # noqa: ANN001
+    import torch
+
+    if plan.optimizer == "adamw8bit":
+        try:
+            import bitsandbytes as bnb
+        except ImportError as error:
+            raise SystemExit("The 8-bit optimizer needs bitsandbytes: pip install bitsandbytes") from error
+        return bnb.optim.AdamW8bit(params, lr=lr, weight_decay=0.01)
+    return torch.optim.AdamW(params, lr=lr, weight_decay=0.01)
+
+
+def cmd_train(args: argparse.Namespace) -> int:
+    lang = kit.LANGUAGES[args.language]
+    gpus = [kit.parse_gpu(args.gpu)] if args.gpu else detect_gpus()
+    plan = kit.plan_training(gpus, args.base, args.precision, args.optimizer, args.effective_batch)
+    log(json.dumps({"plan": plan.__dict__}, indent=2, default=list))
+    if args.plan_only:
+        return 0 if plan.ok else 2
+    if not plan.ok:
+        raise SystemExit(plan.reason)
+    for warning in plan.warnings:
+        log(f"Note: {warning}")
+
+    dirs = resolve_dirs(args)
+    data = data_dir(dirs, lang.code, args.smoke)
+    if not (data / "train_raw.jsonl").exists():
+        raise SystemExit(f"No prepared data in {data}: run the prepare step first.")
+    run = run_dir(dirs, lang.code, args.base, args.smoke)
+    (run / "codes").mkdir(parents=True, exist_ok=True)
+    key = kit.settings_key(language=lang.code, base=args.base, lr=args.lr, effective_batch=args.effective_batch,
+                           precision=plan.precision, data=file_hash(data / "train_raw.jsonl"), smoke=args.smoke)
+    state_path = run / "training_state.json"
+    existing = kit.TrainingState.from_json(state_path.read_text()) if state_path.exists() else None
+    decision, why = kit.resume_decision(existing, key, args.fresh)
+    log(why)
+    if decision == "conflict":
+        raise SystemExit(why)
+    if decision == "start":
+        shutil.rmtree(run / "checkpoints", ignore_errors=True)
+        (run / "training_log.csv").unlink(missing_ok=True)
+        state = kit.TrainingState(language=lang.code, base=args.base, key=key)
+    else:
+        assert existing is not None
+        state = existing
+    if state.epochs_done >= args.epochs:
+        log(f"Already trained {state.epochs_done} epochs (asked for {args.epochs}); nothing to do.")
+        return 0
+
+    checkout = ensure_qwen_checkout(dirs)
+    ref_path = run / "ref.wav"
+    shutil.copyfile(data / "ref.wav", ref_path)
+    encode_codes(data / "train_raw.jsonl", run / "codes" / "train.jsonl", ref_path)
+    has_validation = bool(read_jsonl(data / "validation_raw.jsonl"))
+    if has_validation:
+        encode_codes(data / "validation_raw.jsonl", run / "codes" / "validation.jsonl", ref_path)
+    base_dir = base_snapshot(args.base)
+    train_model(args, lang, plan, state, run, base_dir, checkout, has_validation)
+    return 0
+
+
+def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPlan, state: kit.TrainingState,
+                run: Path, base_dir: Path, checkout: Path, has_validation: bool) -> None:
+    import torch
+    from accelerate import Accelerator
+    from qwen_tts.inference.qwen3_tts_model import Qwen3TTSModel
+    from safetensors.torch import load_file
+    from torch.utils.data import DataLoader
+    from transformers import AutoConfig
+
+    sys.path.insert(0, str(checkout / "finetuning"))
+    from dataset import TTSDataset  # Upstream data loader at the pinned commit.
+
+    mixed = {"bf16": "bf16", "fp16": "fp16", "fp32": "no"}[plan.precision]
+    accelerator = Accelerator(gradient_accumulation_steps=plan.grad_accum, mixed_precision=mixed)
+    dtype = torch.bfloat16 if plan.load_dtype == "bfloat16" else torch.float32
+    qwen = Qwen3TTSModel.from_pretrained(str(base_dir), dtype=dtype, attn_implementation=plan.attn)
+    config = AutoConfig.from_pretrained(str(base_dir))
+    epochs_present = checkpoint_epochs(run)
+    if epochs_present:
+        latest = run / "checkpoints" / f"epoch-{epochs_present[-1]}" / "model.safetensors"
+        result = qwen.model.load_state_dict(load_file(str(latest)), strict=False)
+        stray = [k for k in result.missing_keys if not k.startswith("speaker_encoder")] + list(result.unexpected_keys)
+        if stray:
+            raise SystemExit(f"Checkpoint {latest} does not match the base model: {stray[:5]}")
+        log(f"Loaded weights from {latest.parent.name}.")
+    for param in qwen.model.speaker_encoder.parameters():
+        param.requires_grad_(False)
+
+    def loader(name: str, shuffle: bool):  # noqa: ANN202
+        rows = read_jsonl(run / "codes" / f"{name}.jsonl")
+        dataset = TTSDataset(rows, qwen.processor, config)
+        return DataLoader(dataset, batch_size=plan.batch_size, shuffle=shuffle, collate_fn=dataset.collate_fn,
+                          num_workers=2)
+
+    train_loader = loader("train", True)
+    val_loader = loader("validation", False) if has_validation else None
+    params = [p for p in qwen.model.parameters() if p.requires_grad]
+    optimizer = make_optimizer(plan, params, args.lr)
+    model, optimizer, train_loader = accelerator.prepare(qwen.model, optimizer, train_loader)
+    if val_loader is not None:
+        val_loader = accelerator.prepare(val_loader)
+
+    holder: dict = {}
+    budget = args.time_budget_minutes * 60 if args.time_budget_minutes else None
+    started = time.time()
+    last_epoch: Optional[float] = None
+    log_path = run / "training_log.csv"
+    new_log = not log_path.exists()
+    with log_path.open("a", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        if new_log:
+            writer.writerow(["time", "epoch", "step", "loss"])
+        for epoch in range(state.epochs_done, args.epochs):
+            if not kit.time_for_another_epoch(time.time() - started, last_epoch, budget):
+                state.stopped = "The time budget would run out during the next epoch; run train again to continue."
+                break
+            epoch_start = time.time()
+            model.train()
+            bad_in_a_row = 0
+            for step, batch in enumerate(train_loader):
+                with accelerator.accumulate(model):
+                    with accelerator.autocast():  # The loss calls submodules, so model.forward's autocast never runs.
+                        loss = forward_loss(model, batch, holder)
+                    if not torch.isfinite(loss):
+                        bad_in_a_row += 1
+                        optimizer.zero_grad()
+                        if bad_in_a_row > 20:
+                            raise SystemExit("The loss stayed NaN/inf for 20 batches. In fp16 this is usually "
+                                             "overflow: run train again with --precision fp32 --fresh, or use a "
+                                             "GPU with bfloat16 (L4, A100).")
+                        continue
+                    bad_in_a_row = 0
+                    accelerator.backward(loss)
+                    if accelerator.sync_gradients:
+                        accelerator.clip_grad_norm_(model.parameters(), 1.0)
+                    optimizer.step()
+                    optimizer.zero_grad()
+                if step % 10 == 0:
+                    log(f"epoch {epoch} step {step} loss {loss.item():.4f}")
+                    writer.writerow([now(), epoch, step, f"{loss.item():.5f}"])
+                    handle.flush()
+                if args.max_steps and step + 1 >= args.max_steps:
+                    break
+            val_loss = validation_loss(model, val_loader, holder, accelerator) if val_loader is not None else math.nan
+            log(f"epoch {epoch} validation loss {val_loss:.4f}")
+            save_checkpoint(accelerator.unwrap_model(model), base_dir, run / "checkpoints" / f"epoch-{epoch}",
+                            kit.speaker_name(lang.code), holder["speaker"], epoch, val_loss)
+            stop, why = kit.record_epoch(state, epoch, val_loss, args.patience)
+            for old in kit.checkpoints_to_delete(checkpoint_epochs(run), state.best_epoch, epoch):
+                shutil.rmtree(run / "checkpoints" / f"epoch-{old}", ignore_errors=True)
+            (run / "training_state.json").write_text(state.to_json(), encoding="utf-8")
+            last_epoch = time.time() - epoch_start
+            if stop:
+                state.stopped = why
+                break
+        else:
+            state.stopped = f"Trained {state.epochs_done} epochs."
+    (run / "training_state.json").write_text(state.to_json(), encoding="utf-8")
+    log(f"{state.stopped} Best epoch: {state.best_epoch}. Checkpoints: {checkpoint_epochs(run)} in {run}")
+
+
+def validation_loss(model, val_loader, holder: dict, accelerator) -> float:  # noqa: ANN001
+    import torch
+
+    model.eval()
+    total, count = 0.0, 0
+    with torch.no_grad():
+        for batch in val_loader:
+            with accelerator.autocast():
+                loss = forward_loss(model, batch, holder)
+            if torch.isfinite(loss):
+                total += loss.item()
+                count += 1
+    model.train()
+    return total / count if count else math.nan
+
+
+# ----------------------------------------------------------------------------------------------
+# evaluate
+# ----------------------------------------------------------------------------------------------
+
+def load_state(run: Path) -> kit.TrainingState:
+    path = run / "training_state.json"
+    if not path.exists():
+        raise SystemExit(f"No training in {run}: run the train step first.")
+    return kit.TrainingState.from_json(path.read_text(encoding="utf-8"))
+
+
+def cmd_evaluate(args: argparse.Namespace) -> int:
+    import numpy as np
+    import torch
+
+    import audio_prep
+    from qwen_tts.inference.qwen3_tts_model import Qwen3TTSModel
+
+    lang = kit.LANGUAGES[args.language]
+    if not torch.cuda.is_available():
+        raise SystemExit(kit.NO_GPU)
+    dirs = resolve_dirs(args)
+    data = data_dir(dirs, lang.code, args.smoke)
+    run = run_dir(dirs, lang.code, args.base, args.smoke)
+    state = load_state(run)
+    epoch = kit.pick_checkpoint(checkpoint_epochs(run), state.best_epoch, args.checkpoint)
+    model_dir = assemble(base_snapshot(args.base), run / "checkpoints" / f"epoch-{epoch}",
+                         Path(dirs.work) / "assembled" / f"{run.name}-epoch-{epoch}")
+    tests = sorted(read_jsonl(data / "test_raw.jsonl"), key=lambda row: row["id"])
+    tests = tests[: (4 if args.smoke else args.max_sentences)]
+    if not tests:
+        raise SystemExit(f"No test sentences in {data}: run the prepare step first.")
+    out = run / "eval"
+    shutil.rmtree(out, ignore_errors=True)
+    (out / "model").mkdir(parents=True)
+    bf16 = torch.cuda.is_available() and torch.cuda.get_device_capability(0) >= (8, 0)
+    tts = Qwen3TTSModel.from_pretrained(str(model_dir), device_map="cuda:0",
+                                        dtype=torch.bfloat16 if bf16 else torch.float32, attn_implementation="sdpa")
+    synth: dict[str, tuple[np.ndarray, int]] = {}
+    for start in range(0, len(tests), 4):
+        batch = tests[start:start + 4]
+        wavs, rate = tts.generate_custom_voice(text=[row["text"] for row in batch],
+                                               speaker=kit.speaker_name(lang.code), language="Auto")
+        for row, wav in zip(batch, wavs):
+            synth[row["id"]] = (np.asarray(wav, dtype=np.float32), int(rate))
+            audio_prep.write_wav(str(out / "model" / f"{kit.safe_name(row['id'])}.wav"), synth[row["id"]][0], int(rate))
+        log(f"Synthesised {min(start + 4, len(tests))}/{len(tests)} test sentences")
+    del tts
+    torch.cuda.empty_cache()
+
+    real = {row["id"]: audio_prep.read_audio(row["audio"]) for row in tests}
+    asr_model = None if args.no_asr else (args.asr_model or lang.asr_model)
+    per_sentence, asr_error = [], ""
+    if asr_model:
+        try:
+            heard_real, heard_synth = transcribe(asr_model, lang, [real[r["id"]] for r in tests],
+                                                 [synth[r["id"]] for r in tests])
+            for row, a, b in zip(tests, heard_real, heard_synth):
+                per_sentence.append({"id": row["id"], "text": row["text"], "real_heard": a, "model_heard": b,
+                                     "real_cer": round(kit.char_error_rate(row["text"], a), 4),
+                                     "model_cer": round(kit.char_error_rate(row["text"], b), 4)})
+        except (OSError, ValueError, RuntimeError) as error:
+            asr_error = f"{type(error).__name__}: {error}"
+            log(f"Speech recogniser {asr_model} could not run ({asr_error}); judge by listening.")
+    verdict = kit.judge([p["real_cer"] for p in per_sentence], [p["model_cer"] for p in per_sentence],
+                        asr_available=bool(per_sentence))
+    write_listening_test(out, tests, real, synth)
+    write_json(out / "eval.json", {"checkpoint": f"epoch-{epoch}", "asr_model": asr_model, "asr_error": asr_error,
+                                   "verdict": verdict.__dict__, "sentences": per_sentence, "created": now()})
+    report = json.loads((data / "data_report.json").read_text(encoding="utf-8"))
+    manifest = kit.build_manifest(lang, base=args.base, data_report=report, state=state, verdict=verdict,
+                                  checkpoint=f"epoch-{epoch}", smoke=args.smoke, created=now())
+    write_json(run / "manifest.json", manifest)
+    (run / "MODEL_CARD.md").write_text(kit.model_card(manifest), encoding="utf-8")
+    log(f"{verdict.status}: {verdict.summary}\nSamples and the listening test are in {out}")
+    return 0
+
+
+def transcribe(model_id: str, lang: kit.Language, real: list, synth: list) -> tuple[list[str], list[str]]:
+    import torch
+    from transformers import pipeline
+
+    import audio_prep
+
+    asr = pipeline("automatic-speech-recognition", model=model_id, device=0 if torch.cuda.is_available() else -1,
+                   torch_dtype=torch.float16 if torch.cuda.is_available() else torch.float32)
+    generate = {"task": "transcribe", **({"language": lang.asr_language} if lang.asr_language else {})}
+
+    def heard(items: list) -> list[str]:
+        inputs = [{"raw": audio_prep.resample(audio_prep.to_mono(samples), rate, 16_000), "sampling_rate": 16_000}
+                  for samples, rate in items]
+        return [result["text"].strip() for result in asr(inputs, batch_size=8, generate_kwargs=generate)]
+
+    try:
+        return heard(real), heard(synth)
+    finally:
+        del asr
+        torch.cuda.empty_cache()
+
+
+def write_listening_test(out: Path, tests: list[dict], real: dict, synth: dict) -> None:
+    """Pairs for native speakers: real recording and model, in random order. key.csv says which
+    is which; keep it away from listeners."""
+    import audio_prep
+
+    folder = out / "listening"
+    folder.mkdir(parents=True, exist_ok=True)
+    ids = [row["id"] for row in tests]
+    sheet, key = kit.blind_pairs(ids, seed=7)
+    sounds = {"real": real, "model": synth}
+    for pair in key:
+        for side in ("a", "b"):
+            samples, rate = sounds[pair[side]][pair["id"]]
+            audio_prep.write_wav(str(folder / f"{kit.safe_name(pair['id'])}_{side}.wav"),
+                                 audio_prep.resample(audio_prep.to_mono(samples), rate, kit.SAMPLE_RATE), kit.SAMPLE_RATE)
+    texts = {row["id"]: row["text"] for row in tests}
+    with (folder / "sheet.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["id", "text", "a", "b", "which sounds more natural (a/b)", "a: 1-5", "b: 1-5"])
+        for row in sheet:
+            writer.writerow([row["id"], texts[row["id"]], row["a"], row["b"], "", "", ""])
+    with (out / "listening_key.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["id", "a", "b"])
+        for row in key:
+            writer.writerow([row["id"], row["a"], row["b"]])
+
+
+# ----------------------------------------------------------------------------------------------
+# publish
+# ----------------------------------------------------------------------------------------------
+
+def cmd_publish(args: argparse.Namespace) -> int:
+    lang = kit.LANGUAGES[args.language]
+    dirs = resolve_dirs(args)
+    run = run_dir(dirs, lang.code, args.base, args.smoke)
+    state = load_state(run)
+    epoch = kit.pick_checkpoint(checkpoint_epochs(run), state.best_epoch, args.checkpoint)
+    if not (run / "manifest.json").exists():
+        raise SystemExit("Run the evaluate step first: it writes the manifest and model card.")
+    folder = Path(dirs.save) / "export" / f"{run.name}-epoch-{epoch}"
+    assemble(base_snapshot(args.base), run / "checkpoints" / f"epoch-{epoch}", folder)
+    shutil.copyfile(run / "MODEL_CARD.md", folder / "README.md")
+    shutil.copyfile(run / "manifest.json", folder / "manifest.json")
+    if (run / "eval" / "eval.json").exists():
+        shutil.copyfile(run / "eval" / "eval.json", folder / "eval.json")
+    log(f"Model folder ready: {folder}")
+    if not args.repo_id:
+        return 0
+    from huggingface_hub import HfApi
+    from huggingface_hub.utils import RepositoryNotFoundError
+
+    if not os.environ.get("HF_TOKEN"):
+        raise SystemExit("Publishing needs HF_TOKEN (a write token). Add it as a secret named HF_TOKEN in "
+                         "Colab (key icon) or Kaggle (Add-ons > Secrets); the notebook passes it on.")
+    api = HfApi()
+    try:
+        if not api.repo_info(args.repo_id, repo_type="model").private:
+            raise SystemExit(f"{args.repo_id} is public. This kit only uploads to private repositories; "
+                             "pick another name or make it private first.")
+    except RepositoryNotFoundError:
+        api.create_repo(args.repo_id, repo_type="model", private=True)
+        log(f"Created private repository {args.repo_id}.")
+    api.upload_folder(folder_path=str(folder), repo_id=args.repo_id, repo_type="model",
+                      ignore_patterns=[".assembled-from"],
+                      commit_message=f"GPExts {lang.name} voice, {run.name} epoch {epoch}")
+    log(f"Uploaded to https://huggingface.co/{args.repo_id} (private).")
+    return 0
+
+
+# ----------------------------------------------------------------------------------------------
+
+def parser() -> argparse.ArgumentParser:
+    top = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    steps = top.add_subparsers(dest="step", required=True)
+
+    def folders(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument("--work-dir", help="Fast scratch disk (default depends on Colab/Kaggle)")
+        sub.add_argument("--save-dir", help="Where checkpoints and results are kept")
+
+    def common(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument("--language", required=True, choices=sorted(kit.LANGUAGES))
+        folders(sub)
+        sub.add_argument("--smoke", action="store_true", help="A few clips and steps, to check the pipeline")
+
+    folders(steps.add_parser("setup", help="Install Qwen3-TTS (pinned commit) and the kit's packages"))
+
+    prepare = steps.add_parser("prepare", help="Download, clean and split the recordings")
+    common(prepare)
+    prepare.add_argument("--source", default="hub", help="'hub' (the language's dataset) or local:PATH.csv")
+    prepare.add_argument("--extra", action="append", help="local:PATH.csv of our own recordings to add to training")
+    prepare.add_argument("--speaker", default="auto", help="auto (most audio), all, or a speaker id")
+    prepare.add_argument("--max-hours", type=float, default=None, help="Stop reading training audio after this")
+
+    train = steps.add_parser("train", help="Fine-tune the base model on the prepared clips")
+    common(train)
+    train.add_argument("--base", default="0.6b", choices=sorted(kit.BASE_MODELS))
+    train.add_argument("--epochs", type=int, default=10)
+    train.add_argument("--lr", type=float, default=2e-5)
+    train.add_argument("--effective-batch", type=int, default=8)
+    train.add_argument("--precision", default="auto", choices=["auto", "bf16", "fp16", "fp32"])
+    train.add_argument("--optimizer", default="auto", choices=["auto", "adamw", "adamw8bit"])
+    train.add_argument("--patience", type=int, default=3, help="Stop after this many epochs without improvement")
+    train.add_argument("--time-budget-minutes", type=float, default=None)
+    train.add_argument("--max-steps", type=int, default=0, help="Stop each epoch after this many batches")
+    train.add_argument("--fresh", action="store_true", help="Start again from the base model")
+    train.add_argument("--plan-only", action="store_true", help="Print how the GPU would be used and stop")
+    train.add_argument("--gpu", help="Plan for this GPU instead of the one present: NAME,MAJOR.MINOR,GIB")
+
+    evaluate = steps.add_parser("evaluate", help="Synthesise unseen sentences and score them")
+    common(evaluate)
+    evaluate.add_argument("--base", default="0.6b", choices=sorted(kit.BASE_MODELS))
+    evaluate.add_argument("--checkpoint", default="best", help="best, latest or epoch-N")
+    evaluate.add_argument("--max-sentences", type=int, default=50)
+    evaluate.add_argument("--asr-model", help="Speech recogniser to read speech back (overrides the language's)")
+    evaluate.add_argument("--no-asr", action="store_true", help="Skip the automatic check; listen instead")
+
+    publish = steps.add_parser("publish", help="Assemble the model folder; optionally upload it privately")
+    common(publish)
+    publish.add_argument("--base", default="0.6b", choices=sorted(kit.BASE_MODELS))
+    publish.add_argument("--checkpoint", default="best", help="best, latest or epoch-N")
+    publish.add_argument("--repo-id", help="Private Hugging Face model repository to upload to")
+    return top
+
+
+def apply_smoke(args: argparse.Namespace) -> argparse.Namespace:
+    """A smoke run trains one epoch of four batches: enough to exercise every part of the loop."""
+    if args.step == "train" and args.smoke and not args.max_steps:
+        args.max_steps, args.epochs = 4, min(args.epochs, 1)
+    return args
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    args = apply_smoke(parser().parse_args(argv))
+    handlers = {"setup": cmd_setup, "prepare": cmd_prepare, "train": cmd_train, "evaluate": cmd_evaluate, "publish": cmd_publish}
+    return handlers[args.step](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
