@@ -41,7 +41,7 @@ GPU would be used without one.
 | --- | --- | --- |
 | `setup` | Installs Qwen3-TTS from a pinned commit, plus `datasets`, `soundfile` and `bitsandbytes` | |
 | `prepare` | Reads the recordings, cleans the text, trims silence, resamples to 24 kHz, levels loudness, drops clips whose length and text cannot match, keeps one speaker (the one with the most audio unless `--speaker` names another), and removes test sentences that also occur in training | `work/data/<language>` |
-| `train` | Turns clips into speech codes, checks that the longest clips fit in GPU memory, fine-tunes, and saves a checkpoint per epoch (best and latest kept). Copies them to the save folder every `--save-every` epochs (2) and when it stops. Stops when validation loss has not improved for 3 epochs (final until `--fresh`), at `--epochs`, or before `--time-budget-minutes` runs out (600 on Kaggle). Run it again to continue | `work/runs/...`, copied to `save/runs/<language>-<base>` |
+| `train` | Turns clips into speech codes, checks that the longest clips fit in GPU memory, fine-tunes, and saves a checkpoint per epoch (best and latest kept). Copies them to the save folder every `--save-every` epochs (2) and when it stops. Stops when validation loss has not improved for 3 epochs (final until `--fresh`), at `--epochs`, or before `--time-budget-minutes` runs out (540 on Kaggle). Run it again to continue | `work/runs/...`, copied to `save/runs/<language>-<base>` |
 | `evaluate` | Speaks up to 50 unseen test sentences, reads them and the real recordings back with a speech recogniser, and writes a listening test | `save/runs/.../eval` |
 | `publish` | Builds a complete model folder (about 2.5 GB for 0.6b); with `--repo-id`, uploads it to a private Hugging Face repository instead of keeping it | `save/export` |
 
@@ -53,7 +53,12 @@ needs one of those. `train --plan-only` prints the plan; only one GPU is used.
 Each 0.6b checkpoint is about 1.8 GB. On Colab, replaced checkpoints go to Google Drive's trash,
 which counts against the 15 GB free quota until it is emptied; if Drive fills up, training carries
 on and says so, with the checkpoints still on the runtime's disk. On Kaggle, continue a run in a new
-version by adding the earlier version's output as input.
+version by adding the latest earlier version's output as input (only that one: with several,
+training continues from the one that went furthest).
+
+A new session's `prepare` reads the same dataset version as the earlier run (kept in
+`save/data/<language>/data_report.json`), so training can continue after the dataset changes;
+`--latest-data` takes the newest version, and training then has to start again with `--fresh`.
 
 ## Languages
 

@@ -174,6 +174,36 @@ class VoiceChoiceTest(unittest.TestCase):
                 for row in run.read_jsonl(data / f"{role}_raw.jsonl"):
                     self.assertTrue(Path(row["audio"]).exists(), row["id"])
 
+    def test_test_sentences_are_held_out_from_the_chosen_voice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = [(i, 2.0, f"Sentence number {i} read", "A") for i in self.ids("a", {"train": 40, "validation": 3})]
+            rows += [(i, 2.0, f"Sentence number {i} read", "B") for i in self.ids("b", {"train": 5, "test": 3})]
+            data, report = self.prepare(Path(tmp), rows)
+            test = {r["id"] for r in run.read_jsonl(data / "test_raw.jsonl")}
+            validation = {r["id"] for r in run.read_jsonl(data / "validation_raw.jsonl")}
+            self.assertTrue(test)
+            self.assertTrue(all(t.startswith("own_a") for t in test), test)
+            self.assertFalse(test & validation)
+            self.assertTrue(any("No test clips of this voice" in note for note in report["notes"]))
+
+    def test_the_dataset_version_of_the_earlier_run_is_reused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dirs = kit.Dirs(f"{tmp}/work", f"{tmp}/save", True, "")
+            self.assertEqual(run.pinned_revision(dirs, "lug", False, False), "")
+            kept = Path(tmp) / "save" / "data" / "lug"
+            kept.mkdir(parents=True)
+            (kept / "data_report.json").write_text(json.dumps({"source_revision": "abc123def"}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(run.pinned_revision(dirs, "lug", False, False), "abc123def")
+            self.assertEqual(run.pinned_revision(dirs, "lug", False, True), "")
+            self.assertEqual(run.pinned_revision(dirs, "lug", True, False), "")
+
+    def test_prepare_keeps_its_report_in_the_save_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = [(i, 2.0, f"Sentence number {i} read", "A") for i in self.ids("a", {"train": 20, "test": 2})]
+            self.prepare(Path(tmp), rows)
+            self.assertTrue((Path(tmp) / "save" / "data" / "lug" / "data_report.json").exists())
+
     def test_a_named_speaker_is_the_only_voice_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             rows = [(i, 2.0, f"Sentence number {i} read", "A") for i in self.ids("a", {"train": 20})]
@@ -181,7 +211,9 @@ class VoiceChoiceTest(unittest.TestCase):
             data, report = self.prepare(Path(tmp), rows, "--speaker", "B")
             self.assertEqual(report["speaker"], "B")
             self.assertEqual(report["skipped"]["another speaker"], 20)
-            self.assertEqual(report["clips"]["train"], 8)
+            self.assertEqual(sum(report["clips"].values()), 8)  # some may be held out for validation and test
+            for role in ("train", "validation", "test"):
+                self.assertTrue(all(r["id"].startswith("own_b") for r in run.read_jsonl(data / f"{role}_raw.jsonl")))
 
 
 class SmokePrepareTest(unittest.TestCase):
@@ -252,6 +284,7 @@ class TrainOrchestrationTest(unittest.TestCase):
 
         def fake_train(args, lang, plan, state, local, saved, base_dir, checkout, has_validation, budget_s):
             self.trained.append((state.epochs_done, plan.optimizer, has_validation, budget_s))
+            self.max_steps = args.max_steps
             state.epochs_done = args.epochs
             state.early_stopped = self.stop_early
             (local / "training_state.json").write_text(state.to_json())
@@ -280,9 +313,30 @@ class TrainOrchestrationTest(unittest.TestCase):
     def test_kaggle_gets_a_time_budget(self):
         with mock.patch.dict("os.environ", {"KAGGLE_KERNEL_RUN_TYPE": "Batch"}):
             self.assertEqual(self.train()[0], 0)
-        self.assertEqual(self.trained[0][3], 600 * 60)
+        self.assertEqual(self.trained[0][3], 540 * 60)
         self.assertEqual(self.train("--epochs", "4", "--time-budget-minutes", "30")[0], 0)
         self.assertEqual(self.trained[1][3], 30 * 60)
+
+    def test_smoke_training_reaches_an_optimizer_step(self):
+        root = Path(self.tmp.name)
+        csv_path = write_clips(root / "smoke", [(f"s{i:03d}", 2.0, f"Sentence number {i:03d} read here", "A")
+                                                for i in range(40)])
+        self.assertEqual(quiet(["prepare", "--language", "lug", "--smoke", "--source", f"local:{csv_path}",
+                                *self.dirs])[0], 0)
+        self.assertEqual(quiet(["train", "--language", "lug", "--smoke", "--gpu", "Tesla T4,7.5,15", *self.dirs])[0], 0)
+        self.assertEqual(self.max_steps, 8)  # T4: batch 1, 8 batches per optimizer step
+
+    def test_fresh_neither_restores_nor_keeps_the_saved_run(self):
+        self.train()
+        self.saved.mkdir(parents=True, exist_ok=True)
+        (self.saved / "training_state.json").write_text((self.local / "training_state.json").read_text())
+        import shutil
+        shutil.rmtree(self.local)
+        with mock.patch.object(run, "restore") as restore:
+            self.assertEqual(self.train("--fresh")[0], 0)
+        restore.assert_not_called()
+        self.assertFalse((self.saved / "training_state.json").exists())
+        self.assertEqual([t[0] for t in self.trained], [0, 0])
 
     def test_an_early_stop_is_final_until_fresh(self):
         self.stop_early = True
