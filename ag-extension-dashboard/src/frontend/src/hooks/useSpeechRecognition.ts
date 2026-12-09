@@ -1,5 +1,27 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 
+/** The part of the Web Speech API this hook uses (TypeScript's DOM types do not include it). */
+interface SpeechRecognitionAlternativeLike { transcript: string }
+interface SpeechRecognitionResultLike { isFinal: boolean; readonly [index: number]: SpeechRecognitionAlternativeLike }
+interface SpeechRecognitionEventLike { resultIndex: number; results: ArrayLike<SpeechRecognitionResultLike> }
+interface SpeechRecognitionErrorEventLike { error: string }
+interface SpeechRecognitionLike {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+type SpeechRecognitionConstructorLike = new () => SpeechRecognitionLike;
+type SpeechWindow = Window & {
+  SpeechRecognition?: SpeechRecognitionConstructorLike;
+  webkitSpeechRecognition?: SpeechRecognitionConstructorLike;
+};
+
 export interface SpeechRecognitionOptions {
   onResult: (transcript: string, isFinal: boolean) => void;
   onError: (error: string) => void;
@@ -17,8 +39,7 @@ export interface SpeechRecognitionOptions {
  */
 export const useSpeechRecognition = (options: SpeechRecognitionOptions) => {
   const [isSupported, setIsSupported] = useState<boolean>(true);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const onResultRef = useRef(options.onResult);
   const onErrorRef = useRef(options.onError);
   const onEndRef = useRef(options.onEnd);
@@ -35,8 +56,7 @@ export const useSpeechRecognition = (options: SpeechRecognitionOptions) => {
       setIsSupported(false);
       return;
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const win = window as any;
+    const win = window as SpeechWindow;
     const SpeechRecognitionConstructor = win.SpeechRecognition || win.webkitSpeechRecognition;
 
     if (!SpeechRecognitionConstructor) {
@@ -50,8 +70,7 @@ export const useSpeechRecognition = (options: SpeechRecognitionOptions) => {
     recognition.lang =
       (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    recognition.onresult = (event: any) => {
+    recognition.onresult = (event: SpeechRecognitionEventLike) => {
       let interimTranscript = '';
       let finalTranscript = '';
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
@@ -65,8 +84,7 @@ export const useSpeechRecognition = (options: SpeechRecognitionOptions) => {
       onResultRef.current(transcript, Boolean(finalTranscript));
     };
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    recognition.onerror = (event: any) => onErrorRef.current(event.error);
+    recognition.onerror = (event: SpeechRecognitionErrorEventLike) => onErrorRef.current(event.error);
     recognition.onend = () => onEndRef.current();
 
     recognitionRef.current = recognition;
