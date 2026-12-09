@@ -16,8 +16,8 @@ handful of clips to check the pipeline; its model is not a usable voice.
 `train --plan-only --gpu "Tesla T4,7.5,15"` prints how a GPU would be used, without one.
 
 The training loop is adapted from QwenLM/Qwen3-TTS finetuning/sft_12hz.py (Apache-2.0) at the
-commit in tts_kit.QWEN_TTS_COMMIT. Changes: float16 training on float32 weights for GPUs
-without bfloat16, an optional 8-bit optimizer, SDPA attention, validation loss per epoch,
+commit in tts_kit.QWEN_TTS_COMMIT. Changes: text embeddings pass through the model's text
+projection as at inference, float16 training on float32 weights for GPUs without bfloat16, an optional 8-bit optimizer, SDPA attention, validation loss per epoch,
 checkpoints without the base model's unchanged files, resuming, and a time budget.
 """
 from __future__ import annotations
@@ -279,13 +279,21 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     ref_path = out / "ref.wav"
     shutil.copyfile(ref.path, ref_path)
     for role, role_clips in kept.items():
+        # audio_sha: re-recording a clip under the same name and text still changes the file,
+        # so its speech codes are re-encoded and an old run is not resumed on new audio.
         write_jsonl(out / f"{role}_raw.jsonl",
-                    [{**kit.qwen_raw_line(c.path, c.text, str(ref_path)), "id": c.id} for c in role_clips])
+                    [{**kit.qwen_raw_line(c.path, c.text, str(ref_path)), "id": c.id,
+                      "audio_sha": file_hash(Path(c.path))} for c in role_clips])
+    sources = [kit.hub_source(lang)] if args.source == "hub" else \
+        [kit.own_source(args.source[len("local:"):], args.own_licence, args.own_attribution)]
+    sources += [kit.own_source(e.removeprefix("local:"), args.own_licence, args.own_attribution)
+                for e in args.extra or []]
     report = {
         "language": lang.code,
         "source": args.source if args.source != "hub" else lang.source.repo,
+        "sources": sources,
         "source_revision": revision if args.source == "hub" else None,
-        "licence": lang.licence,
+        "licence": "; ".join(dict.fromkeys(s["licence"] for s in sources)),
         "speaker": choice.speaker,
         "notes": notes,
         "reference_clip": ref.id,
@@ -416,6 +424,12 @@ def earlier_runs(name: str) -> list[Path]:
 
 
 RUN_FILES = ("training_state.json", "training_log.csv")
+RESUME = "resume"  # accelerate's save_state: float32 weights, optimizer, scaler; with resume/epochs.txt
+
+
+def resume_epochs(run: Path) -> Optional[int]:
+    marker = run / RESUME / "epochs.txt"
+    return int(marker.read_text()) if marker.exists() else None
 
 
 def restore(local: Path, sources: list[Path]) -> None:
@@ -435,9 +449,12 @@ def restore(local: Path, sources: list[Path]) -> None:
             shutil.copyfile(source / name, local / name)
     if (source / "checkpoints").exists():
         shutil.copytree(source / "checkpoints", local / "checkpoints")
+    shutil.rmtree(local / RESUME, ignore_errors=True)
+    if resume_epochs(source) is not None:
+        shutil.copytree(source / RESUME, local / RESUME)
 
 
-def persist(local: Path, saved: Path, keep: set[int]) -> bool:
+def persist(local: Path, saved: Path, keep: set[int], with_resume: bool = False) -> bool:
     """Copy the kept checkpoints and the run's state to the saved folder. A failure (a full
     Google Drive, most often) is reported, not fatal: the local copies are still there."""
     try:
@@ -455,6 +472,11 @@ def persist(local: Path, saved: Path, keep: set[int]) -> bool:
         for epoch in checkpoint_epochs(saved):
             if epoch not in keep:
                 shutil.rmtree(saved / "checkpoints" / f"epoch-{epoch}")
+        if with_resume and resume_epochs(local) is not None and resume_epochs(local) != resume_epochs(saved):
+            shutil.rmtree(saved / RESUME, ignore_errors=True)
+            shutil.copytree(local / RESUME, saved / RESUME)
+        elif resume_epochs(saved) is not None and resume_epochs(saved) != resume_epochs(local):
+            shutil.rmtree(saved / RESUME)  # Stale: it belongs to an earlier stop.
         for name in RUN_FILES:
             if (local / name).exists():
                 shutil.copyfile(local / name, saved / name)
@@ -473,6 +495,7 @@ def forget_saved_run(saved: Path) -> None:
         for name in RUN_FILES:
             (saved / name).unlink(missing_ok=True)
         shutil.rmtree(saved / "checkpoints", ignore_errors=True)
+        shutil.rmtree(saved / RESUME, ignore_errors=True)
     except OSError as error:
         log(f"Could not clear the earlier run in {saved} ({error}); remove it by hand before resuming.")
 
@@ -523,14 +546,19 @@ def encode_codes(raw: Path, out: Path, ref_path: Path) -> None:
 
 
 def forward_loss(model, batch, holder: dict):  # noqa: ANN001 - torch types are imported lazily
-    """Loss for one batch, as in the upstream recipe (talker loss + 0.3 x code-predictor loss)."""
+    """Loss for one batch, as in the upstream recipe (talker loss + 0.3 x code-predictor loss),
+    with one correction: text embeddings go through talker.text_projection, as they do when the
+    model speaks. The upstream script adds them unprojected, which cannot work on the 0.6b model
+    (2048-wide text embeddings, 1024-wide talker) and conditions the 1.7b model differently from
+    inference."""
     speaker_embedding = model.speaker_encoder(batch["ref_mels"].to(model.device).to(model.dtype)).detach()
     if holder.get("speaker") is None:
         holder["speaker"] = speaker_embedding[:1].float().cpu()
     input_ids = batch["input_ids"]
     codec_ids = batch["codec_ids"]
     codec_mask = batch["codec_mask"]
-    text_embedding = model.talker.model.text_embedding(input_ids[:, :, 0]) * batch["text_embedding_mask"]
+    text_embedding = model.talker.text_projection(model.talker.model.text_embedding(input_ids[:, :, 0]))
+    text_embedding = text_embedding * batch["text_embedding_mask"]
     codec_embedding = model.talker.model.codec_embedding(input_ids[:, :, 1]) * batch["codec_embedding_mask"]
     codec_embedding[:, 6, :] = speaker_embedding
     embeddings = text_embedding + codec_embedding
@@ -618,6 +646,7 @@ def cmd_train(args: argparse.Namespace) -> int:
         return 0
     if decision == "start":
         shutil.rmtree(local / "checkpoints", ignore_errors=True)
+        shutil.rmtree(local / RESUME, ignore_errors=True)
         for name in RUN_FILES:
             (local / name).unlink(missing_ok=True)
         if args.fresh:
@@ -642,6 +671,8 @@ def cmd_train(args: argparse.Namespace) -> int:
     budget = args.time_budget_minutes
     if budget is None:
         budget = kit.default_time_budget(kit.detect_platform(os.environ, os.path.exists))
+    platform = kit.detect_platform(os.environ, os.path.exists)
+    args.keep_resume = kit.keep_resume_state(platform, os.path.isdir("/content/drive/MyDrive"), args.resume_state)
     train_model(args, lang, plan, state, local, saved, base_dir, checkout, has_validation,
                 budget * 60 if budget else None)
     return 0
@@ -694,6 +725,11 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
         val_loader = accelerator.prepare(val_loader)
     holder: dict = {}
     memory_probe(model, train_set, plan, holder, accelerator)
+    if resume_epochs(local) == state.epochs_done:
+        # Saved when the time budget stopped the last session: float32 weights and the
+        # optimizer's moments continue exactly, instead of from the rounded checkpoint.
+        accelerator.load_state(str(local / RESUME))
+        log(f"Restored the optimizer and float32 weights saved after epoch {state.epochs_done - 1}.")
 
     started = time.time()
     log_path = local / "training_log.csv"
@@ -747,8 +783,12 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
                 state.stopped = f"Trained {state.epochs_done} epochs."
             handle.flush()
             (local / "training_state.json").write_text(state.to_json(), encoding="utf-8")
+            shutil.rmtree(local / RESUME, ignore_errors=True)
+            if out_of_time and not (stop or last) and args.keep_resume:
+                accelerator.save_state(str(local / RESUME))
+                (local / RESUME / "epochs.txt").write_text(str(state.epochs_done))
             if kit.should_persist(epoch, args.save_every, stopping=stop or out_of_time or last):
-                persist(local, saved, set(checkpoint_epochs(local)))
+                persist(local, saved, set(checkpoint_epochs(local)), with_resume=args.keep_resume)
             if stop or out_of_time:
                 break
     log(f"{state.stopped} Best epoch: {state.best_epoch}. Checkpoints: {checkpoint_epochs(local)} in {local}")
@@ -874,6 +914,7 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     manifest = kit.build_manifest(lang, base=args.base, data_report=report, state=state, verdict=verdict,
                                   checkpoint=f"epoch-{epoch}", smoke=args.smoke, created=now())
     manifest["kit_commit"] = kit_commit()
+    manifest["checkpoint_stamp"] = checkpoint_stamp(local / "checkpoints" / f"epoch-{epoch}")
     write_json(saved / "manifest.json", manifest)
     (saved / "MODEL_CARD.md").write_text(kit.model_card(manifest), encoding="utf-8")
     log(f"{verdict.status}: {verdict.summary}\nSamples and the listening test are in {out}")
@@ -943,6 +984,14 @@ def cmd_publish(args: argparse.Namespace) -> int:
     epoch = kit.pick_checkpoint(checkpoint_epochs(local), state.best_epoch, args.checkpoint)
     if not (saved / "manifest.json").exists():
         raise SystemExit("Run the evaluate step first: it writes the manifest and model card.")
+    manifest = json.loads((saved / "manifest.json").read_text(encoding="utf-8"))
+    stamp = checkpoint_stamp(local / "checkpoints" / f"epoch-{epoch}")
+    if manifest.get("checkpoint") != f"epoch-{epoch}":
+        raise SystemExit(f"The evaluation and model card are for {manifest.get('checkpoint')}, not epoch-{epoch}. "
+                         f"Run evaluate --checkpoint epoch-{epoch} first.")
+    if manifest.get("checkpoint_stamp") != stamp:
+        raise SystemExit(f"The evaluation and model card are for an earlier save of epoch-{epoch}. "
+                         f"Run evaluate --checkpoint epoch-{epoch} first.")
     token = os.environ.get("HF_TOKEN")
     if args.repo_id and not token:
         raise SystemExit("Publishing needs HF_TOKEN (a write token). Add it as a secret named HF_TOKEN in "
@@ -1003,6 +1052,9 @@ def parser() -> argparse.ArgumentParser:
     prepare.add_argument("--extra", action="append", help="local:PATH.csv of our own recordings to add to training")
     prepare.add_argument("--speaker", default="auto", help="auto (most audio), all, or a speaker id")
     prepare.add_argument("--max-hours", type=float, default=None, help="Stop reading training audio after this")
+    prepare.add_argument("--own-licence", default="",
+                         help="Licence of our own recordings (--source local: or --extra), e.g. what the speakers agreed")
+    prepare.add_argument("--own-attribution", default="", help="Credit line for our own recordings")
     prepare.add_argument("--latest-data", action="store_true",
                          help="Read the dataset's newest version, not the one an earlier run used")
 
@@ -1020,6 +1072,9 @@ def parser() -> argparse.ArgumentParser:
     train.add_argument("--save-every", type=int, default=2,
                        help="Copy checkpoints to the save folder every N epochs, and when training stops")
     train.add_argument("--batch-size", type=int, default=0, help="Override the planned batch size")
+    train.add_argument("--resume-state", default="auto", choices=["auto", "on", "off"],
+                       help="When the time budget stops training, also save the optimizer and float32 weights "
+                            "(about 5.5 GB for 0.6b) for an exact resume; auto: not on Colab's Drive")
     train.add_argument("--max-steps", type=int, default=0, help="Stop each epoch after this many batches")
     train.add_argument("--fresh", action="store_true", help="Start again from the base model")
     train.add_argument("--plan-only", action="store_true", help="Print how the GPU would be used and stop")

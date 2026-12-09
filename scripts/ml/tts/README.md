@@ -112,7 +112,17 @@ keep it from the listeners.
 A recorded extension officer can be added: a CSV with columns `audio,text` (and optionally `id`,
 `speaker`), audio paths relative to the CSV. `--source local:path.csv` trains only on those
 recordings; `--extra local:path.csv` adds them to the dataset's speaker (the voices then blend). Get
-the speaker's written consent for their voice to be used in the app before recording.
+the speaker's written consent for their voice to be used in the app before recording, and pass its
+terms with `--own-licence` and `--own-attribution`: the model card credits our recordings with them,
+and says "not stated" when they are missing. Re-recording a clip under the same name is picked up:
+prepared clips carry a fingerprint of their audio.
+
+## Resuming
+
+A run stopped by its time budget (Kaggle) also saves its float32 weights and optimizer state, about
+5.5 GB for 0.6b, so the next session continues exactly. On Colab's Drive that is off by default to
+spare the 15 GB quota (`--resume-state on` turns it on): a new session then continues from the latest
+checkpoint with a fresh optimizer, which costs little when fine-tuning at a low learning rate.
 
 ## Text at serving time
 

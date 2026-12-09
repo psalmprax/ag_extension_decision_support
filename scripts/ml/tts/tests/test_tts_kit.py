@@ -174,10 +174,14 @@ class ClipsTest(unittest.TestCase):
         self.assertAlmostEqual(share["validation"], 0.05, delta=0.015)
 
     def test_safe_name(self):
-        self.assertEqual(kit.safe_name("lug_449"), "lug_449")
-        self.assertEqual(kit.safe_name("../a b/é"), "_a_b__")
-        self.assertEqual(kit.safe_name("..."), "clip")
-        self.assertEqual(len(kit.safe_name("x" * 500)), 120)
+        self.assertEqual(kit.safe_name("lug_449"), "lug_449")  # safe ids stay readable
+        self.assertRegex(kit.safe_name("../a b/é"), r"^_a_b__-[0-9a-f]{12}$")
+        self.assertRegex(kit.safe_name("..."), r"^clip-[0-9a-f]{12}$")
+        self.assertLessEqual(len(kit.safe_name("x" * 500)), 120)
+        # Ids that clean to the same text never share a file.
+        names = {kit.safe_name(i) for i in ("a b", "a_b", "a/b", "x" * 130, "x" * 131)}
+        self.assertEqual(len(names), 5)
+        self.assertEqual(kit.safe_name("a b"), kit.safe_name("a b"))
 
     def test_hold_out_about_five_percent_by_id(self):
         clips = [clip(f"c{i}", 3.0) for i in range(400)]
@@ -322,6 +326,14 @@ class TrainingStateTest(unittest.TestCase):
         older = json.dumps({"language": "lug", "base": "0.6b", "key": "k", "epochs_done": 2})
         self.assertFalse(kit.TrainingState.from_json(older).early_stopped)
 
+    def test_exact_resume_state_is_kept_except_on_colab_drive(self):
+        self.assertTrue(kit.keep_resume_state("kaggle", False))
+        self.assertTrue(kit.keep_resume_state("local", False))
+        self.assertTrue(kit.keep_resume_state("colab", False))
+        self.assertFalse(kit.keep_resume_state("colab", True))
+        self.assertTrue(kit.keep_resume_state("colab", True, "on"))
+        self.assertFalse(kit.keep_resume_state("kaggle", False, "off"))
+
     def test_persisting_every_few_epochs_and_on_stop(self):
         self.assertEqual([e for e in range(6) if kit.should_persist(e, 2, False)], [1, 3, 5])
         self.assertEqual([e for e in range(3) if kit.should_persist(e, 1, False)], [0, 1, 2])
@@ -418,7 +430,8 @@ class JudgeTest(unittest.TestCase):
         self.assertGreater(sum(row["a"] == "real" for row in key), 5)
         self.assertGreater(sum(row["a"] == "model" for row in key), 5)
         sheet, _ = kit.blind_pairs(["own_Ekyalo kya Musa's"], seed=1)
-        self.assertEqual((sheet[0]["a"], sheet[0]["b"]), ("own_Ekyalo_kya_Musa_s_a.wav", "own_Ekyalo_kya_Musa_s_b.wav"))
+        name = kit.safe_name("own_Ekyalo kya Musa's")
+        self.assertEqual((sheet[0]["a"], sheet[0]["b"]), (f"{name}_a.wav", f"{name}_b.wav"))
 
 
 class ManifestTest(unittest.TestCase):
@@ -432,12 +445,31 @@ class ManifestTest(unittest.TestCase):
     def test_manifest_records_licence_source_and_pins(self):
         manifest = self.manifest()
         self.assertEqual(manifest["data"]["licence"], kit.CC_BY_SA)
-        self.assertEqual(manifest["data"]["config"], "lug_tts")
+        self.assertEqual(manifest["data"]["sources"][0]["name"], "google/WaxalNLP (lug_tts)")
         self.assertEqual(manifest["app_code"], "lg")
         self.assertEqual(manifest["qwen_tts_commit"], kit.QWEN_TTS_COMMIT)
         self.assertEqual(manifest["text_normalisation"], kit.TEXT_NORMALISATION)
         self.assertEqual(manifest["evaluation"]["status"], "pass")
         json.dumps(manifest)
+
+    def test_own_recordings_are_credited_as_ours_not_waxal(self):
+        report = {"train_hours": 1.0, "sources": [kit.own_source("officer.csv", "", "")]}
+        manifest = kit.build_manifest(kit.LANGUAGES["lug"], base="0.6b", data_report=report, state=None,
+                                      verdict=None, checkpoint="epoch-0", smoke=False, created="now")
+        self.assertEqual(manifest["data"]["licence"], kit.NOT_STATED)
+        card = kit.model_card(manifest)
+        self.assertNotIn("WaxalNLP", card)
+        self.assertNotIn("share-alike", card)
+        self.assertIn("own recordings (officer.csv)", card)
+        self.assertIn("no stated licence", card)
+        both = {"sources": [kit.hub_source(kit.LANGUAGES["lug"]), kit.own_source("o.csv", "CC-BY-4.0", "Officer Nakato")]}
+        mixed = kit.build_manifest(kit.LANGUAGES["lug"], base="0.6b", data_report=both, state=None, verdict=None,
+                                   checkpoint="epoch-0", smoke=False, created="now")
+        self.assertEqual(mixed["data"]["licence"], "CC-BY-SA-4.0; CC-BY-4.0")
+        card = kit.model_card(mixed)
+        self.assertIn("Officer Nakato", card)
+        self.assertIn("share-alike", card)
+        self.assertNotIn("no stated licence", card)
 
     def test_model_card_credits_and_warns(self):
         card = kit.model_card(self.manifest())

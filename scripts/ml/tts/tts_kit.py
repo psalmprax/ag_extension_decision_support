@@ -371,10 +371,15 @@ def split_own_recordings(ids: Sequence[str], share: float = 0.05) -> dict[str, s
 
 
 def safe_name(clip_id: str) -> str:
-    """A clip id as a file name: letters, digits, '.', '_' and '-' only."""
+    """A clip id as a file name: letters, digits, '.', '_' and '-' only. An id that had to be
+    changed or shortened gets a digest of the original, so two ids never share a file
+    ("a b" and "a_b"); ids that are already safe, such as WAXAL's, stay as they are."""
     cleaned = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "._-") else "_" for ch in clip_id)
     cleaned = cleaned.lstrip(".") or "clip"
-    return cleaned[:120]
+    if cleaned == clip_id and len(cleaned) <= 120:
+        return cleaned
+    digest = hashlib.sha256(clip_id.encode("utf-8")).hexdigest()[:12]
+    return f"{cleaned[:107]}-{digest}"
 
 
 def hold_out(clips: Sequence[Clip], share: float = 0.05, bucket: str = "validation") -> tuple[list[Clip], list[Clip]]:
@@ -587,6 +592,16 @@ def should_persist(epoch: int, save_every: int, stopping: bool) -> bool:
     return stopping or save_every <= 1 or (epoch + 1) % save_every == 0
 
 
+def keep_resume_state(platform: str, drive_mounted: bool, choice: str = "auto") -> bool:
+    """Whether a run stopped by its time budget also saves what exact resuming needs (float32
+    weights, optimizer and scaler state: about 5.5 GB for 0.6b). 'auto' keeps it except on a
+    Colab Drive, where it would eat the free 15 GB; there a new session resumes from the latest
+    checkpoint with a fresh optimizer."""
+    if choice in ("on", "off"):
+        return choice == "on"
+    return not (platform == "colab" and drive_mounted)
+
+
 def pick_resume_source(candidates: Sequence[tuple[str, Optional[TrainingState]]]) -> Optional[str]:
     """The place whose training went furthest; on a tie the first listed (the local folder)."""
     best: Optional[tuple[str, int]] = None
@@ -712,10 +727,31 @@ def blind_pairs(ids: Sequence[str], seed: int = 0) -> tuple[list[dict[str, str]]
 # What a run produces
 # ----------------------------------------------------------------------------------------------
 
+NOT_STATED = "not stated"
+
+
+def hub_source(lang: Language) -> dict[str, str]:
+    src = lang.source
+    return {"name": f"{src.repo} ({src.config.format(code=lang.code)})", "url": src.url, "licence": lang.licence,
+            "provider": lang.provider, "attribution": src.attribution}
+
+
+def own_source(path: str, licence: str = "", attribution: str = "") -> dict[str, str]:
+    """Recordings we made ourselves: their licence and credit are whatever the speakers agreed."""
+    return {"name": f"own recordings ({path})", "url": "", "licence": licence or NOT_STATED,
+            "provider": "GPExts", "attribution": attribution or "Recorded for GPExts"}
+
+
+def data_sources(lang: Language, report: Mapping[str, object]) -> list[dict[str, str]]:
+    sources = report.get("sources")
+    return [dict(s) for s in sources] if isinstance(sources, list) and sources else [hub_source(lang)]
+
+
 def build_manifest(lang: Language, *, base: str, data_report: Mapping[str, object],
                    state: Optional[TrainingState], verdict: Optional[Verdict], checkpoint: str,
                    smoke: bool, created: str) -> dict[str, object]:
-    source = lang.source
+    sources = data_sources(lang, data_report)
+    licences = list(dict.fromkeys(s["licence"] for s in sources))
     return {
         "language": lang.code,
         "language_name": lang.name,
@@ -727,12 +763,8 @@ def build_manifest(lang: Language, *, base: str, data_report: Mapping[str, objec
         "text_normalisation": TEXT_NORMALISATION,
         "sample_rate": SAMPLE_RATE,
         "data": {
-            "source": source.repo,
-            "config": source.config.format(code=lang.code),
-            "url": source.url,
-            "licence": lang.licence,
-            "provider": lang.provider,
-            "attribution": source.attribution,
+            "sources": sources,
+            "licence": "; ".join(licences),
             "revision": data_report.get("source_revision"),
             "report": dict(data_report),
         },
@@ -751,6 +783,8 @@ def model_card(manifest: Mapping[str, object]) -> str:
     assert isinstance(report, Mapping)
     evaluation = manifest.get("evaluation") or {}
     assert isinstance(evaluation, Mapping)
+    sources = data.get("sources") or []
+    assert isinstance(sources, list)
     hours = report.get("train_hours", "?")
     lines = [
         "---",
@@ -766,18 +800,25 @@ def model_card(manifest: Mapping[str, object]) -> str:
         lines += ["**Smoke run: trained for a few steps to check the pipeline. It is not a usable voice.**", ""]
     lines += [
         f"Fine-tuned from {manifest['base_model']} ({manifest['base_licence']}) on {hours} hours of "
-        f"{data['source']} ({data['config']}), one speaker. Speaker name: `{manifest['speaker']}`; "
+        f"{' and '.join(s['name'] for s in sources)}, one speaker. Speaker name: `{manifest['speaker']}`; "
         "ask for language `Auto`.",
         "",
         "## Licence and attribution",
         "",
-        f"- Recordings: {data['attribution']}. Licence: {data['licence']} ({data['provider']}).",
-        f"- Base model: {manifest['base_model']}, {manifest['base_licence']}.",
-        "- Whether a share-alike licence on the recordings reaches these weights is unsettled. "
-        "Keep this repository private until that has been reviewed.",
+    ]
+    lines += [f"- Recordings: {s['attribution']}. Licence: {s['licence']} ({s['provider']})." for s in sources]
+    lines.append(f"- Base model: {manifest['base_model']}, {manifest['base_licence']}.")
+    if any(s["licence"] == NOT_STATED for s in sources):
+        lines.append("- Some recordings have no stated licence: confirm the speakers' written consent and terms "
+                     "before this voice is used or shared.")
+    if any("SA" in s["licence"] for s in sources):
+        lines.append("- Whether a share-alike licence on the recordings reaches these weights is unsettled. "
+                     "Keep this repository private until that has been reviewed.")
+    lines += [
         "",
         "## Evaluation",
         "",
+        f"- Checkpoint: {manifest.get('checkpoint')}.",
         f"- Status: {evaluation.get('status', 'not run')}. {evaluation.get('summary', '')}".rstrip(),
         "- The check reads speech back with a speech recogniser and compares synthetic and real "
         "recordings of the same unseen sentences. It screens for broken output; only native "
