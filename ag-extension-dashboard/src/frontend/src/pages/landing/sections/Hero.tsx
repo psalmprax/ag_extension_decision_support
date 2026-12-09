@@ -29,7 +29,7 @@ export function Hero({ heroY, heroOpacity }: { heroY: MotionValue<number>; heroO
   };
 
   return (
-    <section className="relative min-h-screen flex items-start sm:items-center pt-20 sm:pt-24 pb-12 sm:pb-20 overflow-hidden">
+    <section className="relative min-h-screen flex items-start sm:items-center pt-[calc(5rem+env(safe-area-inset-top))] sm:pt-[calc(6rem+env(safe-area-inset-top))] pb-12 sm:pb-20 overflow-hidden">
       {/* Authentic Agricultural Partnership Backdrop with Warm Agrarian Lighting */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
         <DecorativePhoto

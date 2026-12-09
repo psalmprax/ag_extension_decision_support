@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { languageFromQuery } from './helpers/app';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -32,10 +33,7 @@ async function prepare(page: Page, width: number) {
     route =>
       route.fulfill({ status: 404, contentType: 'application/json', body: '{"success":false}' })
   );
-  await page.addInitScript(() => {
-    const language = new URL(window.location.href).searchParams.get('lang');
-    if (language) window.localStorage.setItem('preferred_language', language);
-  });
+  await languageFromQuery(page);
 }
 
 async function measureTopBar(page: Page) {
@@ -53,8 +51,26 @@ async function measureTopBar(page: Page) {
     const rects = [...bar.querySelectorAll('*')]
       .filter(element => getComputedStyle(element).visibility !== 'hidden')
       .map(element => element.getBoundingClientRect());
+    // The visible menu button: squeezing it below 36px made it hard to tap (20px in Ukrainian at 360px).
+    const menuButton = [...bar.querySelectorAll('[data-landing-menu-button]')]
+      .map(button => button.getBoundingClientRect())
+      .find(rect => rect.width > 0);
+    // The bar keeps its side margins: buttons and the logo stay inside its padding, as in the app
+    // header. (Ukrainian at 360px once ran 1px off the screen on CI's fonts, 13px into the margin.)
+    const style = getComputedStyle(bar);
+    const box = bar.getBoundingClientRect();
+    const inside = { left: box.left + parseFloat(style.paddingLeft), right: box.right - parseFloat(style.paddingRight) };
+    const controls = [...bar.querySelectorAll('button, a, img')]
+      .map(element => element.getBoundingClientRect())
+      .filter(rect => rect.width > 0);
     return {
       label: signUp.textContent?.trim() ?? '',
+      menuButtonWidth: menuButton ? Math.round(menuButton.width) : 0,
+      intoMarginBy: Math.round(Math.max(
+        0,
+        inside.left - Math.min(...controls.map(rect => rect.left)),
+        Math.max(...controls.map(rect => rect.right)) - inside.right,
+      )),
       lines,
       spills:
         signUp.scrollHeight > signUp.clientHeight + 1 ||
@@ -88,6 +104,8 @@ test.describe('@release landing top bar on phones', () => {
           bar.offLeftBy && `${bar.offLeftBy}px off the left edge`,
           bar.offRightBy && `${bar.offRightBy}px off the right edge`,
           bar.scrollsSideways && 'the page scrolls sideways',
+          bar.menuButtonWidth < 36 && `the menu button is ${bar.menuButtonWidth}px wide`,
+          bar.intoMarginBy && `${bar.intoMarginBy}px into the side margin`,
         ].filter(Boolean);
         if (faults.length) problems.push(`${language} "${bar.label}": ${faults.join(', ')}`);
       }
@@ -112,6 +130,31 @@ test.describe('@release landing top bar on phones', () => {
       });
     }
   }
+
+  test('the name beside the logo shows where it fits, and is never cut', async ({ page }) => {
+    // It gives way when the bar is short of room (Ukrainian at 360px) rather than push the
+    // buttons into the margin; on a common 390px phone in English it is there.
+    await prepare(page, 390);
+    await openLandingIn(page, 'en');
+    const name = () =>
+      page.evaluate(() => {
+        const box = document.querySelector('[data-testid="landing-logo-and-name"]');
+        const text = box?.lastElementChild;
+        if (!box || !text) return 'missing';
+        const outer = box.getBoundingClientRect();
+        const inner = text.getBoundingClientRect();
+        // Below the logo's line it is out of sight only because the box clips it.
+        if (inner.top >= outer.bottom) return getComputedStyle(box).overflowY === 'hidden' ? 'hidden' : 'on a second line';
+        // Shown means all of it, on the logo's line, inside its box.
+        return inner.bottom <= outer.bottom + 0.5 && inner.right <= outer.right + 0.5 ? 'shown' : 'cut';
+      });
+    expect(await name()).toBe('shown');
+    for (const width of [320, 340, 360, 375]) {
+      await page.setViewportSize({ width, height: 720 });
+      await page.waitForTimeout(100);
+      expect(['shown', 'hidden']).toContain(await name());
+    }
+  });
 });
 
 /**
@@ -189,8 +232,15 @@ async function waitForStableBar(page: Page) {
           }),
       });
     };
+    // The bar re-measures in its resize observer, which runs after this frame's animation
+    // callbacks, and React re-renders after that; so one frame unchanged proves nothing. Ask for
+    // the bar to stay the same across three frames and a short pause.
+    const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     const before = snapshot();
-    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    await frame();
+    await frame();
+    await new Promise<void>(resolve => setTimeout(resolve, 50));
+    await frame();
     return before !== null && before === snapshot();
   });
 }
