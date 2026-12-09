@@ -107,8 +107,9 @@ async function cutByAClippingBox(page: Page) {
     for (const control of document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [role="button"]')) {
       const box = control.getBoundingClientRect();
       if (box.width < 2 || box.height < 2 || control.closest('[aria-hidden="true"]') || getComputedStyle(control).visibility === 'hidden') continue;
-      // A map's markers pan past its edges by design, as its tiles do (see pastTheEdge).
-      if (control.closest('.leaflet-map-pane')) continue;
+      // A map's markers pan past its edges by design, as its tiles do; an off-screen section that
+      // is not laid out again until it scrolls into view keeps its old width (see pastTheEdge).
+      if (control.closest('.leaflet-map-pane') || control.checkVisibility?.({ contentVisibilityAuto: true }) === false) continue;
       const edges = cutBy(control, box);
       if (!edges) continue;
       const name = (control.textContent || control.getAttribute('aria-label') || control.tagName).trim().slice(0, 30);

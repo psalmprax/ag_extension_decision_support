@@ -204,18 +204,17 @@ test('@release with a larger browser text size the labels stay whole, the AI but
   await mockDemoBackend(page, () => undefined);
   await signInAs(page, OFFICER);
   await languageFromQuery(page);
-  // A 20px default font, as a person sets it in the browser: on the root before any script runs.
-  await page.addInitScript(() => {
-    new MutationObserver((_, watch) => {
-      if (!document.documentElement) return;
-      document.documentElement.style.fontSize = '125%';
-      watch.disconnect();
-    }).observe(document, { childList: true });
-  });
   await page.setViewportSize({ width: 360, height: 720 });
   await page.goto('/visits?lang=en', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('mobile-tab-bar')).toBeVisible({ timeout: 90_000 });
   await page.evaluate(() => document.fonts.ready);
+  // A 20px default font, as a person sets it in the browser, then a resize so the bar measures
+  // again. (Set from a start-up script instead, it took in Chrome but not in Firefox.)
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '125%';
+  });
+  await page.setViewportSize({ width: 361, height: 720 });
+  await page.setViewportSize({ width: 360, height: 720 });
   await page.waitForTimeout(250);
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe('20px');
   expect(await measure(page)).toMatchObject({ faults: [], aiShown: true, aiBeside: false, cut: [] });
