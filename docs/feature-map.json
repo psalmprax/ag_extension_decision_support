@@ -278,8 +278,9 @@
       "id": "video-call",
       "name": "Video call with a farmer",
       "status": "partial",
-      "evidence": "Tests cover the camera check, invite links, rooms that survive closing, either side arriving first, ending and the server’s room handling. No browser test runs a call between two people yet.",
+      "evidence": "Tests cover the camera check, invite links (a browser test opens one signed in on a phone and signed out, on a real backend), rooms that survive closing, either side arriving first, ending and the server’s room handling. No browser test runs a call between two people yet.",
       "proof": [
+        "ag-extension-dashboard/src/frontend/tests-e2e/video-call-invite.spec.ts",
         "ag-extension-dashboard/src/frontend/src/components/videoCall/__tests__/callWindow.test.tsx",
         "ag-extension-dashboard/src/frontend/src/components/videoCall/__tests__/callLifecycle.test.tsx",
         "ag-extension-dashboard/src/frontend/src/components/videoCall/__tests__/teleCallWindow.test.tsx",
