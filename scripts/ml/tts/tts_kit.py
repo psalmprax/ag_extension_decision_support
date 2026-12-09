@@ -190,11 +190,15 @@ def default_time_budget(platform: str) -> Optional[float]:
     return float(KAGGLE_BUDGET_MINUTES) if platform == "kaggle" else None
 
 
-def kaggle_previous_runs(name: str, glob: Callable[[str], list[str]]) -> list[str]:
-    """Run folders of earlier saved versions attached as input (Add input > your notebook's
-    output), where Kaggle mounts them under /kaggle/input."""
-    found = glob(f"/kaggle/input/*/gpexts-tts/runs/{name}") + glob(f"/kaggle/input/*/*/gpexts-tts/runs/{name}")
+def kaggle_earlier_outputs(relative: str, glob: Callable[[str], list[str]]) -> list[str]:
+    """`relative` (inside gpexts-tts/) in earlier saved versions attached as input (Add input >
+    your notebook's output), where Kaggle mounts them under /kaggle/input."""
+    found = glob(f"/kaggle/input/*/gpexts-tts/{relative}") + glob(f"/kaggle/input/*/*/gpexts-tts/{relative}")
     return sorted(set(found))
+
+
+def kaggle_previous_runs(name: str, glob: Callable[[str], list[str]]) -> list[str]:
+    return kaggle_earlier_outputs(f"runs/{name}", glob)
 
 
 def run_name(code: str, base: str, smoke: bool) -> str:
@@ -501,7 +505,7 @@ def memory_verdict(peak_gb: float, state_gb: float, total_gb: float) -> tuple[st
     need = peak_gb + state_gb
     message = (f"Longest clips: peak {peak_gb:.1f} GB for a step, plus {state_gb:.1f} GB of optimizer state "
                f"= {need:.1f} of {total_gb:.1f} GB.")
-    if need > total_gb * 0.97:
+    if need > total_gb * 0.93:  # The CUDA context and allocator slack are not in the measured peak.
         return "too_big", message + " That does not fit: use --batch-size 1, --optimizer adamw8bit or --base 0.6b."
     if need > total_gb * 0.9:
         return "tight", message + " Little room is left; if training runs out of memory, use --batch-size 1."

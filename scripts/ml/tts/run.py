@@ -126,10 +126,14 @@ def local_rows(csv_path: Path, speaker: str = "own") -> Iterator[RawRow]:
 def pinned_revision(dirs: kit.Dirs, code: str, smoke: bool, latest: bool) -> str:
     """The dataset version an earlier prepare used (kept in the save folder), so a new session
     prepares the same clips and training can continue; --latest-data takes the newest."""
-    report = Path(dirs.save) / "data" / (code + ("-smoke" if smoke else "")) / "data_report.json"
-    if latest or not report.exists():
+    relative = f"data/{code}{'-smoke' if smoke else ''}/data_report.json"
+    places = [Path(dirs.save) / relative]
+    if kit.detect_platform(os.environ, os.path.exists) == "kaggle":
+        places += [Path(p) for p in kit.kaggle_earlier_outputs(relative, glob.glob)]
+    reports = [p for p in places if p.exists()]
+    if latest or not reports:
         return ""
-    revision = json.loads(report.read_text(encoding="utf-8")).get("source_revision") or ""
+    revision = json.loads(reports[0].read_text(encoding="utf-8")).get("source_revision") or ""
     if revision:
         log(f"Using the dataset version of the earlier run ({revision[:8]}); --latest-data takes the newest.")
     return revision
@@ -574,7 +578,8 @@ def make_optimizer(plan: kit.TrainPlan, params, lr: float):  # noqa: ANN001
         except ImportError as error:
             raise SystemExit("The 8-bit optimizer needs bitsandbytes: pip install bitsandbytes") from error
         return bnb.optim.AdamW8bit(params, lr=lr, weight_decay=0.01)
-    return torch.optim.AdamW(params, lr=lr, weight_decay=0.01)
+    # Fused: no parameter-sized temporaries at each step, which the memory check does not count.
+    return torch.optim.AdamW(params, lr=lr, weight_decay=0.01, fused=torch.cuda.is_available())
 
 
 def cmd_train(args: argparse.Namespace) -> int:
