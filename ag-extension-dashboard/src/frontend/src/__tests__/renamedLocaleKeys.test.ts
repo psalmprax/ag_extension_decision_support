@@ -18,6 +18,8 @@ const RENAMED: Array<[string, string]> = [['ui_image_analysis_tab_upload_a_speci
 
 describe('a key the code moved to keeps its translations', () => {
   it.each(RENAMED)('%s → %s', (oldKey, newKey) => {
+    // The old key is how this knows which languages had the text; delete a pair here with its key.
+    expect(english[oldKey], `${oldKey} was deleted: take its pair out of RENAMED`).toBeDefined();
     const lost = others.filter(file => {
       const locale = read(file);
       return locale[oldKey] && locale[oldKey] !== english[oldKey] && (!(newKey in locale) || locale[newKey] === english[newKey]);
