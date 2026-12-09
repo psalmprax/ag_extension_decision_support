@@ -107,6 +107,16 @@ class TestRoles:
     def test_a_service_token_that_never_expires_is_refused(self):
         assert status_of(lambda: run_auth(bearer({"userId": "svc", "role": "service"}))) == 401
 
+    @pytest.mark.parametrize("claims", [
+        {"userId": "d-1", "role": "admin", "isDemo": True},
+        {"userId": "d-1", "role": "admin", "email": "Demo@AgriDemo.com"},
+        {"userId": "d-1", "role": "service", "email": "demo@agridemo.com", "exp": 4102444800},
+    ])
+    def test_the_demo_account_is_403(self, claims):
+        sessions = FakeSessions()
+        assert status_of(lambda: run_auth(bearer(claims), sessions, {"NODE_ENV": "development"})) == 403
+        assert sessions.asked == []
+
     def test_older_tokens_name_the_user_as_user_id_or_sub(self):
         env = {"NODE_ENV": "development"}
         assert run_auth(bearer({"user_id": "old", "role": "admin"}), environ=env)["user_id"] == "old"
@@ -140,6 +150,42 @@ class TestSessions:
         past = datetime.now(timezone.utc) - timedelta(seconds=5)
         assert status_of(lambda: self.check(sec.SessionRow(False, past, True))) == 401
         assert status_of(lambda: self.check(sec.SessionRow(False, past.replace(tzinfo=None), True))) == 401
+
+    def test_a_demo_session_is_403(self):
+        assert status_of(lambda: self.check(sec.SessionRow(False, in_one_hour(), True, True))) == 403
+
+    def test_the_session_query_reads_the_demo_flag(self):
+        class Cursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def execute(self, query, params):
+                self.query = query
+
+            def fetchone(self):
+                return (False, None, True, True)
+
+        class Conn:
+            def cursor(self):
+                return Cursor()
+
+            def rollback(self):
+                pass
+
+        class Pool:
+            def getconn(self):
+                return Conn()
+
+            def putconn(self, conn):
+                pass
+
+        store = sec.PostgresSessions("postgresql://unused", {"NODE_ENV": "production"})
+        store._pool = Pool()
+        assert store._fetch("h") == sec.SessionRow(False, None, True, True)
+        assert "u.is_demo" in sec.PostgresSessions.QUERY
 
     def test_a_session_without_an_expiry_is_accepted(self):
         assert self.check(sec.SessionRow(False, None, True))["role"] == "admin"

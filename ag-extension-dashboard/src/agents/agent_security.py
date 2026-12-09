@@ -12,6 +12,8 @@ refuse:
   (services/sessionService.ts). A token with no session row is refused in production unless
   SESSION_ALLOW_LEGACY_NO_ROW_TOKENS=true; an unknown revocation state is refused.
 - Service tokens carry no session row, so they must expire.
+- The public demo account is read-only in the backend and may call none of these services,
+  whether the token or its session row marks it (services/demoScope.ts).
 - Callbacks go only to hosts listed in AGENT_CALLBACK_ALLOWED_HOSTS, never to an address the
   caller chooses (that would let a caller make this service request internal URLs).
 - Errors reach the caller as a generic message with a reference; the detail stays in the log.
@@ -22,6 +24,7 @@ import asyncio
 import hashlib
 import logging
 import os
+import threading
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -33,6 +36,7 @@ from fastapi import Header, HTTPException
 logger = logging.getLogger("agent_security")
 
 AGENT_ROLES = frozenset({"admin", "service"})
+DEMO_ACCOUNT_EMAIL = "demo@agridemo.com"  # The backend's demoScope.ts.
 
 
 @dataclass(frozen=True)
@@ -40,6 +44,7 @@ class SessionRow:
     is_revoked: bool
     expires_at: Optional[datetime]
     is_active: Optional[bool]
+    is_demo: bool = False
 
 
 SessionLookup = Callable[[str], Awaitable[Optional[SessionRow]]]
@@ -64,6 +69,15 @@ def principal_of(payload: Mapping[str, Any]) -> dict:
         "role": payload.get("role"),
         "email": payload.get("email"),
     }
+
+
+def token_is_demo(payload: Mapping[str, Any]) -> bool:
+    """The backend's tokenIsDemo: flagged in the token, or the public demo account's address."""
+    email = payload.get("email")
+    return payload.get("isDemo") is True or (isinstance(email, str) and email.lower() == DEMO_ACCOUNT_EMAIL)
+
+
+DEMO_REFUSED = "The demo account cannot use the agent services"
 
 
 def _dev_token(environ: Mapping[str, str]) -> dict:
@@ -96,6 +110,8 @@ async def authenticate(authorization: Optional[str], *, jwt_secret: str, lookup:
     role = principal["role"]
     if role not in AGENT_ROLES:
         raise HTTPException(status_code=403, detail="The agent services are for administrators and the backend")
+    if token_is_demo(payload):
+        raise HTTPException(status_code=403, detail=DEMO_REFUSED)
     if role == "service":
         if "exp" not in payload:
             raise HTTPException(status_code=401, detail="Service tokens must expire")
@@ -111,6 +127,8 @@ async def authenticate(authorization: Optional[str], *, jwt_secret: str, lookup:
         return principal
     if row.is_revoked or row.is_active is not True:
         raise HTTPException(status_code=401, detail="Session has been revoked or expired")
+    if row.is_demo:
+        raise HTTPException(status_code=403, detail=DEMO_REFUSED)
     if row.expires_at is not None:
         expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)
         if expires <= datetime.now(timezone.utc):
@@ -126,21 +144,23 @@ class PostgresSessions:
     unknown revocation state is refused.
     """
 
-    QUERY = ("SELECT s.is_revoked, s.expires_at, u.is_active FROM user_sessions s "
+    QUERY = ("SELECT s.is_revoked, s.expires_at, u.is_active, u.is_demo FROM user_sessions s "
              "LEFT JOIN users u ON u.id = s.user_id WHERE s.token_hash = %s LIMIT 1")
 
     def __init__(self, dsn: Optional[str], environ: Mapping[str, str] = os.environ):
         self.dsn = dsn
         self.environ = environ
         self._pool = None
+        self._pool_lock = threading.Lock()  # Two first lookups must not each build a pool.
 
     def _fetch(self, hashed: str) -> Optional[SessionRow]:
         if not self.dsn:
             raise RuntimeError("DATABASE_URL is not configured, so sessions cannot be checked")
-        if self._pool is None:
-            import psycopg2.pool
+        with self._pool_lock:
+            if self._pool is None:
+                import psycopg2.pool
 
-            self._pool = psycopg2.pool.ThreadedConnectionPool(minconn=1, maxconn=4, dsn=self.dsn)
+                self._pool = psycopg2.pool.ThreadedConnectionPool(minconn=1, maxconn=4, dsn=self.dsn)
         conn = self._pool.getconn()
         try:
             with conn.cursor() as cursor:
@@ -149,7 +169,7 @@ class PostgresSessions:
             conn.rollback()  # Read only: end the transaction the driver opened.
         finally:
             self._pool.putconn(conn)
-        return SessionRow(bool(found[0]), found[1], found[2]) if found else None
+        return SessionRow(bool(found[0]), found[1], found[2], found[3] is True) if found else None
 
     async def lookup(self, hashed: str) -> Optional[SessionRow]:
         if not self.dsn and self.environ.get("NODE_ENV") in ("development", "test"):

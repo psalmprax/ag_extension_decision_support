@@ -37,17 +37,15 @@ services:
       - agent-zero-data:/app/data
     # Least privilege: no setuid escalation, no Linux capabilities (the service only
     # listens above port 1024), and bounded memory and processes so a runaway task cannot
-    # starve the backend on the same host; raise the memory limit from .env if needed. No CPU
-    # limit: Docker refuses to start a container that asks for more CPUs than the host has.
+    # starve the backend on the same host; raise the memory limit from .env if needed.
+    # Service-level mem_limit/pids_limit work on every Compose version (deploy.resources.limits.pids
+    # needs a recent one). No CPU limit: Docker refuses one above the host's CPU count.
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    deploy:
-      resources:
-        limits:
-          memory: ${AGENT_ZERO_MEMORY_LIMIT:-1g}
-          pids: 256
+    mem_limit: ${AGENT_ZERO_MEMORY_LIMIT:-1g}
+    pids_limit: 256
 
   # Crew AI Service
   crew-ai:
@@ -84,17 +82,15 @@ services:
       - crew-ai-data:/app/data
     # Least privilege: no setuid escalation, no Linux capabilities (the service only
     # listens above port 1024), and bounded memory and processes so a runaway task cannot
-    # starve the backend on the same host; raise the memory limit from .env if needed. No CPU
-    # limit: Docker refuses to start a container that asks for more CPUs than the host has.
+    # starve the backend on the same host; raise the memory limit from .env if needed.
+    # Service-level mem_limit/pids_limit work on every Compose version (deploy.resources.limits.pids
+    # needs a recent one). No CPU limit: Docker refuses one above the host's CPU count.
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    deploy:
-      resources:
-        limits:
-          memory: ${CREW_AI_MEMORY_LIMIT:-2g}
-          pids: 256
+    mem_limit: ${CREW_AI_MEMORY_LIMIT:-3g}
+    pids_limit: 256
 
   # Discovery Scraper Service — used by CloakBrowser for stealth scraping
   discovery-scraper:

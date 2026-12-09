@@ -139,10 +139,11 @@ for (const [mode, overrides] of [
       assert.ok((service.security_opt || []).includes('no-new-privileges:true'), `${name}: no-new-privileges`);
       assert.deepEqual(service.cap_drop, ['ALL'], `${name}: drops every capability`);
       assert.deepEqual(service.cap_add, undefined, `${name}: adds none back`);
-      const limits = service.deploy?.resources?.limits || {};
-      assert.ok(Number(limits.memory) > 0, `${name}: memory limit`);
-      assert.ok(Number(limits.pids) > 0, `${name}: process limit`);
-      assert.equal(limits.cpus, undefined, `${name}: no CPU limit (Docker refuses one above the host's CPUs)`);
+      assert.ok(Number(service.mem_limit) > 0, `${name}: memory limit`);
+      assert.ok(Number(service.pids_limit) > 0, `${name}: process limit`);
+      // deploy.resources.limits.pids needs a recent Compose; the service-level keys work everywhere.
+      assert.equal(service.deploy, undefined, `${name}: limits use the service-level keys`);
+      assert.equal(service.cpus, undefined, `${name}: no CPU limit (Docker refuses one above the host's CPUs)`);
     }
   });
 }
