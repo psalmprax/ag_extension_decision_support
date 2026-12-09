@@ -341,21 +341,47 @@ class TrainingStateTest(unittest.TestCase):
         self.assertIsNone(kit.resume_point([1, 3], 1))
         self.assertIsNone(kit.resume_point([], 5))
 
+    @staticmethod
+    def steps(state, *skipped):
+        for one in skipped:
+            kit.count_step(state, one)
+        return state
+
     def test_an_epoch_without_an_optimizer_step_is_not_saved(self):
-        self.assertIn("NaN or infinite", kit.epoch_problem(0, 0))
-        warm = kit.SCALER_WARMUP_STEPS
-        self.assertIn(f"skipped all {warm}", kit.epoch_problem(0, warm))
-        self.assertIsNone(kit.epoch_problem(1, warm))
-        self.assertIsNone(kit.epoch_problem(1, 1))
+        state = kit.TrainingState("lug", "0.6b", "k")
+        self.assertIn("NaN or infinite", kit.epoch_problem(state, 0, 3))
+        self.assertIn("fewer batches than one gradient-accumulation", kit.epoch_problem(state, 0, 0))
+        self.assertIsNone(kit.epoch_problem(self.steps(state, False), 1, 0))
 
     def test_skips_while_the_fp16_scaler_warms_up_are_not_a_failure(self):
         warm = kit.SCALER_WARMUP_STEPS
-        self.assertIsNone(kit.epoch_problem(0, 1))  # one smoke step overflowed: normal at the start
-        self.assertIsNone(kit.epoch_problem(0, warm - 1))
-        self.assertIn("still finding its scale", kit.epoch_warning(0, warm - 1))
-        self.assertIsNone(kit.epoch_warning(0, warm))  # that one is a failure, not a warning
-        self.assertIsNone(kit.epoch_warning(1, 1))
-        self.assertIsNone(kit.epoch_warning(0, 0))
+        state = self.steps(kit.TrainingState("lug", "0.6b", "k"), *[True] * (warm - 1))
+        self.assertIsNone(kit.epoch_problem(state, warm - 1, 0))
+        self.assertIn("still finding its scale", kit.epoch_warning(state, 0, warm - 1))
+        self.steps(state, False)  # the scale was found
+        self.assertEqual((state.updates, state.skipped_in_a_row), (1, 0))
+        self.assertIsNone(kit.epoch_warning(state, 1, warm))
+        self.assertIsNone(kit.epoch_warning(state, 0, 0))
+
+    def test_skips_in_a_row_count_across_short_epochs(self):
+        warm = kit.SCALER_WARMUP_STEPS
+        state = kit.TrainingState("lug", "0.6b", "k")
+        for _ in range(warm // 2):  # epochs of two steps each, every one skipped
+            self.steps(state, True, True)
+        self.assertIsNone(kit.epoch_problem(self.steps(kit.TrainingState("lug", "0.6b", "k"), True, True), 2, 0))
+        self.assertIn(f"skipped the last {warm}", kit.epoch_problem(state, 2, 0))
+        self.assertIsNone(kit.epoch_warning(state, 0, 2))  # a failure, not a warning
+        state = kit.TrainingState.from_json(state.to_json())  # carried to the next session
+        self.assertEqual(state.skipped_in_a_row, warm)
+
+    def test_a_run_that_never_changed_the_weights_is_not_trained(self):
+        state = self.steps(kit.TrainingState("lug", "0.6b", "k"), True, True, True)
+        self.assertIn("without a single optimizer step", kit.run_problem(state))
+        self.assertIsNone(kit.run_problem(self.steps(state, False)))
+        legacy = kit.TrainingState.from_json('{"language": "lug", "base": "0.6b", "key": "k", "epochs_done": 3}')
+        self.assertIsNone(legacy.updates)  # not counted before: unknown, not zero
+        self.assertIsNone(kit.run_problem(legacy))
+        self.assertEqual(self.steps(legacy, False).updates, 1)
 
     def test_persisting_every_few_epochs_and_on_stop(self):
         self.assertEqual([e for e in range(6) if kit.should_persist(e, 2, False)], [1, 3, 5])

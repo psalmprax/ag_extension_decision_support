@@ -760,6 +760,8 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
         # optimizer's moments continue exactly, instead of from the rounded checkpoint.
         accelerator.load_state(str(local / RESUME))
         log(f"Restored the optimizer and float32 weights saved after epoch {state.epochs_done - 1}.")
+    else:
+        state.skipped_in_a_row = 0  # A new float16 scaler starts its warm-up from 65536 again.
 
     started = time.time()
     log_path = local / "training_log.csv"
@@ -771,7 +773,7 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
         for epoch in range(state.epochs_done, args.epochs):
             epoch_start = time.time()
             model.train()
-            bad_in_a_row = 0
+            bad_in_a_row = nonfinite = 0
             updates = attempts = 0
             for step, batch in enumerate(train_loader):
                 with accelerator.accumulate(model):
@@ -779,6 +781,7 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
                         loss = forward_loss(model, batch, holder)
                     if not torch.isfinite(loss):
                         bad_in_a_row += 1
+                        nonfinite += 1
                         optimizer.zero_grad()
                         if bad_in_a_row > 20:
                             raise SystemExit("The loss stayed NaN/inf for 20 batches. In fp16 this is usually "
@@ -793,6 +796,7 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
                     if accelerator.sync_gradients:
                         attempts += 1
                         updates += not accelerator.optimizer_step_was_skipped
+                        kit.count_step(state, accelerator.optimizer_step_was_skipped)
                     optimizer.zero_grad()
                 if step % 10 == 0:
                     log(f"epoch {epoch} step {step} loss {loss.item():.4f}")
@@ -800,10 +804,10 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
                     handle.flush()
                 if args.max_steps and step + 1 >= args.max_steps:
                     break
-            problem = kit.epoch_problem(updates, attempts)
+            problem = kit.epoch_problem(state, attempts, nonfinite)
             if problem:
                 raise SystemExit(problem)
-            warning = kit.epoch_warning(updates, attempts)
+            warning = kit.epoch_warning(state, updates, attempts)
             if warning:
                 log(f"epoch {epoch}: {warning}")
             val_loss = validation_loss(model, val_loader, holder, accelerator) if val_loader is not None else math.nan
@@ -817,6 +821,10 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
             if args.smoke and epoch == 0:
                 out_of_time = True  # A smoke run stops after its first epoch as a time budget would.
             last = epoch + 1 >= args.epochs
+            if stop or last:
+                problem = kit.run_problem(state)
+                if problem:
+                    raise SystemExit(problem)
             if stop:
                 state.stopped = why
             elif out_of_time and not last:
