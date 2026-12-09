@@ -16,7 +16,7 @@ import math
 import posixpath
 import random
 import unicodedata
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Callable, Iterable, Mapping, Optional, Sequence
 
 # The Qwen3-TTS code is installed from this commit, and its fine-tuning data loader is read from
@@ -646,6 +646,23 @@ SCALER_WARMUP_STEPS = 8
 SMOKE_OPTIMIZER_STEPS = 4  # Per smoke epoch, so the scaler's warm-up cannot hide the optimizer.
 SWITCH_PRECISION = ("Run train again with --precision fp32 --fresh, or use a GPU with bfloat16 "
                     "(L4, A100).")
+
+
+def smoke_plan(plan: TrainPlan, train_clips: int) -> TrainPlan:
+    """The plan for a smoke run on the clips actually prepared: fewer batches per optimizer step
+    when needed, so each smoke epoch still makes SMOKE_OPTIMIZER_STEPS steps (prepare caps the
+    clips before it picks the speaker, so a smoke run can keep fewer than its cap)."""
+    per_step = train_clips // (plan.batch_size * SMOKE_OPTIMIZER_STEPS)
+    return replace(plan, grad_accum=max(1, min(plan.grad_accum, per_step)))
+
+
+def untrained_problem(state: TrainingState) -> Optional[str]:
+    """Why a run cannot be evaluated or published yet, or None."""
+    if state.updates == 0:
+        return ("No optimizer step in this run has changed the weights yet, so its checkpoints are "
+                "the base model. If training is under way, run train again to continue; if it has "
+                "ended, " + SWITCH_PRECISION[0].lower() + SWITCH_PRECISION[1:])
+    return None
 
 
 def count_step(state: TrainingState, skipped: bool) -> None:

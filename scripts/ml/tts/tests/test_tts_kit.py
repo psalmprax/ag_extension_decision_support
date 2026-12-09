@@ -374,6 +374,24 @@ class TrainingStateTest(unittest.TestCase):
         state = kit.TrainingState.from_json(state.to_json())  # carried to the next session
         self.assertEqual(state.skipped_in_a_row, warm)
 
+    def test_a_smoke_plan_fits_its_steps_into_the_clips_prepared(self):
+        steps = kit.SMOKE_OPTIMIZER_STEPS
+        t4 = kit.plan_training([T4], "0.6b")  # batch 1, 8 batches per step
+        self.assertEqual(kit.smoke_plan(t4, 8 * steps).grad_accum, 8)
+        self.assertEqual(kit.smoke_plan(t4, 100).grad_accum, 8)  # never more than the real plan
+        self.assertEqual(kit.smoke_plan(t4, 3 * steps + 1).grad_accum, 3)
+        self.assertEqual(kit.smoke_plan(t4, 2).grad_accum, 1)
+        l4 = kit.plan_training([L4], "0.6b")
+        small = kit.smoke_plan(l4, 12)
+        self.assertEqual((small.batch_size, small.grad_accum), (l4.batch_size, max(1, 12 // (l4.batch_size * steps))))
+
+    def test_an_untrained_run_is_not_evaluated(self):
+        state = kit.TrainingState("lug", "0.6b", "k")
+        self.assertIn("base model", kit.untrained_problem(state))
+        self.assertIsNone(kit.untrained_problem(self.steps(state, False)))
+        legacy = kit.TrainingState.from_json('{"language": "lug", "base": "0.6b", "key": "k"}')
+        self.assertIsNone(kit.untrained_problem(legacy))
+
     def test_a_run_that_never_changed_the_weights_is_not_trained(self):
         state = self.steps(kit.TrainingState("lug", "0.6b", "k"), True, True, True)
         self.assertIn("No optimizer step in this run has changed the weights", kit.run_problem(state))
