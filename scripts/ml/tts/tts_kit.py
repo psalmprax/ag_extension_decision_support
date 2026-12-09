@@ -547,13 +547,20 @@ class TrainingState:
     stopped: str = ""
     early_stopped: bool = False
     data_hash: str = ""  # The prepared training clips this run learnt from (train_raw.jsonl)
+    # Optimizer steps that changed the weights over the whole run (None: a state from before
+    # this was counted), and float16-scaler skips since the last such step, across epochs and
+    # sessions, so a run whose epochs are each too short to judge is still judged.
+    updates: Optional[int] = 0
+    skipped_in_a_row: int = 0
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2)
 
     @classmethod
     def from_json(cls, text: str) -> "TrainingState":
-        return cls(**json.loads(text))
+        data = json.loads(text)
+        data.setdefault("updates", None)
+        return cls(**data)
 
 
 def resume_decision(existing: Optional[TrainingState], key: str, fresh: bool) -> tuple[str, str]:
@@ -632,33 +639,54 @@ def resume_point(present: Iterable[int], epochs_done: int) -> Optional[int]:
 
 
 # The float16 loss scaler starts at 65536 and halves after each step that overflows, so a few
-# skipped steps at the start of fp16 training are normal. Only this many skipped in a row,
-# with none succeeding, means the scaler cannot find a workable scale.
+# skipped steps at the start of fp16 training are normal. This many skipped in a row (counted
+# across epochs and sessions) means the scaler cannot find a workable scale: from 65536 it has
+# reached 256.
 SCALER_WARMUP_STEPS = 8
 SMOKE_OPTIMIZER_STEPS = 4  # Per smoke epoch, so the scaler's warm-up cannot hide the optimizer.
+SWITCH_PRECISION = ("Run train again with --precision fp32 --fresh, or use a GPU with bfloat16 "
+                    "(L4, A100).")
 
 
-def epoch_problem(updates: int, attempts: int) -> Optional[str]:
+def count_step(state: TrainingState, skipped: bool) -> None:
+    """Record one optimizer step: whether the float16 scaler skipped it."""
+    if skipped:
+        state.skipped_in_a_row += 1
+    else:
+        state.skipped_in_a_row = 0
+        state.updates = (state.updates or 0) + 1
+
+
+def epoch_problem(state: TrainingState, attempts: int, nonfinite: int) -> Optional[str]:
     """Why an epoch must not be saved as trained, or None.
 
-    `attempts` counts the optimizer steps tried (one per gradient-accumulation cycle),
-    `updates` those the float16 scaler did not skip."""
+    `attempts` counts this epoch's optimizer steps (one per gradient-accumulation cycle) and
+    `nonfinite` its batches whose loss was NaN or infinite (they are left out)."""
     if attempts == 0:
-        return ("Every batch in this epoch had a NaN or infinite loss, so no optimizer step was even "
-                "tried and nothing was learnt. Run train again with --precision fp32 --fresh, or use "
-                "a GPU with bfloat16 (L4, A100).")
-    if updates == 0 and attempts >= SCALER_WARMUP_STEPS:
-        return (f"The float16 scaler skipped all {attempts} optimizer steps in this epoch, so nothing "
-                "was learnt. Run train again with --precision fp32 --fresh, or use a GPU with "
-                "bfloat16 (L4, A100).")
+        if nonfinite:
+            return ("Every batch in this epoch had a NaN or infinite loss, so no optimizer step was "
+                    "tried and nothing was learnt. " + SWITCH_PRECISION)
+        return ("No optimizer step was reached in this epoch: it had fewer batches than one "
+                "gradient-accumulation cycle. Raise --max-steps, or use more training clips.")
+    if state.skipped_in_a_row >= SCALER_WARMUP_STEPS:
+        return (f"The float16 scaler skipped the last {state.skipped_in_a_row} optimizer steps in a "
+                "row, so training is not learning. " + SWITCH_PRECISION)
     return None
 
 
-def epoch_warning(updates: int, attempts: int) -> Optional[str]:
-    """A note for an epoch saved although no step succeeded yet (the scaler still warming up)."""
-    if updates == 0 and 0 < attempts < SCALER_WARMUP_STEPS:
-        return (f"No optimizer step succeeded yet ({attempts} tried; the float16 scaler is still "
-                "finding its scale). Training continues; the next epoch starts from these weights.")
+def run_problem(state: TrainingState) -> Optional[str]:
+    """Why a run that has ended must not count as trained, or None."""
+    if state.updates == 0:
+        return ("Training ended without a single optimizer step changing the weights (the float16 "
+                "scaler skipped every one), so the voice learnt nothing. " + SWITCH_PRECISION)
+    return None
+
+
+def epoch_warning(state: TrainingState, epoch_updates: int, attempts: int) -> Optional[str]:
+    """A note for an epoch saved although none of its steps succeeded (the scaler warming up)."""
+    if epoch_updates == 0 and attempts > 0 and state.skipped_in_a_row < SCALER_WARMUP_STEPS:
+        return (f"No optimizer step succeeded in this epoch ({state.skipped_in_a_row} skipped in a "
+                "row; the float16 scaler is still finding its scale). Training continues.")
     return None
 
 
