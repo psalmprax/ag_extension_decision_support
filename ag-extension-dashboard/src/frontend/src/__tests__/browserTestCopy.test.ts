@@ -63,6 +63,9 @@ function blockEnd(pattern: string, i: number): number {
   return j;
 }
 
+/** Words of three letters or more, each piece trimmed and lower-cased. */
+const asWords = (pieces: string[]) => pieces.map(text => text.trim().toLowerCase()).filter(text => text.length >= 3 && /\p{L}/u.test(text));
+
 /** The literal words of a pattern, split at its regex syntax and at numbers, which a screen fills in. */
 function wordsOf(pattern: string): string[] {
   const pieces = [''];
@@ -82,7 +85,7 @@ function wordsOf(pattern: string): string[] {
       pieces.push('');
     } else pieces[pieces.length - 1] += char;
   }
-  return pieces.map(text => text.trim().toLowerCase()).filter(text => text.length >= 6);
+  return asWords(pieces);
 }
 
 interface LookedFor {
@@ -94,7 +97,12 @@ const unescape = (text: string) => text.replace(/\\(.)/g, '$1');
 
 function judgeText(where: string, quoted: string): LookedFor {
   const words = unescape(quoted);
-  const found = words.includes('${') || shown.includes(words.toLowerCase()) || filledIn.some(template => template.test(words));
+  if (words.includes('${')) {
+    // What the test fills in is its own; the words around it must be the screen's.
+    const fixed = asWords(words.split(/\$\{[^}]*\}|[()[\]{}:;,.!?"“”]/));
+    return { where, text: words, found: fixed.every(word => shown.includes(word)) };
+  }
+  const found = shown.includes(words.toLowerCase()) || filledIn.some(template => template.test(words));
   return { where, text: words, found };
 }
 
@@ -106,28 +114,35 @@ function judgePattern(where: string, source: string, flags: string): LookedFor {
     return { where, text: `/${source}/${flags}: cannot read this pattern`, found: false };
   }
   // Every word of the pattern must be shown, in every choice it accepts, since a choice the app
-  // never shows is dead text (as "No sources matched" was). One with no word of six letters or
+  // never shows is dead text (as "No sources matched" was). One with no word of three letters or
   // more must match a shown line as a whole.
   const words = wordsOf(source);
   const found = source.includes('${') || (words.length ? words.every(word => shown.includes(word)) : regex.test(shown));
   return { where, text: `/${source}/${flags}`, found };
 }
 
-/** A text in quotes, or a /pattern/, after each way a browser test looks for words on the page. */
-const LOOKS_FOR = /(?:getByText|getByLabel|getByPlaceholder|toHaveText|toContainText|name:|hasText:)\s*\(?\s*(?:(['"`])((?:(?!\1)[^\\]|\\.){6,200})\1|\/((?:[^/\\\n[]|\\.|\[(?:[^\]\\]|\\.)*\])+)\/([a-z]*))/g;
+/**
+ * A text in quotes, or a /pattern/, after each way a browser test looks for words on the page. A
+ * name counts only as getByRole's accessible name: a fixture's or a viewport's name is not looked
+ * for on the page.
+ */
+const LOOKS_FOR = new RegExp(
+  String.raw`(?:getByText|getByLabel|getByPlaceholder|toHaveText|toContainText|hasText:|getByRole\(\s*['"][\w-]+['"]\s*,\s*\{[^}]*?\bname:)\s*\(?\s*` +
+    String.raw`(?:(['"\`])((?:(?!\1)[^\\]|\\.){6,200})\1|\/((?:[^/\\\n[]|\\.|\[(?:[^\]\\]|\\.)*\])+)\/([a-z]*))`,
+  'g'
+);
 const lookedFor: LookedFor[] = ['tests', 'tests-e2e']
   .flatMap(dir => walk(path.join(root, dir)))
   .filter(file => file.endsWith('.ts'))
-  .flatMap(file =>
-    read(file)
-      .split('\n')
-      .flatMap((line, index) =>
-        [...line.matchAll(LOOKS_FOR)].map(([, , text, pattern, flags]) => {
-          const where = `${path.relative(root, file)}:${index + 1}`;
-          return text !== undefined ? judgeText(where, text) : judgePattern(where, pattern, flags ?? '');
-        })
-      )
-  );
+  .flatMap(file => {
+    const content = read(file);
+    return [...content.matchAll(LOOKS_FOR)].map(match => {
+      const [found, , text, pattern, flags] = match;
+      const line = content.slice(0, (match.index ?? 0) + found.length).split('\n').length;
+      const where = `${path.relative(root, file)}:${line}`;
+      return text !== undefined ? judgeText(where, text) : judgePattern(where, pattern, flags ?? '');
+    });
+  });
 const baseline: string[] = JSON.parse(read(path.join(root, 'src/__tests__/browserTestCopy.baseline.json')));
 const unmatched = lookedFor.filter(item => !item.found);
 
