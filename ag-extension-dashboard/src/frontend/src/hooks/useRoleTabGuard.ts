@@ -14,14 +14,22 @@ const FLOW_TABS: Record<string, string> = {
  * Keeps the user on a tab their role can open. Everyone lands on /dashboard
  * after sign-in, which is the officer dashboard: a farmer saw officer widgets
  * whose data the API then refused, and a role without a dashboard saw a page
- * it has no menu entry for. Such a tab is replaced by the role's first menu
- * item (the farmer's own dashboard for farmers).
+ * it has no menu entry for. Such a tab is replaced by the screen the address
+ * names, when the role can open it, and otherwise by the role's first menu item
+ * (the farmer's own dashboard for farmers).
+ *
+ * The address matters because this runs in the same pass as the address sync
+ * (useTabUrlSync), with the tab as it was before that pass: on a phone that had
+ * no farmer tab stored, a farmer opening /knowledge from a link was sent to
+ * their dashboard, because this saw the default 'dashboard' and replaced it last.
  */
 export function useRoleTabGuard(
   activeTab: string,
   setActiveTab: (tab: string) => void,
   menuTabIds: string[],
-  signedIn: boolean
+  signedIn: boolean,
+  /** The tab the current address names, if any (PATH_TO_TAB). */
+  addressTab?: string
 ) {
   // A string key keeps the effect from re-running on every render's new array.
   const menuKey = menuTabIds.join('|');
@@ -30,6 +38,6 @@ export function useRoleTabGuard(
     if (!signedIn || ids.length === 0) return;
     const flowPage = FLOW_TABS[activeTab];
     if (ids.includes(activeTab) || (flowPage !== undefined && ids.includes(flowPage))) return;
-    setActiveTab(ids[0]);
-  }, [activeTab, setActiveTab, menuKey, signedIn]);
+    setActiveTab(addressTab && ids.includes(addressTab) ? addressTab : ids[0]);
+  }, [activeTab, setActiveTab, menuKey, signedIn, addressTab]);
 }

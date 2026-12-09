@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LayoutDashboard, Users, Camera, BookOpen, Menu, Lock, MessageSquare } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 import { useLanguage } from '@/lib/LanguageContext';
 import { triggerHaptic } from '@/lib/haptics';
 import { SCREENS_WITH_COMPOSER } from '@/lib/composerScreens';
 import { isMenuItemLocked, type PaidService } from '@/lib/planAccess';
+import { tabsFitBesideAiButton } from './bottomBarFit';
 
 interface MobileBottomNavProps {
   activeTab: string;
@@ -22,9 +23,15 @@ interface NavItemConfig {
   service?: PaidService;
 }
 
-/** One tab: icon over label; the selected one sits on a soft pill, as in the iOS tab bar. */
+/**
+ * One tab: icon over label; the selected one sits on a soft pill, as in the iOS tab bar. Each tab
+ * starts at its label's width and shares what is left (flex-auto); when the labels do not all fit,
+ * the tabs shrink (min-w-0) and a long label ends in "…", so a long translation never pushes
+ * "Menu" out of the bar (it did in about half the languages, beside the AI button).
+ */
 const TAB_BUTTON =
-  'flex-1 flex flex-col items-center justify-center gap-0.5 h-[52px] px-1 rounded-[22px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600';
+  'min-w-0 flex-auto flex flex-col items-center justify-center gap-0.5 h-[52px] px-1 rounded-[22px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600';
+const TAB_LABEL = 'block max-w-full truncate text-[11px] leading-none';
 const tabTone = (isActive: boolean) =>
   isActive
     ? 'text-emerald-800 dark:text-emerald-200 bg-slate-900/[0.06] dark:bg-white/[0.1]'
@@ -51,7 +58,7 @@ const SpecialCenterButton: React.FC<{
         <Icon className="w-[22px] h-[22px]" aria-hidden="true" />
         {isLocked && <LockBadge />}
       </span>
-      <span className="text-[11px] leading-none truncate max-w-[72px]">{item.label}</span>
+      <span data-tab-label className={TAB_LABEL}>{item.label}</span>
     </button>
   );
 };
@@ -69,7 +76,7 @@ const StandardNavButton: React.FC<{
         <Icon className="w-[22px] h-[22px]" aria-hidden="true" />
         {isLocked && <LockBadge />}
       </span>
-      <span className={`text-[11px] leading-none truncate max-w-[72px] ${isActive ? 'font-medium' : ''}`}>{item.label}</span>
+      <span data-tab-label className={`${TAB_LABEL} ${isActive ? 'font-medium' : ''}`}>{item.label}</span>
     </button>
   );
 };
@@ -126,14 +133,39 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   ];
   const navItems = user?.role === 'farmer' ? farmerItems : officerItems;
 
-  // A floating capsule above the home indicator. It leaves room on the right for the round
-  // AI button, except on screens that have their own message box (no AI button there).
+  // A floating capsule above the home indicator. It leaves room on the right for the round AI
+  // button, except on screens that have their own message box (no AI button there), and except
+  // when the labels would not fit beside it: then the bar takes the whole width and the AI button
+  // sits above it (FloatingAIPill reads --ai-button-lift).
+  const menuLabel = t('nav_menu', { defaultValue: 'Menu' });
+  const bar = useRef<HTMLDivElement>(null);
+  const [fitsBeside, setFitsBeside] = useState(true);
+  const labelKey = [...navItems.map(item => item.label), menuLabel].join('|');
+  useLayoutEffect(() => {
+    const measure = () => {
+      const labels = [...(bar.current?.querySelectorAll<HTMLElement>('[data-tab-label]') ?? [])];
+      setFitsBeside(tabsFitBesideAiButton(labels.map(label => label.scrollWidth), window.innerWidth));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    // The labels widen once the page's own font has loaded.
+    void document.fonts?.ready.then(measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [labelKey]);
   const aiButtonShown = !SCREENS_WITH_COMPOSER.has(activeTab);
-  const navClass = `md:hidden fixed start-3 ${aiButtonShown ? 'end-[5.25rem]' : 'end-3'} bottom-[calc(env(safe-area-inset-bottom)+0.625rem)] z-40 ios-glass rounded-[30px] p-1.5`;
+  const aiButtonAbove = aiButtonShown && !fitsBeside;
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--ai-button-lift', aiButtonAbove ? '4.5rem' : '0px');
+    return () => {
+      root.style.removeProperty('--ai-button-lift');
+    };
+  }, [aiButtonAbove]);
+  const navClass = `md:hidden fixed start-3 ${aiButtonShown && !aiButtonAbove ? 'end-[5.25rem]' : 'end-3'} bottom-[calc(env(safe-area-inset-bottom)+0.625rem)] z-40 ios-glass rounded-[30px] p-1.5`;
 
   return (
-    <nav aria-label={t('nav_mobile_bar', { defaultValue: 'Main' })} className={navClass}>
-      <div className="flex items-center gap-0.5 w-full">
+    <nav aria-label={t('nav_mobile_bar', { defaultValue: 'Main' })} data-testid="mobile-tab-bar" className={navClass}>
+      <div ref={bar} className="flex items-center gap-0.5 w-full">
         {navItems.map(item => {
           const isActive = activeTab === item.id;
           const isLocked = isMenuItemLocked(user, item);
@@ -169,7 +201,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           <span className="w-7 h-7 flex items-center justify-center">
             <Menu className="w-[22px] h-[22px]" aria-hidden="true" />
           </span>
-          <span className="text-[11px] leading-none">{t('nav_menu', { defaultValue: 'Menu' })}</span>
+          <span data-tab-label className={TAB_LABEL}>{menuLabel}</span>
         </button>
       </div>
     </nav>

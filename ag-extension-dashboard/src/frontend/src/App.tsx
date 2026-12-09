@@ -1,6 +1,7 @@
 import React from 'react';
 import { useState, Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
 import { logout as apiLogout } from '@/api/authService';
 import { fetchFarmers } from '@/api/farmerService';
 import { generateReport, Report } from '@/api/reportService';
@@ -31,7 +32,7 @@ import { hasAuthSession, type useAppAuth } from './hooks/useAppAuth';
 import { useAppModalState } from './hooks/useAppModalState';
 import { useAppQueries } from './hooks/useAppQueries';
 import { useAppMenuActions } from './hooks/useAppMenuActions';
-import { useTabUrlSync } from './hooks/useTabUrlSync';
+import { PATH_TO_TAB, useTabUrlSync } from './hooks/useTabUrlSync';
 import { fetchUnreadCount } from '@/api/notificationService';
 import { ensurePersistentQueueStorage } from '@/api/syncQueueService';
 import { OfflineQueueBanner } from './components/common/OfflineQueueBanner';
@@ -46,6 +47,7 @@ type SignedInAppProps = ReturnType<typeof useAppAuth>;
  */
 function App({ user, isOfficer }: SignedInAppProps) {
   const { t, language } = useLanguage();
+  const { pathname } = useLocation();
   const {
     darkMode,
     sidebarOpen,
@@ -305,7 +307,7 @@ function App({ user, isOfficer }: SignedInAppProps) {
     if ((isDemo && item.hiddenInDemo) || item.hiddenFor?.(effectiveUser)) return false;
     return true;
   });
-  useRoleTabGuard(activeTab, setActiveTab, navItems.map(item => item.id), Boolean(effectiveUser));
+  useRoleTabGuard(activeTab, setActiveTab, navItems.map(item => item.id), Boolean(effectiveUser), PATH_TO_TAB[pathname]);
 
   return (
     <>

@@ -483,7 +483,8 @@ export const FloatingAIPill: React.FC<FloatingAIPillProps> = ({
             initial={{ opacity: 0, scale: 0.9, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 16 }}
-            className={`fixed bottom-[calc(env(safe-area-inset-bottom)+0.625rem)] end-3 md:bottom-6 md:end-6 z-[1000] items-center gap-2 ${hideOnPhone ? 'hidden md:flex' : 'flex'}`}
+            data-testid="floating-ai-button"
+            className={`fixed bottom-[calc(env(safe-area-inset-bottom)+0.625rem+var(--ai-button-lift,0px))] end-3 md:bottom-6 md:end-6 z-[1000] items-center gap-2 ${hideOnPhone ? 'hidden md:flex' : 'flex'}`}
           >
             {/* Phones: a round glass button beside the tab bar, as iOS places its search button. */}
             <button

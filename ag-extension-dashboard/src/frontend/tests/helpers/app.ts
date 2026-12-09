@@ -91,3 +91,19 @@ export async function languageFromQuery(page: Page) {
     if (language) window.localStorage.setItem('preferred_language', language);
   });
 }
+
+/** Signed in as this person, as the app restores a session: the stored profile, and /api/auth/me. */
+export async function signInAs(page: Page, user: Record<string, unknown>, activeTab = 'dashboard') {
+  await page.route(url => url.pathname === '/api/auth/me', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: user }) })
+  );
+  await page.addInitScript(
+    ([stored, tab]) => {
+      window.localStorage.setItem(
+        'ag-extension-storage',
+        JSON.stringify({ state: { user: stored, isDemo: Boolean(stored.isDemo), sidebarOpen: false, activeTab: tab }, version: 0 })
+      );
+    },
+    [user, activeTab] as const
+  );
+}
