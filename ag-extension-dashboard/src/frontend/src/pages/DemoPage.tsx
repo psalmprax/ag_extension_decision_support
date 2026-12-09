@@ -125,7 +125,6 @@ export function DemoPage({
           <p className="mt-3 text-base text-[#c5d3cb]">{t('ui_demo_page_explore_illustrative_examples_this_s')}</p>
         </div>
 
-        {/* All five examples in view: in a sideways-scrolling row a phone showed three and a half. */}
         <div className={`${TAB_ROW} mb-6`} role="tablist" aria-label={t('demo_tabs_label', { defaultValue: 'Examples' })}>
           {tabs.map(tab => (
             <button
