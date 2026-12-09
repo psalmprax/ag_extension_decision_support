@@ -64,6 +64,11 @@ class NotebookTest(unittest.TestCase):
                     if isinstance(t, ast.Name)}
         self.assertTrue(set(settings) <= assigned)
 
+    def test_a_smoke_run_trains_twice_to_check_resuming(self):
+        cell = next(c for c in self.code_cells if 'step("train", *train_args)' in c)
+        self.assertEqual(cell.count('step("train", *train_args)'), 2)
+        self.assertIn("if SMOKE:", cell)
+
     def test_starts_with_a_smoke_run_and_fetches_the_kit_from_this_repo(self):
         self.assertIn("SMOKE = True", self.code_cells[0])
         self.assertIn('KIT_REPO = "https://github.com/psalmprax/ag_extension_decision_support"', self.code)

@@ -334,6 +334,17 @@ class TrainingStateTest(unittest.TestCase):
         self.assertTrue(kit.keep_resume_state("colab", True, "on"))
         self.assertFalse(kit.keep_resume_state("kaggle", False, "off"))
 
+    def test_resume_from_the_checkpoint_the_state_saved(self):
+        self.assertEqual(kit.resume_point([1, 3], 4), 3)
+        self.assertEqual(kit.resume_point([1, 3], 3), 1)  # epoch-3 is a stray copy: the state never saw it
+        self.assertEqual(kit.resume_point([1, 3], 2), 1)
+        self.assertIsNone(kit.resume_point([1, 3], 1))
+        self.assertIsNone(kit.resume_point([], 5))
+
+    def test_an_epoch_without_an_optimizer_step_is_not_saved(self):
+        self.assertIn("No optimizer step", kit.epoch_problem(0))
+        self.assertIsNone(kit.epoch_problem(1))
+
     def test_persisting_every_few_epochs_and_on_stop(self):
         self.assertEqual([e for e in range(6) if kit.should_persist(e, 2, False)], [1, 3, 5])
         self.assertEqual([e for e in range(3) if kit.should_persist(e, 1, False)], [0, 1, 2])

@@ -183,6 +183,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
 
     named = args.speaker not in ("auto", "all")
     speakers_seen: set[str] = set()
+    used_names: dict[tuple[str, str], int] = {}
 
     def take(row: RawRow, role: str, extra: bool = False) -> None:
         nonlocal train_seconds
@@ -204,11 +205,10 @@ def cmd_prepare(args: argparse.Namespace) -> int:
         if problem:
             skipped[problem] += 1
             return
-        path = out / "wavs" / role / f"{kit.safe_name(row.id)}.wav"
-        suffix = 1
-        while path.exists():
-            suffix += 1
-            path = out / "wavs" / role / f"{kit.safe_name(row.id)}-{suffix}.wav"
+        stem = kit.safe_name(row.id)
+        seen = used_names.get((role, stem), 0)  # Only an id given twice reuses a stem.
+        used_names[(role, stem)] = seen + 1
+        path = out / "wavs" / role / (f"{stem}.wav" if not seen else f"{stem}-{seen + 1}.wav")
         audio_prep.write_wav(str(path), prepared, kit.SAMPLE_RATE)
         clips[role].append(kit.Clip(row.id, role, row.speaker, secs, text, str(path)))
         if role == "train":
@@ -423,7 +423,14 @@ def earlier_runs(name: str) -> list[Path]:
     return [Path(p) for p in kit.kaggle_previous_runs(name, glob.glob)]
 
 
-RUN_FILES = ("training_state.json", "training_log.csv")
+RUN_FILES = ("training_log.csv", "training_state.json")  # The state goes last: it marks a copy complete.
+
+
+def copy_file_atomic(source: Path, target: Path) -> None:
+    """A file that is either the old version or the new one, never half written."""
+    partial = target.with_name(target.name + ".partial")
+    shutil.copyfile(source, partial)
+    partial.replace(target)
 RESUME = "resume"  # accelerate's save_state: float32 weights, optimizer, scaler; with resume/epochs.txt
 
 
@@ -443,15 +450,17 @@ def restore(local: Path, sources: list[Path]) -> None:
     source = Path(chosen)
     log(f"Continuing from {source} (epoch {read_state(source).epochs_done}).")
     shutil.rmtree(local / "checkpoints", ignore_errors=True)
+    shutil.rmtree(local / RESUME, ignore_errors=True)
     local.mkdir(parents=True, exist_ok=True)
-    for name in RUN_FILES:
-        if (source / name).exists():
-            shutil.copyfile(source / name, local / name)
+    # Weights first and the state last: if a copy fails, there is no local state, so the next
+    # run restores again instead of trusting a half-copied folder.
     if (source / "checkpoints").exists():
         shutil.copytree(source / "checkpoints", local / "checkpoints")
-    shutil.rmtree(local / RESUME, ignore_errors=True)
     if resume_epochs(source) is not None:
         shutil.copytree(source / RESUME, local / RESUME)
+    for name in RUN_FILES:
+        if (source / name).exists():
+            copy_file_atomic(source / name, local / name)
 
 
 def persist(local: Path, saved: Path, keep: set[int], with_resume: bool = False) -> bool:
@@ -469,17 +478,20 @@ def persist(local: Path, saved: Path, keep: set[int], with_resume: bool = False)
             shutil.copytree(source, partial)
             shutil.rmtree(target, ignore_errors=True)
             partial.rename(target)
-        for epoch in checkpoint_epochs(saved):
-            if epoch not in keep:
-                shutil.rmtree(saved / "checkpoints" / f"epoch-{epoch}")
         if with_resume and resume_epochs(local) is not None and resume_epochs(local) != resume_epochs(saved):
             shutil.rmtree(saved / RESUME, ignore_errors=True)
             shutil.copytree(local / RESUME, saved / RESUME)
-        elif resume_epochs(saved) is not None and resume_epochs(saved) != resume_epochs(local):
-            shutil.rmtree(saved / RESUME)  # Stale: it belongs to an earlier stop.
+        # The state is written only once its checkpoints are there, and older checkpoints are
+        # pruned only after it: a save cut off at any point leaves a state whose own checkpoint
+        # exists (train continues from kit.resume_point, never from a newer stray copy).
         for name in RUN_FILES:
             if (local / name).exists():
-                shutil.copyfile(local / name, saved / name)
+                copy_file_atomic(local / name, saved / name)
+        for epoch in checkpoint_epochs(saved):
+            if epoch not in keep:
+                shutil.rmtree(saved / "checkpoints" / f"epoch-{epoch}")
+        if resume_epochs(saved) is not None and resume_epochs(saved) != resume_epochs(local):
+            shutil.rmtree(saved / RESUME)  # Stale: it belongs to an earlier stop.
     except OSError as error:
         log(f"Could not save checkpoints to {saved} ({error}). Training goes on, and they are still in "
             f"{local}. On Google Drive the quota may be full: replaced checkpoints sit in Drive's trash "
@@ -487,6 +499,16 @@ def persist(local: Path, saved: Path, keep: set[int], with_resume: bool = False)
         return False
     log(f"Saved epochs {sorted(keep)} to {saved}.")
     return True
+
+
+def save_if_behind(local: Path, saved: Path) -> None:
+    """A run that finished while its last save failed (a full Drive) is saved now."""
+    mine, kept = read_state(local), read_state(saved)
+    if mine is None or (kept is not None and kept.to_json() == mine.to_json()):
+        return
+    if not persist(local, saved, set(checkpoint_epochs(local)), with_resume=False):
+        raise SystemExit(f"Training is finished, but saving it to {saved} still fails; free space there and run "
+                         "train again.")
 
 
 def forget_saved_run(saved: Path) -> None:
@@ -643,6 +665,7 @@ def cmd_train(args: argparse.Namespace) -> int:
     if decision == "conflict":
         raise SystemExit(why)
     if decision == "finished":
+        save_if_behind(local, saved)
         return 0
     if decision == "start":
         shutil.rmtree(local / "checkpoints", ignore_errors=True)
@@ -651,12 +674,14 @@ def cmd_train(args: argparse.Namespace) -> int:
             (local / name).unlink(missing_ok=True)
         if args.fresh:
             forget_saved_run(saved)
-        state = kit.TrainingState(language=lang.code, base=args.base, key=key)
+        state = kit.TrainingState(language=lang.code, base=args.base, key=key,
+                                  data_hash=file_hash(data / "train_raw.jsonl"))
     else:
         assert existing is not None
         state = existing
     if state.epochs_done >= args.epochs:
         log(f"Already trained {state.epochs_done} epochs (asked for {args.epochs}); nothing to do.")
+        save_if_behind(local, saved)
         return 0
 
     checkout = ensure_qwen_checkout(dirs)
@@ -696,9 +721,12 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
     dtype = torch.bfloat16 if plan.load_dtype == "bfloat16" else torch.float32
     qwen = Qwen3TTSModel.from_pretrained(str(base_dir), dtype=dtype, attn_implementation=plan.attn)
     config = AutoConfig.from_pretrained(str(base_dir))
-    epochs_present = checkpoint_epochs(local)
-    if epochs_present:
-        latest = local / "checkpoints" / f"epoch-{epochs_present[-1]}" / "model.safetensors"
+    start = kit.resume_point(checkpoint_epochs(local), state.epochs_done)
+    if state.epochs_done and (start is None or start != state.epochs_done - 1):
+        state.epochs_done = 0 if start is None else start + 1  # Redo epochs whose checkpoint is missing.
+        log(f"The checkpoint for the last recorded epoch is missing; continuing after epoch {start}.")
+    if start is not None:
+        latest = local / "checkpoints" / f"epoch-{start}" / "model.safetensors"
         result = qwen.model.load_state_dict(load_file(str(latest)), strict=False)
         stray = [k for k in result.missing_keys if not k.startswith("speaker_encoder")] + list(result.unexpected_keys)
         if stray:
@@ -742,6 +770,7 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
             epoch_start = time.time()
             model.train()
             bad_in_a_row = 0
+            updates = 0
             for step, batch in enumerate(train_loader):
                 with accelerator.accumulate(model):
                     with accelerator.autocast():  # The loss calls submodules, so model.forward's autocast never runs.
@@ -759,6 +788,8 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
                     if accelerator.sync_gradients:
                         accelerator.clip_grad_norm_(model.parameters(), 1.0)
                     optimizer.step()
+                    if accelerator.sync_gradients and not accelerator.optimizer_step_was_skipped:
+                        updates += 1
                     optimizer.zero_grad()
                 if step % 10 == 0:
                     log(f"epoch {epoch} step {step} loss {loss.item():.4f}")
@@ -766,6 +797,9 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
                     handle.flush()
                 if args.max_steps and step + 1 >= args.max_steps:
                     break
+            problem = kit.epoch_problem(updates)
+            if problem:
+                raise SystemExit(problem)
             val_loss = validation_loss(model, val_loader, holder, accelerator) if val_loader is not None else math.nan
             log(f"epoch {epoch} validation loss {val_loss:.4f}")
             save_checkpoint(accelerator.unwrap_model(model), base_dir, local / "checkpoints" / f"epoch-{epoch}",
@@ -774,6 +808,8 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
             for old in kit.checkpoints_to_delete(checkpoint_epochs(local), state.best_epoch, epoch):
                 shutil.rmtree(local / "checkpoints" / f"epoch-{old}", ignore_errors=True)
             out_of_time = not kit.time_for_another_epoch(time.time() - started, time.time() - epoch_start, budget_s)
+            if args.smoke and epoch == 0:
+                out_of_time = True  # A smoke run stops after its first epoch as a time budget would.
             last = epoch + 1 >= args.epochs
             if stop:
                 state.stopped = why
@@ -784,9 +820,14 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
             handle.flush()
             (local / "training_state.json").write_text(state.to_json(), encoding="utf-8")
             shutil.rmtree(local / RESUME, ignore_errors=True)
-            if out_of_time and not (stop or last) and args.keep_resume:
-                accelerator.save_state(str(local / RESUME))
-                (local / RESUME / "epochs.txt").write_text(str(state.epochs_done))
+            if out_of_time and not (stop or last) and (args.keep_resume or args.smoke):
+                try:
+                    accelerator.save_state(str(local / RESUME))
+                    (local / RESUME / "epochs.txt").write_text(str(state.epochs_done))
+                except OSError as error:
+                    shutil.rmtree(local / RESUME, ignore_errors=True)
+                    log(f"Could not save the exact resume state ({error}); the next run continues from the "
+                        "latest checkpoint with a fresh optimizer.")
             if kit.should_persist(epoch, args.save_every, stopping=stop or out_of_time or last):
                 persist(local, saved, set(checkpoint_epochs(local)), with_resume=args.keep_resume)
             if stop or out_of_time:
@@ -852,19 +893,30 @@ def trained_run(dirs: kit.Dirs, lang: kit.Language, base: str, smoke: bool) -> t
     return local, saved, state
 
 
+def evaluation_inputs(args: argparse.Namespace) -> tuple[kit.Language, kit.Dirs, Path, Path, Path, kit.TrainingState]:
+    """The run to evaluate and the prepared data it was trained on: test sentences from other
+    data could include sentences it learnt, and the model card would credit the wrong corpus."""
+    lang = kit.LANGUAGES[args.language]
+    dirs = resolve_dirs(args)
+    data = data_dir(dirs, lang.code, args.smoke)
+    local, saved, state = trained_run(dirs, lang, args.base, args.smoke)
+    prepared = data / "train_raw.jsonl"
+    if state.data_hash and (not prepared.exists() or file_hash(prepared) != state.data_hash):
+        raise SystemExit(f"The prepared data in {data} is not the data this run was trained on. Run prepare again "
+                         "with the settings used for training (same --source, --extra and --speaker).")
+    return lang, dirs, data, local, saved, state
+
+
 def cmd_evaluate(args: argparse.Namespace) -> int:
+    lang, dirs, data, local, saved, state = evaluation_inputs(args)
     import numpy as np
     import torch
 
     import audio_prep
     from qwen_tts.inference.qwen3_tts_model import Qwen3TTSModel
 
-    lang = kit.LANGUAGES[args.language]
     if not torch.cuda.is_available():
         raise SystemExit(kit.NO_GPU)
-    dirs = resolve_dirs(args)
-    data = data_dir(dirs, lang.code, args.smoke)
-    local, saved, state = trained_run(dirs, lang, args.base, args.smoke)
     epoch = kit.pick_checkpoint(checkpoint_epochs(local), state.best_epoch, args.checkpoint)
     model_dir = assemble(base_snapshot(args.base), local / "checkpoints" / f"epoch-{epoch}",
                          Path(dirs.work) / "assembled" / f"{local.name}-epoch-{epoch}")
@@ -1068,7 +1120,8 @@ def parser() -> argparse.ArgumentParser:
     train.add_argument("--optimizer", default="auto", choices=["auto", "adamw", "adamw8bit"])
     train.add_argument("--patience", type=int, default=3, help="Stop after this many epochs without improvement")
     train.add_argument("--time-budget-minutes", type=float, default=None,
-                       help="Stop between epochs before this runs out (default: 600 on Kaggle, none elsewhere)")
+                       help="Stop between epochs before this runs out (default: 540 on Kaggle, none elsewhere; "
+                            "0 means no limit)")
     train.add_argument("--save-every", type=int, default=2,
                        help="Copy checkpoints to the save folder every N epochs, and when training stops")
     train.add_argument("--batch-size", type=int, default=0, help="Override the planned batch size")
@@ -1097,9 +1150,11 @@ def parser() -> argparse.ArgumentParser:
 
 
 def apply_smoke(args: argparse.Namespace) -> argparse.Namespace:
-    """A smoke run trains one epoch of four batches: enough to exercise every part of the loop."""
+    """A smoke run trains two short epochs (at least one optimizer step each, see cmd_train)
+    and stops after the first as a time budget would; running train again resumes it, so the
+    notebook's smoke run exercises every part of training, resuming included."""
     if args.step == "train" and args.smoke and not args.max_steps:
-        args.max_steps, args.epochs = 4, min(args.epochs, 1)
+        args.max_steps, args.epochs = 4, min(args.epochs, 2)
     return args
 
 

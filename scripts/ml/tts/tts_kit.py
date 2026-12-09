@@ -546,6 +546,7 @@ class TrainingState:
     best_epoch: Optional[int] = None
     stopped: str = ""
     early_stopped: bool = False
+    data_hash: str = ""  # The prepared training clips this run learnt from (train_raw.jsonl)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2)
@@ -620,6 +621,23 @@ def checkpoint_config(base_config: Mapping[str, object], speaker: str) -> dict[s
     talker["spk_is_dialect"] = {speaker: False}
     config["talker_config"] = talker
     return config
+
+
+def resume_point(present: Iterable[int], epochs_done: int) -> Optional[int]:
+    """The checkpoint to continue from: the one the state's last epoch saved, or failing that
+    the newest older one. A newer checkpoint than the state is ignored: it was copied by a save
+    that was cut off before the state was."""
+    usable = [e for e in present if e <= epochs_done - 1]
+    return max(usable) if usable else None
+
+
+def epoch_problem(updates: int) -> Optional[str]:
+    """Why an epoch must not be saved as trained, or None."""
+    if updates == 0:
+        return ("No optimizer step succeeded in this epoch (every batch was skipped, or the float16 "
+                "scaler skipped every step), so nothing was learnt. Run train again with --precision "
+                "fp32 --fresh, or use a GPU with bfloat16 (L4, A100).")
+    return None
 
 
 def checkpoints_to_delete(present: Iterable[int], best: Optional[int], latest: int) -> list[int]:

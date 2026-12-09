@@ -242,6 +242,23 @@ class VoiceChoiceTest(unittest.TestCase):
             self.assertEqual(report["licence"], "CC-BY-4.0")
             self.assertEqual(report["sources"][0]["attribution"], "Officer A")
 
+    def test_an_id_given_twice_gets_two_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ids = self.ids("a", {"train": 21})
+            rows = [(i, 2.0, f"Sentence number {i} read", "A") for i in ids]
+            csv_path = write_clips(root / "rec", rows)
+            with csv_path.open("a", encoding="utf-8") as handle:  # the first clip listed again, other text
+                handle.write(f"{ids[0]},{ids[0]}.wav,Another sentence for the same id,A\n")
+            argv = ["prepare", "--language", "lug", "--source", f"local:{csv_path}",
+                    "--work-dir", str(root / "work"), "--save-dir", str(root / "save")]
+            self.assertEqual(quiet(argv)[0], 0)
+            data = root / "work" / "data" / "lug"
+            audio = [r["audio"] for role in ("train", "validation", "test")
+                     for r in run.read_jsonl(data / f"{role}_raw.jsonl") if r["id"] == f"own_{ids[0]}"]
+            self.assertEqual(len(audio), 2)
+            self.assertEqual(len(set(audio)), 2)
+
     def test_a_named_speaker_is_the_only_voice_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             rows = [(i, 2.0, f"Sentence number {i} read", "A") for i in self.ids("a", {"train": 20})]
@@ -376,6 +393,31 @@ class TrainOrchestrationTest(unittest.TestCase):
         self.assertFalse((self.saved / "training_state.json").exists())
         self.assertEqual([t[0] for t in self.trained], [0, 0])
 
+    def test_a_finished_run_whose_save_failed_is_saved_again(self):
+        self.train()
+        self.assertIsNone(run.read_state(self.saved))  # the stand-in training never saved
+        code, output = self.train()
+        self.assertEqual(code, 0, output)
+        self.assertEqual(run.read_state(self.saved).epochs_done, 3)
+        self.assertEqual(len(self.trained), 1)
+        state = kit.TrainingState.from_json((self.local / "training_state.json").read_text())
+        state.stopped = "Trained again since the last save."
+        (self.local / "training_state.json").write_text(state.to_json())
+        with mock.patch.object(run, "persist", return_value=False), self.assertRaises(SystemExit) as stop:
+            self.train()
+        self.assertIn("still fails", str(stop.exception))
+
+    def test_evaluation_refuses_data_the_run_was_not_trained_on(self):
+        self.train()
+        args = run.parser().parse_args(["evaluate", "--language", "lug", *self.dirs])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run.evaluation_inputs(args)[5].epochs_done, 3)
+        raw = Path(self.tmp.name) / "work" / "data" / "lug" / "train_raw.jsonl"
+        raw.write_text(raw.read_text() + "\n")
+        with self.assertRaises(SystemExit) as stop:
+            run.evaluation_inputs(args)
+        self.assertIn("not the data this run was trained on", str(stop.exception))
+
     def test_an_early_stop_is_final_until_fresh(self):
         self.stop_early = True
         self.train()
@@ -508,6 +550,34 @@ class ModelFilesTest(unittest.TestCase):
             shutil.rmtree(local / run.RESUME)  # a later epoch trained past it
             run.persist(local, saved, {4}, with_resume=True)
         self.assertIsNone(run.resume_epochs(saved))
+
+    def test_a_failed_restore_leaves_no_local_state(self):
+        local, saved = self.root / "local", self.root / "saved"
+        saved.mkdir()
+        (saved / "training_state.json").write_text(kit.TrainingState("lug", "0.6b", "k", epochs_done=2).to_json())
+        (saved / "checkpoints").mkdir()
+        (saved / "checkpoints" / "broken").symlink_to(self.root / "missing")  # the copy fails here
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(OSError):
+            run.restore(local, [saved])
+        self.assertIsNone(run.read_state(local))  # so the next run restores again
+
+    def test_a_save_cut_off_while_pruning_keeps_the_new_state(self):
+        local, saved = self.root / "local", self.root / "saved"
+        fake_checkpoint(local / "checkpoints" / "epoch-2", "e2")
+        (local / "training_state.json").write_text("new state")
+        fake_checkpoint(saved / "checkpoints" / "epoch-0", "e0")
+        (saved / "training_state.json").write_text("old state")
+        real_rmtree = run.shutil.rmtree
+
+        def rmtree(path, *args, **kwargs):
+            if str(path).endswith("epoch-0"):
+                raise OSError("cut off")
+            return real_rmtree(path, *args, **kwargs)
+
+        with mock.patch.object(run.shutil, "rmtree", side_effect=rmtree), contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(run.persist(local, saved, {2}))
+        self.assertEqual((saved / "training_state.json").read_text(), "new state")
+        self.assertEqual(run.checkpoint_epochs(saved), [0, 2])
 
     def test_restore_only_fills_an_empty_local_folder(self):
         local, saved = self.root / "local", self.root / "saved"
@@ -692,9 +762,9 @@ class PlanOnlyTest(unittest.TestCase):
                        "--work-dir", f"{tmp}/w", "--save-dir", f"{tmp}/s"])
             self.assertIn("run the prepare step first", str(stop.exception))
 
-    def test_smoke_train_is_one_short_epoch(self):
+    def test_smoke_train_is_two_short_epochs(self):
         args = run.apply_smoke(run.parser().parse_args(["train", "--language", "lug", "--smoke", "--epochs", "10"]))
-        self.assertEqual((args.epochs, args.max_steps), (1, 4))
+        self.assertEqual((args.epochs, args.max_steps), (2, 4))
         full = run.apply_smoke(run.parser().parse_args(["train", "--language", "lug", "--epochs", "10"]))
         self.assertEqual((full.epochs, full.max_steps), (10, 0))
         prepare = run.apply_smoke(run.parser().parse_args(["prepare", "--language", "lug", "--smoke"]))
