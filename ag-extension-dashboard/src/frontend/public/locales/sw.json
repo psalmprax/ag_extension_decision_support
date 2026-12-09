@@ -3650,5 +3650,6 @@
     "mcp_health_tools_available": "Zana zinazopatikana",
     "mcp_health_protocol_version": "Toleo la itifaki",
     "mcp_health_server_version": "Toleo la seva",
-    "mcp_health_unavailable": "Haipatikani"
+    "mcp_health_unavailable": "Haipatikani",
+    "verify_email_page_label": "Thibitisha barua pepe yako"
 }

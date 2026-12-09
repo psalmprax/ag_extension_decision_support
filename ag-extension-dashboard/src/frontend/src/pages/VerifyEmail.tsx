@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AuthNarrowFrame } from '@/components/auth/AuthLayout';
 import { Loader2, CheckCircle, AlertCircle } from 'lucide-react';
 import { verifyEmail } from '@/api/authService';
 import { getApiErrorMessage } from '@/lib/apiError';
@@ -31,7 +32,7 @@ export const VerifyEmail: React.FC = () => {
   }, [token]);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-theme-bg-secondary flex items-center justify-center p-4">
+    <AuthNarrowFrame label={t('verify_email_page_label', { defaultValue: 'Confirm your email' })}>
       <div className="w-full max-w-md bg-white dark:bg-theme-bg-tertiary rounded-lg shadow-2xl p-8 text-center space-y-4">
         {status === 'pending' && <Loader2 className="w-10 h-10 mx-auto animate-spin text-primary-600" />}
         {status === 'success' && <CheckCircle className="w-10 h-10 mx-auto text-green-600" />}
@@ -41,7 +42,7 @@ export const VerifyEmail: React.FC = () => {
           {t('ui_verify_email_go_to_sign_in')}
         </button>
       </div>
-    </div>
+    </AuthNarrowFrame>
   );
 };
 

@@ -3650,5 +3650,6 @@
     "mcp_health_tools_available": "Outils disponibles",
     "mcp_health_protocol_version": "Version du protocole",
     "mcp_health_server_version": "Version du serveur",
-    "mcp_health_unavailable": "Indisponible"
+    "mcp_health_unavailable": "Indisponible",
+    "verify_email_page_label": "Confirmez votre adresse e-mail"
 }
