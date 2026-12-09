@@ -46,7 +46,7 @@ export function AgroScrubberControls({
         >
           {audioMuted ? <VolumeX className="w-3.5 h-3.5" aria-hidden="true" /> : <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />}
         </button>
-        <div className="grid grid-cols-4 gap-1 flex-1 min-w-[14rem]">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 flex-1 min-w-[min(14rem,100%)]">
           {AGRO_STAGES.map(s => (
             <button
               key={s.id}

@@ -90,7 +90,7 @@ export function SMSContactsPanel({
             ))
         )}
         {!isLoadingContacts && recentContacts.length === 0 && (
-          <div className="text-center py-10 text-slate-400 dark:text-white/30 text-xs font-medium ">
+          <div className="text-center py-10 text-slate-400 dark:text-theme-text-muted text-xs font-medium ">
             {t('ui_contacts_panel_no_contacts_found')}
           </div>
         )}

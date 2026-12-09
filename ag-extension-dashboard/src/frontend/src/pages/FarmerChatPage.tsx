@@ -190,10 +190,10 @@ export const FarmerChatPage: React.FC<FarmerChatPageProps> = ({
             keyExtractor={conv => conv.id}
             className="flex-1 p-2 space-y-1.5"
             emptyComponent={
-              <div className="p-8 text-center text-slate-400 dark:text-white/40 text-xs space-y-2">
+              <div className="p-8 text-center text-slate-400 dark:text-theme-text-muted text-xs space-y-2">
                 <Users className="w-8 h-8 text-slate-300 dark:text-white/20 mx-auto" />
                 <div>{t('chat_no_conversations') || 'No conversations yet'}</div>
-                <div className="text-xs text-slate-400 dark:text-white/30">{t('chat_start_new_chat') || 'Click + to start'}</div>
+                <div className="text-xs text-slate-400 dark:text-theme-text-muted">{t('chat_start_new_chat') || 'Click + to start'}</div>
               </div>
             }
             renderItem={conv => {

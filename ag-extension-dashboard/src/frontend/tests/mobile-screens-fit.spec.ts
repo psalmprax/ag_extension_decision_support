@@ -10,22 +10,47 @@ import { mockDemoBackend, signInAs, stubEmptyAppData } from './helpers/app';
  * purpose (a table, a row of chips) is left out. Advisory Studio's header once ran 37px past the
  * edge of a 360px phone and cut the description and the blocks under it.
  */
-const SCREENS: Record<string, { user: Record<string, unknown> | null; tab?: string; paths: string[] }> = {
+const OFFICER = { id: 'officer-1', email: 'officer@example.test', firstName: 'Emmanuel', lastName: 'Mwangi', role: 'extension_officer', region: 'Machakos', planName: 'Pro', isFree: false, isDemo: false };
+
+/**
+ * Who opens which screens. The officer and farmer hold a paid plan: without one, nine of their
+ * screens were the plan card and the screens themselves were never measured. The Free officer and
+ * the demo are checked apart, as they are shown; the demo in Swahili, whose long words ran a
+ * dashboard badge past a 320px screen.
+ */
+const SCREENS: Record<string, { user: Record<string, unknown> | null; tab?: string; lang?: string; planCard?: boolean; paths: string[] }> = {
   public: { user: null, paths: ['/', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/verify-email?token=x', '/demo', '/diagnosis'] },
   officer: {
-    user: { id: 'demo-farmer-1', email: 'demo@agridemo.io', firstName: 'Emmanuel', lastName: 'Mwangi', role: 'extension_officer', region: 'Machakos', isDemo: true },
+    user: OFFICER,
     paths: ['/dashboard', '/farmer-chat', '/knowledge', '/portfolio', '/visits', '/reports', '/sms', '/analytics', '/fields', '/disease-diagnosis', '/advisory-studio', '/world-monitor', '/register-farmer'],
   },
+  'Free officer': { user: { ...OFFICER, planName: 'Free', isFree: true }, planCard: true, paths: ['/visits', '/disease-diagnosis', '/analytics'] },
+  'demo, in Swahili,': { user: { ...OFFICER, id: 'demo-farmer-1', planName: undefined, isFree: undefined, isDemo: true }, lang: 'sw', paths: ['/dashboard', '/knowledge', '/portfolio'] },
   admin: {
     user: { id: 'admin-1', email: 'admin@example.test', firstName: 'Ada', lastName: 'Okafor', role: 'admin', region: 'Nairobi', isDemo: false, isSystemAdmin: true },
     paths: ['/dashboard', '/telemetry', '/agents', '/system-health', '/memory', '/email-workflows', '/data-sources', '/mcp-tools', '/user-management', '/ai-assistant'],
   },
   farmer: {
-    user: { id: 'farmer-1', email: 'farmer@example.test', firstName: 'Grace', lastName: 'Wanjiku', role: 'farmer', region: 'Nakuru', isDemo: false },
+    user: { id: 'farmer-1', email: 'farmer@example.test', firstName: 'Grace', lastName: 'Wanjiku', role: 'farmer', region: 'Nakuru', planName: 'Pro', isFree: false, isDemo: false },
     tab: 'farmer_dashboard',
     paths: ['/dashboard', '/ai-assistant', '/my-officer', '/knowledge', '/visits', '/fields', '/disease-diagnosis'],
   },
 };
+
+/**
+ * The screen itself has drawn: its own heading inside the app's main area, the loading spinner
+ * gone. A button in the app's header used to count, so a screen still loading was measured as
+ * the empty loading shell. Background polling may keep the network busy, so waiting for it to
+ * settle is best effort.
+ */
+async function screenReady(page: Page, path: string, signedIn: boolean, planCard = false) {
+  const heading = page.locator(signedIn ? 'main h1:visible, main h2:visible' : 'h1:visible, h2:visible').first();
+  await expect(heading, `${path} never drew its own heading`).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByTestId('screen-loading'), `${path} is still loading`).toHaveCount(0, { timeout: 30_000 });
+  await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
+  await page.evaluate(() => document.fonts.ready);
+  if (signedIn) await expect(page.getByTestId('plan-gate'), `${path}: the plan card ${planCard ? 'missing' : 'instead of the screen'}`).toHaveCount(planCard ? 1 : 0);
+}
 
 async function pastTheEdge(page: Page) {
   return page.evaluate(() => {
@@ -60,6 +85,39 @@ async function pastTheEdge(page: Page) {
   });
 }
 
+/**
+ * Controls cut off by a box that clips what it holds, inside the screen's edge too: the demo's last
+ * animation step ran 4px under the animation's frame at 320px, where pastTheEdge does not look.
+ */
+async function cutByAClippingBox(page: Page) {
+  return page.evaluate(() => {
+    /** The edges of a box that clips this control, if one cuts it before any box that scrolls. */
+    const cutBy = (control: HTMLElement, box: DOMRect) => {
+      for (let frame = control.parentElement; frame; frame = frame.parentElement) {
+        const overflow = getComputedStyle(frame).overflowX;
+        // A box that scrolls lets a person bring the control into view.
+        if (overflow === 'auto' || overflow === 'scroll') return null;
+        if (overflow !== 'hidden' && overflow !== 'clip') continue;
+        const edges = frame.getBoundingClientRect();
+        if (box.right > edges.right + 1 || box.left < edges.left - 1) return edges;
+      }
+      return null;
+    };
+    const out: string[] = [];
+    for (const control of document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [role="button"]')) {
+      const box = control.getBoundingClientRect();
+      if (box.width < 2 || box.height < 2 || control.closest('[aria-hidden="true"]') || getComputedStyle(control).visibility === 'hidden') continue;
+      // A map's markers pan past its edges by design, as its tiles do (see pastTheEdge).
+      if (control.closest('.leaflet-map-pane')) continue;
+      const edges = cutBy(control, box);
+      if (!edges) continue;
+      const name = (control.textContent || control.getAttribute('aria-label') || control.tagName).trim().slice(0, 30);
+      out.push(`"${name}" at ${Math.round(box.left)}..${Math.round(box.right)} cut off by a box at ${Math.round(edges.left)}..${Math.round(edges.right)}`);
+    }
+    return out.slice(0, 4);
+  });
+}
+
 /** Form fields under 16px: an iPhone zooms the page into them when they are tapped, and stays zoomed. */
 async function smallFields(page: Page) {
   return page.evaluate(() =>
@@ -68,6 +126,20 @@ async function smallFields(page: Page) {
       .filter(field => field.getBoundingClientRect().width > 0 && getComputedStyle(field).visibility !== 'hidden')
       .filter(field => parseFloat(getComputedStyle(field).fontSize) < 16)
       .map(field => `${field.tagName.toLowerCase()} "${field.getAttribute('aria-label') || field.getAttribute('placeholder') || field.getAttribute('name') || ''}" at ${getComputedStyle(field).fontSize}`)
+      .slice(0, 4)
+  );
+}
+
+/**
+ * Text fields too narrow to read what is typed: the farmer's message to their officer was a 70px
+ * box beside four buttons on a 320px phone. Short fields by design (a number, a code) are not text.
+ */
+async function crampedTextFields(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('main :is(input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="tel"], input[type="password"], input[type="url"], textarea)')]
+      .filter(field => getComputedStyle(field).visibility !== 'hidden' && field.getBoundingClientRect().width >= 2)
+      .filter(field => field.getBoundingClientRect().width < 120)
+      .map(field => `"${field.getAttribute('placeholder') || field.getAttribute('aria-label') || field.id}" only ${Math.round(field.getBoundingClientRect().width)}px wide`)
       .slice(0, 4)
   );
 }
@@ -166,30 +238,31 @@ async function underTheBarsAtTheEnd(page: Page) {
   });
 }
 
-for (const [who, { user, tab, paths }] of Object.entries(SCREENS)) {
+for (const [who, { user, tab, lang = 'en', planCard, paths }] of Object.entries(SCREENS)) {
   test(`@release ${who}: every screen fits a phone's width, with fields big enough not to zoom`, async ({ page }) => {
     test.setTimeout(300_000);
     await mockDemoBackend(page, () => undefined);
     await stubEmptyAppData(page);
     if (user) await signInAs(page, user, tab);
-    await page.addInitScript(() => window.localStorage.setItem('preferred_language', 'en'));
+    await page.addInitScript(language => window.localStorage.setItem('preferred_language', language), lang);
     const problems: string[] = [];
     for (const path of paths) {
       await page.setViewportSize({ width: 360, height: 780 });
       await page.goto(path, { waitUntil: 'domcontentloaded' });
-      await expect(page.locator('h1:visible, h2:visible, button:visible').first()).toBeVisible({ timeout: 90_000 });
-      await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
-      await page.evaluate(() => document.fonts.ready);
+      await screenReady(page, path, Boolean(user), planCard);
       // A screen showing its error page would pass without being checked.
       expect(await page.getByText('Something went wrong').count(), `${path} shows its error page`).toBe(0);
-      const axe = await axeFaults(page, ['color-contrast', 'target-size']);
+      // Named buttons and links too: on phones the knowledge search button hid its only text.
+      const axe = await axeFaults(page, ['color-contrast', 'target-size', 'button-name', 'link-name']);
       if (axe.length) problems.push(`${path}: ${axe.join('; ')}`);
       for (const width of [320, 360]) {
         await page.setViewportSize({ width, height: 780 });
         await page.waitForTimeout(250);
         const faults = [
           ...(await pastTheEdge(page)),
+          ...(await cutByAClippingBox(page)),
           ...(await smallFields(page)),
+          ...(await crampedTextFields(page)),
           ...(await wrappedBarLabels(page)),
           ...(await hiddenTabsAndCutLabels(page)),
           ...(await underTheBarsAtTheEnd(page)),
@@ -201,8 +274,7 @@ for (const [who, { user, tab, paths }] of Object.entries(SCREENS)) {
     if (user) {
       for (const path of paths) {
         await page.goto(`${path}?theme=dark`, { waitUntil: 'domcontentloaded' });
-        await expect(page.locator('h1:visible, h2:visible, button:visible').first()).toBeVisible({ timeout: 90_000 });
-        await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
+        await screenReady(page, path, true, planCard);
         const faults = await axeFaults(page, ['color-contrast']);
         if (faults.length) problems.push(`${path} in dark mode: ${faults.join('; ')}`);
       }

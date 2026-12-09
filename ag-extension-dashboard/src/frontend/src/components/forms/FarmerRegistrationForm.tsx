@@ -380,7 +380,7 @@ export const FarmerRegistrationForm: React.FC = () => {
                   value={customCropInput}
                   onChange={e => setCustomCropInput(e.target.value)}
                   placeholder="Add another crop"
-                  className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-900/[0.08] dark:border-white/[0.08] bg-slate-900/[0.03] dark:bg-white/[0.04] text-slate-900 dark:text-theme-text-primary placeholder-white/30 focus:ring-1 focus:ring-emerald-400 outline-none"
+                  className="flex-1 min-w-0 px-3 py-1.5 text-xs rounded-lg border border-slate-900/[0.08] dark:border-white/[0.08] bg-slate-900/[0.03] dark:bg-white/[0.04] text-slate-900 dark:text-theme-text-primary placeholder-white/30 focus:ring-1 focus:ring-emerald-400 outline-none"
                   onKeyDown={e => isActionEnter(e) && addCustomCrop(e)}
                 />
                 <button

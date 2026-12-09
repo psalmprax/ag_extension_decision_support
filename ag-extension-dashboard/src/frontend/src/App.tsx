@@ -382,7 +382,7 @@ function App({ user, isOfficer }: SignedInAppProps) {
             <AppErrorBoundary componentName="MainContent">
               <Suspense
                 fallback={
-                  <div className="p-6">
+                  <div className="p-6" data-testid="screen-loading">
                     <Loader2 className="w-8 h-8 animate-spin text-primary-400" />
                   </div>
                 }

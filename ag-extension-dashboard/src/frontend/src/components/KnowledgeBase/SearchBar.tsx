@@ -140,7 +140,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
           </div>
         )}
 
-        <div className="flex items-center min-w-0 w-full overflow-hidden">
+        <div className="flex flex-wrap sm:flex-nowrap items-center min-w-0 w-full overflow-hidden">
           <div className="ps-3 sm:ps-4 text-emerald-600 dark:text-emerald-400 shrink-0 flex items-center justify-center">
             <Search className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
@@ -151,9 +151,9 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             onChange={e => setSearchQuery(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && onSearch()}
             placeholder={t('kb_search_placeholder', { defaultValue: 'For example: fall armyworm in maize, or acid soil at pH 4.8' })}
-            className="flex-1 min-w-0 bg-transparent border-none focus:ring-0 py-2.5 sm:py-3.5 px-3 sm:px-4 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-white/40 truncate"
+            className="flex-1 min-w-0 basis-[calc(100%-2.5rem)] sm:basis-0 bg-transparent border-none focus:ring-0 py-2.5 sm:py-3.5 px-3 sm:px-4 text-xs sm:text-sm font-medium text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-white/40 truncate"
           />
-          <div className="flex items-center gap-1 sm:gap-2 pe-1 sm:pe-2 shrink-0">
+          <div className="flex items-center justify-end gap-1 sm:gap-2 pe-1 sm:pe-2 pb-1.5 sm:pb-0 shrink-0 w-full sm:w-auto">
             <label
               className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-xl focus-within:ring-2 focus-within:ring-emerald-500/40 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 hover:text-slate-900 dark:text-white/60 dark:hover:text-white cursor-pointer transition-all shrink-0 border border-transparent hover:border-slate-200 dark:hover:border-white/10"
               title={t('kb_attach', { defaultValue: 'Attach a leaf photo or a soil test' })}
@@ -201,6 +201,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
               type="button"
               disabled={isAsking || (!searchQuery.trim() && attachments.length === 0)}
               onClick={onSearch}
+              aria-label={t('ui_search_bar_search_rag')}
               className="h-8 sm:h-9 px-3 sm:px-4 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-medium rounded-xl shadow-lg text-xs shrink-0 flex items-center justify-center gap-1.5 transition-all"
             >
               <span className="hidden sm:inline">{t('ui_search_bar_search_rag')}</span>

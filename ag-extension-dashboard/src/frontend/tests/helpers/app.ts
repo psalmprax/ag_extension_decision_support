@@ -140,6 +140,12 @@ export async function stubEmptyAppData(page: Page) {
     },
     '/api/analytics/performance': { timeline: [], byOfficer: [], metrics: { avgResponseTime: null, resolutionRate: null, satisfactionScore: null, followUpRate: null } },
     '/api/system/health/uploads': { scannerConfigured: true, awaitingScan: 0, oldestAwaitingAt: null, quarantined: 0, scanFailed: 0, attention: [] },
+    '/api/worldmonitor/layers': { farmers: [], ndviPoints: [], pestSwarm: { clusters: [] }, soilHorizon: null, coverage: null },
+    // A new organisation's settings (backend DEFAULT_TURN_TAKING).
+    '/api/chatbot/turn-taking': {
+      tenantId: null,
+      settings: { aiFallbackMinutes: 30, workingHours: { start: '08:00', end: '17:00', days: [1, 2, 3, 4, 5, 6], timezone: 'Africa/Nairobi' }, aiPauseAfterOfficerMinutes: 120, smsAiDailyLimit: 10 },
+    },
   };
   await page.route(url => url.pathname.startsWith('/api/') && !(url.pathname in replies) && url.pathname !== '/api/auth/me' && url.pathname !== '/api/external/weather', route =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: [] }) })

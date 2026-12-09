@@ -18,7 +18,7 @@ export const SoilClimateSampleCard: React.FC<{ cardClass: string }> = ({ cardCla
           icon={<Sprout className="w-[18px] h-[18px] text-emerald-500" aria-hidden="true" />}
           title={t('ui_soil_climate_sample_card_soil_telemetry_climate_radar')}
         />
-        <span className="px-2 py-0.5 rounded-full whitespace-nowrap bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs font-medium">
+        <span className="px-2 py-0.5 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs font-medium">
           {t('ui_soil_climate_sample_card_illustrative_sample_not_live_telemet')}
         </span>
       </div>
