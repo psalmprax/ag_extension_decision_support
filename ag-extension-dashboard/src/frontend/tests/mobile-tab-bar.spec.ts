@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { languageFromQuery, mockDemoBackend, signInAs } from './helpers/app';
 
 /**
@@ -34,11 +35,86 @@ async function measure(page: Page) {
       if (a.left < box.right && box.left < a.right && a.top < box.bottom && box.top < a.bottom) faults.push('the AI button overlaps the bar');
       aiBeside = a.top < box.bottom && a.bottom > box.top;
     }
+    // The page keeps room at its end for whatever sits there (the bar, or the AI button above it),
+    // so the last content can be scrolled out from under them.
+    const main = document.querySelector('main');
+    const highest = Math.min(box.top, ai ? ai.getBoundingClientRect().top : box.top);
+    if (main && parseFloat(getComputedStyle(main).paddingBottom) < window.innerHeight - highest - 1) {
+      faults.push(`the page keeps ${getComputedStyle(main).paddingBottom} at its end, under ${Math.round(window.innerHeight - highest)}px of bar and button`);
+    }
     const cut = [...bar.querySelectorAll<HTMLElement>('[data-tab-label]')]
       .filter(label => label.scrollWidth > label.clientWidth + 1)
       .map(label => label.textContent?.trim() ?? '');
     return { faults, aiShown: Boolean(ai), aiBeside, cut };
   });
+}
+
+/**
+ * Contrast of each tab label against the bar's glass laid over the page: axe cannot see through a
+ * translucent background and reports it as unknown, so this works it out the way WCAG does.
+ */
+async function faintTabLabels(page: Page) {
+  return page.evaluate(() => {
+    const parse = (value: string) => {
+      const parts = (value.match(/[\d.]+/g) ?? []).map(Number);
+      return { r: parts[0] ?? 0, g: parts[1] ?? 0, b: parts[2] ?? 0, a: parts.length > 3 ? parts[3] : 1 };
+    };
+    const over = (top: { r: number; g: number; b: number; a: number }, under: { r: number; g: number; b: number }) => ({
+      r: top.r * top.a + under.r * (1 - top.a),
+      g: top.g * top.a + under.g * (1 - top.a),
+      b: top.b * top.a + under.b * (1 - top.a),
+    });
+    const luminance = ({ r, g, b }: { r: number; g: number; b: number }) => {
+      const channel = (c: number) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    };
+    const bar = document.querySelector('[data-testid="mobile-tab-bar"]');
+    if (!bar) return ['no tab bar'];
+    // The page behind the bar: the first solid background up from the main area.
+    let page = { r: 255, g: 255, b: 255 };
+    for (let el: Element | null = document.querySelector('main'); el; el = el.parentElement) {
+      const bg = parse(getComputedStyle(el).backgroundColor);
+      if (bg.a > 0.99) { page = bg; break; }
+    }
+    const out: string[] = [];
+    for (const label of bar.querySelectorAll<HTMLElement>('[data-tab-label]')) {
+      const layers: Element[] = [];
+      for (let el: Element | null = label; el && el !== bar.parentElement; el = el.parentElement) layers.unshift(el);
+      const behind = layers.reduce((under, el) => over(parse(getComputedStyle(el).backgroundColor), under), page);
+      const text = over(parse(getComputedStyle(label).color), behind);
+      const [light, dark] = [luminance(text), luminance(behind)].sort((x, y) => y - x);
+      const ratio = (light + 0.05) / (dark + 0.05);
+      if (ratio < 4.5) out.push(`"${label.textContent?.trim()}" at ${ratio.toFixed(2)}:1`);
+    }
+    return out;
+  });
+}
+
+/** The bars' own labels, padlocks and AI button: readable in light and dark, big enough to tap. */
+async function barsThemselves(page: Page) {
+  const problems: string[] = [];
+  for (const theme of ['light', 'dark']) {
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.goto(`/visits?lang=en&theme=${theme}`, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('mobile-tab-bar')).toBeVisible({ timeout: 90_000 });
+    const faint = await faintTabLabels(page);
+    if (faint.length) problems.push(`tab labels too faint in ${theme} mode: ${faint.join(', ')}`);
+  }
+  // The bars themselves (labels, padlocks, the AI button) pass contrast and target size, beside
+  // and above each other; the every-screen test sets them aside so they cannot hide page content.
+  for (const width of [360, 320]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.goto('/visits?lang=en', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('mobile-tab-bar')).toBeVisible({ timeout: 90_000 });
+    await page.waitForTimeout(250);
+    const { violations } = await new AxeBuilder({ page })
+      .include('[data-testid="mobile-tab-bar"]')
+      .include('[data-testid="floating-ai-button"]')
+      .withRules(['color-contrast', 'target-size'])
+      .analyze();
+    for (const v of violations) problems.push(`bars at ${width}px: ${v.id} on ${v.nodes.map(n => n.target.join(' ')).join(', ')}`);
+  }
+  return problems;
 }
 
 for (const [role, user, tab] of [['officer', OFFICER, 'dashboard'], ['farmer', FARMER, 'farmer_dashboard']] as const) {
@@ -65,6 +141,7 @@ for (const [role, user, tab] of [['officer', OFFICER, 'dashboard'], ['farmer', F
         else if (bar.aiBeside && bar.cut.length) problems.push(`${language} ${width}px: beside the AI button, cut: ${bar.cut.join(', ')}`);
       }
     }
+    problems.push(...(await barsThemselves(page)));
     expect(problems).toEqual([]);
   });
 }

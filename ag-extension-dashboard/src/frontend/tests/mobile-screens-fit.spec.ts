@@ -135,6 +135,33 @@ async function axeFaults(page: Page, rules: string[]) {
   return violations.flatMap(v => v.nodes.slice(0, 2).map(node => `${v.id}: ${node.html.replace(/\s+/g, ' ').slice(0, 80)}`));
 }
 
+/**
+ * At the very end of the page, nothing a person taps lies under the tab bar or the AI button: there
+ * is no further scrolling to bring it out. With the AI button raised above the bar (when the tab
+ * labels need the whole width) the page's end was 34px too short and its last controls sat under it.
+ */
+async function underTheBarsAtTheEnd(page: Page) {
+  return page.evaluate(async () => {
+    const bars = '[data-testid="mobile-tab-bar"], [data-testid="floating-ai-button"]';
+    const scroller = [document.querySelector('main'), document.scrollingElement].find(el => el && el.scrollHeight > el.clientHeight + 1);
+    if (scroller) {
+      scroller.scrollTop = scroller.scrollHeight;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
+    const covers = [...document.querySelectorAll(bars)].map(el => el.getBoundingClientRect()).filter(box => box.width > 0);
+    const out = [...document.querySelectorAll<HTMLElement>('main a[href], main button, main input, main select, main textarea')]
+      .filter(control => !control.closest(bars) && getComputedStyle(control).visibility !== 'hidden')
+      .filter(control => {
+        const box = control.getBoundingClientRect();
+        if (box.width < 1 || box.height < 1) return false;
+        return covers.some(c => box.left < c.right - 1 && c.left < box.right - 1 && box.top < c.bottom - 1 && c.top < box.bottom - 1);
+      })
+      .map(control => `"${(control.textContent || control.getAttribute('aria-label') || control.getAttribute('placeholder') || control.tagName).trim().slice(0, 30)}" under a bar at the end of the page`);
+    if (scroller) scroller.scrollTop = 0;
+    return out.slice(0, 4);
+  });
+}
+
 for (const [who, { user, tab, paths }] of Object.entries(SCREENS)) {
   test(`@release ${who}: every screen fits a phone's width, with fields big enough not to zoom`, async ({ page }) => {
     test.setTimeout(300_000);
@@ -161,6 +188,7 @@ for (const [who, { user, tab, paths }] of Object.entries(SCREENS)) {
           ...(await smallFields(page)),
           ...(await wrappedBarLabels(page)),
           ...(await hiddenTabsAndCutLabels(page)),
+          ...(await underTheBarsAtTheEnd(page)),
         ];
         if (faults.length) problems.push(`${path} at ${width}px: ${faults.join('; ')}`);
       }

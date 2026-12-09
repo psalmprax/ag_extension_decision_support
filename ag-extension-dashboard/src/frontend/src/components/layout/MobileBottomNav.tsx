@@ -148,9 +148,14 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     };
     measure();
     window.addEventListener('resize', measure);
-    // The labels widen once the page's own font has loaded.
+    // The labels widen once the page's own font has loaded, or with a larger text setting.
     void document.fonts?.ready.then(measure);
-    return () => window.removeEventListener('resize', measure);
+    const labels = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    bar.current?.querySelectorAll('[data-tab-label]').forEach(label => labels?.observe(label));
+    return () => {
+      window.removeEventListener('resize', measure);
+      labels?.disconnect();
+    };
   }, [labelKey]);
   const aiButtonShown = !SCREENS_WITH_COMPOSER.has(activeTab);
   const aiButtonAbove = aiButtonShown && !fitsBeside;

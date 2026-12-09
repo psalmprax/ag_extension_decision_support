@@ -377,7 +377,7 @@ function App({ user, isOfficer }: SignedInAppProps) {
 
           <main
             id="main-content" tabIndex={0} aria-label="Main content"
-            className={`flex-1 overflow-y-auto overflow-x-hidden outline-none transition-all duration-300 ${sidebarOpen ? 'md:ms-64' : ''} relative pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-20`}
+            className={`flex-1 overflow-y-auto overflow-x-hidden outline-none transition-all duration-300 ${sidebarOpen ? 'md:ms-64' : ''} relative pb-[calc(7rem+env(safe-area-inset-bottom)+var(--ai-button-lift,0px))] md:pb-20`}
           >
             <AppErrorBoundary componentName="MainContent">
               <Suspense
