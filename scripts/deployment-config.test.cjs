@@ -6,11 +6,20 @@ const { test } = require('node:test');
 
 const dashboard = path.resolve(__dirname, '../ag-extension-dashboard');
 
-test('backend images upgrade inherited PCRE2, Perl, PAM and zstd in the shared base layer', () => {
+// Debian packages with a fix the node image does not carry yet: PCRE2, Perl, PAM, zstd, zlib,
+// util-linux (CVE-2026-53613) and glibc (CVE-2026-136270).
+const FIXED_BASE_PACKAGES = [
+  'libpcre2-8-0', 'perl-base', 'libpam-modules', 'libpam-modules-bin', 'libpam-runtime', 'libpam0g', 'libzstd1', 'zlib1g',
+  'bsdutils', 'libblkid1', 'libmount1', 'libsmartcols1', 'libuuid1', 'mount', 'util-linux', 'libc-bin', 'libc6',
+];
+
+test("backend images take Debian's fixed base packages in the shared base layer", () => {
   const dockerfile = readFileSync(path.join(dashboard, 'src/backend/Dockerfile'), 'utf8');
-  const sharedBase = dockerfile.split(/^FROM node-base AS /m)[0];
-  assert.match(sharedBase,
-    /^RUN apt-get update && apt-get install -y --no-install-recommends libpcre2-8-0 perl-base libpam-modules libpam-modules-bin libpam-runtime libpam0g libzstd1 zlib1g && rm -rf \/var\/lib\/apt\/lists\/\*$/m);
+  const sharedBase = dockerfile.split(/^FROM node-base AS /m)[0].replace(/\\\n\s*/g, ' ');
+  const install = sharedBase.match(/^RUN apt-get update && apt-get install -y --no-install-recommends (.+?) && rm -rf \/var\/lib\/apt\/lists\/\*$/m);
+  assert.ok(install, 'the shared base layer installs Debian fixes in one RUN');
+  const packages = install[1].trim().split(/\s+/);
+  for (const name of FIXED_BASE_PACKAGES) assert.ok(packages.includes(name), `${name} is upgraded in the shared base layer`);
   for (const stage of ['deps', 'build', 'development', 'production']) {
     assert.match(dockerfile, new RegExp(`^FROM node-base AS ${stage}$`, 'm'));
   }
