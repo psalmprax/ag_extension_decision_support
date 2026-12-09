@@ -197,6 +197,30 @@ test('@release in English at 360px the AI button stays beside the tab bar, with 
   expect(bar).toMatchObject({ faults: [], aiShown: true, aiBeside: true, cut: [] });
 });
 
+test('@release with a larger browser text size the labels stay whole, the AI button moving above the bar', async ({ page }) => {
+  // The bar's padding, icons and the room kept for the AI button are in rem and grow with the
+  // browser's text size; the fit rule assumed a 16px root, so at 20px it kept the button beside
+  // the bar and the English labels were cut at 360px.
+  await mockDemoBackend(page, () => undefined);
+  await signInAs(page, OFFICER);
+  await languageFromQuery(page);
+  // A 20px default font, as a person sets it in the browser: on the root before any script runs.
+  await page.addInitScript(() => {
+    new MutationObserver((_, watch) => {
+      if (!document.documentElement) return;
+      document.documentElement.style.fontSize = '125%';
+      watch.disconnect();
+    }).observe(document, { childList: true });
+  });
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.goto('/visits?lang=en', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('mobile-tab-bar')).toBeVisible({ timeout: 90_000 });
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(250);
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe('20px');
+  expect(await measure(page)).toMatchObject({ faults: [], aiShown: true, aiBeside: false, cut: [] });
+});
+
 test('@release the Farmers selection bar stays clear of the AI button, beside or above the tab bar', async ({ page }) => {
   // The selection bar sat to clear the AI button beside the tab bar; raised above it (here at
   // 320px), the button tucked 14px under the selection bar.

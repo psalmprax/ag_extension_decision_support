@@ -145,7 +145,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   useLayoutEffect(() => {
     const measure = () => {
       const labels = [...(ruler.current?.children ?? [])] as HTMLElement[];
-      setFitsBeside(tabsFitBesideAiButton(labels.map(label => label.scrollWidth), window.innerWidth));
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      setFitsBeside(tabsFitBesideAiButton(labels.map(label => label.scrollWidth), window.innerWidth, rem));
     };
     measure();
     window.addEventListener('resize', measure);
