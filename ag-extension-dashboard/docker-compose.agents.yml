@@ -35,6 +35,19 @@ services:
     volumes:
       # - ./src/agents:/app
       - agent-zero-data:/app/data
+    # Least privilege: no setuid escalation, no Linux capabilities (the service only
+    # listens above port 1024), and bounded memory and processes so a runaway task cannot
+    # starve the backend on the same host; raise the memory limit from .env if needed. No CPU
+    # limit: Docker refuses to start a container that asks for more CPUs than the host has.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          memory: ${AGENT_ZERO_MEMORY_LIMIT:-1g}
+          pids: 256
 
   # Crew AI Service
   crew-ai:
@@ -69,6 +82,19 @@ services:
     volumes:
       # - ./src/agents:/app
       - crew-ai-data:/app/data
+    # Least privilege: no setuid escalation, no Linux capabilities (the service only
+    # listens above port 1024), and bounded memory and processes so a runaway task cannot
+    # starve the backend on the same host; raise the memory limit from .env if needed. No CPU
+    # limit: Docker refuses to start a container that asks for more CPUs than the host has.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          memory: ${CREW_AI_MEMORY_LIMIT:-2g}
+          pids: 256
 
   # Discovery Scraper Service — used by CloakBrowser for stealth scraping
   discovery-scraper:

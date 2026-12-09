@@ -124,3 +124,25 @@ for (const mode of ['staging', 'prod']) {
     assert.equal(services['redis-queue'].ports[0].published, '17507');
   });
 }
+
+// The agent services run untrusted model output and scraped pages through tools, so their
+// containers get least privilege in every deployment mode.
+for (const [mode, overrides] of [
+  ['base', []],
+  ['staging', ['docker-compose.staging.yml']],
+  ['production', ['docker-compose.prod.yml']],
+]) {
+  test(`${mode}: agent containers cannot gain privileges and have bounded memory and processes`, () => {
+    const { services } = composeConfig([...overrides, 'docker-compose.agents.yml']);
+    for (const name of ['agent-zero', 'crew-ai']) {
+      const service = services[name];
+      assert.ok((service.security_opt || []).includes('no-new-privileges:true'), `${name}: no-new-privileges`);
+      assert.deepEqual(service.cap_drop, ['ALL'], `${name}: drops every capability`);
+      assert.deepEqual(service.cap_add, undefined, `${name}: adds none back`);
+      const limits = service.deploy?.resources?.limits || {};
+      assert.ok(Number(limits.memory) > 0, `${name}: memory limit`);
+      assert.ok(Number(limits.pids) > 0, `${name}: process limit`);
+      assert.equal(limits.cpus, undefined, `${name}: no CPU limit (Docker refuses one above the host's CPUs)`);
+    }
+  });
+}
