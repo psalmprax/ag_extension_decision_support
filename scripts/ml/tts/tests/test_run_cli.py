@@ -98,7 +98,10 @@ class PrepareLocalTest(unittest.TestCase):
     def test_succeeds_and_reports(self):
         self.assertEqual(self.code, 0, self.output)
         self.assertEqual(self.report["speaker"], "A")
-        self.assertEqual(self.report["licence"], kit.CC_BY_SA)
+        self.assertEqual(self.report["licence"], kit.NOT_STATED)  # our own recordings, no licence given
+        self.assertEqual([s["name"] for s in self.report["sources"]],
+                         [f"own recordings ({Path(self.tmp.name) / 'recordings' / 'clips.csv'})",
+                          f"own recordings ({Path(self.tmp.name) / 'officer' / 'clips.csv'})"])
         self.assertEqual(self.report["own_recordings"], 3)
         self.assertEqual(self.report["source_sample_rates"], {"44100": 61})  # 57 + short + 3 extra; broken unread
         self.assertEqual(self.report["skipped"].get("too short"), 1)
@@ -121,7 +124,7 @@ class PrepareLocalTest(unittest.TestCase):
     def test_lines_are_what_the_upstream_recipe_reads(self):
         ref = str(self.data / "ref.wav")
         for row in self.rows("train"):
-            self.assertEqual(set(row), {"audio", "text", "ref_audio", "language", "id"})
+            self.assertEqual(set(row), {"audio", "text", "ref_audio", "language", "id", "audio_sha"})
             self.assertEqual((row["ref_audio"], row["language"]), (ref, "Auto"))
             self.assertTrue(Path(row["audio"]).exists())
 
@@ -218,6 +221,26 @@ class VoiceChoiceTest(unittest.TestCase):
             rows = [(i, 2.0, f"Sentence number {i} read", "A") for i in self.ids("a", {"train": 20, "test": 2})]
             self.prepare(Path(tmp), rows)
             self.assertTrue((Path(tmp) / "save" / "data" / "lug" / "data_report.json").exists())
+
+    def test_new_audio_under_the_same_name_changes_the_prepared_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rows = [(i, 2.0, f"Sentence number {i} read", "A") for i in self.ids("a", {"train": 20, "test": 2})]
+            data, _ = self.prepare(root, rows)
+            before = run.file_hash(data / "train_raw.jsonl")
+            first = rows[0][0]
+            (root / "rec" / f"{first}.wav").write_bytes(pcm_wav(speech_like(2.5), RATE, channels=2))
+            argv = ["prepare", "--language", "lug", "--source", f"local:{root / 'rec' / 'clips.csv'}",
+                    "--work-dir", str(root / "work"), "--save-dir", str(root / "save")]
+            self.assertEqual(quiet(argv)[0], 0)
+            self.assertNotEqual(run.file_hash(data / "train_raw.jsonl"), before)
+
+    def test_our_licence_and_credit_reach_the_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = [(i, 2.0, f"Sentence number {i} read", "A") for i in self.ids("a", {"train": 20, "test": 2})]
+            _, report = self.prepare(Path(tmp), rows, "--own-licence", "CC-BY-4.0", "--own-attribution", "Officer A")
+            self.assertEqual(report["licence"], "CC-BY-4.0")
+            self.assertEqual(report["sources"][0]["attribution"], "Officer A")
 
     def test_a_named_speaker_is_the_only_voice_read(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -466,6 +489,26 @@ class ModelFilesTest(unittest.TestCase):
             self.assertFalse(run.persist(local, blocked / "run", {0}))
         self.assertIn("Training goes on", out.getvalue())
 
+    def test_exact_resume_state_travels_with_the_run(self):
+        local, saved = self.root / "local", self.root / "saved"
+        fake_checkpoint(local / "checkpoints" / "epoch-4", "e4")
+        (local / run.RESUME).mkdir()
+        (local / run.RESUME / "optimizer.bin").write_bytes(b"adam")
+        (local / run.RESUME / "epochs.txt").write_text("5")
+        with contextlib.redirect_stdout(io.StringIO()):
+            run.persist(local, saved, {4}, with_resume=False)
+            self.assertIsNone(run.resume_epochs(saved))  # not kept where it would fill Drive
+            run.persist(local, saved, {4}, with_resume=True)
+            self.assertEqual(run.resume_epochs(saved), 5)
+            (saved / "training_state.json").write_text(kit.TrainingState("lug", "0.6b", "k", 5).to_json())
+            fresh = self.root / "new-session"
+            run.restore(fresh, [saved])
+            self.assertEqual((fresh / run.RESUME / "optimizer.bin").read_bytes(), b"adam")
+            import shutil
+            shutil.rmtree(local / run.RESUME)  # a later epoch trained past it
+            run.persist(local, saved, {4}, with_resume=True)
+        self.assertIsNone(run.resume_epochs(saved))
+
     def test_restore_only_fills_an_empty_local_folder(self):
         local, saved = self.root / "local", self.root / "saved"
         state = kit.TrainingState("lug", "0.6b", "k", epochs_done=4)
@@ -479,6 +522,57 @@ class ModelFilesTest(unittest.TestCase):
         (saved / "training_state.json").write_text(kit.TrainingState("lug", "0.6b", "k", epochs_done=9).to_json())
         run.restore(local, [saved])
         self.assertEqual(run.read_state(local).epochs_done, 4)
+
+
+class PublishTest(unittest.TestCase):
+    """The model card and scores published must be those of the checkpoint published."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.dirs = ["--work-dir", str(root / "work"), "--save-dir", str(root / "save")]
+        local = root / "work" / "runs" / "lug-0.6b"
+        self.saved = root / "save" / "runs" / "lug-0.6b"
+        state = kit.TrainingState("lug", "0.6b", "k", epochs_done=3, best_epoch=1)
+        local.mkdir(parents=True)
+        (local / "training_state.json").write_text(state.to_json())
+        self.best = fake_checkpoint(local / "checkpoints" / "epoch-1", '{"saved": "first"}')
+        fake_checkpoint(local / "checkpoints" / "epoch-2", '{"saved": "later"}')
+        self.saved.mkdir(parents=True)
+        (self.saved / "MODEL_CARD.md").write_text("card")
+        self.evaluated(1, '{"saved": "first"}')
+        base = root / "base"
+        base.mkdir()
+        (base / "vocab.json").write_text("v")
+        patch = mock.patch.object(run, "base_snapshot", return_value=base)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def evaluated(self, epoch, stamp):
+        (self.saved / "manifest.json").write_text(json.dumps({"checkpoint": f"epoch-{epoch}", "checkpoint_stamp": stamp}))
+
+    def publish(self, *extra):
+        return quiet(["publish", "--language", "lug", *self.dirs, *extra])
+
+    def test_publishes_the_checkpoint_that_was_evaluated(self):
+        code, output = self.publish()
+        self.assertEqual(code, 0, output)
+        folder = Path(self.tmp.name) / "save" / "export" / "lug-0.6b-epoch-1"
+        self.assertEqual((folder / "model.safetensors").read_bytes(), b"weights")
+        self.assertEqual((folder / "README.md").read_text(), "card")
+
+    def test_refuses_another_checkpoint_than_the_one_evaluated(self):
+        with self.assertRaises(SystemExit) as stop:
+            self.publish("--checkpoint", "latest")
+        self.assertIn("are for epoch-1, not epoch-2", str(stop.exception))
+        self.assertIn("evaluate --checkpoint epoch-2", str(stop.exception))
+
+    def test_refuses_an_evaluation_of_an_earlier_save_of_that_epoch(self):
+        fake_checkpoint(self.best, '{"saved": "retrained"}')
+        with self.assertRaises(SystemExit) as stop:
+            self.publish()
+        self.assertIn("earlier save", str(stop.exception))
 
 
 class ListeningTestFilesTest(unittest.TestCase):
