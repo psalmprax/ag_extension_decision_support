@@ -28,6 +28,13 @@ export const TAB_TO_PATH: Record<string, string> = {
   advisory_studio: '/advisory-studio',
 };
 
+/**
+ * Tabs shown at another tab's address. The farmer's own dashboard is the farmer's /dashboard:
+ * without this, a farmer sent there from a screen they cannot open (say /billing) kept that
+ * address over their dashboard.
+ */
+const TAB_ALIAS_PATH: Record<string, string> = { farmer_dashboard: '/dashboard' };
+
 export const PATH_TO_TAB: Record<string, string> = {
   ...Object.fromEntries(Object.entries(TAB_TO_PATH).map(([tab, path]) => [path, tab])),
   '/diagnosis': 'disease_diagnosis',
@@ -79,7 +86,7 @@ export function useTabUrlSync({ activeTab, setActiveTab, signedIn, onUnknownPath
       }
     } else if (tabChanged && !pathChanged) {
       // Tab click: mirror the active tab in the URL.
-      const targetPath = TAB_TO_PATH[activeTab];
+      const targetPath = TAB_TO_PATH[activeTab] ?? TAB_ALIAS_PATH[activeTab];
       if (targetPath && pathname !== targetPath) navigate(targetPath);
     }
   }, [pathname, activeTab, signedIn, navigate, setActiveTab]);

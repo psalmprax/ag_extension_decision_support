@@ -36,9 +36,10 @@ describe('a farmer opening a link on a phone', () => {
     expect(result.current.activeTab).toBe('farmer_dashboard');
   });
 
-  it('lands on their own dashboard from an address for a screen farmers do not have', async () => {
-    const { result } = openAsFarmer('/portfolio', 'dashboard');
+  it('lands on their own dashboard from an address for a screen farmers do not have, and the address follows', async () => {
+    const { result } = openAsFarmer('/billing', 'farmer_dashboard');
     await act(async () => {});
-    expect(result.current.activeTab).toBe('farmer_dashboard');
+    // The address said /billing over the dashboard.
+    expect(result.current).toEqual({ activeTab: 'farmer_dashboard', pathname: '/dashboard' });
   });
 });
