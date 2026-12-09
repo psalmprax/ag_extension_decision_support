@@ -1,4 +1,4 @@
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { SEEDED } from '../helpers/auth';
 import { E2E_SYSTEM_ADMIN, JOURNEY, signedIn } from '../helpers/journey';
 import { dropdownProblems, setTheme, sortFindings, type Theme } from '../helpers/dropdownContrast';
@@ -31,9 +31,13 @@ test('dropdowns on the public pages are readable in light and dark mode', async 
     for (const path of PUBLIC_PAGES) {
       await page.goto(path, { waitUntil: 'networkidle' }).catch(() => undefined);
       // The landing page's voice assistant keeps its language picker in a panel that only
-      // exists once the assistant is opened.
-      const assistant = page.getByRole('button', { name: 'Open agronomic assistant' });
-      if (path === '/' && (await assistant.isVisible())) await assistant.click();
+      // exists once the assistant is opened. Not found, the picker went unchecked: the button was
+      // renamed in November and the panel was skipped until this failed loudly.
+      if (path === '/') {
+        const assistant = page.getByRole('button', { name: 'Open the assistant' });
+        await expect(assistant, 'the landing page assistant button').toBeVisible();
+        await assistant.click();
+      }
       const { problems, notMeasured } = sortFindings(await dropdownProblems(page, seen));
       if (problems.length) report.push(`${theme} ${path}\n    ${problems.join('\n    ')}`);
       if (notMeasured.length) unmeasured.push(`${theme} ${path}\n    ${notMeasured.join('\n    ')}`);
