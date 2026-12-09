@@ -3643,5 +3643,6 @@
     "kb_ownership_unused_rights": "No permitido en las respuestas: no hay derechos registrados para su editor ({publisher})",
     "kb_ownership_unused_unknown": "No permitido en las respuestas: no se conoce su fuente",
     "kb_ownership_not_publishers": "Esto vino de {site}. Lo escribió mi organización, no {site}.",
-    "kb_ownership_still_used": "Seguirá permitido en las respuestas: se escribió en la aplicación o los derechos de su editor están registrados."
+    "kb_ownership_still_used": "Seguirá permitido en las respuestas: se escribió en la aplicación o los derechos de su editor están registrados.",
+    "image_analysis_choose_photo_to_check": "Elija una foto de una hoja para revisarla."
 }

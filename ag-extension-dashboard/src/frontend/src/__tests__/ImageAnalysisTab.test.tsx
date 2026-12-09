@@ -12,7 +12,7 @@ describe('ImageAnalysisTab Provenance Display', () => {
       <AnalysisResultsHUD imageAnalysis={null} imagePreview={null} offlineQueued={false} getSeverityColor={() => ''} />
     );
     expect(screen.getByRole('heading', { name: 'Result' })).toBeInTheDocument();
-    expect(screen.getByText('Choose a leaf photo on the left to check it.')).toBeInTheDocument();
+    expect(screen.getByText('Choose a leaf photo to check it.')).toBeInTheDocument();
     expect(container.querySelector('canvas, img')).toBeNull();
     expect(screen.queryByRole('button', { name: /magnif/i })).not.toBeInTheDocument();
   });

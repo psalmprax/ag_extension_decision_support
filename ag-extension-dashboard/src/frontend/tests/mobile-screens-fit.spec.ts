@@ -3,7 +3,8 @@ import { mockDemoBackend, signInAs, stubEmptyAppData } from './helpers/app';
 
 /**
  * Every screen fits a phone: nothing runs past the screen's edge at 320 and 360px, even where an
- * outer box clips it, the page never scrolls sideways, and no form field is under 16px. Content that scrolls sideways on
+ * outer box clips it, the page never scrolls sideways, no form field is under 16px, and no
+ * button or link in a header or tab bar wraps onto a second line. Content that scrolls sideways on
  * purpose (a table, a row of chips) is left out. Advisory Studio's header once ran 37px past the
  * edge of a 360px phone and cut the description and the blocks under it.
  */
@@ -65,6 +66,38 @@ async function smallFields(page: Page) {
   );
 }
 
+/**
+ * Buttons and links in a bar that stays on screen (a fixed or sticky header, the tab bar) on one
+ * line each: the public diagnosis page's "Back to home" and its sign-in button wrapped at 360px.
+ */
+async function wrappedBarLabels(page: Page) {
+  return page.evaluate(() => {
+    /**
+     * The most lines any one piece of text in a control takes. Separate pieces may sit on separate
+     * lines by design (initials over a name); one piece broken over two lines is a wrap.
+     */
+    const textLines = (control: Element) => {
+      let most = 0;
+      const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const rects = node.textContent?.trim() ? [...range.getClientRects()] : [];
+        // Text read out but not shown (sr-only) is a 1px box.
+        const tops = new Set(rects.filter(rect => rect.width > 1 && rect.height > 1).map(rect => Math.round(rect.top)));
+        most = Math.max(most, tops.size);
+      }
+      return most;
+    };
+    return [...document.querySelectorAll('header, nav')]
+      .filter(bar => /fixed|sticky/.test(getComputedStyle(bar).position))
+      .flatMap(bar => [...bar.querySelectorAll('a, button')])
+      .filter(control => control.getBoundingClientRect().width >= 1 && textLines(control) > 1)
+      .map(control => `"${(control.textContent ?? '').trim().slice(0, 30)}" wraps`)
+      .slice(0, 4);
+  });
+}
+
 for (const [who, { user, tab, paths }] of Object.entries(SCREENS)) {
   test(`@release ${who}: every screen fits a phone's width, with fields big enough not to zoom`, async ({ page }) => {
     test.setTimeout(300_000);
@@ -84,7 +117,7 @@ for (const [who, { user, tab, paths }] of Object.entries(SCREENS)) {
       for (const width of [320, 360]) {
         await page.setViewportSize({ width, height: 780 });
         await page.waitForTimeout(250);
-        const faults = [...(await pastTheEdge(page)), ...(await smallFields(page))];
+        const faults = [...(await pastTheEdge(page)), ...(await smallFields(page)), ...(await wrappedBarLabels(page))];
         if (faults.length) problems.push(`${path} at ${width}px: ${faults.join('; ')}`);
       }
     }

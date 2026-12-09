@@ -3643,5 +3643,6 @@
     "kb_ownership_unused_rights": "Non autorisé dans les réponses : aucun droit n'est enregistré pour son éditeur ({publisher})",
     "kb_ownership_unused_unknown": "Non autorisé dans les réponses : sa source n'est pas connue",
     "kb_ownership_not_publishers": "Ceci vient de {site}. C'est mon organisation qui l'a rédigé, pas {site}.",
-    "kb_ownership_still_used": "Il restera autorisé dans les réponses : il a été rédigé dans l'application, ou les droits de son éditeur sont enregistrés."
+    "kb_ownership_still_used": "Il restera autorisé dans les réponses : il a été rédigé dans l'application, ou les droits de son éditeur sont enregistrés.",
+    "image_analysis_choose_photo_to_check": "Choisissez une photo de feuille pour la vérifier."
 }
