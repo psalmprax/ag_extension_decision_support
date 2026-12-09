@@ -376,7 +376,7 @@ class TrainingStateTest(unittest.TestCase):
 
     def test_a_run_that_never_changed_the_weights_is_not_trained(self):
         state = self.steps(kit.TrainingState("lug", "0.6b", "k"), True, True, True)
-        self.assertIn("without a single optimizer step", kit.run_problem(state))
+        self.assertIn("No optimizer step in this run has changed the weights", kit.run_problem(state))
         self.assertIsNone(kit.run_problem(self.steps(state, False)))
         legacy = kit.TrainingState.from_json('{"language": "lug", "base": "0.6b", "key": "k", "epochs_done": 3}')
         self.assertIsNone(legacy.updates)  # not counted before: unknown, not zero
