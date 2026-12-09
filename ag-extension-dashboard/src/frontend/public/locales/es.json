@@ -3646,5 +3646,9 @@
     "kb_ownership_still_used": "Seguirá permitido en las respuestas: se escribió en la aplicación o los derechos de su editor están registrados.",
     "image_analysis_choose_photo_to_check": "Elija una foto de una hoja para revisarla.",
     "password_show": "Mostrar contraseña",
-    "password_hide": "Ocultar contraseña"
+    "password_hide": "Ocultar contraseña",
+    "mcp_health_tools_available": "Herramientas disponibles",
+    "mcp_health_protocol_version": "Versión del protocolo",
+    "mcp_health_server_version": "Versión del servidor",
+    "mcp_health_unavailable": "No disponible"
 }

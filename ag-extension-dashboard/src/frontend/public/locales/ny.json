@@ -3646,5 +3646,9 @@
     "kb_ownership_still_used": "It will still be allowed in answers: it was written in the app, or its publisher’s rights are recorded.",
     "image_analysis_choose_photo_to_check": "Choose a leaf photo to check it.",
     "password_show": "Show password",
-    "password_hide": "Hide password"
+    "password_hide": "Hide password",
+    "mcp_health_tools_available": "Tools available",
+    "mcp_health_protocol_version": "Protocol version",
+    "mcp_health_server_version": "Server version",
+    "mcp_health_unavailable": "Unavailable"
 }
