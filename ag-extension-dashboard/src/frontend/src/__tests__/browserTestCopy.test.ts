@@ -76,68 +76,13 @@ function wordsOf(pattern: string): string[] {
     } else if (char === '[' || char === '{') {
       i = blockEnd(pattern, i);
       pieces.push('');
-    } else if (REGEX_SYNTAX.includes(char) || /\d/.test(char)) pieces.push('');
-    else pieces[pieces.length - 1] += char;
+    } else if (REGEX_SYNTAX.includes(char) || /\d/.test(char)) {
+      // (?:…), (?=…), (?!…), (?<=…), (?<!…) and (?<name>…) open with syntax, not words.
+      if (char === '(') i += pattern.slice(i + 1).match(/^\?(?:[:=!]|<[=!]|<\w+>)/)?.[0].length ?? 0;
+      pieces.push('');
+    } else pieces[pieces.length - 1] += char;
   }
   return pieces.map(text => text.trim().toLowerCase()).filter(text => text.length >= 6);
-}
-
-/** Where the token at i ends: an escape, a [character class], or one character. */
-function tokenEnd(pattern: string, i: number): number {
-  if (pattern[i] === '\\') return i + 1;
-  return pattern[i] === '[' ? blockEnd(pattern, i) : i;
-}
-
-/** Where the (…) group that opens at i closes. */
-function groupEnd(pattern: string, i: number): number {
-  let depth = 0;
-  for (let j = i; j < pattern.length; j = tokenEnd(pattern, j) + 1) {
-    if (pattern[j] === '(') depth++;
-    if (pattern[j] === ')' && --depth === 0) return j;
-  }
-  return pattern.length;
-}
-
-/** The pattern split at each | outside groups and character classes. */
-function alternatives(pattern: string): string[] {
-  const parts = [''];
-  for (let i = 0; i < pattern.length; i++) {
-    const end = pattern[i] === '(' ? groupEnd(pattern, i) : tokenEnd(pattern, i);
-    if (pattern[i] === '|') parts.push('');
-    else parts[parts.length - 1] += pattern.slice(i, end + 1);
-    i = end;
-  }
-  return parts;
-}
-
-/** The pattern without its top-level (…) groups of alternatives, and those groups' insides. */
-function choiceGroups(pattern: string): { rest: string; groups: string[] } {
-  const groups: string[] = [];
-  let rest = '';
-  for (let i = 0; i < pattern.length; i++) {
-    const end = pattern[i] === '(' ? groupEnd(pattern, i) : tokenEnd(pattern, i);
-    const inside = pattern[i] === '(' ? pattern.slice(i + 1, end).replace(/^\?(?::|<\w+>)/, '') : '';
-    if (alternatives(inside).length > 1) groups.push(inside);
-    rest += alternatives(inside).length > 1 ? ' ' : pattern.slice(i, end + 1);
-    i = end;
-  }
-  return { rest, groups };
-}
-
-/**
- * Whether a pattern's own words are shown: every word, in every choice of its alternatives, since a
- * choice the app never shows is dead text (as "No sources matched" was). Null when it has no word
- * of six letters or more to judge by.
- */
-function patternShown(pattern: string): boolean | null {
-  const choices = alternatives(pattern);
-  if (choices.length > 1) {
-    const verdicts = choices.map(patternShown);
-    return verdicts.includes(false) ? false : verdicts.includes(true) ? true : null;
-  }
-  const { rest, groups } = choiceGroups(pattern);
-  const verdicts = [...wordsOf(rest).map(word => shown.includes(word)), ...groups.map(patternShown).filter((verdict): verdict is boolean => verdict !== null)];
-  return verdicts.length ? verdicts.every(Boolean) : null;
 }
 
 interface LookedFor {
@@ -160,8 +105,11 @@ function judgePattern(where: string, source: string, flags: string): LookedFor {
   } catch {
     return { where, text: `/${source}/${flags}: cannot read this pattern`, found: false };
   }
-  // A pattern with no word of six letters or more must match a shown line as a whole.
-  const found = source.includes('${') || (patternShown(source) ?? regex.test(shown));
+  // Every word of the pattern must be shown, in every choice it accepts, since a choice the app
+  // never shows is dead text (as "No sources matched" was). One with no word of six letters or
+  // more must match a shown line as a whole.
+  const words = wordsOf(source);
+  const found = source.includes('${') || (words.length ? words.every(word => shown.includes(word)) : regex.test(shown));
   return { where, text: `/${source}/${flags}`, found };
 }
 
