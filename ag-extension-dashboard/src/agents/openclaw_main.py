@@ -10,7 +10,7 @@ payload contract are env-configurable because OpenClaw's control API is
 version-dependent.
 """
 
-from fastapi import FastAPI, HTTPException, Depends, Header
+from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional, Dict, Any
@@ -18,6 +18,9 @@ import os
 import logging
 from datetime import datetime, timezone
 from enum import Enum
+
+from agent_security import (PostgresSessions, internal_error, make_verify_token, new_task_id, post_callback,
+                            require_callback_allowed)
 
 # Configure logging
 logging.basicConfig(
@@ -72,32 +75,9 @@ OPENCLAW_GATEWAY_EXECUTE_PATH = os.getenv("OPENCLAW_GATEWAY_EXECUTE_PATH", "/api
 OPENCLAW_TIMEOUT_S = int(os.getenv("OPENCLAW_TIMEOUT_S", "30"))
 
 
-async def verify_token(authorization: Optional[str] = Header(None)):
-    """Verify JWT token from Authorization header (same contract as main.py)."""
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing or invalid authorization header")
-
-    token = authorization.split(" ")[1]
-
-    if not token:
-        raise HTTPException(status_code=401, detail="Empty token")
-
-    # SECURITY: the dev-token shortcut is development-only AND must be explicitly
-    # enabled (same gate as the Agent Zero runtime).
-    if token == "dev-token":
-        if NODE_ENV != "development" or os.getenv("ALLOW_DEV_TOKEN", "false").strip().lower() != "true":
-            logger.warning("Rejected dev-token: dev-token login is disabled (set ALLOW_DEV_TOKEN=true for local dev)")
-            raise HTTPException(status_code=401, detail="dev-token is not accepted")
-        logger.warning("dev-token accepted: development mode with ALLOW_DEV_TOKEN=true")
-        return {"user_id": "dev-user", "role": "admin"}
-
-    try:
-        import jwt
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-        return payload
-    except Exception as e:
-        logger.error(f"Token verification failed: {e}")
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
+# Authentication: the backend's rules (roles, session revocation), shared by every agent service.
+session_store = PostgresSessions(os.getenv("DATABASE_URL", ""))
+verify_token = make_verify_token(JWT_SECRET, session_store)
 
 
 class TaskType(str, Enum):
@@ -140,7 +120,8 @@ async def health_check():
 @app.post("/api/execute")
 async def execute_task(request: TaskRequest, current_user: dict = Depends(verify_token)):
     """Execute a task by forwarding it to the configured OpenClaw gateway."""
-    task_id = f"task-{datetime.now(timezone.utc).timestamp():.0f}-openclaw-{request.task_type.value}"
+    task_id = new_task_id(f"openclaw-{request.task_type.value}")
+    require_callback_allowed(request.callback)
     gateway_url = _require_gateway()
     logger.info(f"Executing task {task_id} via OpenClaw gateway for user: {current_user.get('user_id')}")
 
@@ -165,28 +146,15 @@ async def execute_task(request: TaskRequest, current_user: dict = Depends(verify
                 headers=headers,
             )
         if response.status_code >= 400:
-            detail = (response.text or "")[:300]
-            raise HTTPException(
-                status_code=502,
-                detail=f"OpenClaw gateway returned {response.status_code}: {detail}",
-            )
+            # The gateway's body can carry its internals; it goes to the log, not the caller.
+            raise RuntimeError(f"gateway returned {response.status_code}: {(response.text or '')[:300]}")
         result = response.json()
-    except HTTPException:
-        raise
     except Exception as e:
-        logger.error(f"OpenClaw gateway task execution failed: {e}")
-        raise HTTPException(status_code=502, detail=f"OpenClaw gateway unreachable: {e}")
+        raise internal_error(logger, "OpenClaw gateway task failed", e, status=502) from e
 
     serialized = result if isinstance(result, dict) else {"result": result}
 
     if request.callback:
-        try:
-            async with httpx.AsyncClient(timeout=5) as client:
-                await client.post(
-                    request.callback,
-                    json={"task_id": task_id, "status": "completed", "result": serialized},
-                )
-        except Exception as cb_err:
-            logger.warning(f"Callback POST to {request.callback} failed: {cb_err}")
+        await post_callback(request.callback, {"task_id": task_id, "status": "completed", "result": serialized}, logger)
 
     return serialized

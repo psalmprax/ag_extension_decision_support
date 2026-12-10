@@ -1,0 +1,6 @@
+# Installed by `run.py setup` next to Qwen3-TTS (from the pinned checkout), on top of the
+# PyTorch that Colab and Kaggle ship. qwen-tts pins transformers 4.57.3, which needs
+# huggingface_hub below 1.0, so datasets stays on 4.x (datasets 5 needs huggingface_hub 1.31+).
+datasets>=4.0,<5
+soundfile>=0.12
+bitsandbytes>=0.45

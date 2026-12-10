@@ -79,37 +79,7 @@ export class AgentTelemetry {
         return;
       }
 
-      await query(`
-        CREATE TABLE IF NOT EXISTS agent_telemetry (
-          id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-          event_type VARCHAR(50) NOT NULL,
-          agent_id VARCHAR(100),
-          tool_name VARCHAR(100),
-          user_id VARCHAR(100),
-          duration_ms INTEGER,
-          tokens_used INTEGER,
-          cost_usd FLOAT,
-          status VARCHAR(20) NOT NULL DEFAULT 'success',
-          metadata JSONB,
-          correlation_id VARCHAR(128),
-          timestamp TIMESTAMP DEFAULT NOW()
-        )
-      `);
-
-      await query(`
-        CREATE INDEX IF NOT EXISTS idx_telemetry_type 
-        ON agent_telemetry(event_type)
-      `);
-
-      await query(`
-        ALTER TABLE agent_telemetry ADD COLUMN IF NOT EXISTS correlation_id VARCHAR(128)
-      `);
-
-      await query(`
-        CREATE INDEX IF NOT EXISTS idx_telemetry_timestamp 
-        ON agent_telemetry(timestamp DESC)
-      `);
-
+      // agent_telemetry comes from the migrations (20261115120000_consolidate_runtime_ddl).
       this.initialized = true;
       logger.info('Agent telemetry initialized');
     } catch (error) {

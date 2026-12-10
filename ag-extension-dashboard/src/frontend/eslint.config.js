@@ -35,7 +35,8 @@ export default tseslint.config(
                 'warn',
                 { varsIgnorePattern: '^_', argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
             ],
-            '@typescript-eslint/no-explicit-any': 'warn',
+            // No `any` outside tests; the backend's remaining ones are held by scripts/explicit-any-ratchet.cjs.
+            '@typescript-eslint/no-explicit-any': 'error',
             'unused-imports/no-unused-imports': 'warn',
             'sonarjs/cognitive-complexity': ['error', 15],
         },
