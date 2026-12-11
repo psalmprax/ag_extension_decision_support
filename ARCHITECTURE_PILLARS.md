@@ -350,7 +350,7 @@ Aggregates equipment leasing (tractors, solar pumps) and coordinates certified d
 
 ## 16. Crowd-Sourced Epidemiological Pest Swarm Radar (DBSCAN)
 
-> **Status: specification prototype.** Its pillar routes were removed on 2026-11-21. The clustering heuristic also feeds the officer-only WorldMonitor layer as a labelled preview, which reports `no_data_source` until a `pest_sightings` table is provisioned.
+> **Status: specification prototype.** Its pillar routes were removed on 2026-11-21. The clustering heuristic also feeds the officer-only WorldMonitor pest layer as a labelled preview. Its sightings are the pest diagnoses (armyworm, locust, quelea) recorded in `diagnosis_events` at farms with a location in the last 14 days. The layer reports `live` whenever that query succeeds, also when it finds no clusters, and `unavailable` when the query fails.
 
 ### Purpose
 Aggregates participatory field sightings to identify active pest swarms and models wind-driven flight trajectories to alert downwind farming communities 24–48 hours in advance.

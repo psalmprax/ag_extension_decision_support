@@ -13,6 +13,7 @@ import os
 import json
 import logging
 import asyncio
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from enum import Enum
@@ -220,6 +221,9 @@ class DatabaseManager:
 
     def __init__(self):
         self.pool = None
+        # Queries run in worker threads (asyncio.to_thread), so two first queries must not each
+        # build a pool and leave one of them holding connections nobody returns.
+        self._pool_lock = threading.Lock()
 
     def connect(self):
         """Establish database connection pool"""
@@ -229,12 +233,14 @@ class DatabaseManager:
 
         try:
             import psycopg2.pool
-            self.pool = psycopg2.pool.ThreadedConnectionPool(
-                minconn=1,
-                maxconn=10,
-                dsn=DATABASE_URL
-            )
-            logger.info("Database connection pool established")
+            with self._pool_lock:
+                if self.pool is None:
+                    self.pool = psycopg2.pool.ThreadedConnectionPool(
+                        minconn=1,
+                        maxconn=10,
+                        dsn=DATABASE_URL
+                    )
+                    logger.info("Database connection pool established")
             return self.pool
         except ImportError:
             logger.warning("psycopg2 not installed - database features unavailable")
@@ -245,13 +251,11 @@ class DatabaseManager:
 
     def execute_query(self, query: str, params: tuple = None):
         """Execute a database query using a pooled connection"""
-        if not self.pool:
-            self.connect()
-
-        if not self.pool:
+        pool = self.pool or self.connect()
+        if not pool:
             return None
 
-        conn = self.pool.getconn()
+        conn = pool.getconn()  # Returned to this same pool below, whatever happens to self.pool.
         try:
             cursor = conn.cursor()
             cursor.execute(query, params)
@@ -267,16 +271,15 @@ class DatabaseManager:
             logger.error(f"Query execution failed: {e}")
             return None
         finally:
-            self.pool.putconn(conn)
+            pool.putconn(conn)
 
     def write(self, query: str, params: tuple = None) -> None:
         """Run a write that the caller reports on: unlike execute_query, a failure (or no
         database) raises, so nothing is reported as stored when it was not."""
-        if not self.pool:
-            self.connect()
-        if not self.pool:
+        pool = self.pool or self.connect()
+        if not pool:
             raise RuntimeError("database not configured")
-        conn = self.pool.getconn()
+        conn = pool.getconn()
         try:
             with conn.cursor() as cursor:
                 cursor.execute(query, params)
@@ -285,13 +288,14 @@ class DatabaseManager:
             conn.rollback()
             raise
         finally:
-            self.pool.putconn(conn)
+            pool.putconn(conn)
 
     def close(self):
         """Close all pool connections"""
-        if self.pool:
-            self.pool.closeall()
-            self.pool = None
+        with self._pool_lock:
+            if self.pool:
+                self.pool.closeall()
+                self.pool = None
 
 db = DatabaseManager()
 

@@ -550,7 +550,6 @@ class MultiAgentService:
             
             # kickoff() is synchronous and can run for minutes; keep the event loop
             # (and /health) responsive by running it in a worker thread.
-            import asyncio
             result = await asyncio.to_thread(crew.kickoff, inputs={
                 "region": request.region,
                 "analysis_type": request.analysis_type.value
@@ -786,8 +785,7 @@ class ResearchService:
                     tasks=[task],
                     verbose=True
                 )
-                
-                import asyncio
+
                 result = await asyncio.to_thread(crew.kickoff)
                 processing_time = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000
                 
