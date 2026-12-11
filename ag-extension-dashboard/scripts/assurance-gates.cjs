@@ -9,7 +9,16 @@
  *   Gate B: Tenant Isolation & Security Boundary
  *   Gate C: Regulatory Dataset Freshness & Rule Hash Integrity
  *   Gate D: Evidence Artifact Traceability
+ *   Gate E: Physical Consistency, Anti-Fraud & Epidemic Privacy
  *   Gate F: Do-Not-Claim Linter (Prohibited Hyperbole Enforcement)
+ *   Gate G: The docs describe routes as they are (no "returns 501" for removed routes)
+ *
+ * CI runs this (ci-cd.yml, "Assurance gates"), so a gate that names removed code fails the
+ * change that removes it. Removed on purpose, so no longer required:
+ *   - traceabilityPassportService (EUDR/GS1 passports with a hardcoded GTIN), removed
+ *     2026-11-21: docs/PILLAR_SERVICES_DECISION.md.
+ *   - the spore dispersal cone (projectAtmosphericDispersalCone, POST /dispersal-projection,
+ *     CE-002), removed in bcfc880b because it was an invented model.
  */
 
 const fs = require('fs');
@@ -99,7 +108,6 @@ const requiredArtifacts = [
   'src/backend/src/services/outbreakService.ts',
   'src/backend/src/routes/visits.ts',
   'src/backend/src/services/verificationFraudService.ts',
-  'src/backend/src/services/traceabilityPassportService.ts',
   'src/backend/src/services/ocapConsentService.ts',
   'src/backend/src/__tests__/regulatoryProvenance.test.ts',
   'src/backend/src/__tests__/verificationFraud.test.ts',
@@ -119,7 +127,7 @@ if (allArtifactsExist) {
 }
 
 // ----------------------------------------------------------------------------
-// GATE E: Physical Consistency, Anti-Fraud & Epidemic Privacy (AD-002, AD-003, CE-002, IR-004)
+// GATE E: Physical Consistency, Anti-Fraud & Epidemic Privacy (AD-002, AD-003, IR-004)
 // ----------------------------------------------------------------------------
 try {
   const fraudServicePath = path.join(ROOT_DIR, 'src/backend/src/services/verificationFraudService.ts');
@@ -130,8 +138,6 @@ try {
   const modalCode = fs.readFileSync(modalPath, 'utf8');
   const outbreakServicePath = path.join(ROOT_DIR, 'src/backend/src/services/outbreakService.ts');
   const outbreakServiceCode = fs.readFileSync(outbreakServicePath, 'utf8');
-  const outbreaksRoutePath = path.join(ROOT_DIR, 'src/backend/src/routes/outbreaks.ts');
-  const outbreaksRouteCode = fs.readFileSync(outbreaksRoutePath, 'utf8');
 
   let gateEPassed = true;
   if (!fraudCode.includes('verifyParcelDwellTime')) {
@@ -150,17 +156,9 @@ try {
     fail('E (Consistency/Privacy)', 'applyDifferentialPrivacyPerturbation missing from outbreakService.ts (IR-004)');
     gateEPassed = false;
   }
-  if (!outbreakServiceCode.includes('projectAtmosphericDispersalCone')) {
-    fail('E (Consistency/Privacy)', 'projectAtmosphericDispersalCone missing from outbreakService.ts (CE-002)');
-    gateEPassed = false;
-  }
-  if (!outbreaksRouteCode.includes('/dispersal-projection')) {
-    fail('E (Consistency/Privacy)', 'POST /dispersal-projection missing from routes/outbreaks.ts (CE-002)');
-    gateEPassed = false;
-  }
 
   if (gateEPassed) {
-    pass('E (Consistency/Privacy)', 'Geofenced parcel dwell time (>=10 min), Low-RAM Android Go SVG mode, Differential Privacy (IR-004), and Atmospheric Spore Dispersion (CE-002) active and verified.');
+    pass('E (Consistency/Privacy)', 'Geofenced parcel dwell time (>=10 min), Low-RAM Android Go SVG mode, and Differential Privacy (IR-004) active and verified.');
   }
 } catch (err) {
   fail('E (Consistency/Privacy)', `Failed reading consistency/privacy gate files: ${err.message}`);
@@ -222,6 +220,41 @@ for (const docFile of docFiles) {
 
 if (claimsViolations === 0) {
   pass('F (Do-Not-Claim)', `Zero prohibited marketing claims detected across ${scannedCount} evaluated documentation and presentation files.`);
+}
+
+// ----------------------------------------------------------------------------
+// GATE G: The docs describe routes as they are
+// ----------------------------------------------------------------------------
+// The prototype pillar routes that answered 501 were removed, yet the README and the
+// architecture guide kept saying they "return 501" for weeks. While no route answers 501,
+// no doc may say one does.
+function collectSourceFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === '__tests__' ? [] : collectSourceFiles(full);
+    return entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts') ? [full] : [];
+  });
+}
+const answers501 = collectSourceFiles(path.join(ROOT_DIR, 'src/backend/src/routes'))
+  .some(file => /\.status\(\s*501\s*\)|sendStatus\(\s*501\s*\)/.test(fs.readFileSync(file, 'utf8')));
+// Present-tense claims only: "only ever answered 501" describes the removed routes' past.
+// Every alternative is a present-tense claim, so "answered 501 in production" (history) passes.
+const claims501 = /\b(return|returns|answer|answers|respond|responds|give|gives|send|sends)\s+(with\s+)?(an?\s+|HTTP\s+)?501\b|\(\s*501\s+in\s+production\s*\)/i;
+let staleRouteClaims = 0;
+if (!answers501) {
+  for (const doc of [path.join(REPO_ROOT, 'README.md'), path.join(REPO_ROOT, 'ARCHITECTURE_PILLARS.md'), path.join(ROOT_DIR, 'README.md')]) {
+    if (!fs.existsSync(doc)) continue;
+    fs.readFileSync(doc, 'utf8').split('\n').forEach((line, index) => {
+      if (claims501.test(line)) {
+        fail('G (Docs match routes)', `${path.relative(REPO_ROOT, doc)}:${index + 1} says a route returns 501, but no route does`);
+        staleRouteClaims++;
+      }
+    });
+  }
+}
+if (staleRouteClaims === 0) {
+  pass('G (Docs match routes)', answers501 ? 'Some route answers 501; claims about it are allowed.' : 'No doc claims a 501 route, and none exists.');
 }
 
 // ----------------------------------------------------------------------------

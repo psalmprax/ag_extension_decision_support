@@ -6,11 +6,20 @@ const { test } = require('node:test');
 
 const dashboard = path.resolve(__dirname, '../ag-extension-dashboard');
 
-test('backend images upgrade inherited PCRE2, Perl, PAM and zstd in the shared base layer', () => {
+// Debian packages with a fix the node image does not carry yet: PCRE2, Perl, PAM, zstd, zlib,
+// util-linux (CVE-2026-53613) and glibc (CVE-2026-136270).
+const FIXED_BASE_PACKAGES = [
+  'libpcre2-8-0', 'perl-base', 'libpam-modules', 'libpam-modules-bin', 'libpam-runtime', 'libpam0g', 'libzstd1', 'zlib1g',
+  'bsdutils', 'libblkid1', 'libmount1', 'libsmartcols1', 'libuuid1', 'mount', 'util-linux', 'libc-bin', 'libc6',
+];
+
+test("backend images take Debian's fixed base packages in the shared base layer", () => {
   const dockerfile = readFileSync(path.join(dashboard, 'src/backend/Dockerfile'), 'utf8');
-  const sharedBase = dockerfile.split(/^FROM node-base AS /m)[0];
-  assert.match(sharedBase,
-    /^RUN apt-get update && apt-get install -y --no-install-recommends libpcre2-8-0 perl-base libpam-modules libpam-modules-bin libpam-runtime libpam0g libzstd1 zlib1g && rm -rf \/var\/lib\/apt\/lists\/\*$/m);
+  const sharedBase = dockerfile.split(/^FROM node-base AS /m)[0].replace(/\\\n\s*/g, ' ');
+  const install = sharedBase.match(/^RUN apt-get update && apt-get install -y --no-install-recommends (.+?) && rm -rf \/var\/lib\/apt\/lists\/\*$/m);
+  assert.ok(install, 'the shared base layer installs Debian fixes in one RUN');
+  const packages = install[1].trim().split(/\s+/);
+  for (const name of FIXED_BASE_PACKAGES) assert.ok(packages.includes(name), `${name} is upgraded in the shared base layer`);
   for (const stage of ['deps', 'build', 'development', 'production']) {
     assert.match(dockerfile, new RegExp(`^FROM node-base AS ${stage}$`, 'm'));
   }
@@ -113,5 +122,28 @@ for (const mode of ['staging', 'prod']) {
     assert.equal(services.frontend.ports[0].published, '17503');
     assert.equal(services.frontend.ports[0].target, 80);
     assert.equal(services['redis-queue'].ports[0].published, '17507');
+  });
+}
+
+// The agent services run untrusted model output and scraped pages through tools, so their
+// containers get least privilege in every deployment mode.
+for (const [mode, overrides] of [
+  ['base', []],
+  ['staging', ['docker-compose.staging.yml']],
+  ['production', ['docker-compose.prod.yml']],
+]) {
+  test(`${mode}: agent containers cannot gain privileges and have bounded memory and processes`, () => {
+    const { services } = composeConfig([...overrides, 'docker-compose.agents.yml']);
+    for (const name of ['agent-zero', 'crew-ai']) {
+      const service = services[name];
+      assert.ok((service.security_opt || []).includes('no-new-privileges:true'), `${name}: no-new-privileges`);
+      assert.deepEqual(service.cap_drop, ['ALL'], `${name}: drops every capability`);
+      assert.deepEqual(service.cap_add, undefined, `${name}: adds none back`);
+      assert.ok(Number(service.mem_limit) > 0, `${name}: memory limit`);
+      assert.ok(Number(service.pids_limit) > 0, `${name}: process limit`);
+      // deploy.resources.limits.pids needs a recent Compose; the service-level keys work everywhere.
+      assert.equal(service.deploy, undefined, `${name}: limits use the service-level keys`);
+      assert.equal(service.cpus, undefined, `${name}: no CPU limit (Docker refuses one above the host's CPUs)`);
+    }
   });
 }

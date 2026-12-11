@@ -35,6 +35,17 @@ services:
     volumes:
       # - ./src/agents:/app
       - agent-zero-data:/app/data
+    # Least privilege: no setuid escalation, no Linux capabilities (the service only
+    # listens above port 1024), and bounded memory and processes so a runaway task cannot
+    # starve the backend on the same host; raise the memory limit from .env if needed.
+    # Service-level mem_limit/pids_limit work on every Compose version (deploy.resources.limits.pids
+    # needs a recent one). No CPU limit: Docker refuses one above the host's CPU count.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: ${AGENT_ZERO_MEMORY_LIMIT:-1g}
+    pids_limit: 256
 
   # Crew AI Service
   crew-ai:
@@ -69,6 +80,17 @@ services:
     volumes:
       # - ./src/agents:/app
       - crew-ai-data:/app/data
+    # Least privilege: no setuid escalation, no Linux capabilities (the service only
+    # listens above port 1024), and bounded memory and processes so a runaway task cannot
+    # starve the backend on the same host; raise the memory limit from .env if needed.
+    # Service-level mem_limit/pids_limit work on every Compose version (deploy.resources.limits.pids
+    # needs a recent one). No CPU limit: Docker refuses one above the host's CPU count.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: ${CREW_AI_MEMORY_LIMIT:-3g}
+    pids_limit: 256
 
   # Discovery Scraper Service — used by CloakBrowser for stealth scraping
   discovery-scraper:

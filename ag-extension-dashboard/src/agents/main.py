@@ -4,7 +4,7 @@ Autonomous AI agent for farmer outreach, data analysis, and report generation.
 Production-ready implementation with database integration and authentication.
 """
 
-from fastapi import FastAPI, HTTPException, Depends, Header
+from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
@@ -13,10 +13,15 @@ import os
 import json
 import logging
 import asyncio
+import threading
+import uuid
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Optional
 import redis.asyncio as redis
+
+from agent_security import (PostgresSessions, can_see_session, internal_error, make_verify_token, new_task_id,
+                            post_callback, require_callback_allowed)
 
 # Import Stealth Scraper
 from tools.cloakbrowser.cloak_scanner import CloakBrowserScanner
@@ -205,34 +210,9 @@ except ImportError:
     logger.warning("OpenAI library not installed - AI features unavailable")
 
 
-# Authentication dependency
-async def verify_token(authorization: Optional[str] = Header(None)):
-    """Verify JWT token from Authorization header"""
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing or invalid authorization header")
-
-    token = authorization.split(" ")[1]
-
-    if not token:
-        raise HTTPException(status_code=401, detail="Empty token")
-
-    # SECURITY: the dev-token shortcut is development-only AND must be explicitly
-    # enabled. Gating on NODE_ENV alone let any non-production deploy (staging, test)
-    # accept the well-known string and hand back role=admin.
-    if token == "dev-token":
-        if NODE_ENV != "development" or os.getenv("ALLOW_DEV_TOKEN", "false").strip().lower() != "true":
-            logger.warning("Rejected dev-token: dev-token login is disabled (set ALLOW_DEV_TOKEN=true for local dev)")
-            raise HTTPException(status_code=401, detail="dev-token is not accepted")
-        logger.warning("dev-token accepted: development mode with ALLOW_DEV_TOKEN=true")
-        return {"user_id": "dev-user", "role": "admin"}
-
-    try:
-        import jwt
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-        return payload
-    except Exception as e:
-        logger.error(f"Token verification failed: {e}")
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
+# Authentication: the backend's rules (roles, session revocation), shared by every agent service.
+session_store = PostgresSessions(DATABASE_URL)
+verify_token = make_verify_token(JWT_SECRET, session_store)
 
 
 # Database connection pool (thread-safe)
@@ -241,6 +221,9 @@ class DatabaseManager:
 
     def __init__(self):
         self.pool = None
+        # Queries run in worker threads (asyncio.to_thread), so two first queries must not each
+        # build a pool and leave one of them holding connections nobody returns.
+        self._pool_lock = threading.Lock()
 
     def connect(self):
         """Establish database connection pool"""
@@ -250,12 +233,14 @@ class DatabaseManager:
 
         try:
             import psycopg2.pool
-            self.pool = psycopg2.pool.ThreadedConnectionPool(
-                minconn=1,
-                maxconn=10,
-                dsn=DATABASE_URL
-            )
-            logger.info("Database connection pool established")
+            with self._pool_lock:
+                if self.pool is None:
+                    self.pool = psycopg2.pool.ThreadedConnectionPool(
+                        minconn=1,
+                        maxconn=10,
+                        dsn=DATABASE_URL
+                    )
+                    logger.info("Database connection pool established")
             return self.pool
         except ImportError:
             logger.warning("psycopg2 not installed - database features unavailable")
@@ -266,13 +251,11 @@ class DatabaseManager:
 
     def execute_query(self, query: str, params: tuple = None):
         """Execute a database query using a pooled connection"""
-        if not self.pool:
-            self.connect()
-
-        if not self.pool:
+        pool = self.pool or self.connect()
+        if not pool:
             return None
 
-        conn = self.pool.getconn()
+        conn = pool.getconn()  # Returned to this same pool below, whatever happens to self.pool.
         try:
             cursor = conn.cursor()
             cursor.execute(query, params)
@@ -288,13 +271,31 @@ class DatabaseManager:
             logger.error(f"Query execution failed: {e}")
             return None
         finally:
-            self.pool.putconn(conn)
+            pool.putconn(conn)
+
+    def write(self, query: str, params: tuple = None) -> None:
+        """Run a write that the caller reports on: unlike execute_query, a failure (or no
+        database) raises, so nothing is reported as stored when it was not."""
+        pool = self.pool or self.connect()
+        if not pool:
+            raise RuntimeError("database not configured")
+        conn = pool.getconn()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(query, params)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            pool.putconn(conn)
 
     def close(self):
         """Close all pool connections"""
-        if self.pool:
-            self.pool.closeall()
-            self.pool = None
+        with self._pool_lock:
+            if self.pool:
+                self.pool.closeall()
+                self.pool = None
 
 db = DatabaseManager()
 
@@ -482,8 +483,10 @@ class OutreachService:
                 # (e.g. email, which the farmers table does not store).
                 recipient = farmer.get("email") if channel == "email" else farmer.get("phone")
 
-                # Log to database if available
-                db.execute_query(
+                # The outreach worker delivers from this table: a message that is not stored
+                # is not queued, whatever this service would otherwise report.
+                await asyncio.to_thread(
+                    db.write,
                     """INSERT INTO outreach_messages
                        (farmer_id, message, channel, status, priority, recipient, created_at)
                        VALUES (%s, %s, %s, %s, %s, %s, NOW())""",
@@ -493,14 +496,14 @@ class OutreachService:
                 results.append(result)
 
             except Exception as e:
-                logger.error(f"Failed to queue outreach for farmer {farmer.get('id')}: {e}")
+                logger.error(f"Failed to queue outreach for farmer {farmer.get('id')}: {type(e).__name__}: {e}")
                 failed.append({
                     "farmer_id": farmer.get("id"),
-                    "error": str(e)
+                    "error": "Could not be stored for delivery"
                 })
 
         return {
-            "success": True,
+            "success": not failed,
             "total": len(farmers),
             "queued": len(results),
             "failed": len(failed),
@@ -533,7 +536,7 @@ class ReportService:
             })
 
         report = {
-            "id": f"report-{datetime.now(timezone.utc).timestamp()}",
+            "id": f"report-{uuid.uuid4().hex}",
             "region": region,
             "period": period,
             "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -543,8 +546,9 @@ class ReportService:
             "data_status": "partial" if fallback_used else "live"
         }
 
-        # Store in database if available
-        db.execute_query(
+        # Store in database if available (the blocking driver runs in a thread)
+        await asyncio.to_thread(
+            db.execute_query,
             """INSERT INTO reports
                (type, title, content, status, created_at, updated_at)
                VALUES (%s, %s, %s, %s, NOW(), NOW())""",
@@ -609,7 +613,8 @@ async def health_check():
 @app.post("/api/execute")
 async def execute_task(request: TaskRequest, current_user: dict = Depends(verify_token)):
     """Execute a general task using Agent Zero"""
-    task_id = f"task-{datetime.now(timezone.utc).timestamp():.0f}-{request.task_type.value}"
+    require_callback_allowed(request.callback)
+    task_id = new_task_id(request.task_type.value)
     logger.info(f"Executing task {task_id}: {request.task_type} for user: {current_user.get('user_id')}")
 
     try:
@@ -647,28 +652,21 @@ async def execute_task(request: TaskRequest, current_user: dict = Depends(verify
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
         await redis_sessions.save_session(task_id, session)
-        # Webhook callback when caller supplied callback URL
         if request.callback:
-            try:
-                import httpx
-                async with httpx.AsyncClient(timeout=5) as client:
-                    await client.post(request.callback, json={"task_id": task_id, "status": "completed", "result": serialized})
-            except Exception as cb_err:
-                logger.warn(f"Callback POST to {request.callback} failed: {cb_err}")
+            await post_callback(request.callback, {"task_id": task_id, "status": "completed", "result": serialized}, logger)
 
         return result
 
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Task execution failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(logger, "Task execution failed", e) from e
 
 
 @app.get("/api/sessions")
 async def list_sessions(limit: int = 20, current_user: dict = Depends(verify_token)):
     """Retrieve recent agent session history (survives restarts)."""
-    sessions = await redis_sessions.list_sessions(limit)
+    sessions = [s for s in await redis_sessions.list_sessions(limit) if can_see_session(current_user, s)]
     return {"success": True, "data": sessions, "count": len(sessions)}
 
 
@@ -676,8 +674,8 @@ async def list_sessions(limit: int = 20, current_user: dict = Depends(verify_tok
 async def get_session(task_id: str, current_user: dict = Depends(verify_token)):
     """Retrieve a specific agent session by task ID."""
     session = await redis_sessions.load_session(task_id)
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
+    if not session or not can_see_session(current_user, session):
+        raise HTTPException(status_code=404, detail="Session not found")  # Another caller's session is not found either.
     return {"success": True, "data": session}
 
 
@@ -694,7 +692,7 @@ async def schedule_outreach(request: OutreachRequest, current_user: dict = Depen
             request.priority
         )
         # Persist outreach session
-        task_id = f"outreach-{datetime.now(timezone.utc).timestamp():.0f}"
+        task_id = new_task_id("outreach")
         await redis_sessions.save_session(task_id, {
             "task_id": task_id, "task_type": "outreach",
             "user_id": current_user.get("user_id"),
@@ -704,8 +702,7 @@ async def schedule_outreach(request: OutreachRequest, current_user: dict = Depen
         })
         return result
     except Exception as e:
-        logger.error(f"Outreach scheduling failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(logger, "Outreach scheduling failed", e) from e
 
 
 @app.post("/api/analysis")
@@ -722,8 +719,7 @@ async def run_analysis(request: AnalysisRequest, current_user: dict = Depends(ve
 
         return result.dict()
     except Exception as e:
-        logger.error(f"Analysis failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(logger, "Analysis failed", e) from e
 
 
 @app.post("/api/report")
@@ -740,8 +736,7 @@ async def generate_report(request: ReportRequest, current_user: dict = Depends(v
 
         return report
     except Exception as e:
-        logger.error(f"Report generation failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(logger, "Report generation failed", e) from e
 
 
 # Task handlers

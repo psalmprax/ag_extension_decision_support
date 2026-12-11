@@ -61,54 +61,8 @@ class EmailWorkflowService {
       const pool = getPool();
       if (!pool) return;
 
-      await query(`
-        CREATE TABLE IF NOT EXISTS email_templates (
-          id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-          name VARCHAR(255) NOT NULL UNIQUE,
-          subject TEXT NOT NULL,
-          body TEXT NOT NULL,
-          category VARCHAR(100) DEFAULT 'general',
-          variables TEXT[] DEFAULT '{}',
-          created_by VARCHAR(255),
-          created_at TIMESTAMP DEFAULT NOW()
-        )
-      `);
-
-      // Migration: Add UNIQUE constraint if it doesn't exist and cleanup duplicates
-      try {
-        // Cleanup duplicates first (keep the one with the smallest ID)
-        await query(`
-          DELETE FROM email_templates a 
-          USING email_templates b 
-          WHERE a.id > b.id AND a.name = b.name
-        `);
-        
-        // Add constraint if it doesn't exist (Postgres 9.1+)
-        await query(`
-          DO $$ 
-          BEGIN 
-            IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'email_templates_name_unique') THEN
-              ALTER TABLE email_templates ADD CONSTRAINT email_templates_name_unique UNIQUE (name);
-            END IF;
-          END $$;
-        `);
-      } catch (err) {
-        logger.warn('Email templates migration warning:', err);
-      }
-
-      await query(`
-        CREATE TABLE IF NOT EXISTS email_approvals (
-          id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-          email_data JSONB NOT NULL,
-          requested_by VARCHAR(255) NOT NULL,
-          status VARCHAR(20) DEFAULT 'pending',
-          reviewed_by VARCHAR(255),
-          reviewed_at TIMESTAMP,
-          review_comment TEXT,
-          created_at TIMESTAMP DEFAULT NOW()
-        )
-      `);
-
+      // email_templates (with its unique name) and email_approvals come from the migrations
+      // (20261115120000_consolidate_runtime_ddl).
       await this.seedDefaultTemplates();
       logger.info('Email workflow service initialized');
     } catch (error) {

@@ -4,17 +4,21 @@ Multi-agent system for complex agricultural analysis workflows.
 Production-ready implementation with real AI processing and database integration.
 """
 
-from fastapi import FastAPI, HTTPException, Depends, Header
+from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional, Dict, Any
 from contextlib import asynccontextmanager
+import asyncio
 import os
 import json
+import uuid
 import logging
 from datetime import datetime, timezone
 from enum import Enum
 from tools.slop_cleaner import clean_slop
+from agent_security import (PostgresSessions, internal_error, make_verify_token, post_callback,
+                            require_callback_allowed)
 
 # Configure logging
 logging.basicConfig(
@@ -247,33 +251,9 @@ class PestOutbreakTool(DiseaseAlertTool):
     name: str = "get_disease_alerts"
 
 
-# Authentication dependency
-async def verify_token(authorization: Optional[str] = Header(None)):
-    """Verify JWT token from Authorization header"""
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing or invalid authorization header")
-
-    token = authorization.split(" ")[1]
-
-    if not token:
-        raise HTTPException(status_code=401, detail="Empty token")
-
-    # SECURITY: dev-token is development-only AND must be explicitly enabled. Gating
-    # on NODE_ENV alone let any non-production deploy accept it with role=admin.
-    if token == "dev-token":
-        if NODE_ENV != "development" or os.getenv("ALLOW_DEV_TOKEN", "false").strip().lower() != "true":
-            logger.warning("Rejected dev-token: dev-token login is disabled (set ALLOW_DEV_TOKEN=true for local dev)")
-            raise HTTPException(status_code=401, detail="dev-token is not accepted")
-        logger.warning("dev-token accepted: development mode with ALLOW_DEV_TOKEN=true")
-        return {"user_id": "dev-user", "role": "admin"}
-
-    try:
-        import jwt
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-        return payload
-    except Exception as e:
-        logger.error(f"Token verification failed: {e}")
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
+# Authentication: the backend's rules (roles, session revocation), shared by every agent service.
+session_store = PostgresSessions(DATABASE_URL)
+verify_token = make_verify_token(JWT_SECRET, session_store)
 
 
 # Database connection — pooled (mirrors main.py) + Redis session persistence
@@ -570,7 +550,6 @@ class MultiAgentService:
             
             # kickoff() is synchronous and can run for minutes; keep the event loop
             # (and /health) responsive by running it in a worker thread.
-            import asyncio
             result = await asyncio.to_thread(crew.kickoff, inputs={
                 "region": request.region,
                 "analysis_type": request.analysis_type.value
@@ -613,7 +592,7 @@ Consider:
 - Prevalent crop health and pest pressures
 - Seasonal factors"""
 
-            response = openai_client.chat.completions.create(
+            response = await asyncio.to_thread(openai_client.chat.completions.create,
                 model="gpt-4",
                 messages=[
                     {"role": "system", "content": "You are an expert agricultural analyst providing comprehensive insights for farmers and extension officers."},
@@ -806,8 +785,7 @@ class ResearchService:
                     tasks=[task],
                     verbose=True
                 )
-                
-                import asyncio
+
                 result = await asyncio.to_thread(crew.kickoff)
                 processing_time = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000
                 
@@ -826,7 +804,7 @@ class ResearchService:
         # Fallback to direct OpenAI
         if openai_client:
             try:
-                response = openai_client.chat.completions.create(
+                response = await asyncio.to_thread(openai_client.chat.completions.create,
                     model="gpt-4",
                     messages=[
                         {"role": "system", "content": "You are an expert agricultural researcher."},
@@ -887,7 +865,7 @@ class ReportGenerationService:
         processing_time = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000
         
         report = {
-            "id": f"report-{datetime.now(timezone.utc).timestamp()}",
+            "id": f"report-{uuid.uuid4().hex}",
             "region": request.region,
             "period": request.period,
             "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -901,11 +879,12 @@ class ReportGenerationService:
         # Store in database if available
         if db.pool:
             try:
-                db.execute_query(
-                    """INSERT INTO reports 
-                       (type, title, content, status, created_at, updated_at) 
+                await asyncio.to_thread(
+                    db.execute_query,
+                    """INSERT INTO reports
+                       (type, title, content, status, created_at, updated_at)
                        VALUES (%s, %s, %s, %s, NOW(), NOW())""",
-                    ("automated", f"{request.period} Report - {request.region}", json.dumps(report), "completed")
+                    ("automated", f"{request.period} Report - {request.region}", json.dumps(report), "completed"),
                 )
             except Exception as e:
                 logger.error(f"Failed to store report in database: {e}")
@@ -918,7 +897,7 @@ class ReportGenerationService:
         
         if openai_client:
             try:
-                response = openai_client.chat.completions.create(
+                response = await asyncio.to_thread(openai_client.chat.completions.create,
                     model="gpt-4",
                     messages=[
                         {"role": "system", "content": "You are an expert agricultural report writer."},
@@ -979,21 +958,17 @@ async def health_check():
 async def run_analysis(request: AnalysisRequest, current_user: dict = Depends(verify_token)):
     """Run multi-agent analysis workflow"""
     logger.info(f"Running {request.analysis_type.value} analysis for {request.region}")
-    
+    require_callback_allowed(request.callback)
+
     try:
         result = await MultiAgentService.run_analysis_workflow(request)
         data = result.dict()
         if request.callback:
-            try:
-                import httpx
-                async with httpx.AsyncClient(timeout=5) as client:
-                    await client.post(request.callback, json={"region": request.region, "status": data.get("status"), "result": data})
-            except Exception as cb_err:
-                logger.warning(f"Callback POST to {request.callback} failed: {cb_err}")
+            await post_callback(request.callback, {"region": request.region, "status": data.get("status"), "result": data},
+                                logger)
         return data
     except Exception as e:
-        logger.error(f"Analysis failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(logger, "Analysis failed", e) from e
 
 
 @app.post("/api/research")
@@ -1005,8 +980,7 @@ async def run_research(request: ResearchRequest, current_user: dict = Depends(ve
         result = await ResearchService.conduct_research(request)
         return result
     except Exception as e:
-        logger.error(f"Research failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(logger, "Research failed", e) from e
 
 
 @app.post("/api/generate-report")
@@ -1018,8 +992,7 @@ async def generate_report(request: ReportRequest, current_user: dict = Depends(v
         report = await ReportGenerationService.generate_report(request)
         return report
     except Exception as e:
-        logger.error(f"Report generation failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error(logger, "Report generation failed", e) from e
 
 
 if __name__ == "__main__":

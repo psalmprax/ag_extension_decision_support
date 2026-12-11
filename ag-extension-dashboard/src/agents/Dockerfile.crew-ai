@@ -13,9 +13,15 @@ COPY requirements.txt .
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install -r requirements.txt
 
-# Copy crew AI code
-COPY crew_main.py .
+# The service runs as an unprivileged user with its own home (CrewAI and the HTTP
+# libraries keep their settings and caches there); /app/data is the mounted volume.
+RUN useradd --create-home --uid 10001 --user-group agent && mkdir -p /app/data && chown agent:agent /app/data
+
+# The service and every local module it imports (tests/test_agent_images guards this list).
+COPY crew_main.py agent_security.py ./
 COPY tools/ ./tools/
+
+USER agent
 
 # Expose port
 EXPOSE 8001
