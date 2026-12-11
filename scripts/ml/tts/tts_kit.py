@@ -541,9 +541,15 @@ def parse_gpu(spec: str) -> Gpu:
 # Training progress, resuming and checkpoints
 # ----------------------------------------------------------------------------------------------
 
+# The training objective's version. 2: targets aligned as at inference (run.forward_loss); runs
+# from version 1 (Qwen's script's double-shifted labels) must not be continued under version 2.
+TRAINING_RECIPE = 2
+
+
 def settings_key(**settings: object) -> str:
-    """Fingerprint of the settings a resumed run must share with the run it continues."""
-    blob = json.dumps(settings, sort_keys=True, default=str)
+    """Fingerprint of the settings a resumed run must share with the run it continues,
+    including the training recipe."""
+    blob = json.dumps({**settings, "recipe": TRAINING_RECIPE}, sort_keys=True, default=str)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
 
 
@@ -566,6 +572,7 @@ class TrainingState:
     # Epochs saved before any optimizer step had changed the weights: their checkpoints are the
     # base model's (kept for resuming, never picked as best, latest or by name).
     base_epochs: list = field(default_factory=list)
+    recipe: int = TRAINING_RECIPE  # see TRAINING_RECIPE; states written before it existed are 1
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2)
@@ -574,6 +581,7 @@ class TrainingState:
     def from_json(cls, text: str) -> "TrainingState":
         data = json.loads(text)
         data.setdefault("updates", None)
+        data.setdefault("recipe", 1)
         return cls(**data)
 
 
@@ -582,6 +590,11 @@ def resume_decision(existing: Optional[TrainingState], key: str, fresh: bool) ->
     if existing is None or fresh:
         return "start", "Starting from the base model." if existing is None else \
             "Starting again from the base model (--fresh); earlier checkpoints are replaced."
+    if existing.recipe != TRAINING_RECIPE:
+        return "conflict", (f"This run folder was trained by an earlier version of the kit's training (recipe "
+                            f"{existing.recipe}; this kit uses {TRAINING_RECIPE}, which trains on different "
+                            "targets), so it cannot be continued. Pass --fresh to start over, or pick another "
+                            "--save-dir to keep it.")
     if existing.key != key:
         return "conflict", ("This run folder was trained with different settings. Use the same "
                             "settings, pass --fresh to start over, or pick another --save-dir.")
@@ -589,6 +602,20 @@ def resume_decision(existing: Optional[TrainingState], key: str, fresh: bool) ->
         return "finished", (f"Training already stopped because validation loss stopped improving "
                             f"(best: epoch {existing.best_epoch}). Use --fresh to train again.")
     return "resume", f"Resuming after epoch {existing.epochs_done}."
+
+
+def roll_back(state: TrainingState, start: Optional[int]) -> None:
+    """Forget the epochs after `start`, whose checkpoints are missing, so they are trained again
+    (None: no checkpoint is left, so training starts from the base model)."""
+    state.epochs_done = 0 if start is None else start + 1
+    state.base_epochs = [e for e in state.base_epochs if e < state.epochs_done]
+    state.val_losses = {k: v for k, v in state.val_losses.items() if int(k) < state.epochs_done}
+    learned = [(v, int(k)) for k, v in state.val_losses.items()
+               if math.isfinite(v) and int(k) not in state.base_epochs]
+    state.best_epoch = min(learned)[1] if learned else None
+    if state.updates is not None and (start is None or start in state.base_epochs):
+        state.updates = 0  # The weights it continues from are the base model's.
+    state.skipped_in_a_row = 0
 
 
 def record_epoch(state: TrainingState, epoch: int, val_loss: float, patience: int) -> tuple[bool, str]:
@@ -691,6 +718,14 @@ def smoke_note(train_clips: int) -> Optional[str]:
     if train_clips < SMOKE_OPTIMIZER_STEPS:
         return (f"Only {train_clips} training clip(s): a smoke epoch makes {train_clips} optimizer step(s), not "
                 f"{SMOKE_OPTIMIZER_STEPS}, so the float16 warm-up check is weaker. Prepare more clips.")
+    return None
+
+
+def recipe_problem(state: TrainingState) -> Optional[str]:
+    """Why a run trained by an earlier recipe cannot be evaluated or published, or None."""
+    if state.recipe != TRAINING_RECIPE:
+        return (f"This run was trained by an earlier version of the kit's training (recipe {state.recipe}), whose "
+                "targets were one frame off from how the model speaks. Train it again with train --fresh.")
     return None
 
 

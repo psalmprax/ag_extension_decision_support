@@ -17,7 +17,7 @@ test('present-tense claims that a route answers 501 are caught', () => {
     'Its API responds with HTTP 501',
     'answers a 501 Not Implemented',
     'Tenant pillar routes are specification prototypes (501 in production).',
-    'The status is 501',
+    'The endpoint gives a 501',
   ]) assert.ok(claims501.test(line), line);
 });
 
@@ -27,5 +27,6 @@ test('history and unrelated numbers pass', () => {
     'routes that answered 501 in production were removed',
     'returned 501 Not Implemented until they were removed',
     'the dashboard listens on port 7501',
+    'there are 501 extension officers in the region',
   ]) assert.ok(!claims501.test(line), line);
 });

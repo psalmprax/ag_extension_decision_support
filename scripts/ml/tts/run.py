@@ -530,18 +530,17 @@ def final_copy_check(saved_ok: bool, stopping: bool, local: Path, saved: Path) -
     if stopping and not saved_ok:
         raise SystemExit(f"Training stopped, but its checkpoints could not be copied to {saved}; they are "
                          f"only in {local}, which a new session will not have. Free space there (on Google "
-                         "Drive, empty its trash) and run train again in this session, before it ends: a "
-                         "finished run is copied straight away, an unfinished one at its next save.")
+                         "Drive, empty its trash) and run train again in this session, before it ends: it "
+                         "copies the run first, before any more training.")
 
 
 def save_if_behind(local: Path, saved: Path) -> None:
-    """A run that finished while its last save failed (a full Drive) is saved now."""
+    """A run whose last copy failed (a full Drive) is copied now, before any more training."""
     mine, kept = read_state(local), read_state(saved)
     if mine is None or (kept is not None and kept.to_json() == mine.to_json()):
         return
-    if not persist(local, saved, set(checkpoint_epochs(local)), with_resume=False):
-        raise SystemExit(f"Training is finished, but saving it to {saved} still fails; free space there and run "
-                         "train again.")
+    if not persist(local, saved, set(checkpoint_epochs(local)), with_resume=resume_epochs(local) is not None):
+        raise SystemExit(f"Copying the run to {saved} still fails; free space there and run train again.")
 
 
 def forget_saved_run(saved: Path) -> None:
@@ -740,6 +739,7 @@ def cmd_train(args: argparse.Namespace) -> int:
     else:
         assert existing is not None
         state = existing
+        save_if_behind(local, saved)  # A copy that failed when the last session stopped is made first.
     if state.epochs_done >= args.epochs:
         log(f"Already trained {state.epochs_done} epochs (asked for {args.epochs}); nothing to do.")
         save_if_behind(local, saved)
@@ -784,7 +784,7 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
     config = AutoConfig.from_pretrained(str(base_dir))
     start = kit.resume_point(checkpoint_epochs(local), state.epochs_done)
     if state.epochs_done and (start is None or start != state.epochs_done - 1):
-        state.epochs_done = 0 if start is None else start + 1  # Redo epochs whose checkpoint is missing.
+        kit.roll_back(state, start)  # Redo epochs whose checkpoint is missing.
         log("The checkpoint for the last recorded epoch is missing; "
             + (f"continuing after epoch {start}." if start is not None else "starting again from epoch 0."))
     if start is not None:
@@ -972,10 +972,17 @@ def trained_run(dirs: kit.Dirs, lang: kit.Language, base: str, smoke: bool) -> t
     state = read_state(local)
     if state is None:
         raise SystemExit(f"No training in {local} or {saved}: run the train step first.")
-    problem = kit.untrained_problem(state)
+    problem = kit.recipe_problem(state) or kit.untrained_problem(state)
     if problem:
         raise SystemExit(problem)
     return local, saved, state
+
+
+def chosen_checkpoint(local: Path, state: kit.TrainingState, wanted: str) -> int:
+    try:
+        return kit.pick_checkpoint(checkpoint_epochs(local), state.best_epoch, wanted, state.base_epochs)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
 
 
 def evaluation_inputs(args: argparse.Namespace) -> tuple[kit.Language, kit.Dirs, Path, Path, Path, kit.TrainingState]:
@@ -1002,7 +1009,7 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
 
     if not torch.cuda.is_available():
         raise SystemExit(kit.NO_GPU)
-    epoch = kit.pick_checkpoint(checkpoint_epochs(local), state.best_epoch, args.checkpoint, state.base_epochs)
+    epoch = chosen_checkpoint(local, state, args.checkpoint)
     model_dir = assemble(base_snapshot(args.base), local / "checkpoints" / f"epoch-{epoch}",
                          Path(dirs.work) / "assembled" / f"{local.name}-epoch-{epoch}")
     tests = sorted(read_jsonl(data / "test_raw.jsonl"), key=lambda row: row["id"])
@@ -1152,7 +1159,7 @@ def cmd_publish(args: argparse.Namespace) -> int:
     lang = kit.LANGUAGES[args.language]
     dirs = resolve_dirs(args)
     local, saved, state = trained_run(dirs, lang, args.base, args.smoke)
-    epoch = kit.pick_checkpoint(checkpoint_epochs(local), state.best_epoch, args.checkpoint, state.base_epochs)
+    epoch = chosen_checkpoint(local, state, args.checkpoint)
     result = evaluation_result(saved)
     if result is None:
         raise SystemExit("Run the evaluate step first: it writes the manifest and model card.")

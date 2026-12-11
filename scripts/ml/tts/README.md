@@ -67,6 +67,11 @@ ahead; and the code predictor gets the hidden state that predicted the frame, no
 position, whose input already holds the answer. `tests/test_forward_loss.py` checks each against
 a stand-in model.
 
+Runs trained before the last two corrections (their state has no `recipe`, or `recipe: 1`) cannot be
+continued, evaluated or published: train them again with `--fresh`. An evaluation made by an
+earlier version of the kit (no `manifest.json` in its `eval` folder) has to be run again before
+`publish`.
+
 A new session's `prepare` reads the same dataset version as the earlier run (kept in
 `save/data/<language>/data_report.json`), so training can continue after the dataset changes;
 `--latest-data` takes the newest version, and training then has to start again with `--fresh`.

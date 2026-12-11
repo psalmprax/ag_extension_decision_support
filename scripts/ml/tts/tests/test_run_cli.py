@@ -430,6 +430,22 @@ class TrainOrchestrationTest(unittest.TestCase):
             self.train()
         self.assertIn("still fails", str(stop.exception))
 
+    def test_an_unfinished_run_whose_copy_failed_is_copied_before_training_more(self):
+        self.train()  # 3 epochs; the stand-in never copies, as when the final copy failed
+        self.assertIsNone(run.read_state(self.saved))
+        copied_before = []
+        real_persist = run.persist
+
+        def persist(*args, **kwargs):
+            copied_before.append(len(self.trained))
+            return real_persist(*args, **kwargs)
+
+        with mock.patch.object(run, "persist", side_effect=persist):
+            self.assertEqual(self.train("--epochs", "5")[0], 0)
+        self.assertEqual(copied_before, [1])  # copied once, before the second training call
+        self.assertEqual(run.read_state(self.saved).epochs_done, 3)
+        self.assertEqual([t[0] for t in self.trained], [0, 3])
+
     def test_evaluation_refuses_data_the_run_was_not_trained_on(self):
         self.train()
         args = run.parser().parse_args(["evaluate", "--language", "lug", *self.dirs])
@@ -659,6 +675,15 @@ class PublishTest(unittest.TestCase):
         self.assertEqual((folder / "README.md").read_text(), "card")
         self.assertEqual(json.loads((folder / "eval.json").read_text()), {"checkpoint": "epoch-1"})
 
+    def test_asking_for_a_checkpoint_of_the_base_weights_is_a_plain_error(self):
+        local = Path(self.tmp.name) / "work" / "runs" / "lug-0.6b"
+        state = kit.TrainingState.from_json((local / "training_state.json").read_text())
+        state.base_epochs = [2]
+        (local / "training_state.json").write_text(state.to_json())
+        with self.assertRaises(SystemExit) as stop:  # not a ValueError traceback
+            run.main(["publish", "--language", "lug", *self.dirs, "--checkpoint", "epoch-2"])
+        self.assertIn("base model's weights", str(stop.exception))
+
     def test_a_failed_reevaluation_leaves_the_last_complete_one_to_publish(self):
         partial = self.saved / "eval.partial"  # cut off before its manifest and card were written
         partial.mkdir()
@@ -706,6 +731,16 @@ class PublishTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as stop:
                 run.main([step, "--language", "lug", *self.dirs])
             self.assertIn("checkpoints are the base model", str(stop.exception))
+
+    def test_a_run_from_an_earlier_training_recipe_is_neither_evaluated_nor_published(self):
+        local = Path(self.tmp.name) / "work" / "runs" / "lug-0.6b"
+        old = json.loads((local / "training_state.json").read_text())
+        del old["recipe"]  # written before the recipe was recorded: recipe 1
+        (local / "training_state.json").write_text(json.dumps(old))
+        for step in ("publish", "evaluate"):
+            with self.assertRaises(SystemExit) as stop:
+                run.main([step, "--language", "lug", *self.dirs])
+            self.assertIn("train --fresh", str(stop.exception))
 
     def test_a_state_from_before_steps_were_counted_is_still_published(self):
         local = Path(self.tmp.name) / "work" / "runs" / "lug-0.6b"

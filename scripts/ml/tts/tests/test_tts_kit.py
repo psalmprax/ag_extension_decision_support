@@ -3,6 +3,7 @@ import json
 import math
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -286,6 +287,19 @@ class PlanTest(unittest.TestCase):
 
 
 class TrainingStateTest(unittest.TestCase):
+    def test_a_run_from_an_earlier_training_recipe_is_not_continued(self):
+        old = kit.TrainingState.from_json('{"language": "lug", "base": "0.6b", "key": "k", "epochs_done": 2}')
+        self.assertEqual(old.recipe, 1)
+        decision, why = kit.resume_decision(old, "k", False)
+        self.assertEqual(decision, "conflict")
+        self.assertIn("earlier version of the kit's training", why)
+        self.assertEqual(kit.resume_decision(old, "k", True)[0], "start")
+        self.assertEqual(kit.TrainingState("lug", "0.6b", "k").recipe, kit.TRAINING_RECIPE)
+        self.assertEqual(kit.resume_decision(kit.TrainingState("lug", "0.6b", "k", 2), "k", False)[0], "resume")
+        current = kit.settings_key(a=1)
+        with mock.patch.object(kit, "TRAINING_RECIPE", kit.TRAINING_RECIPE + 1):
+            self.assertNotEqual(kit.settings_key(a=1), current)  # the recipe is part of the fingerprint
+
     def test_settings_key(self):
         self.assertEqual(kit.settings_key(a=1, b="x"), kit.settings_key(b="x", a=1))
         self.assertNotEqual(kit.settings_key(a=1), kit.settings_key(a=2))
@@ -486,6 +500,20 @@ class TrainingStateTest(unittest.TestCase):
         self.assertEqual((len(first), len(train)), (1, 19))
         self.assertEqual(kit.hold_out(list(reversed(clips)), bucket=bucket)[1], first)
         self.assertEqual(kit.hold_out(clips[7:] + clips[:7], bucket=bucket)[1], first)
+
+    def test_rolling_back_forgets_the_epochs_whose_checkpoints_are_missing(self):
+        state = kit.TrainingState("lug", "0.6b", "k", epochs_done=4, val_losses={"0": 2.0, "1": 1.5, "2": 1.2, "3": 1.4},
+                                  best_epoch=2, updates=9, skipped_in_a_row=3, base_epochs=[0])
+        kit.roll_back(state, 1)
+        self.assertEqual((state.epochs_done, state.best_epoch, state.val_losses), (2, 1, {"0": 2.0, "1": 1.5}))
+        self.assertEqual((state.updates, state.skipped_in_a_row, state.base_epochs), (9, 0, [0]))
+        kit.roll_back(state, 0)  # back to a checkpoint of the base weights
+        self.assertEqual((state.epochs_done, state.best_epoch, state.updates), (1, None, 0))
+        kit.roll_back(state, None)
+        self.assertEqual((state.epochs_done, state.base_epochs, state.val_losses, state.updates), (0, [], {}, 0))
+        legacy = kit.TrainingState.from_json('{"language": "lug", "base": "0.6b", "key": "k", "epochs_done": 2}')
+        kit.roll_back(legacy, None)
+        self.assertIsNone(legacy.updates)  # still unknown, not zero
 
     def test_base_weight_checkpoints_are_kept_but_never_picked(self):
         state = kit.TrainingState("lug", "0.6b", "k")  # fp16 warm-up: no step has changed the weights

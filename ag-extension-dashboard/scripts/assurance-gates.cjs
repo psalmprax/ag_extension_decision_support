@@ -240,7 +240,7 @@ const answers501 = collectSourceFiles(path.join(ROOT_DIR, 'src/backend/src/route
   .some(file => /\.status\(\s*501\s*\)|sendStatus\(\s*501\s*\)/.test(fs.readFileSync(file, 'utf8')));
 // Present-tense claims only: "only ever answered 501" describes the removed routes' past.
 // Every alternative is a present-tense claim, so "answered 501 in production" (history) passes.
-const claims501 = /\b(return|returns|answer|answers|respond|responds|is|are)\s+(with\s+)?(an?\s+|HTTP\s+)?501\b|\(\s*501\s+in\s+production\s*\)/i;
+const claims501 = /\b(return|returns|answer|answers|respond|responds|give|gives|send|sends)\s+(with\s+)?(an?\s+|HTTP\s+)?501\b|\(\s*501\s+in\s+production\s*\)/i;
 let staleRouteClaims = 0;
 if (!answers501) {
   for (const doc of [path.join(REPO_ROOT, 'README.md'), path.join(REPO_ROOT, 'ARCHITECTURE_PILLARS.md'), path.join(ROOT_DIR, 'README.md')]) {
