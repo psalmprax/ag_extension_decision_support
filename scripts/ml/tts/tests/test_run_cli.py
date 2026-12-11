@@ -430,6 +430,22 @@ class TrainOrchestrationTest(unittest.TestCase):
             self.train()
         self.assertIn("still fails", str(stop.exception))
 
+    def test_an_unfinished_run_whose_copy_failed_is_copied_before_training_more(self):
+        self.train()  # 3 epochs; the stand-in never copies, as when the final copy failed
+        self.assertIsNone(run.read_state(self.saved))
+        copied_before = []
+        real_persist = run.persist
+
+        def persist(*args, **kwargs):
+            copied_before.append(len(self.trained))
+            return real_persist(*args, **kwargs)
+
+        with mock.patch.object(run, "persist", side_effect=persist):
+            self.assertEqual(self.train("--epochs", "5")[0], 0)
+        self.assertEqual(copied_before, [1])  # copied once, before the second training call
+        self.assertEqual(run.read_state(self.saved).epochs_done, 3)
+        self.assertEqual([t[0] for t in self.trained], [0, 3])
+
     def test_evaluation_refuses_data_the_run_was_not_trained_on(self):
         self.train()
         args = run.parser().parse_args(["evaluate", "--language", "lug", *self.dirs])
@@ -632,8 +648,6 @@ class PublishTest(unittest.TestCase):
         (local / "training_state.json").write_text(state.to_json())
         self.best = fake_checkpoint(local / "checkpoints" / "epoch-1", '{"saved": "first"}')
         fake_checkpoint(local / "checkpoints" / "epoch-2", '{"saved": "later"}')
-        self.saved.mkdir(parents=True)
-        (self.saved / "MODEL_CARD.md").write_text("card")
         self.evaluated(1, '{"saved": "first"}')
         base = root / "base"
         base.mkdir()
@@ -642,8 +656,13 @@ class PublishTest(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def evaluated(self, epoch, stamp):
-        (self.saved / "manifest.json").write_text(json.dumps({"checkpoint": f"epoch-{epoch}", "checkpoint_stamp": stamp}))
+    def evaluated(self, epoch, stamp, card="card", folder="eval"):
+        """A complete evaluation as evaluate leaves it."""
+        result = self.saved / folder
+        result.mkdir(parents=True, exist_ok=True)
+        (result / "MODEL_CARD.md").write_text(card)
+        (result / "eval.json").write_text(json.dumps({"checkpoint": f"epoch-{epoch}"}))
+        (result / "manifest.json").write_text(json.dumps({"checkpoint": f"epoch-{epoch}", "checkpoint_stamp": stamp}))
 
     def publish(self, *extra):
         return quiet(["publish", "--language", "lug", *self.dirs, *extra])
@@ -654,6 +673,54 @@ class PublishTest(unittest.TestCase):
         folder = Path(self.tmp.name) / "save" / "export" / "lug-0.6b-epoch-1"
         self.assertEqual((folder / "model.safetensors").read_bytes(), b"weights")
         self.assertEqual((folder / "README.md").read_text(), "card")
+        self.assertEqual(json.loads((folder / "eval.json").read_text()), {"checkpoint": "epoch-1"})
+
+    def test_asking_for_a_checkpoint_of_the_base_weights_is_a_plain_error(self):
+        local = Path(self.tmp.name) / "work" / "runs" / "lug-0.6b"
+        state = kit.TrainingState.from_json((local / "training_state.json").read_text())
+        state.base_epochs = [2]
+        (local / "training_state.json").write_text(state.to_json())
+        with self.assertRaises(SystemExit) as stop:  # not a ValueError traceback
+            run.main(["publish", "--language", "lug", *self.dirs, "--checkpoint", "epoch-2"])
+        self.assertIn("base model's weights", str(stop.exception))
+
+    def test_a_failed_reevaluation_leaves_the_last_complete_one_to_publish(self):
+        partial = self.saved / "eval.partial"  # cut off before its manifest and card were written
+        partial.mkdir()
+        (partial / "eval.json").write_text(json.dumps({"checkpoint": "epoch-2"}))
+        with self.assertRaisesRegex(SystemExit, "incomplete"):
+            run.finish_evaluation(self.saved)
+        code, output = self.publish()
+        self.assertEqual(code, 0, output)
+        folder = Path(self.tmp.name) / "save" / "export" / "lug-0.6b-epoch-1"
+        self.assertEqual(json.loads((folder / "eval.json").read_text()), {"checkpoint": "epoch-1"})
+
+    def test_a_complete_reevaluation_replaces_the_last_one_whole(self):
+        self.evaluated(1, '{"saved": "first"}', card="second card", folder="eval.partial")
+        self.assertEqual(run.finish_evaluation(self.saved), self.saved / "eval")
+        self.assertFalse((self.saved / "eval.partial").exists())
+        self.assertFalse((self.saved / "eval.previous").exists())
+        self.assertEqual((self.saved / "eval" / "MODEL_CARD.md").read_text(), "second card")
+
+    def test_a_swap_cut_off_between_its_renames_still_publishes(self):
+        (self.saved / "eval").rename(self.saved / "eval.previous")
+        self.assertEqual(run.evaluation_result(self.saved), self.saved / "eval.previous")
+        code, output = self.publish()
+        self.assertEqual(code, 0, output)
+
+    def test_only_a_failed_copy_as_training_stops_fails_the_step(self):
+        local, saved = Path("work/runs/x"), Path("save/runs/x")
+        run.final_copy_check(True, True, local, saved)
+        run.final_copy_check(False, False, local, saved)  # periodic: retried at the next save
+        with self.assertRaises(SystemExit) as stop:
+            run.final_copy_check(False, True, local, saved)
+        self.assertIn("run train again in this session", str(stop.exception))
+
+    def test_a_learning_rate_that_cannot_train_is_refused(self):
+        for lr in ("0", "-1e-5", "nan", "inf", "fast"):
+            with self.assertRaises(SystemExit):
+                run.parser().parse_args(["train", "--language", "lug", "--lr", lr])
+        self.assertEqual(run.parser().parse_args(["train", "--language", "lug", "--lr", "3e-5"]).lr, 3e-5)
 
     def test_a_run_that_learnt_nothing_is_neither_evaluated_nor_published(self):
         local = Path(self.tmp.name) / "work" / "runs" / "lug-0.6b"
@@ -664,6 +731,16 @@ class PublishTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as stop:
                 run.main([step, "--language", "lug", *self.dirs])
             self.assertIn("checkpoints are the base model", str(stop.exception))
+
+    def test_a_run_from_an_earlier_training_recipe_is_neither_evaluated_nor_published(self):
+        local = Path(self.tmp.name) / "work" / "runs" / "lug-0.6b"
+        old = json.loads((local / "training_state.json").read_text())
+        del old["recipe"]  # written before the recipe was recorded: recipe 1
+        (local / "training_state.json").write_text(json.dumps(old))
+        for step in ("publish", "evaluate"):
+            with self.assertRaises(SystemExit) as stop:
+                run.main([step, "--language", "lug", *self.dirs])
+            self.assertIn("train --fresh", str(stop.exception))
 
     def test_a_state_from_before_steps_were_counted_is_still_published(self):
         local = Path(self.tmp.name) / "work" / "runs" / "lug-0.6b"
@@ -686,21 +763,74 @@ class PublishTest(unittest.TestCase):
         self.assertIn("earlier save", str(stop.exception))
 
 
+class SaveIfBehindTest(unittest.TestCase):
+    """Copying a run whose last copy failed, before training more."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.local, self.saved = root / "work" / "run", root / "save" / "run"
+        self.write(self.local, epochs=3)
+        fake_checkpoint(self.local / "checkpoints" / "epoch-2", '{"saved": "2"}')
+        (self.local / run.RESUME).mkdir()
+        (self.local / run.RESUME / "epochs.txt").write_text("3")
+
+    @staticmethod
+    def write(folder, epochs, key="k"):
+        folder.mkdir(parents=True, exist_ok=True)
+        state = kit.TrainingState("lug", "0.6b", key, epochs_done=epochs, updates=4)
+        (folder / "training_state.json").write_text(state.to_json())
+
+    def test_the_resume_state_follows_the_platform_choice(self):
+        run.save_if_behind(self.local, self.saved, with_resume=False)  # Colab with Drive: kept off it
+        self.assertEqual(run.read_state(self.saved).epochs_done, 3)
+        self.assertFalse((self.saved / run.RESUME).exists())
+        self.write(self.local, epochs=3, key="k")  # same run, one more change to copy
+        state = run.read_state(self.local)
+        state.stopped = "later"
+        (self.local / "training_state.json").write_text(state.to_json())
+        run.save_if_behind(self.local, self.saved, with_resume=True)
+        self.assertEqual(run.resume_epochs(self.saved), 3)
+
+    def test_a_further_or_different_saved_run_is_not_overwritten(self):
+        for epochs, key in ((5, "k"), (3, "other")):
+            self.write(self.saved, epochs=epochs, key=key)
+            with self.assertRaisesRegex(SystemExit, "not overwriting"):
+                run.save_if_behind(self.local, self.saved, with_resume=False)
+            self.assertEqual(run.read_state(self.saved).epochs_done, epochs)
+
+    def test_earlier_outputs_from_an_old_recipe_are_not_restored(self):
+        old, new = Path(self.tmp.name) / "old", Path(self.tmp.name) / "new"
+        self.write(new, epochs=1)
+        old.mkdir()
+        legacy = json.loads(run.read_state(new).to_json())
+        del legacy["recipe"]
+        (old / "training_state.json").write_text(json.dumps(legacy))
+        self.assertEqual(run.current_recipe_runs([old, new, Path(self.tmp.name) / "empty"]),
+                         [new, Path(self.tmp.name) / "empty"])
+
+
 class ListeningTestFilesTest(unittest.TestCase):
     def test_sheet_names_files_that_exist_and_levels_match(self):
         import audio_prep
         rate = 24_000
-        tests = [{"id": "own_Ekyalo kya Musa's", "text": "Ekyalo kya Musa"}, {"id": "lug_449", "text": "Onaasaala"}]
+        # Two sources can share an id: each sentence keeps its own files and line.
+        tests = [{"id": "own_Ekyalo kya Musa's", "text": "Ekyalo kya Musa"}, {"id": "lug_449", "text": "Onaasaala"},
+                 {"id": "lug_449", "text": "Ekibuga"}]
+        keys = kit.eval_keys([t["id"] for t in tests])
         quiet_tone = np.concatenate([np.zeros(rate // 2), tone(1.0, rate, amplitude=0.02)]).astype(np.float32)
         loud_tone = tone(1.0, rate, amplitude=0.6)
-        real = {t["id"]: (quiet_tone, rate) for t in tests}
-        synth = {t["id"]: (loud_tone, rate) for t in tests}
+        real = {k: (quiet_tone, rate) for k in keys}
+        synth = {k: (loud_tone, rate) for k in keys}
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
-            run.write_listening_test(out, tests, real, synth)
+            run.write_listening_test(out, keys, tests, real, synth)
             with (out / "listening" / "sheet.csv").open(encoding="utf-8") as handle:
                 rows = list(csv.DictReader(handle))
-            self.assertEqual([r["id"] for r in rows], [t["id"] for t in tests])
+            self.assertEqual([r["id"] for r in rows], keys)
+            self.assertEqual([r["text"] for r in rows], [t["text"] for t in tests])
+            self.assertEqual(len({r["a"] for r in rows} | {r["b"] for r in rows}), 2 * len(tests))
             for row in rows:
                 levels = []
                 for side in ("a", "b"):

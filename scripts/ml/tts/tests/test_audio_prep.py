@@ -49,6 +49,21 @@ class ReadTest(unittest.TestCase):
             self.assertEqual(rate, 16_000)
             np.testing.assert_allclose(data, samples, atol=tolerance, err_msg=f"{width}-byte samples")
 
+    def test_eight_bit_samples_keep_both_ends(self):
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as handle:  # raw unsigned bytes, not through pcm_wav
+            handle.setnchannels(1)
+            handle.setsampwidth(1)
+            handle.setframerate(8000)
+            handle.writeframes(bytes([0, 128, 255]))
+        data, _ = audio_prep._read_pcm_wav(buffer.getvalue())
+        np.testing.assert_array_equal(data, np.array([-1.0, 0.0, 127 / 128], dtype=np.float32))
+
+    def test_a_cut_off_wav_is_unreadable(self):
+        whole = pcm_wav(np.zeros(100, dtype=np.float32), 8000, 2)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            audio_prep._read_pcm_wav(whole[:-20])  # the header still promises 100 frames
+
     def test_reads_stereo_as_frames_by_channels(self):
         interleaved = np.array([0.5, -0.5, 0.25, -0.25], dtype=np.float32)
         data, _ = audio_prep._read_pcm_wav(pcm_wav(interleaved, 8000, 2, channels=2))

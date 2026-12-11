@@ -64,6 +64,17 @@ class NotebookTest(unittest.TestCase):
                     if isinstance(t, ast.Name)}
         self.assertTrue(set(settings) <= assigned)
 
+    def test_the_time_budget_is_passed_when_set_even_to_zero(self):
+        cell = next(c for c in self.code_cells if 'step("train", *train_args)' in c)
+        for budget, expected in ((None, None), (0, 0), (30, 30)):
+            calls = []
+            namespace = {"COMMON": ["--language", "lug"], "BASE": "0.6b", "EPOCHS": 10, "SMOKE": False,
+                         "TIME_BUDGET_MINUTES": budget, "step": lambda *args: calls.append([str(a) for a in args])}
+            exec(compile(cell, "train cell", "exec"), namespace)  # noqa: S102 - the notebook's own cell
+            self.assertEqual(len(calls), 1)
+            parsed = run.parser().parse_args(calls[0])
+            self.assertEqual(parsed.time_budget_minutes, expected, budget)
+
     def test_a_smoke_run_trains_twice_to_check_resuming(self):
         cell = next(c for c in self.code_cells if 'step("train", *train_args)' in c)
         self.assertEqual(cell.count('step("train", *train_args)'), 2)

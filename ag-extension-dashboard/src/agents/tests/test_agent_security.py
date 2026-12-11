@@ -187,6 +187,64 @@ class TestSessions:
         assert store._fetch("h") == sec.SessionRow(False, None, True, True)
         assert "u.is_demo" in sec.PostgresSessions.QUERY
 
+    def test_lookups_beyond_the_pool_wait_for_a_connection(self):
+        busy, peak, lock = [0], [0], threading.Lock()
+
+        class Cursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def execute(self, query, params):
+                pass
+
+            def fetchone(self):
+                time.sleep(0.02)
+                return (False, None, True, False)
+
+        class Conn:
+            def cursor(self):
+                return Cursor()
+
+            def rollback(self):
+                pass
+
+        class Pool:  # Like psycopg2's: more than POOL_SIZE connections out at once is an error.
+            def getconn(self):
+                with lock:
+                    busy[0] += 1
+                    peak[0] = max(peak[0], busy[0])
+                    if busy[0] > sec.PostgresSessions.POOL_SIZE:
+                        raise RuntimeError("connection pool exhausted")
+                return Conn()
+
+            def putconn(self, conn):
+                with lock:
+                    busy[0] -= 1
+
+        store = sec.PostgresSessions("postgresql://unused", {"NODE_ENV": "production"})
+        store._pool = Pool()
+        results = []
+        workers = [threading.Thread(target=lambda: results.append(store._fetch("h"))) for _ in range(12)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        assert results == [sec.SessionRow(False, None, True, False)] * 12
+        assert peak[0] == sec.PostgresSessions.POOL_SIZE
+
+    def test_a_lookup_that_cannot_get_a_connection_is_refused(self, monkeypatch):
+        store = sec.PostgresSessions("postgresql://unused", {"NODE_ENV": "production"})
+        monkeypatch.setattr(store, "WAIT_SECONDS", 0.01)
+        for _ in range(store.POOL_SIZE):
+            store._slots.acquire()
+        with pytest.raises(TimeoutError):
+            store._fetch("h")
+        token = sign({**ADMIN, "exp": in_one_hour()})
+        assert status_of(lambda: run_auth(f"Bearer {token}", store, {"NODE_ENV": "production"})) == 401
+
     def test_a_session_without_an_expiry_is_accepted(self):
         assert self.check(sec.SessionRow(False, None, True))["role"] == "admin"
 
@@ -438,6 +496,58 @@ class TestAgentZero:
         assert body["success"] is False and body["queued"] == 0 and body["failed"] == 1
         assert "outreach_messages" not in response.text
 
+    def test_concurrent_first_queries_build_one_pool_and_return_to_it(self, monkeypatch):
+        import psycopg2.pool
+
+        import main
+
+        built = []
+
+        class Cursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def execute(self, query, params):
+                pass
+
+        class Conn:
+            def cursor(self):
+                return Cursor()
+
+            def commit(self):
+                pass
+
+            def rollback(self):
+                pass
+
+        class Pool:
+            def __init__(self, **kwargs):
+                time.sleep(0.02)  # Wide enough for a race to show.
+                built.append(self)
+                self.returned = []
+
+            def getconn(self):
+                manager.pool = "replaced"  # Whatever happens to db.pool meanwhile...
+                return Conn()
+
+            def putconn(self, conn):
+                self.returned.append(conn)
+
+        monkeypatch.setattr(psycopg2.pool, "ThreadedConnectionPool", Pool)
+        monkeypatch.setattr(main, "DATABASE_URL", "postgresql://unused")
+        manager = main.DatabaseManager()
+        workers = [threading.Thread(target=manager.connect) for _ in range(8)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        assert len(built) == 1
+        manager.write("INSERT", ())  # ...the connection goes back to the pool that lent it.
+        assert len(built[0].returned) == 1
+
     def test_stored_outreach_is_written_off_the_event_loop(self, agent_zero, monkeypatch):
         main, _, _ = agent_zero
         threads = []
@@ -524,6 +634,23 @@ class TestCrewAI:
         text = asyncio.run(crew.ReportGenerationService._generate_section("Kano", "Q1", "Crop Status"))
         assert "Section text" in text
         assert threads and all(t is not threading.main_thread() for t in threads)
+
+    def test_research_falls_back_to_openai_off_the_event_loop(self, crew, monkeypatch):
+        # A function-local `import asyncio` in the CrewAI branch once made `asyncio` unbound here.
+        threads = []
+
+        class Completions:
+            def create(self, **kwargs):
+                threads.append(threading.current_thread())
+                message = type("M", (), {"content": "Findings."})
+                return type("R", (), {"choices": [type("C", (), {"message": message})]})
+
+        monkeypatch.setattr(crew, "CREW_AI_AVAILABLE", False)
+        monkeypatch.setattr(crew, "openai_client",
+                            type("Client", (), {"chat": type("Chat", (), {"completions": Completions()})()})())
+        result = asyncio.run(crew.ResearchService.conduct_research(crew.ResearchRequest(topic="maize")))
+        assert result["status"] == "success" and "Findings" in result["findings"]
+        assert threads and threads[0] is not threading.main_thread()
 
     def test_the_report_is_stored_off_the_event_loop(self, crew, monkeypatch):
         threads = []

@@ -199,12 +199,13 @@ async function fetchNdviPoints(clauses: string[], params: unknown[], nextIdx: nu
 }
 
 /**
- * 4. Pest swarm trajectories — clustered from pest_sightings (last 14 days).
+ * 4. Pest swarm trajectories — clustered from the pest diagnoses in diagnosis_events
+ * (last 14 days).
  *
  * `status` keeps an empty map from reading as an all-clear: `live` means the
- * source was queried (zero clusters is a real result), `no_data_source` means
- * the pest_sightings table does not exist on this deployment, `unavailable`
- * means the query failed.
+ * source was queried (zero clusters is a real result) and `unavailable` means the
+ * query failed. `no_data_source` is no longer produced here; the type keeps it for
+ * clients that still handle it.
  */
 export type PestSwarmLayer = {
   status: 'live' | 'no_data_source' | 'unavailable';

@@ -44,7 +44,7 @@ GPU would be used without one.
 | --- | --- | --- |
 | `setup` | Installs Qwen3-TTS from a pinned commit, plus `datasets`, `soundfile` and `bitsandbytes` | |
 | `prepare` | Reads the recordings, cleans the text, trims silence, resamples to 24 kHz, levels loudness, drops clips whose length and text cannot match, keeps one speaker (the one with the most audio unless `--speaker` names another), and removes test sentences that also occur in training | `work/data/<language>` |
-| `train` | Turns clips into speech codes, checks that the longest clips fit in GPU memory, fine-tunes, and saves a checkpoint per epoch (best and latest kept). Copies them to the save folder every `--save-every` epochs (2) and when it stops. Stops when validation loss has not improved for 3 epochs (final until `--fresh`), at `--epochs`, or before `--time-budget-minutes` runs out (540 on Kaggle). Run it again to continue | `work/runs/...`, copied to `save/runs/<language>-<base>` |
+| `train` | Turns clips into speech codes, checks that the longest clips fit in GPU memory, fine-tunes, and saves a checkpoint per epoch (best and latest kept). Copies them to the save folder every `--save-every` epochs (2) and when it stops. Stops when validation loss has not improved for 3 epochs (final until `--fresh`) or at `--epochs`. `--time-budget-minutes` (540 on Kaggle) is an estimate checked between epochs: after an epoch and its checkpoint, another starts only if the time so far plus 1.1 times the last epoch fits. Encoding the clips, loading the model and the memory check happen before the clock starts; an epoch in progress is never stopped, and no time is kept for `evaluate` or `publish`. Run it again to continue | `work/runs/...`, copied to `save/runs/<language>-<base>` |
 | `evaluate` | Speaks up to 50 unseen test sentences, reads them and the real recordings back with a speech recogniser, and writes a listening test | `save/runs/.../eval` |
 | `publish` | Builds a complete model folder (about 2.5 GB for 0.6b); with `--repo-id`, uploads it to a private Hugging Face repository instead of keeping it | `save/export` |
 
@@ -58,6 +58,19 @@ which counts against the 15 GB free quota until it is emptied; if Drive fills up
 on and says so, with the checkpoints still on the runtime's disk. On Kaggle, continue a run in a new
 version by adding the latest earlier version's output as input (only that one: with several,
 training continues from the one that went furthest).
+
+Training follows Qwen's own script (`finetuning/sft_12hz.py` at the pinned commit) with three
+corrections, so the model learns what it does when it speaks: text embeddings pass through the
+talker's text projection (without it the 0.6b model cannot train at all); each position is
+scored on the next code, where Qwen's script shifts its labels twice and trains on the code two
+ahead; and the code predictor gets the hidden state that predicted the frame, not the frame's own
+position, whose input already holds the answer. `tests/test_forward_loss.py` checks each against
+a stand-in model.
+
+Runs trained before the last two corrections (their state has no `recipe`, or `recipe: 1`) cannot be
+continued, evaluated or published: train them again with `--fresh`. An evaluation made by an
+earlier version of the kit (no `manifest.json` in its `eval` folder) has to be run again before
+`publish`.
 
 A new session's `prepare` reads the same dataset version as the earlier run (kept in
 `save/data/<language>/data_report.json`), so training can continue after the dataset changes;

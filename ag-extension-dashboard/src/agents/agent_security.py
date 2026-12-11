@@ -144,6 +144,8 @@ class PostgresSessions:
     unknown revocation state is refused.
     """
 
+    POOL_SIZE = 4
+    WAIT_SECONDS = 10.0
     QUERY = ("SELECT s.is_revoked, s.expires_at, u.is_active, u.is_demo FROM user_sessions s "
              "LEFT JOIN users u ON u.id = s.user_id WHERE s.token_hash = %s LIMIT 1")
 
@@ -152,23 +154,33 @@ class PostgresSessions:
         self.environ = environ
         self._pool = None
         self._pool_lock = threading.Lock()  # Two first lookups must not each build a pool.
+        # Lookups beyond the pool's size wait for a free connection instead of failing at once
+        # (an exhausted psycopg2 pool raises, which would refuse a valid token).
+        self._slots = threading.BoundedSemaphore(self.POOL_SIZE)
 
     def _fetch(self, hashed: str) -> Optional[SessionRow]:
         if not self.dsn:
             raise RuntimeError("DATABASE_URL is not configured, so sessions cannot be checked")
-        with self._pool_lock:
-            if self._pool is None:
-                import psycopg2.pool
-
-                self._pool = psycopg2.pool.ThreadedConnectionPool(minconn=1, maxconn=4, dsn=self.dsn)
-        conn = self._pool.getconn()
+        if not self._slots.acquire(timeout=self.WAIT_SECONDS):
+            raise TimeoutError("No database connection came free to check the session")
         try:
-            with conn.cursor() as cursor:
-                cursor.execute(self.QUERY, (hashed,))
-                found = cursor.fetchone()
-            conn.rollback()  # Read only: end the transaction the driver opened.
+            with self._pool_lock:
+                if self._pool is None:
+                    import psycopg2.pool
+
+                    self._pool = psycopg2.pool.ThreadedConnectionPool(minconn=1, maxconn=self.POOL_SIZE,
+                                                                      dsn=self.dsn)
+                pool = self._pool
+            conn = pool.getconn()
+            try:
+                with conn.cursor() as cursor:
+                    cursor.execute(self.QUERY, (hashed,))
+                    found = cursor.fetchone()
+                conn.rollback()  # Read only: end the transaction the driver opened.
+            finally:
+                pool.putconn(conn)
         finally:
-            self._pool.putconn(conn)
+            self._slots.release()
         return SessionRow(bool(found[0]), found[1], found[2], found[3] is True) if found else None
 
     async def lookup(self, hashed: str) -> Optional[SessionRow]:
