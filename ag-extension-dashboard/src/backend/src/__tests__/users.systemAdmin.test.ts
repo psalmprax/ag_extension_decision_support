@@ -28,9 +28,12 @@ jest.mock('@/utils/logger', () => ({
 const mockQuery = query as jest.Mock;
 const FUTURE = new Date(Date.now() + 86_400_000).toISOString();
 
+/** A user row as stored: the public columns plus the organisation the scoping reads. */
+type StoredUser = UserPublicRow & { tenant_id?: string | null };
+
 interface FakeState {
   sessions: Map<string, { userId: string; revoked: boolean }>;
-  users: Map<string, UserPublicRow>;
+  users: Map<string, StoredUser>;
   inserted: UserPublicRow[];
 }
 
@@ -45,7 +48,7 @@ function createState(): FakeState {
   return { sessions: new Map(), users: new Map(), inserted: [] };
 }
 
-function userRow(overrides: Partial<UserPublicRow> = {}): UserPublicRow {
+function userRow(overrides: Partial<StoredUser> = {}): StoredUser {
   return {
     id: 'u-1',
     email: 'user@example.org',
@@ -61,8 +64,28 @@ function userRow(overrides: Partial<UserPublicRow> = {}): UserPublicRow {
     last_login: null,
     is_demo: false,
     is_system_admin: false,
+    tenant_id: 'org-a',
     ...overrides,
   };
+}
+
+/**
+ * Honour the `role = $n`, `region = $n` and `tenant_id = $n` predicates so the scoping
+ * assertions exercise the route's filters, not a fake that returns everything. As in SQL,
+ * a NULL on either side matches nothing.
+ */
+function scopedUsers(sql: string, values: unknown[], users: StoredUser[]): StoredUser[] {
+  const bound = (pattern: RegExp) => {
+    const match = sql.match(pattern);
+    return match ? { value: values[Number(match[1]) - 1] } : null;
+  };
+  const role = bound(/\brole = \$(\d+)/);
+  const region = bound(/region = \$(\d+)/);
+  const tenant = bound(/tenant_id = \$(\d+)/);
+  return users
+    .filter(user => !role || user.role === role.value)
+    .filter(user => !region || user.region === region.value)
+    .filter(user => !tenant || (user.tenant_id != null && user.tenant_id === tenant.value));
 }
 
 function reply(rows: unknown[]): FakeReply {
@@ -155,18 +178,10 @@ function handleUserWrites(state: FakeState, sql: string, values: unknown[]): Fak
 
   if (sql.includes('FROM users WHERE id = $1') || /users\.id = \$1/.test(sql)) {
     const user = state.users.get(String(values[0]));
-    return reply(user ? [user] : []);
+    return reply(user ? scopedUsers(sql, values, [user]) : []);
   }
   if (sql.includes('FROM users')) {
-    // Honour the `role = $n` / `region = $n` predicates so the scoping
-    // assertions exercise the route's filters, not a fake that returns everything.
-    const roleMatch = sql.match(/role = \$(\d+)/);
-    const regionMatch = sql.match(/region = \$(\d+)/);
-    return reply(
-      [...state.users.values()]
-        .filter(user => !roleMatch || user.role === values[Number(roleMatch[1]) - 1])
-        .filter(user => !regionMatch || user.region === values[Number(regionMatch[1]) - 1])
-    );
+    return reply(scopedUsers(sql, values, [...state.users.values()]));
   }
 
   return null;
@@ -388,13 +403,39 @@ describe('System administrator gate on user management', () => {
 });
 
 describe('Regional manager directory scoping', () => {
-  function regionalManager(id: string, region: string): string {
+  function regionalManager(id: string, region: string, tenant = 'org-a'): string {
     state.users.set(
       id,
-      userRow({ id, email: `${id}@example.org`, role: 'regional_manager', region })
+      userRow({ id, email: `${id}@example.org`, role: 'regional_manager', region, tenant_id: tenant })
     );
     return tokenFor(id);
   }
+
+  it('shows a manager no staff of another organisation, even in a region of the same name', async () => {
+    const token = regionalManager('rm-nakuru', 'Rift Valley');
+    state.users.set('officer-mine', userRow({ id: 'officer-mine', role: 'extension_officer', region: 'Rift Valley' }));
+    state.users.set('officer-other-org', userRow({ id: 'officer-other-org', role: 'extension_officer', region: 'Rift Valley', tenant_id: 'org-b' }));
+    state.users.set('officer-no-org', userRow({ id: 'officer-no-org', role: 'extension_officer', region: 'Rift Valley', tenant_id: null }));
+    const auth = { Authorization: `Bearer ${token}` };
+
+    const list = await request(app).get('/users').set(auth);
+    expect((list.body.data as Array<{ id: string }>).map(user => user.id).sort()).toEqual(['officer-mine', 'rm-nakuru']);
+    const picker = await request(app).get('/users/role/extension_officer').set(auth);
+    expect((picker.body.data as Array<{ id: string }>).map(user => user.id)).toEqual(['officer-mine']);
+    expect((await request(app).get('/users/officer-other-org').set(auth)).status).toBe(404);
+    expect((await request(app).get('/users/officer-no-org').set(auth)).status).toBe(404);
+    expect((await request(app).get('/users/officer-mine').set(auth)).status).toBe(200);
+  });
+
+  it('shows a manager with no organisation on record no staff at all', async () => {
+    const token = regionalManager('rm-orphan', 'Rift Valley', null as unknown as string);
+    state.users.set('officer-no-org', userRow({ id: 'officer-no-org', role: 'extension_officer', region: 'Rift Valley', tenant_id: null }));
+    state.users.set('officer-org-a', userRow({ id: 'officer-org-a', role: 'extension_officer', region: 'Rift Valley' }));
+    const auth = { Authorization: `Bearer ${token}` };
+    expect((await request(app).get('/users').set(auth)).body.data).toEqual([]);
+    expect((await request(app).get('/users/role/extension_officer').set(auth)).body.data).toEqual([]);
+    expect((await request(app).get('/users/officer-org-a').set(auth)).status).toBe(404);
+  });
 
   it('lists only staff in the manager own region', async () => {
     const token = regionalManager('rm-nakuru', 'Rift Valley');

@@ -104,9 +104,11 @@ router.patch('/farm-plans/milestones/:milestoneId', requireRecordOfVisibleFarmer
 
 // ── Gamification ─────────────────────────────────────────────────────────────
 
-router.get('/leaderboard', async (_req: AuthedRequest, res: Response) => {
+router.get('/leaderboard', async (req: AuthedRequest, res: Response) => {
     try {
-        const leaderboard = await officerGamificationService.getLeaderboard();
+        const viewer = principalOf(req);
+        if (!viewer) return safeError(res, 401, 'Authentication required');
+        const leaderboard = await officerGamificationService.getLeaderboard(viewer);
         return res.json({ success: true, data: leaderboard });
     } catch (error) {
         logger.error('Leaderboard failed:', error);

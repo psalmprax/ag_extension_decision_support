@@ -359,6 +359,8 @@ async function actorIsSystemAdmin(req: Request): Promise<boolean> {
 
 interface ManagerScope {
     region: string;
+    /** The manager's organisation; null matches no one (a region name is not unique to one organisation). */
+    tenantId: string | null;
 }
 
 /**
@@ -369,11 +371,11 @@ interface ManagerScope {
  */
 async function regionalManagerScope(req: Request): Promise<ManagerScope | null> {
     if (req.user?.role !== 'regional_manager' || !req.user.userId) return null;
-    const { rows } = await query<{ region: string | null }>(
-        'SELECT region FROM users WHERE id = $1',
+    const { rows } = await query<{ region: string | null; tenant_id: string | null }>(
+        'SELECT region, tenant_id FROM users WHERE id = $1',
         [req.user.userId]
     );
-    return { region: rows[0]?.region ?? '' };
+    return { region: rows[0]?.region ?? '', tenantId: rows[0]?.tenant_id ?? null };
 }
 
 /**
@@ -575,8 +577,8 @@ router.get('/', validateRecordScope, async (req: Request, res: Response) => {
         // column on every schema version, so the legacy fallback query can keep
         // the same predicate.
         const managerScope = await regionalManagerScope(req);
-        const scopeClause = managerScope ? ' AND users.region = $2' : '';
-        const listParams = managerScope ? [dataset, managerScope.region] : [dataset];
+        const scopeClause = managerScope ? ' AND users.region = $2 AND users.tenant_id = $3' : '';
+        const listParams = managerScope ? [dataset, managerScope.region, managerScope.tenantId] : [dataset];
         const listQuery = (legacySchema: boolean) =>
             buildUserSubscriptionSelect({
                 source: 'users',
@@ -622,17 +624,21 @@ router.get('/:id', async (req: Request, res: Response) => {
         }
 
         let rows: UserPublicRow[] = [];
-        const detailWhere = `users.id = $1 ${demoAccountsFilter.replace('WHERE', 'AND')}`;
+        // Out-of-scope staff are reported as absent rather than forbidden: a manager
+        // has no business learning that the account exists.
+        const managerScope = await regionalManagerScope(req);
+        const detailWhere = `users.id = $1 ${demoAccountsFilter.replace('WHERE', 'AND')}${managerScope ? ' AND users.region = $2 AND users.tenant_id = $3' : ''}`;
+        const detailParams = managerScope ? [id, managerScope.region, managerScope.tenantId] : [id];
         const detailQuery = (legacySchema: boolean) =>
             buildUserSubscriptionSelect({ source: 'users', legacySchema, where: detailWhere });
 
         try {
-            const queryRes = await query<UserPublicRow>(detailQuery(false), [id]);
+            const queryRes = await query<UserPublicRow>(detailQuery(false), detailParams);
             rows = queryRes.rows || [];
         } catch (dbErr: unknown) {
             if (isMissingColumnError(dbErr)) {
                 logger.warn('users table lacks country or last_login_at column; selecting fallback');
-                const fallbackRes = await query<UserPublicRow>(detailQuery(true), [id]);
+                const fallbackRes = await query<UserPublicRow>(detailQuery(true), detailParams);
                 rows = fallbackRes.rows || [];
             } else {
                 throw dbErr;
@@ -640,13 +646,6 @@ router.get('/:id', async (req: Request, res: Response) => {
         }
 
         if (rows.length === 0) {
-            return res.status(404).json({ success: false, error: 'User not found' });
-        }
-
-        const managerScope = await regionalManagerScope(req);
-        if (managerScope && rows[0].region !== managerScope.region) {
-            // Out-of-region staff are reported as absent rather than forbidden: a
-            // manager has no business learning that the account exists.
             return res.status(404).json({ success: false, error: 'User not found' });
         }
 
@@ -986,8 +985,8 @@ router.get('/role/:role', async (req: Request, res: Response) => {
             // Pickers (e.g. assigning a farmer to an officer) never offer demo accounts:
             // a real farmer assigned to the demo officer would be visible to the public demo session.
             `SELECT * FROM users WHERE role = $1 AND is_active = true AND ${demoSql('users')}
-             ${managerScope ? 'AND region = $2' : ''} ORDER BY first_name`,
-            managerScope ? [role, managerScope.region] : [role]
+             ${managerScope ? 'AND region = $2 AND tenant_id = $3' : ''} ORDER BY first_name`,
+            managerScope ? [role, managerScope.region, managerScope.tenantId] : [role]
         );
 
         return res.json({ success: true, data: mapUserRows(rows) });

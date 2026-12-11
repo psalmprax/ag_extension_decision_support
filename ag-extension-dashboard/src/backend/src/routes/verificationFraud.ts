@@ -14,6 +14,7 @@ import {
 } from '@/services/verificationFraudService';
 import { logger } from '@/utils/logger';
 import { getPrincipalTenantId } from '@/services/dataGovernanceService';
+import { principalOf, rowsOfVisibleFarmersSql } from '@/services/access/farmerScope';
 
 const router = Router();
 
@@ -308,10 +309,18 @@ function buildVisitFraudAlerts(row: GeofenceEvidenceRow) {
  */
 router.get('/fraud-alerts', authorize(['admin', 'regional_manager']), async (req: Request, res: Response) => {
   try {
-    const principalTenantId = req.user?.userId ? await getPrincipalTenantId(req.user.userId) : null;
-    const alertTenantFilter = principalTenantId ? 'AND tenant_id = $1' : '';
-    const visitTenantFilter = principalTenantId ? 'AND (f.tenant_id = $1 OR v.tenant_id = $1)' : '';
+    const principal = principalOf(req);
+    if (!principal) return res.status(401).json({ success: false, error: 'Authentication required' });
+    const principalTenantId = await getPrincipalTenantId(principal.userId);
+    const manager = principal.role === 'regional_manager';
+    // Recorded alerts belong to an organisation: a manager with none on record sees none.
+    const alertTenantFilter = principalTenantId ? 'AND tenant_id = $1' : manager ? 'AND FALSE' : '';
     const queryParams = principalTenantId ? [principalTenantId] : [];
+    // Visit evidence names farmers and officers, so a manager sees only the visits of farmers
+    // they may see (their region in their own organisation), by the shared rule in farmerScope.ts.
+    const visitScope = manager
+      ? await rowsOfVisibleFarmersSql(principal, 'v.farmer_id', 1)
+      : { sql: principalTenantId ? '(f.tenant_id = $1 OR v.tenant_id = $1)' : 'TRUE', params: queryParams };
 
     const persistedAlerts = await query<{
       id: string;
@@ -351,10 +360,10 @@ router.get('/fraud-alerts', authorize(['admin', 'regional_manager']), async (req
          AND v.location_lng IS NOT NULL
          AND f.location_lat IS NOT NULL
          AND f.location_lng IS NOT NULL
-         ${visitTenantFilter}
+         AND ${visitScope.sql}
        ORDER BY v.created_at DESC
        LIMIT 100`,
-      queryParams,
+      visitScope.params,
     );
 
     const alerts = [

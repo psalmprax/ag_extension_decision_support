@@ -5,13 +5,18 @@ import { useThemeClasses } from '@/hooks/useThemeClasses';
 import { useDemoMode } from '@/demo';
 import { DEMO_LEADERBOARD } from '@/demo/demoMode';
 import { useLanguage } from '@/lib/LanguageContext';
+import type { ViewerScope } from '@/lib/viewerScope';
 
 // ── Route planner ────────────────────────────────────────────────────────────
 
 
 // ── Leaderboard ──────────────────────────────────────────────────────────────
 
-export function LeaderboardCard() {
+/**
+ * The 30-day officer standings. An officer or a regional manager is shown only the officers of
+ * their own region and organisation, so their empty state says so rather than "no activity".
+ */
+export function LeaderboardCard({ scope = 'organisation' }: { scope?: ViewerScope }) {
     const { t } = useLanguage();
     const { cardClass } = useThemeClasses();
     const { isDemo } = useDemoMode();
@@ -31,7 +36,11 @@ export function LeaderboardCard() {
                 <span className="text-xxs text-gray-400 ms-auto">{t('ui_field_intel_cards_30_days')}</span>
             </div>
             {!data || data.length === 0 ? (
-                <p className="text-xs text-gray-400">{t('ui_field_intel_cards_no_officer_activity_in_the_last_30_d')}</p>
+                <p className="text-xs text-gray-400">
+                    {scope === 'organisation'
+                        ? t('ui_field_intel_cards_no_officer_activity_in_the_last_30_d')
+                        : t('ui_field_intel_cards_no_officer_activity_in_your_region', 'No officer activity in your region in the last 30 days.')}
+                </p>
             ) : (
                 <ol className="space-y-2">
                     {data.slice(0, 5).map((o, idx) => (

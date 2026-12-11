@@ -9,8 +9,8 @@ import { cacheGet } from '@/services/cacheService';
 jest.mock('@/middleware/authorize', () => ({
     authorize: () => (req: express.Request, _res: express.Response, next: express.NextFunction) => {
         req.user = {
-            userId: 'demo-officer',
-            role: 'admin',
+            userId: req.header('X-Test-User') ?? 'demo-officer',
+            role: (req.header('X-Test-Role') ?? 'admin') as NonNullable<express.Request['user']>['role'],
             email: 'test@example.com',
             isDemo: req.header('X-Test-Demo') === 'true',
         };
@@ -96,6 +96,19 @@ describe('Demo and live data separation', () => {
         const timelineQuery = queries.find(sql => sql.includes('GROUP BY DATE(created_at)'));
         expect(timelineQuery).toContain('SELECT v.completed_at as created_at');
         expect(timelineQuery).toContain('SELECT c.created_at,');
-        expect(cacheGet).toHaveBeenCalledWith('analytics:performance:live-v3:legacy:month:all:all');
+        expect(cacheGet).toHaveBeenCalledWith('analytics:performance:live-v4:legacy:admin:month:all:all');
+    });
+
+    it("names only an officer's own region and organisation in the per-officer figures, cached for them alone", async () => {
+        for (const userId of ['officer-mzuzu', 'officer-nakuru']) {
+            const response = await request(app).get('/analytics/performance').set('X-Test-Role', 'extension_officer').set('X-Test-User', userId);
+            expect(response.status).toBe(200);
+            const officerCall = jest.mocked(query).mock.calls.find(([sql]) => String(sql).includes('LEFT JOIN visits'));
+            expect(String(officerCall?.[0])).toContain('u.region = (SELECT me_u.region FROM users me_u WHERE me_u.id = $1)');
+            expect(String(officerCall?.[0])).toContain('u.tenant_id = (SELECT me_u.tenant_id FROM users me_u WHERE me_u.id = $1 AND me_u.is_active = true)');
+            expect(officerCall?.[1]).toEqual([userId]);
+            expect(cacheGet).toHaveBeenLastCalledWith(`analytics:performance:live-v4:${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}:extension_officer:${userId}:month:all:all`);
+            jest.mocked(query).mockClear();
+        }
     });
 });

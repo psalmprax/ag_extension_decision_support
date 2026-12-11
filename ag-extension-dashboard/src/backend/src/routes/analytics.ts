@@ -9,6 +9,8 @@ import { getPrincipalTenantId } from '@/services/dataGovernanceService';
 import { formatPerformanceMetrics } from '@/services/analytics/performanceMetrics';
 import { dashboardVersion } from '@/services/analytics/dashboardFreshness';
 import { harvestRecords } from '@/shared-api/farmer';
+import { principalOf } from '@/services/access/farmerScope';
+import { staffScopeCacheKey, staffScopeSql } from '@/services/access/staffScope';
 
 const router = Router();
 
@@ -412,13 +414,18 @@ function formatOfficerData(officerData: Record<string, unknown>[]) {
 const requireAnalyticsPlan = requirePaidPlan('analytics');
 router.get('/performance', requireAnalyticsPlan, async (req: Request, res: Response) => {
     try {
+        const viewer = principalOf(req);
+        if (!viewer) return safeError(res, 401, 'Authentication required');
         const tenantId = await getSafeAnalyticsTenantId(req);
         const { period = 'month', officerId, region } = req.query;
         const visitTenant = tenantPredicate(tenantId, 'v');
         const conversationTenant = `${tenantPredicate(tenantId, 'c')}${FARMER_THREADS}`;
         const days = period === 'week' ? 7 : period === 'month' ? 30 : 90;
+        // The per-officer figures name only the staff this person may see, so the cached
+        // response is theirs alone (see staffScope.ts).
+        const staff = staffScopeSql(viewer, 'u', 1);
 
-        const cacheKey = `analytics:performance:live-v3:${tenantId || 'legacy'}:${period}:${officerId || 'all'}:${region || 'all'}`;
+        const cacheKey = `analytics:performance:live-v4:${tenantId || 'legacy'}:${staffScopeCacheKey(viewer)}:${period}:${officerId || 'all'}:${region || 'all'}`;
         const cached = await cacheGet(cacheKey);
         if (cached) {
             return res.json(JSON.parse(cached));
@@ -505,11 +512,11 @@ router.get('/performance', requireAnalyticsPlan, async (req: Request, res: Respo
                 FROM users u
                 LEFT JOIN visits v ON v.officer_id = u.id AND v.status = 'completed' AND v.created_at > NOW() - INTERVAL '${days} days'${visitTenant}
                 LEFT JOIN chat_conversations c ON c.officer_id = u.id AND c.created_at > NOW() - INTERVAL '${days} days'${conversationTenant}
-                WHERE u.role = 'extension_officer' AND u.is_active = true AND COALESCE(u.is_demo, false) = false${tenantPredicate(tenantId, 'u')}
+                WHERE u.role = 'extension_officer' AND u.is_active = true AND ${staff.sql}${tenantPredicate(tenantId, 'u')}
                 GROUP BY u.id, u.first_name, u.last_name
                 ORDER BY visits DESC
                 LIMIT 10
-            `)
+            `, staff.params)
         ]);
 
         const performance = {

@@ -1,4 +1,6 @@
 import { query } from './databaseService';
+import type { ScopePrincipal } from './access/farmerScope';
+import { staffScopeSql } from './access/staffScope';
 
 export interface OfficerScore {
     officerId: string;
@@ -26,8 +28,10 @@ export const officerGamificationService = {
     /**
      * 30-day officer leaderboard. Score = visits (×2) + outcomes recorded (×3)
      * + efficacy rate bonus. Badges recognize milestones, not just volume.
+     * Whose names appear follows the shared staff rule (services/access/staffScope).
      */
-    async getLeaderboard(days = 30, limit = 20): Promise<OfficerScore[]> {
+    async getLeaderboard(viewer: ScopePrincipal, days = 30, limit = 20): Promise<OfficerScore[]> {
+        const peers = staffScopeSql(viewer, 'u', 3);
         const { rows } = await query<LeaderboardRow>(
             `SELECT u.id,
                     (u.first_name || ' ' || u.last_name) AS name,
@@ -42,12 +46,12 @@ export const officerGamificationService = {
              LEFT JOIN recommendation_outcomes ro ON ro.officer_id = u.id
                    AND ro.measured_at >= NOW() - ($1 || ' days')::interval
              WHERE u.role IN ('extension_officer', 'regional_manager')
-               AND COALESCE(u.is_demo, false) = false
+               AND ${peers.sql}
              GROUP BY u.id, name, region
              HAVING COUNT(DISTINCT v.id) > 0 OR COUNT(DISTINCT ro.id) > 0
              ORDER BY COUNT(DISTINCT v.id) DESC
              LIMIT $2`,
-            [String(days), limit]
+            [String(days), limit, ...peers.params]
         );
 
         return rows.map(row => {
