@@ -549,8 +549,8 @@ def save_if_behind(local: Path, saved: Path, with_resume: bool) -> None:
         return
     if kept is not None and (kept.key != mine.key or kept.epochs_done > mine.epochs_done):
         raise SystemExit(f"{saved} holds a different or further run than {local} (epoch {kept.epochs_done} against "
-                         f"{mine.epochs_done}); not overwriting it. Remove the stale {local}, or pick another "
-                         "--save-dir.")
+                         f"{mine.epochs_done}); not overwriting it. If {local} is the run to keep, remove {saved} or "
+                         f"pick another --save-dir; otherwise remove {local}.")
     if not persist(local, saved, set(checkpoint_epochs(local)), with_resume=with_resume):
         raise SystemExit(f"Copying the run to {saved} still fails; free space there and run train again.")
 
