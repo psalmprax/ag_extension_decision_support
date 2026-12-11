@@ -89,8 +89,11 @@ test.describe.serial('verified visits', () => {
     await loginThroughUi(manager, SEEDED.managerNakuru.email);
     await openMenu(manager, 'Visits');
     await manager.getByRole('button', { name: /Completed/ }).first().click();
-    await expect(manager.getByTestId('visit-location').filter({ hasText: /Filed 2\.\d km from the farm/ }).first()).toBeVisible();
-    await expect(manager.getByTestId('visit-location').filter({ hasText: 'Verified on the farm' }).first()).toBeVisible();
+    // Samuel's visits only: other stories file reports away from other farms too.
+    const samuelsVisits = manager.getByTestId('visit-card')
+      .filter({ has: manager.getByRole('heading', { name: samuel.name, exact: true }) });
+    await expect(samuelsVisits.getByTestId('visit-location').filter({ hasText: /Filed 2\.\d km from the farm/ }).first()).toBeVisible();
+    await expect(samuelsVisits.getByTestId('visit-location').filter({ hasText: 'Verified on the farm' }).first()).toBeVisible();
     await managerContext.close();
   });
 });
