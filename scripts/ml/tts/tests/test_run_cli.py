@@ -763,6 +763,54 @@ class PublishTest(unittest.TestCase):
         self.assertIn("earlier save", str(stop.exception))
 
 
+class SaveIfBehindTest(unittest.TestCase):
+    """Copying a run whose last copy failed, before training more."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.local, self.saved = root / "work" / "run", root / "save" / "run"
+        self.write(self.local, epochs=3)
+        fake_checkpoint(self.local / "checkpoints" / "epoch-2", '{"saved": "2"}')
+        (self.local / run.RESUME).mkdir()
+        (self.local / run.RESUME / "epochs.txt").write_text("3")
+
+    @staticmethod
+    def write(folder, epochs, key="k"):
+        folder.mkdir(parents=True, exist_ok=True)
+        state = kit.TrainingState("lug", "0.6b", key, epochs_done=epochs, updates=4)
+        (folder / "training_state.json").write_text(state.to_json())
+
+    def test_the_resume_state_follows_the_platform_choice(self):
+        run.save_if_behind(self.local, self.saved, with_resume=False)  # Colab with Drive: kept off it
+        self.assertEqual(run.read_state(self.saved).epochs_done, 3)
+        self.assertFalse((self.saved / run.RESUME).exists())
+        self.write(self.local, epochs=3, key="k")  # same run, one more change to copy
+        state = run.read_state(self.local)
+        state.stopped = "later"
+        (self.local / "training_state.json").write_text(state.to_json())
+        run.save_if_behind(self.local, self.saved, with_resume=True)
+        self.assertEqual(run.resume_epochs(self.saved), 3)
+
+    def test_a_further_or_different_saved_run_is_not_overwritten(self):
+        for epochs, key in ((5, "k"), (3, "other")):
+            self.write(self.saved, epochs=epochs, key=key)
+            with self.assertRaisesRegex(SystemExit, "not overwriting"):
+                run.save_if_behind(self.local, self.saved, with_resume=False)
+            self.assertEqual(run.read_state(self.saved).epochs_done, epochs)
+
+    def test_earlier_outputs_from_an_old_recipe_are_not_restored(self):
+        old, new = Path(self.tmp.name) / "old", Path(self.tmp.name) / "new"
+        self.write(new, epochs=1)
+        old.mkdir()
+        legacy = json.loads(run.read_state(new).to_json())
+        del legacy["recipe"]
+        (old / "training_state.json").write_text(json.dumps(legacy))
+        self.assertEqual(run.current_recipe_runs([old, new, Path(self.tmp.name) / "empty"]),
+                         [new, Path(self.tmp.name) / "empty"])
+
+
 class ListeningTestFilesTest(unittest.TestCase):
     def test_sheet_names_files_that_exist_and_levels_match(self):
         import audio_prep

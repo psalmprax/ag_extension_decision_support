@@ -434,6 +434,13 @@ def read_state(run: Path) -> Optional[kit.TrainingState]:
     return kit.TrainingState.from_json(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
+def current_recipe_runs(runs: list[Path]) -> list[Path]:
+    """Earlier Kaggle outputs trained by the current recipe: an older one cannot be continued, and
+    picked for going furthest it would be restored, and refused, every session. (The saved run is
+    never skipped: a fresh start must not overwrite the only copy of an old run unseen.)"""
+    return [run for run in runs if (state := read_state(run)) is None or state.recipe == kit.TRAINING_RECIPE]
+
+
 def earlier_runs(name: str) -> list[Path]:
     if kit.detect_platform(os.environ, os.path.exists) != "kaggle":
         return []
@@ -534,12 +541,17 @@ def final_copy_check(saved_ok: bool, stopping: bool, local: Path, saved: Path) -
                          "copies the run first, before any more training.")
 
 
-def save_if_behind(local: Path, saved: Path) -> None:
-    """A run whose last copy failed (a full Drive) is copied now, before any more training."""
+def save_if_behind(local: Path, saved: Path, with_resume: bool) -> None:
+    """A run whose last copy failed (a full Drive) is copied now, before any more training.
+    `with_resume` is the platform's choice (kit.keep_resume_state), as for every other copy."""
     mine, kept = read_state(local), read_state(saved)
     if mine is None or (kept is not None and kept.to_json() == mine.to_json()):
         return
-    if not persist(local, saved, set(checkpoint_epochs(local)), with_resume=resume_epochs(local) is not None):
+    if kept is not None and (kept.key != mine.key or kept.epochs_done > mine.epochs_done):
+        raise SystemExit(f"{saved} holds a different or further run than {local} (epoch {kept.epochs_done} against "
+                         f"{mine.epochs_done}); not overwriting it. Remove the stale {local}, or pick another "
+                         "--save-dir.")
+    if not persist(local, saved, set(checkpoint_epochs(local)), with_resume=with_resume):
         raise SystemExit(f"Copying the run to {saved} still fails; free space there and run train again.")
 
 
@@ -713,8 +725,10 @@ def cmd_train(args: argparse.Namespace) -> int:
         args.max_steps = max(args.max_steps, plan.grad_accum * kit.SMOKE_OPTIMIZER_STEPS)
         log(f"Smoke run: {plan.batch_size} clip(s) per batch, {plan.grad_accum} batch(es) per optimizer step.")
     local, saved = run_dirs(dirs, lang.code, args.base, args.smoke)
+    platform = kit.detect_platform(os.environ, os.path.exists)
+    args.keep_resume = kit.keep_resume_state(platform, os.path.isdir("/content/drive/MyDrive"), args.resume_state)
     if not args.fresh:
-        restore(local, [saved, *earlier_runs(local.name)])
+        restore(local, [saved, *current_recipe_runs(earlier_runs(local.name))])
     key = kit.settings_key(language=lang.code, base=args.base, lr=args.lr, effective_batch=args.effective_batch,
                            precision=plan.precision, data=file_hash(data / "train_raw.jsonl"), smoke=args.smoke)
     existing = read_state(local)
@@ -723,7 +737,7 @@ def cmd_train(args: argparse.Namespace) -> int:
     if decision == "conflict":
         raise SystemExit(why)
     if decision == "finished":
-        save_if_behind(local, saved)
+        save_if_behind(local, saved, args.keep_resume)
         return 0
     if decision == "start":
         shutil.rmtree(local / "checkpoints", ignore_errors=True)
@@ -739,10 +753,10 @@ def cmd_train(args: argparse.Namespace) -> int:
     else:
         assert existing is not None
         state = existing
-        save_if_behind(local, saved)  # A copy that failed when the last session stopped is made first.
+        save_if_behind(local, saved, args.keep_resume)  # A copy that failed when the last session stopped is made first.
     if state.epochs_done >= args.epochs:
         log(f"Already trained {state.epochs_done} epochs (asked for {args.epochs}); nothing to do.")
-        save_if_behind(local, saved)
+        save_if_behind(local, saved, args.keep_resume)
         return 0
 
     checkout = ensure_qwen_checkout(dirs)
@@ -757,8 +771,6 @@ def cmd_train(args: argparse.Namespace) -> int:
     budget = args.time_budget_minutes
     if budget is None:
         budget = kit.default_time_budget(kit.detect_platform(os.environ, os.path.exists))
-    platform = kit.detect_platform(os.environ, os.path.exists)
-    args.keep_resume = kit.keep_resume_state(platform, os.path.isdir("/content/drive/MyDrive"), args.resume_state)
     train_model(args, lang, plan, state, local, saved, base_dir, checkout, has_validation,
                 budget * 60 if budget else None)
     return 0
@@ -968,7 +980,7 @@ def validation_loss(model, val_loader, holder: dict, accelerator) -> float:  # n
 
 def trained_run(dirs: kit.Dirs, lang: kit.Language, base: str, smoke: bool) -> tuple[Path, Path, kit.TrainingState]:
     local, saved = run_dirs(dirs, lang.code, base, smoke)
-    restore(local, [saved, *earlier_runs(local.name)])
+    restore(local, [saved, *current_recipe_runs(earlier_runs(local.name))])
     state = read_state(local)
     if state is None:
         raise SystemExit(f"No training in {local} or {saved}: run the train step first.")
