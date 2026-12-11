@@ -29,11 +29,13 @@ import { officerGamificationService } from '@/services/officerGamificationServic
     const south = `Leaderboard south ${tenantA}`;
     const id = {
         officerNorth: randomUUID(), peerNorth: randomUUID(), managerNorth: randomUUID(), officerSouth: randomUUID(),
-        otherOrgNorth: randomUUID(), demoNorth: randomUUID(), admin: randomUUID(), farmerUser: randomUUID(), farm: randomUUID(),
+        otherOrgNorth: randomUUID(), demoNorth: randomUUID(), leaverNorth: randomUUID(), noRegionA: randomUUID(),
+        admin: randomUUID(), farmerUser: randomUUID(), farm: randomUUID(),
     };
     const names: Record<string, string> = {
         [id.officerNorth]: 'officerNorth', [id.peerNorth]: 'peerNorth', [id.managerNorth]: 'managerNorth',
         [id.officerSouth]: 'officerSouth', [id.otherOrgNorth]: 'otherOrgNorth', [id.demoNorth]: 'demoNorth',
+        [id.leaverNorth]: 'leaverNorth', [id.noRegionA]: 'noRegionA',
     };
     const officers = Object.keys(names);
 
@@ -47,11 +49,11 @@ import { officerGamificationService } from '@/services/officerGamificationServic
         await mockDb.client.connect();
         const db = mockDb.client;
         await db.query('INSERT INTO tenants (id, name) VALUES ($1, $2), ($3, $4)', [tenantA, `Board A ${tenantA}`, tenantB, `Board B ${tenantB}`]);
-        const user = (userId: string, role: string, tenant: string | null, region: string | null, isDemo = false) =>
+        const user = (userId: string, role: string, tenant: string | null, region: string | null, isDemo = false, isActive = true) =>
             db.query(
-                `INSERT INTO users (id, email, password_hash, first_name, last_name, role, tenant_id, region, is_demo)
-                 VALUES ($1, $2, 'x', 'Board', 'Test', $3, $4, $5, $6)`,
-                [userId, `board-${userId}@example.org`, role, tenant, region, isDemo],
+                `INSERT INTO users (id, email, password_hash, first_name, last_name, role, tenant_id, region, is_demo, is_active)
+                 VALUES ($1, $2, 'x', 'Board', 'Test', $3, $4, $5, $6, $7)`,
+                [userId, `board-${userId}@example.org`, role, tenant, region, isDemo, isActive],
             );
         await user(id.officerNorth, 'extension_officer', tenantA, north);
         await user(id.peerNorth, 'extension_officer', tenantA, north);
@@ -59,6 +61,9 @@ import { officerGamificationService } from '@/services/officerGamificationServic
         await user(id.officerSouth, 'extension_officer', tenantA, south);
         await user(id.otherOrgNorth, 'extension_officer', tenantB, north);
         await user(id.demoNorth, 'extension_officer', null, north, true);
+        // An officer whose account was switched off, and one with no region on record.
+        await user(id.leaverNorth, 'extension_officer', tenantA, north, false, false);
+        await user(id.noRegionA, 'extension_officer', tenantA, null);
         await user(id.admin, 'admin', null, null);
         await user(id.farmerUser, 'farmer', tenantA, north);
         await db.query(`INSERT INTO farmers (id, first_name, last_name, region, tenant_id) VALUES ($1, 'Board', 'Farm', $2, $3)`, [id.farm, north, tenantA]);
@@ -89,8 +94,13 @@ import { officerGamificationService } from '@/services/officerGamificationServic
         expect(await board(id.managerNorth, 'regional_manager')).toEqual(['managerNorth', 'officerNorth', 'peerNorth']);
     });
 
-    it('shows an administrator every live officer, a demo session only demo officers, a farmer no one', async () => {
-        expect(await board(id.admin, 'admin')).toEqual(['managerNorth', 'officerNorth', 'officerSouth', 'otherOrgNorth', 'peerNorth']);
+    it('shows no one to staff whose account is switched off or who have no region on record', async () => {
+        expect(await board(id.leaverNorth, 'extension_officer')).toEqual([]);
+        expect(await board(id.noRegionA, 'extension_officer')).toEqual([]);
+    });
+
+    it('shows an administrator every active live officer, a demo session only demo officers, a farmer no one', async () => {
+        expect(await board(id.admin, 'admin')).toEqual(['managerNorth', 'noRegionA', 'officerNorth', 'officerSouth', 'otherOrgNorth', 'peerNorth']);
         expect(await board(id.demoNorth, 'extension_officer', true)).toEqual(['demoNorth']);
         expect(await board(id.farmerUser, 'farmer')).toEqual([]);
     });

@@ -28,7 +28,8 @@ export const officerGamificationService = {
     /**
      * 30-day officer leaderboard. Score = visits (×2) + outcomes recorded (×3)
      * + efficacy rate bonus. Badges recognize milestones, not just volume.
-     * Whose names appear follows the shared staff rule (services/access/staffScope).
+     * Whose names appear follows the shared staff rule (services/access/staffScope); staff
+     * whose accounts are switched off are left out, as in the per-officer analytics.
      */
     async getLeaderboard(viewer: ScopePrincipal, days = 30, limit = 20): Promise<OfficerScore[]> {
         const peers = staffScopeSql(viewer, 'u', 3);
@@ -46,6 +47,7 @@ export const officerGamificationService = {
              LEFT JOIN recommendation_outcomes ro ON ro.officer_id = u.id
                    AND ro.measured_at >= NOW() - ($1 || ' days')::interval
              WHERE u.role IN ('extension_officer', 'regional_manager')
+               AND u.is_active = true
                AND ${peers.sql}
              GROUP BY u.id, name, region
              HAVING COUNT(DISTINCT v.id) > 0 OR COUNT(DISTINCT ro.id) > 0

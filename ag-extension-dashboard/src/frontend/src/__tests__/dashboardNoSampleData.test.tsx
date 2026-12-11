@@ -93,10 +93,13 @@ describe('real accounts never see sample dashboard data', () => {
   it('says "none registered" only where the counts cover the whole organisation', () => {
     const { unmount } = render(<DistributionPanels dashboardData={undefined} scope="officer" t={t} cardClass="" />);
     expect(screen.getByText(/No farmers are assigned to you yet/)).toBeInTheDocument();
+    expect(screen.getByText('No crops recorded for your farmers yet.')).toBeInTheDocument();
     expect(screen.queryByText(/No farmers registered yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No crops recorded yet/)).not.toBeInTheDocument();
     unmount();
     render(<DistributionPanels dashboardData={undefined} scope="manager" t={t} cardClass="" />);
     expect(screen.getByText('No farmers in your region yet.')).toBeInTheDocument();
+    expect(screen.getByText('No crops recorded in your region yet.')).toBeInTheDocument();
     expect(viewerScopeOf('extension_officer')).toBe('officer');
     expect(viewerScopeOf('regional_manager')).toBe('manager');
     expect(viewerScopeOf('admin')).toBe('organisation');

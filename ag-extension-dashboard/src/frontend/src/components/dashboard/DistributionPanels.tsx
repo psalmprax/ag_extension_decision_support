@@ -24,12 +24,18 @@ function emptyTitles(t: Translate, scope: ViewerScope, status: 'loading' | 'erro
     const failed = t('dashboard_summary_unavailable', 'Dashboard figures could not be loaded. Other pages still work.');
     return { crops: failed, regions: failed };
   }
-  const regions = {
-    officer: t('dash_regions_empty_officer', 'No farmers are assigned to you yet. Their regions appear here once they are.'),
-    manager: t('dash_regions_empty_manager', 'No farmers in your region yet.'),
-    organisation: t('dash_regions_empty', 'No farmers registered yet. Their regions appear here once they are added.'),
-  }[scope];
-  return { crops: t('dash_crops_empty', 'No crops recorded yet. They appear here as farmers are registered with their crops.'), regions };
+  return {
+    crops: {
+      officer: t('dash_crops_empty_officer', 'No crops recorded for your farmers yet.'),
+      manager: t('dash_crops_empty_manager', 'No crops recorded in your region yet.'),
+      organisation: t('dash_crops_empty', 'No crops recorded yet. They appear here as farmers are registered with their crops.'),
+    }[scope],
+    regions: {
+      officer: t('dash_regions_empty_officer', 'No farmers are assigned to you yet. Their regions appear here once they are assigned to you.'),
+      manager: t('dash_regions_empty_manager', 'No farmers in your region yet.'),
+      organisation: t('dash_regions_empty', 'No farmers registered yet. Their regions appear here once they are added.'),
+    }[scope],
+  };
 }
 
 /**

@@ -23,7 +23,8 @@ const NOT_CALLED = new Set([
   '/api/v1/channels/telegram/webhook',
 ]);
 
-interface FarmerRow { id: string; phone?: string | null; firstName?: string; lastName?: string; locationLat?: number; locationLng?: number }
+// The farm position arrives as a string: the column is a Decimal, which JSON carries as text.
+interface FarmerRow { id: string; phone?: string | null; firstName?: string; lastName?: string; locationLat?: number | string | null; locationLng?: number | string | null }
 
 const digits = (phone?: string | null) => (phone ?? '').replace(/\D/g, '');
 
@@ -46,12 +47,16 @@ async function nakuruStaffMarkers(request: APIRequestContext): Promise<Map<strin
   return markers;
 }
 
+/** About 2.2 km north, in degrees of latitude: well outside the 200 m a report may be filed from. */
+const AWAY_FROM_FARM = 0.02;
+
 /**
- * The Nakuru officer completes a visit on a farm, standing on it, so the officer leaderboard,
- * the per-officer figures and the visit evidence of the fraud alerts all have a Nakuru officer
- * and farmer that a Mzuzu account could be shown.
+ * The Nakuru officer completes a visit to a farm but files the report 2.2 km away, so the officer
+ * leaderboard, the per-officer figures and the fraud alerts' visit evidence (a geofence breach)
+ * all have a Nakuru officer and farmer that a Mzuzu account could be shown. The Nakuru manager
+ * must see the evidence, or the Mzuzu checks would prove nothing.
  */
-async function completeNakuruVisit(request: APIRequestContext, farmer: FarmerRow & { locationLat: number; locationLng: number }): Promise<void> {
+async function completeNakuruVisit(request: APIRequestContext, farmer: FarmerRow, farm: { lat: number; lng: number }): Promise<void> {
   const officer = await apiAs(request, SEEDED.officerNakuru);
   const visitIds = async () =>
     ((await (await officer.get(`/api/v1/visits?farmerId=${farmer.id}&limit=500`)).json()) as { data: { visits: Array<{ id: string }> } }).data.visits.map(visit => visit.id);
@@ -65,9 +70,21 @@ async function completeNakuruVisit(request: APIRequestContext, farmer: FarmerRow
   const done = await officer.patch(`/api/v1/visits/${visitId}`, {
     status: 'completed', completedAt: new Date().toISOString(), durationMinutes: 30, followUpRequired: false,
     outcomes: 'Scouted the maize; no fall armyworm found.',
-    location: { latitude: farmer.locationLat, longitude: farmer.locationLng, accuracy: 15 },
+    location: { latitude: farm.lat + AWAY_FROM_FARM, longitude: farm.lng, accuracy: 15 },
   });
   expect(done.status(), await done.text()).toBeLessThan(300);
+
+  const manager = await apiAs(request, SEEDED.managerNakuru.email);
+  const alerts = await manager.get('/api/v1/verification/fraud-alerts');
+  expect(alerts.status()).toBe(200);
+  const name = `${farmer.firstName} ${farmer.lastName}`;
+  const flagged = ((await alerts.json()) as { data: Array<{ farmerName: string; officerName: string }> }).data;
+  expect(flagged.some(alert => alert.farmerName === name && alert.officerName === SEEDED.officerNakuruName),
+    'the Nakuru manager sees the report filed away from the farm').toBe(true);
+  const board = await manager.get('/api/v1/field-intel/leaderboard');
+  expect(board.status()).toBe(200);
+  expect(((await board.json()) as { data: Array<{ officerName: string }> }).data.map(row => row.officerName),
+    'the Nakuru manager sees the Nakuru officer on the leaderboard').toContain(SEEDED.officerNakuruName);
 }
 
 /**
@@ -105,10 +122,11 @@ test.describe('no list shows another region’s or another farmer’s data', () 
   test.beforeAll(async ({ request }) => {
     nakuru = await farmersOf(request, await apiToken(request, SEEDED.officerNakuru));
     expect(nakuru.length, 'the Nakuru officer has farmers to compare against').toBeGreaterThan(0);
-    const mapped = nakuru.find((farmer): farmer is FarmerRow & { locationLat: number; locationLng: number } =>
-      typeof farmer.locationLat === 'number' && typeof farmer.locationLng === 'number');
-    expect(mapped, 'a Nakuru farm with a position').toBeTruthy();
-    await completeNakuruVisit(request, mapped!);
+    // A farmer no other story uses, so the extra visit changes nothing they count.
+    const visited = nakuru.find(farmer => `${farmer.firstName} ${farmer.lastName}` === SEEDED.nakuruFarmers[5]);
+    const farm = { lat: Number(visited?.locationLat), lng: Number(visited?.locationLng) };
+    expect(visited && Number.isFinite(farm.lat) && Number.isFinite(farm.lng), `${SEEDED.nakuruFarmers[5]}'s farm has a position`).toBe(true);
+    await completeNakuruVisit(request, visited!, farm);
     nakuruStaff = await nakuruStaffMarkers(request);
   });
 

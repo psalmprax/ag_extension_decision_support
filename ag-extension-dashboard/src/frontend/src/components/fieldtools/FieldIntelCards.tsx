@@ -14,13 +14,14 @@ import type { ViewerScope } from '@/lib/viewerScope';
 
 /**
  * The 30-day officer standings. An officer or a regional manager is shown only the officers of
- * their own region and organisation, so their empty state says so rather than "no activity".
+ * their own region and organisation, so their empty state says so rather than "no activity";
+ * nothing is called empty while the standings load or after they fail.
  */
 export function LeaderboardCard({ scope = 'organisation' }: { scope?: ViewerScope }) {
     const { t } = useLanguage();
     const { cardClass } = useThemeClasses();
     const { isDemo } = useDemoMode();
-    const { data } = useQuery({
+    const { data, isLoading, isError } = useQuery({
         queryKey: ['leaderboard', isDemo],
         queryFn: async () => {
             if (isDemo) return DEMO_LEADERBOARD;
@@ -37,9 +38,13 @@ export function LeaderboardCard({ scope = 'organisation' }: { scope?: ViewerScop
             </div>
             {!data || data.length === 0 ? (
                 <p className="text-xs text-gray-400">
-                    {scope === 'organisation'
-                        ? t('ui_field_intel_cards_no_officer_activity_in_the_last_30_d')
-                        : t('ui_field_intel_cards_no_officer_activity_in_your_region', 'No officer activity in your region in the last 30 days.')}
+                    {isLoading
+                        ? t('common_loading', 'Loading…')
+                        : isError
+                            ? t('ui_field_intel_cards_leaderboard_unavailable', 'The leaderboard could not be loaded.')
+                            : scope === 'organisation'
+                                ? t('ui_field_intel_cards_no_officer_activity_in_the_last_30_d')
+                                : t('ui_field_intel_cards_no_officer_activity_in_your_region', 'No officer activity in your region in the last 30 days.')}
                 </p>
             ) : (
                 <ol className="space-y-2">
