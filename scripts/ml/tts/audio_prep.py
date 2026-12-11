@@ -39,7 +39,10 @@ def _read_pcm_wav(source: AudioInput) -> tuple[np.ndarray, int]:
     handle = io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else open(source, "rb")
     with handle, wave.open(handle, "rb") as wav:
         width, channels, rate = wav.getsampwidth(), wav.getnchannels(), wav.getframerate()
-        raw = wav.readframes(wav.getnframes())
+        frames = wav.getnframes()
+        raw = wav.readframes(frames)
+    if len(raw) != frames * channels * width:  # A cut-off file: unreadable, not a shorter clip.
+        raise ValueError(f"WAV data is incomplete: {len(raw)} bytes for {frames} frames of {channels} x {width} bytes")
     if width == 1:
         data = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
     elif width == 2:

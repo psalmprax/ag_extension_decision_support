@@ -28,6 +28,7 @@ import csv
 import dataclasses
 import glob
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -83,10 +84,25 @@ def write_jsonl(path: Path, rows: list[dict]) -> None:
     tmp.replace(path)
 
 
-def write_json(path: Path, value: object) -> None:
+def positive_float(text: str) -> float:
+    """argparse type: a finite number above zero (a learning rate of 0 or NaN trains nothing)."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
+    if not (math.isfinite(value) and value > 0):
+        raise argparse.ArgumentTypeError(f"must be a finite number above 0, not {text}")
+    return value
+
+
+def write_text_atomic(path: Path, text: str) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(value, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.write_text(text, encoding="utf-8")
     tmp.replace(path)
+
+
+def write_json(path: Path, value: object) -> None:
+    write_text_atomic(path, json.dumps(value, indent=2, ensure_ascii=False))
 
 
 def file_hash(path: Path) -> str:
@@ -186,7 +202,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
 
     named = args.speaker not in ("auto", "all")
     speakers_seen: set[str] = set()
-    used_names: dict[tuple[str, str], int] = {}
+    used_names: dict[str, set[str]] = collections.defaultdict(set)  # file names taken, per split
 
     def take(row: RawRow, role: str, extra: bool = False) -> None:
         nonlocal train_seconds
@@ -208,10 +224,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
         if problem:
             skipped[problem] += 1
             return
-        stem = kit.safe_name(row.id)
-        seen = used_names.get((role, stem), 0)  # Only an id given twice reuses a stem.
-        used_names[(role, stem)] = seen + 1
-        path = out / "wavs" / role / (f"{stem}.wav" if not seen else f"{stem}-{seen + 1}.wav")
+        path = out / "wavs" / role / kit.unique_wav_name(kit.safe_name(row.id), used_names[role])
         audio_prep.write_wav(str(path), prepared, kit.SAMPLE_RATE)
         clips[role].append(kit.Clip(row.id, role, row.speaker, secs, text, str(path)))
         if role == "train":
@@ -298,6 +311,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
         "source_revision": revision if args.source == "hub" else None,
         "licence": "; ".join(dict.fromkeys(s["licence"] for s in sources)),
         "speaker": choice.speaker,
+        "speakers": kit.speaker_count([c.speaker for c in kept["train"]], extra),
         "notes": notes,
         "reference_clip": ref.id,
         "clips": {role: len(v) for role, v in kept.items()},
@@ -426,7 +440,8 @@ def earlier_runs(name: str) -> list[Path]:
     return [Path(p) for p in kit.kaggle_previous_runs(name, glob.glob)]
 
 
-RUN_FILES = ("training_log.csv", "training_state.json")  # The state goes last: it marks a copy complete.
+# The data report training read, the log, then the state: the state goes last, it marks a copy complete.
+RUN_FILES = ("data_report.json", "training_log.csv", "training_state.json")
 
 
 def copy_file_atomic(source: Path, target: Path) -> None:
@@ -440,6 +455,11 @@ RESUME = "resume"  # accelerate's save_state: float32 weights, optimizer, scaler
 def resume_epochs(run: Path) -> Optional[int]:
     marker = run / RESUME / "epochs.txt"
     return int(marker.read_text()) if marker.exists() else None
+
+
+def resume_optimizer(run: Path) -> Optional[str]:
+    marker = run / RESUME / "optimizer.txt"
+    return marker.read_text().strip() if marker.exists() else None
 
 
 def restore(local: Path, sources: list[Path]) -> None:
@@ -502,6 +522,16 @@ def persist(local: Path, saved: Path, keep: set[int], with_resume: bool = False)
         return False
     log(f"Saved epochs {sorted(keep)} to {saved}.")
     return True
+
+
+def final_copy_check(saved_ok: bool, stopping: bool, local: Path, saved: Path) -> None:
+    """A failed copy while training goes on is retried at the next save; a failed copy as
+    training stops fails the step, since a new session will not have this one's disk."""
+    if stopping and not saved_ok:
+        raise SystemExit(f"Training stopped, but its checkpoints could not be copied to {saved}; they are "
+                         f"only in {local}, which a new session will not have. Free space there (on Google "
+                         "Drive, empty its trash) and run train again in this session, before it ends: a "
+                         "finished run is copied straight away, an unfinished one at its next save.")
 
 
 def save_if_behind(local: Path, saved: Path) -> None:
@@ -570,12 +600,28 @@ def encode_codes(raw: Path, out: Path, ref_path: Path) -> None:
     torch.cuda.empty_cache()
 
 
+def cross_entropy(logits, targets):  # noqa: ANN001 - torch types are imported lazily
+    """Mean cross-entropy where logits[..., i, :] scores targets[..., i]; -100 is ignored. The
+    targets are already aligned: nothing is shifted here."""
+    import torch
+
+    return torch.nn.functional.cross_entropy(logits.float().reshape(-1, logits.shape[-1]),
+                                             targets.reshape(-1).to(logits.device), ignore_index=-100)
+
+
 def forward_loss(model, batch, holder: dict):  # noqa: ANN001 - torch types are imported lazily
-    """Loss for one batch, as in the upstream recipe (talker loss + 0.3 x code-predictor loss),
-    with one correction: text embeddings go through talker.text_projection, as they do when the
-    model speaks. The upstream script adds them unprojected, which cannot work on the 0.6b model
-    (2048-wide text embeddings, 1024-wide talker) and conditions the 1.7b model differently from
-    inference."""
+    """Loss for one batch: talker loss + 0.3 x code-predictor loss, as in the upstream recipe
+    (finetuning/sft_12hz.py at QWEN_TTS_COMMIT), with three corrections that make training match
+    how the model speaks:
+
+    - Text embeddings go through talker.text_projection, as at inference. Upstream adds them
+      unprojected, which cannot work on the 0.6b model (2048-wide text, 1024-wide talker).
+    - Each loss is computed here on aligned targets. Upstream passes pre-shifted labels to the
+      model, whose loss (transformers' ForCausalLMLoss) shifts them again, so the talker learnt
+      the frame two ahead and the code predictor the group two ahead.
+    - The code predictor gets the hidden state of the position that predicts a frame (the one
+      before it; the codec BOS for the first frame), as at inference. Upstream gives it the
+      frame's own position, whose input already holds all 16 of the frame's codes."""
     speaker_embedding = model.speaker_encoder(batch["ref_mels"].to(model.device).to(model.dtype)).detach()
     if holder.get("speaker") is None:
         holder["speaker"] = speaker_embedding[:1].float().cpu()
@@ -593,12 +639,16 @@ def forward_loss(model, batch, holder: dict):  # noqa: ANN001 - torch types are 
     outputs = model.talker(
         inputs_embeds=embeddings[:, :-1, :],
         attention_mask=batch["attention_mask"][:, :-1],
-        labels=batch["codec_0_labels"][:, 1:],
         output_hidden_states=True,
     )
+    # Position p's logits predict the code at p + 1: the codec BOS predicts the first frame.
+    talker_loss = cross_entropy(outputs.logits, batch["codec_0_labels"][:, 1:])
     hidden = outputs.hidden_states[0][-1]
-    _, sub_loss = model.talker.forward_sub_talker_finetune(codec_ids[codec_mask], hidden[codec_mask[:, :-1]])
-    return outputs.loss + 0.3 * sub_loss
+    frames = codec_ids[codec_mask]  # (frames, 16), in order
+    # The hidden state one position before each frame: codec_mask shifted left by one.
+    sub_logits, _ = model.talker.forward_sub_talker_finetune(frames, hidden[codec_mask[:, 1:]])
+    sub_loss = cross_entropy(sub_logits, frames[:, 1:])  # logits[:, j] score group j + 1
+    return talker_loss + 0.3 * sub_loss
 
 
 def save_checkpoint(model, base_dir: Path, out: Path, speaker: str, speaker_embedding, epoch: int,
@@ -657,7 +707,10 @@ def cmd_train(args: argparse.Namespace) -> int:
     if args.smoke:
         # Several optimizer steps per smoke epoch, so the smoke run exercises the optimizer even
         # when the float16 scaler skips its first steps while it finds a scale.
-        plan = kit.smoke_plan(plan, len(read_jsonl(data / "train_raw.jsonl")))
+        train_clips = len(read_jsonl(data / "train_raw.jsonl"))
+        plan = kit.smoke_plan(plan, train_clips)
+        if kit.smoke_note(train_clips):
+            log(kit.smoke_note(train_clips))
         args.max_steps = max(args.max_steps, plan.grad_accum * kit.SMOKE_OPTIMIZER_STEPS)
         log(f"Smoke run: {plan.batch_size} clip(s) per batch, {plan.grad_accum} batch(es) per optimizer step.")
     local, saved = run_dirs(dirs, lang.code, args.base, args.smoke)
@@ -682,6 +735,8 @@ def cmd_train(args: argparse.Namespace) -> int:
             forget_saved_run(saved)
         state = kit.TrainingState(language=lang.code, base=args.base, key=key,
                                   data_hash=file_hash(data / "train_raw.jsonl"))
+        local.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(data / "data_report.json", local / "data_report.json")  # The run's provenance
     else:
         assert existing is not None
         state = existing
@@ -760,7 +815,11 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
         val_loader = accelerator.prepare(val_loader)
     holder: dict = {}
     memory_probe(model, train_set, plan, holder, accelerator)
-    if resume_epochs(local) == state.epochs_done:
+    exact, why_not = kit.exact_resume(resume_epochs(local), resume_optimizer(local), state.epochs_done,
+                                      plan.optimizer)
+    if why_not:
+        log(why_not)
+    if exact:
         # Saved when the time budget stopped the last session: float32 weights and the
         # optimizer's moments continue exactly, instead of from the rounded checkpoint.
         accelerator.load_state(str(local / RESUME))
@@ -780,7 +839,8 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
             model.train()
             bad_in_a_row = nonfinite = 0
             updates = attempts = 0
-            for step, batch in enumerate(train_loader):
+            batches = itertools.islice(train_loader, args.max_steps) if args.max_steps else train_loader
+            for step, batch in enumerate(batches):  # --max-steps counts every batch read, skipped ones too
                 with accelerator.accumulate(model):
                     with accelerator.autocast():  # The loss calls submodules, so model.forward's autocast never runs.
                         loss = forward_loss(model, batch, holder)
@@ -807,8 +867,6 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
                     log(f"epoch {epoch} step {step} loss {loss.item():.4f}")
                     writer.writerow([now(), epoch, step, f"{loss.item():.5f}"])
                     handle.flush()
-                if args.max_steps and step + 1 >= args.max_steps:
-                    break
             problem = kit.epoch_problem(state, attempts, nonfinite)
             if problem:
                 raise SystemExit(problem)
@@ -820,8 +878,6 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
             save_checkpoint(accelerator.unwrap_model(model), base_dir, local / "checkpoints" / f"epoch-{epoch}",
                             kit.speaker_name(lang.code), holder["speaker"], epoch, val_loss)
             stop, why = kit.record_epoch(state, epoch, val_loss, args.patience)
-            for old in kit.checkpoints_to_delete(checkpoint_epochs(local), state.best_epoch, epoch):
-                shutil.rmtree(local / "checkpoints" / f"epoch-{old}", ignore_errors=True)
             out_of_time = not kit.time_for_another_epoch(time.time() - started, time.time() - epoch_start, budget_s)
             if args.smoke and epoch == 0:
                 out_of_time = True  # A smoke run stops after its first epoch as a time budget would.
@@ -837,18 +893,25 @@ def train_model(args: argparse.Namespace, lang: kit.Language, plan: kit.TrainPla
             elif last:
                 state.stopped = f"Trained {state.epochs_done} epochs."
             handle.flush()
-            (local / "training_state.json").write_text(state.to_json(), encoding="utf-8")
+            # The state is replaced whole or not at all; only then are the checkpoints it no longer
+            # names removed, so a failed write leaves the previous state and its checkpoints.
+            write_text_atomic(local / "training_state.json", state.to_json())
+            for old in kit.checkpoints_to_delete(checkpoint_epochs(local), state.best_epoch, epoch):
+                shutil.rmtree(local / "checkpoints" / f"epoch-{old}", ignore_errors=True)
             shutil.rmtree(local / RESUME, ignore_errors=True)
             if out_of_time and not (stop or last) and (args.keep_resume or args.smoke):
                 try:
                     accelerator.save_state(str(local / RESUME))
-                    (local / RESUME / "epochs.txt").write_text(str(state.epochs_done))
+                    (local / RESUME / "optimizer.txt").write_text(plan.optimizer)
+                    (local / RESUME / "epochs.txt").write_text(str(state.epochs_done))  # Written last: marks it complete
                 except OSError as error:
                     shutil.rmtree(local / RESUME, ignore_errors=True)
                     log(f"Could not save the exact resume state ({error}); the next run continues from the "
                         "latest checkpoint with a fresh optimizer.")
-            if kit.should_persist(epoch, args.save_every, stopping=stop or out_of_time or last):
-                persist(local, saved, set(checkpoint_epochs(local)), with_resume=args.keep_resume)
+            stopping = stop or out_of_time or last
+            if kit.should_persist(epoch, args.save_every, stopping=stopping):
+                final_copy_check(persist(local, saved, set(checkpoint_epochs(local)), with_resume=args.keep_resume),
+                                 stopping, local, saved)
             if stop or out_of_time:
                 break
     log(f"{state.stopped} Best epoch: {state.best_epoch}. Checkpoints: {checkpoint_epochs(local)} in {local}")
@@ -939,40 +1002,42 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
 
     if not torch.cuda.is_available():
         raise SystemExit(kit.NO_GPU)
-    epoch = kit.pick_checkpoint(checkpoint_epochs(local), state.best_epoch, args.checkpoint)
+    epoch = kit.pick_checkpoint(checkpoint_epochs(local), state.best_epoch, args.checkpoint, state.base_epochs)
     model_dir = assemble(base_snapshot(args.base), local / "checkpoints" / f"epoch-{epoch}",
                          Path(dirs.work) / "assembled" / f"{local.name}-epoch-{epoch}")
     tests = sorted(read_jsonl(data / "test_raw.jsonl"), key=lambda row: row["id"])
     tests = tests[: (4 if args.smoke else args.max_sentences)]
     if not tests:
         raise SystemExit(f"No test sentences in {data}: run the prepare step first.")
-    out = saved / "eval"
+    keys = kit.eval_keys([row["id"] for row in tests])
+    # Everything goes to eval.partial and replaces eval only once complete (see finish_evaluation).
+    out = saved / "eval.partial"
     shutil.rmtree(out, ignore_errors=True)
     (out / "model").mkdir(parents=True)
     bf16 = torch.cuda.get_device_capability(0) >= (8, 0)
     tts = Qwen3TTSModel.from_pretrained(str(model_dir), device_map="cuda:0",
                                         dtype=torch.bfloat16 if bf16 else torch.float32, attn_implementation="sdpa")
-    synth: dict[str, tuple[np.ndarray, int]] = {}
+    synth: dict[str, tuple[np.ndarray, int]] = {}  # by key: two sentences may share a source id
     for start in range(0, len(tests), 4):
-        batch = tests[start:start + 4]
-        wavs, rate = tts.generate_custom_voice(text=[row["text"] for row in batch],
+        batch = list(zip(keys, tests))[start:start + 4]
+        wavs, rate = tts.generate_custom_voice(text=[row["text"] for _, row in batch],
                                                speaker=kit.speaker_name(lang.code), language="Auto")
-        for row, wav in zip(batch, wavs):
-            synth[row["id"]] = (np.asarray(wav, dtype=np.float32), int(rate))
-            audio_prep.write_wav(str(out / "model" / f"{kit.safe_name(row['id'])}.wav"), synth[row["id"]][0], int(rate))
+        for (key, _row), wav in zip(batch, wavs):
+            synth[key] = (np.asarray(wav, dtype=np.float32), int(rate))
+            audio_prep.write_wav(str(out / "model" / f"{key}.wav"), synth[key][0], int(rate))
         log(f"Synthesised {min(start + 4, len(tests))}/{len(tests)} test sentences")
     del tts
     torch.cuda.empty_cache()
 
-    real = {row["id"]: audio_prep.read_audio(row["audio"]) for row in tests}
+    real = {key: audio_prep.read_audio(row["audio"]) for key, row in zip(keys, tests)}
     asr_model = None if args.no_asr else (args.asr_model or lang.asr_model)
     per_sentence, asr_error = [], ""
     if asr_model:
         try:
-            heard_real, heard_synth = transcribe(asr_model, lang, [real[r["id"]] for r in tests],
-                                                 [synth[r["id"]] for r in tests])
-            for row, a, b in zip(tests, heard_real, heard_synth):
-                per_sentence.append({"id": row["id"], "text": row["text"], "real_heard": a, "model_heard": b,
+            heard_real, heard_synth = transcribe(asr_model, lang, [real[k] for k in keys], [synth[k] for k in keys])
+            for key, row, a, b in zip(keys, tests, heard_real, heard_synth):
+                per_sentence.append({"key": key, "id": row["id"], "text": row["text"], "real_heard": a,
+                                     "model_heard": b,
                                      "real_cer": round(kit.char_error_rate(row["text"], a), 4),
                                      "model_cer": round(kit.char_error_rate(row["text"], b), 4)})
         except Exception as error:  # The check is optional; the synthesised speech is kept either way.
@@ -981,18 +1046,50 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
             log(f"Speech recogniser could not run ({asr_error}); judge by listening.")
     verdict = kit.judge([p["real_cer"] for p in per_sentence], [p["model_cer"] for p in per_sentence],
                         asr_available=bool(per_sentence), asr_error=asr_error)
-    write_listening_test(out, tests, real, synth)
+    write_listening_test(out, keys, tests, real, synth)
     write_json(out / "eval.json", {"checkpoint": f"epoch-{epoch}", "asr_model": asr_model, "asr_error": asr_error,
                                    "verdict": verdict.__dict__, "sentences": per_sentence, "created": now()})
-    report = json.loads((data / "data_report.json").read_text(encoding="utf-8"))
+    evaluated = json.loads((data / "data_report.json").read_text(encoding="utf-8"))
+    trained = local / "data_report.json"  # What training read; runs from before it was kept have none.
+    report = json.loads(trained.read_text(encoding="utf-8")) if trained.exists() else evaluated
     manifest = kit.build_manifest(lang, base=args.base, data_report=report, state=state, verdict=verdict,
                                   checkpoint=f"epoch-{epoch}", smoke=args.smoke, created=now())
+    manifest["evaluation_data"] = {"report": evaluated, "test_sentences": len(tests)}
     manifest["kit_commit"] = kit_commit()
     manifest["checkpoint_stamp"] = checkpoint_stamp(local / "checkpoints" / f"epoch-{epoch}")
-    write_json(saved / "manifest.json", manifest)
-    (saved / "MODEL_CARD.md").write_text(kit.model_card(manifest), encoding="utf-8")
-    log(f"{verdict.status}: {verdict.summary}\nSamples and the listening test are in {out}")
+    write_json(out / "manifest.json", manifest)
+    write_text_atomic(out / "MODEL_CARD.md", kit.model_card(manifest))
+    result = finish_evaluation(saved)
+    log(f"{verdict.status}: {verdict.summary}\nSamples and the listening test are in {result}")
     return 0
+
+
+EVAL_FILES = ("eval.json", "manifest.json", "MODEL_CARD.md")
+
+
+def finish_evaluation(saved: Path) -> Path:
+    """Make the complete eval.partial the evaluation publish uses. Each folder named eval or
+    eval.previous is complete, so publish never mixes files from two evaluations, and an
+    evaluation that fails half-way leaves the last complete one in place."""
+    partial, current, previous = saved / "eval.partial", saved / "eval", saved / "eval.previous"
+    missing = [name for name in EVAL_FILES if not (partial / name).exists()]
+    if missing:
+        raise SystemExit(f"The evaluation in {partial} is incomplete (no {', '.join(missing)}); run evaluate again.")
+    shutil.rmtree(previous, ignore_errors=True)
+    if current.exists():
+        current.rename(previous)
+    partial.rename(current)
+    shutil.rmtree(previous, ignore_errors=True)
+    return current
+
+
+def evaluation_result(saved: Path) -> Optional[Path]:
+    """The complete evaluation to publish: eval, or eval.previous if a swap was cut off between
+    its two renames."""
+    for folder in (saved / "eval", saved / "eval.previous"):
+        if all((folder / name).exists() for name in EVAL_FILES):
+            return folder
+    return None
 
 
 def transcribe(model_id: str, lang: kit.Language, real: list, synth: list) -> tuple[list[str], list[str]]:
@@ -1017,16 +1114,16 @@ def transcribe(model_id: str, lang: kit.Language, real: list, synth: list) -> tu
         torch.cuda.empty_cache()
 
 
-def write_listening_test(out: Path, tests: list[dict], real: dict, synth: dict) -> None:
+def write_listening_test(out: Path, keys: list[str], tests: list[dict], real: dict, synth: dict) -> None:
     """Pairs for native speakers: real recording and model, in random order, both trimmed and
     levelled the same way so loudness and silence do not give the answer away. key.csv says
-    which is which; keep it away from listeners."""
+    which is which; keep it away from listeners. Sentences go by their key (kit.eval_keys),
+    which stays unique when two sources share an id."""
     import audio_prep
 
     folder = out / "listening"
     folder.mkdir(parents=True, exist_ok=True)
-    ids = [row["id"] for row in tests]
-    sheet, key = kit.blind_pairs(ids, seed=7)
+    sheet, key = kit.blind_pairs(list(keys), seed=7)
     sounds = {"real": real, "model": synth}
     files = {row["id"]: row for row in sheet}
     for pair in key:
@@ -1034,7 +1131,7 @@ def write_listening_test(out: Path, tests: list[dict], real: dict, synth: dict) 
             samples, rate = sounds[pair[side]][pair["id"]]
             audio_prep.write_wav(str(folder / files[pair["id"]][side]),
                                  audio_prep.prepare_clip(samples, rate, kit.SAMPLE_RATE), kit.SAMPLE_RATE)
-    texts = {row["id"]: row["text"] for row in tests}
+    texts = {k: row["text"] for k, row in zip(keys, tests)}
     with (folder / "sheet.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["id", "text", "a", "b", "which sounds more natural (a/b)", "a: 1-5", "b: 1-5"])
@@ -1055,10 +1152,11 @@ def cmd_publish(args: argparse.Namespace) -> int:
     lang = kit.LANGUAGES[args.language]
     dirs = resolve_dirs(args)
     local, saved, state = trained_run(dirs, lang, args.base, args.smoke)
-    epoch = kit.pick_checkpoint(checkpoint_epochs(local), state.best_epoch, args.checkpoint)
-    if not (saved / "manifest.json").exists():
+    epoch = kit.pick_checkpoint(checkpoint_epochs(local), state.best_epoch, args.checkpoint, state.base_epochs)
+    result = evaluation_result(saved)
+    if result is None:
         raise SystemExit("Run the evaluate step first: it writes the manifest and model card.")
-    manifest = json.loads((saved / "manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads((result / "manifest.json").read_text(encoding="utf-8"))
     stamp = checkpoint_stamp(local / "checkpoints" / f"epoch-{epoch}")
     if manifest.get("checkpoint") != f"epoch-{epoch}":
         raise SystemExit(f"The evaluation and model card are for {manifest.get('checkpoint')}, not epoch-{epoch}. "
@@ -1074,10 +1172,10 @@ def cmd_publish(args: argparse.Namespace) -> int:
     root = Path(dirs.work) if args.repo_id else Path(dirs.save)
     folder = assemble(base_snapshot(args.base), local / "checkpoints" / f"epoch-{epoch}",
                       root / "export" / f"{local.name}-epoch-{epoch}")
-    shutil.copyfile(saved / "MODEL_CARD.md", folder / "README.md")
-    shutil.copyfile(saved / "manifest.json", folder / "manifest.json")
-    if (saved / "eval" / "eval.json").exists():
-        shutil.copyfile(saved / "eval" / "eval.json", folder / "eval.json")
+    # All three from the same evaluation.
+    shutil.copyfile(result / "MODEL_CARD.md", folder / "README.md")
+    shutil.copyfile(result / "manifest.json", folder / "manifest.json")
+    shutil.copyfile(result / "eval.json", folder / "eval.json")
     log(f"Model folder ready: {folder}")
     if not args.repo_id:
         return 0
@@ -1136,7 +1234,7 @@ def parser() -> argparse.ArgumentParser:
     common(train)
     train.add_argument("--base", default="0.6b", choices=sorted(kit.BASE_MODELS))
     train.add_argument("--epochs", type=int, default=10)
-    train.add_argument("--lr", type=float, default=2e-5)
+    train.add_argument("--lr", type=positive_float, default=2e-5)
     train.add_argument("--effective-batch", type=int, default=8)
     train.add_argument("--precision", default="auto", choices=["auto", "bf16", "fp16", "fp32"])
     train.add_argument("--optimizer", default="auto", choices=["auto", "adamw", "adamw8bit"])

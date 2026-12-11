@@ -298,7 +298,7 @@ class TrainingStateTest(unittest.TestCase):
         self.assertEqual(kit.resume_decision(state, "k2", True)[0], "start")
 
     def test_record_epoch_tracks_best_and_stops_after_patience(self):
-        state = kit.TrainingState("lug", "0.6b", "k")
+        state = kit.TrainingState("lug", "0.6b", "k", updates=5)
         self.assertEqual(kit.record_epoch(state, 0, 3.0, 2), (False, ""))
         self.assertFalse(kit.record_epoch(state, 1, 2.5, 2)[0])
         self.assertEqual(state.best_epoch, 1)
@@ -315,7 +315,7 @@ class TrainingStateTest(unittest.TestCase):
         self.assertEqual(kit.resume_decision(state, "other", False)[0], "conflict")
 
     def test_without_validation_loss_it_never_stops_early(self):
-        state = kit.TrainingState("lug", "0.6b", "k")
+        state = kit.TrainingState("lug", "0.6b", "k", updates=5)
         for epoch in range(5):
             self.assertFalse(kit.record_epoch(state, epoch, math.nan, 1)[0])
         self.assertIsNone(state.best_epoch)
@@ -436,6 +436,75 @@ class TrainingStateTest(unittest.TestCase):
         self.assertEqual(kit.checkpoints_to_delete([0, 1, 2, 3], 1, 3), [0, 2])
         self.assertEqual(kit.checkpoints_to_delete([0, 1, 2], None, 2), [0, 1])
         self.assertEqual(kit.checkpoints_to_delete([4], 4, 4), [])
+
+    def test_every_clip_gets_its_own_wav_file(self):
+        used = set()
+        names = [kit.unique_wav_name(stem, used) for stem in ("a", "a", "a-2", "a", "b")]
+        self.assertEqual(names, ["a.wav", "a-2.wav", "a-2-2.wav", "a-3.wav", "b.wav"])
+        self.assertEqual(used, set(names))
+
+    def test_evaluation_keys_stay_unique_when_sources_share_an_id(self):
+        keys = kit.eval_keys(["lug_1", "own_a b", "lug_1"])
+        self.assertEqual(len(set(keys)), 3)
+        self.assertEqual(keys[0], "000-lug_1")
+        self.assertIn("lug_1", keys[2])
+        self.assertEqual(keys, [kit.safe_name(k) for k in keys])  # usable as file names as they are
+
+    def test_the_speaker_count_is_only_stated_when_known(self):
+        self.assertEqual(kit.speaker_count(["A", "A"], 0), 1)
+        self.assertEqual(kit.speaker_count(["A", "B", "A"], 0), 2)
+        self.assertEqual(kit.speaker_count([None, None], 0), 1)  # a source with one narrator
+        self.assertIsNone(kit.speaker_count([None, None], 3))  # own recordings of unknown voices
+        self.assertIsNone(kit.speaker_count(["A", None], 0))
+        self.assertIsNone(kit.speaker_count([], 0))
+        self.assertEqual(kit.speakers_phrase(1), ", one speaker")
+        self.assertIn("2 speakers", kit.speakers_phrase(2))
+        self.assertEqual(kit.speakers_phrase(None), "")
+
+    def test_exact_resume_needs_the_optimizer_that_saved_it(self):
+        self.assertEqual(kit.exact_resume(3, "adamw8bit", 3, "adamw8bit"), (True, ""))
+        self.assertEqual(kit.exact_resume(2, "adamw8bit", 3, "adamw8bit"), (False, ""))  # stale: no note
+        load, why = kit.exact_resume(3, "adamw8bit", 3, "adamw")
+        self.assertFalse(load)
+        self.assertIn("fresh optimizer", why)
+        self.assertFalse(kit.exact_resume(3, None, 3, "adamw")[0])  # saved before this was recorded
+
+    def test_a_smoke_plan_shrinks_large_batches_to_fit_its_steps(self):
+        steps = kit.SMOKE_OPTIMIZER_STEPS
+        big = kit.TrainPlan(ok=True, reason="", batch_size=8, grad_accum=1)
+        small = kit.smoke_plan(big, 12)
+        self.assertEqual((small.batch_size, small.grad_accum), (12 // steps, 1))
+        self.assertGreaterEqual(12 // (small.batch_size * small.grad_accum), steps)
+        self.assertEqual(kit.smoke_plan(big, 2).batch_size, 1)
+        self.assertIsNone(kit.smoke_note(steps))
+        self.assertIn("Only 2 training clip(s)", kit.smoke_note(2))
+
+    def test_the_fallback_held_out_clip_does_not_depend_on_order(self):
+        clips = [kit.Clip(f"c{i:02d}", "train", "S", 3.0, "x", f"/a/{i}.wav") for i in range(20)]
+        bucket = "nonexistent"  # no clip hashes into it, so the fallback picks one
+        train, first = kit.hold_out(clips, bucket=bucket)
+        self.assertEqual((len(first), len(train)), (1, 19))
+        self.assertEqual(kit.hold_out(list(reversed(clips)), bucket=bucket)[1], first)
+        self.assertEqual(kit.hold_out(clips[7:] + clips[:7], bucket=bucket)[1], first)
+
+    def test_base_weight_checkpoints_are_kept_but_never_picked(self):
+        state = kit.TrainingState("lug", "0.6b", "k")  # fp16 warm-up: no step has changed the weights
+        self.assertEqual(kit.record_epoch(state, 0, 2.0, 1), (False, ""))  # the base model's loss
+        self.assertEqual((state.base_epochs, state.best_epoch), ([0], None))
+        kit.count_step(state, False)  # training now learns, its first loss above the base model's
+        self.assertEqual(kit.record_epoch(state, 1, 2.2, 1), (False, ""))
+        self.assertEqual((state.base_epochs, state.best_epoch), ([0], 1))
+        self.assertEqual(kit.checkpoints_to_delete([0, 1], state.best_epoch, 1), [0])
+        self.assertEqual(kit.pick_checkpoint([0, 1], state.best_epoch, "best", state.base_epochs), 1)
+        self.assertEqual(kit.pick_checkpoint([0, 1], None, "latest", state.base_epochs), 1)
+        with self.assertRaisesRegex(ValueError, "base model's weights"):
+            kit.pick_checkpoint([0, 1], 1, "epoch-0", state.base_epochs)
+        with self.assertRaisesRegex(ValueError, "No checkpoints yet"):
+            kit.pick_checkpoint([0], None, "latest", [0])
+        self.assertEqual(kit.resume_point([0], 1), 0)  # still there to resume from
+        legacy = kit.TrainingState.from_json('{"language": "lug", "base": "0.6b", "key": "k"}')
+        kit.record_epoch(legacy, 0, 2.0, 1)
+        self.assertEqual((legacy.base_epochs, legacy.best_epoch), ([], 0))
 
     def test_pick_checkpoint(self):
         self.assertEqual(kit.pick_checkpoint([1, 3], 1, "best"), 1)

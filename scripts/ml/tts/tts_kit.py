@@ -382,14 +382,25 @@ def safe_name(clip_id: str) -> str:
     return f"{cleaned[:107]}-{digest}"
 
 
+def unique_wav_name(stem: str, used: set) -> str:
+    """`stem`.wav, or with the first free -2, -3... suffix when that name is taken (an id given
+    twice, or an id that is itself another's suffixed name); the name returned is added to `used`."""
+    name, number = f"{stem}.wav", 1
+    while name in used:
+        number += 1
+        name = f"{stem}-{number}.wav"
+    used.add(name)
+    return name
+
+
 def hold_out(clips: Sequence[Clip], share: float = 0.05, bucket: str = "validation") -> tuple[list[Clip], list[Clip]]:
     """(train, held out): about `share` of the clips, chosen by a hash of each id so the choice
     is the same on every run; at least one once there are 20 clips. `bucket` (validation or
     test) picks a different slice of the hash, so the two never take the same clips."""
     roles = split_own_recordings([c.id for c in clips], share)
     held = [c for c in clips if roles[c.id] == bucket]
-    if not held and len(clips) >= 20:
-        held = [clips[-1]]
+    if not held and len(clips) >= 20:  # The same clip whatever order the clips come in.
+        held = [min(clips, key=lambda c: hashlib.sha256(f"{bucket}:{c.id}".encode("utf-8")).hexdigest())]
     held_ids = {c.id for c in held}
     return [c for c in clips if c.id not in held_ids], held
 
@@ -552,6 +563,9 @@ class TrainingState:
     # sessions, so a run whose epochs are each too short to judge is still judged.
     updates: Optional[int] = 0
     skipped_in_a_row: int = 0
+    # Epochs saved before any optimizer step had changed the weights: their checkpoints are the
+    # base model's (kept for resuming, never picked as best, latest or by name).
+    base_epochs: list = field(default_factory=list)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2)
@@ -581,6 +595,9 @@ def record_epoch(state: TrainingState, epoch: int, val_loss: float, patience: in
     """Store an epoch's validation loss; (stop, why) when it has stopped improving."""
     state.epochs_done = epoch + 1
     state.val_losses[str(epoch)] = val_loss
+    if state.updates == 0:  # Nothing learnt yet: this checkpoint is the base model.
+        state.base_epochs.append(epoch)
+        return False, ""
     best = state.val_losses.get(str(state.best_epoch)) if state.best_epoch is not None else None
     if math.isfinite(val_loss) and (best is None or val_loss < best):
         state.best_epoch = epoch
@@ -648,12 +665,33 @@ SWITCH_PRECISION = ("Run train again with --precision fp32 --fresh, or use a GPU
                     "(L4, A100).")
 
 
+def exact_resume(saved_epochs: Optional[int], saved_optimizer: Optional[str], epochs_done: int,
+                 optimizer: str) -> tuple[bool, str]:
+    """Whether to load the exact resume state (weights, optimizer moments, scaler), and why not.
+    Its optimizer state only fits the optimizer that saved it (8-bit AdamW and AdamW differ)."""
+    if saved_epochs != epochs_done:
+        return False, ""
+    if saved_optimizer != optimizer:
+        return False, (f"The exact resume state was saved by the {saved_optimizer or 'unrecorded'} optimizer, "
+                       f"not {optimizer}: continuing from the checkpoint with a fresh optimizer.")
+    return True, ""
+
+
 def smoke_plan(plan: TrainPlan, train_clips: int) -> TrainPlan:
-    """The plan for a smoke run on the clips actually prepared: fewer batches per optimizer step
-    when needed, so each smoke epoch still makes SMOKE_OPTIMIZER_STEPS steps (prepare caps the
-    clips before it picks the speaker, so a smoke run can keep fewer than its cap)."""
-    per_step = train_clips // (plan.batch_size * SMOKE_OPTIMIZER_STEPS)
-    return replace(plan, grad_accum=max(1, min(plan.grad_accum, per_step)))
+    """The plan for a smoke run on the clips actually prepared: smaller batches and fewer of them
+    per optimizer step when needed, so each smoke epoch still makes SMOKE_OPTIMIZER_STEPS steps
+    (prepare caps the clips before it picks the speaker, so a smoke run can keep fewer)."""
+    batch_size = max(1, min(plan.batch_size, train_clips // SMOKE_OPTIMIZER_STEPS))
+    per_step = train_clips // (batch_size * SMOKE_OPTIMIZER_STEPS)
+    return replace(plan, batch_size=batch_size, grad_accum=max(1, min(plan.grad_accum, per_step)))
+
+
+def smoke_note(train_clips: int) -> Optional[str]:
+    """Said when even one clip per batch and per optimizer step gives a smoke epoch fewer steps."""
+    if train_clips < SMOKE_OPTIMIZER_STEPS:
+        return (f"Only {train_clips} training clip(s): a smoke epoch makes {train_clips} optimizer step(s), not "
+                f"{SMOKE_OPTIMIZER_STEPS}, so the float16 warm-up check is weaker. Prepare more clips.")
+    return None
 
 
 def untrained_problem(state: TrainingState) -> Optional[str]:
@@ -713,9 +751,16 @@ def checkpoints_to_delete(present: Iterable[int], best: Optional[int], latest: i
     return sorted(e for e in present if e not in keep)
 
 
-def pick_checkpoint(present: Iterable[int], best: Optional[int], wanted: str) -> int:
-    """'best' (lowest validation loss, else the latest), 'latest', or 'epoch-N'."""
-    epochs = sorted(present)
+def pick_checkpoint(present: Iterable[int], best: Optional[int], wanted: str,
+                    base_epochs: Iterable[int] = ()) -> int:
+    """'best' (lowest validation loss, else the latest), 'latest', or 'epoch-N'; never a
+    checkpoint saved before training had changed the weights (`base_epochs`)."""
+    untrained = set(base_epochs)
+    prefix, _, number = wanted.partition("-")
+    if prefix == "epoch" and number.isdigit() and int(number) in untrained:
+        raise ValueError(f"Checkpoint {wanted!r} holds the base model's weights: no optimizer step had "
+                         "changed them yet when it was saved.")
+    epochs = sorted(e for e in present if e not in untrained)
     if not epochs:
         raise ValueError("No checkpoints yet: run the train step first.")
     if wanted == "latest" or (wanted == "best" and best not in epochs):
@@ -723,7 +768,6 @@ def pick_checkpoint(present: Iterable[int], best: Optional[int], wanted: str) ->
     if wanted == "best":
         assert best is not None
         return best
-    prefix, _, number = wanted.partition("-")
     if prefix != "epoch" or not number.isdigit() or int(number) not in epochs:
         raise ValueError(f"Checkpoint {wanted!r} not found; have {['epoch-%d' % e for e in epochs]}.")
     return int(number)
@@ -759,6 +803,12 @@ class Verdict:
     synth_cer: Optional[float] = None
     bad_share: Optional[float] = None
     sentences: int = 0
+
+
+def eval_keys(ids: Sequence[str]) -> list[str]:
+    """One key per evaluated sentence, in order, unique even when sources share an id; it names
+    the sentence's WAV files and its line in the listening sheet and still shows the id."""
+    return [f"{index:03d}-{safe_name(clip_id)}" for index, clip_id in enumerate(ids)]
 
 
 def judge(real: Sequence[float], synth: Sequence[float], *, asr_available: bool,
@@ -861,6 +911,25 @@ def build_manifest(lang: Language, *, base: str, data_report: Mapping[str, objec
     }
 
 
+def speaker_count(speakers: Sequence[Optional[str]], own_recordings: int) -> Optional[int]:
+    """How many voices the training clips hold, or None when that cannot be told: clips without
+    a speaker id are one narrator only in a source with no speaker column and no own recordings."""
+    known = {s for s in speakers if s is not None}
+    if len(known) == len(set(speakers)):
+        return len(known) or None
+    if not known and not own_recordings:
+        return 1
+    return None
+
+
+def speakers_phrase(count: object) -> str:
+    if count == 1:
+        return ", one speaker"
+    if isinstance(count, int) and count > 1:
+        return f", {count} speakers (a blended voice)"
+    return ""
+
+
 def model_card(manifest: Mapping[str, object]) -> str:
     data = manifest["data"]
     assert isinstance(data, Mapping)
@@ -885,7 +954,8 @@ def model_card(manifest: Mapping[str, object]) -> str:
         lines += ["**Smoke run: trained for a few steps to check the pipeline. It is not a usable voice.**", ""]
     lines += [
         f"Fine-tuned from {manifest['base_model']} ({manifest['base_licence']}) on {hours} hours of "
-        f"{' and '.join(s['name'] for s in sources)}, one speaker. Speaker name: `{manifest['speaker']}`; "
+        f"{' and '.join(s['name'] for s in sources)}{speakers_phrase(report.get('speakers'))}. "
+        f"Speaker name: `{manifest['speaker']}`; "
         "ask for language `Auto`.",
         "",
         "## Licence and attribution",
