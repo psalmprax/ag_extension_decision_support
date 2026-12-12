@@ -1,3 +1,7 @@
+-- One transaction: a run that fails partway leaves nothing behind, so it can never leave
+-- demo accounts with the public password unflagged.
+BEGIN;
+
 -- =============================================================
 -- Quality Seed Data: Multi-Region Users & Farmers
 -- Tests row-level security: officers see only their assignments
@@ -108,3 +112,5 @@ UPDATE farmers SET is_demo = true
   WHERE assigned_officer_id IN (
     SELECT id FROM users WHERE lower(email) LIKE '%@agridemo.com' AND lower(email) <> 'admin@agridemo.com'
   );
+
+COMMIT;

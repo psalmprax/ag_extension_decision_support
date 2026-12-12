@@ -1,5 +1,6 @@
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 require('dotenv').config();
 const { SYSTEM_ADMIN_EMAIL, ensureSystemAdministrator } = require('./systemAdministrator.cjs');
 
@@ -286,6 +287,10 @@ const DEMO_SEED_FARMERS = [
 async function main() {
   console.log('🌱 Starting Prisma DB Seed (seed.cjs)...');
   const passwordHash = await bcrypt.hash('password123', 10);
+  // Nobody signs in to a demo account with a password: "Try the demo" goes through /auth/demo,
+  // which needs none. A new random password on every seed means the password in this public
+  // file never opens one, even on a database seeded before this change.
+  const lockedHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
 
   // 0. Global Tenant
   const globalTenant = await prisma.tenant.upsert({
@@ -347,13 +352,13 @@ async function main() {
   const user = await prisma.user.upsert({
     where: { email: 'demo@agridemo.com' },
     update: {
-      passwordHash,
+      passwordHash: lockedHash,
       tenantId: globalTenant.id,
       isDemo: true,
     },
     create: {
       email: 'demo@agridemo.com',
-      passwordHash,
+      passwordHash: lockedHash,
       firstName: 'Demo',
       lastName: 'User',
       role: 'extension_officer',
@@ -390,12 +395,10 @@ async function main() {
   for (const rm of regionalManagers) {
     const seededRm = await prisma.user.upsert({
       where: { email: rm.email },
-      // The password is public (this file is), so a deploy never resets it on an existing
-      // account, and the account is always a read-only demo account.
-      update: { role: 'regional_manager', tenantId: globalTenant.id, isDemo: true },
+      update: { passwordHash: lockedHash, role: 'regional_manager', tenantId: globalTenant.id, isDemo: true },
       create: {
         email: rm.email,
-        passwordHash,
+        passwordHash: lockedHash,
         firstName: rm.firstName,
         lastName: rm.lastName,
         role: 'regional_manager',
@@ -525,6 +528,20 @@ async function main() {
       },
     });
   }
+
+  // Every other @agridemo.com account (seed-quality-data.sql, older seeds) and its farmers are
+  // demo data too: read-only, out of real people's views, and closed to the public password.
+  // The system administrator keeps its own handling (systemAdministrator.cjs).
+  const demoAccount = {
+    email: { endsWith: '@agridemo.com', mode: 'insensitive' },
+    NOT: { email: { equals: SYSTEM_ADMIN_EMAIL, mode: 'insensitive' } },
+  };
+  const accounts = await prisma.user.updateMany({ where: demoAccount, data: { isDemo: true, passwordHash: lockedHash } });
+  const farmers = await prisma.farmer.updateMany({
+    where: { isDemo: false, OR: [{ assignedOfficer: { is: demoAccount } }, { user: { is: demoAccount } }] },
+    data: { isDemo: true },
+  });
+  console.log(`✅ Demo accounts kept read-only: ${accounts.count}; demo farmers newly flagged: ${farmers.count}`);
 
   console.log('🎉 Seeding completed successfully!');
 }

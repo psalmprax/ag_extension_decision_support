@@ -13,13 +13,16 @@
 
 const DEMO_ACCOUNT = "lower(u.email) LIKE '%@agridemo.com' AND lower(u.email) <> 'admin@agridemo.com'";
 
+// A demo farmer: one of the seeded d1… farmers, or one assigned to or signed in as a demo account.
+const DEMO_FARMER = `(f.id::text LIKE 'd1000000-%'
+    OR f.assigned_officer_id IN (SELECT u.id FROM users u WHERE ${DEMO_ACCOUNT})
+    OR f.user_id IN (SELECT u.id FROM users u WHERE ${DEMO_ACCOUNT}))`;
+
 const QUERIES = {
   unflaggedAccounts: `SELECT u.email FROM users u WHERE ${DEMO_ACCOUNT} AND u.is_demo = false ORDER BY u.email`,
-  unflaggedFarmers: `SELECT f.id::text AS id FROM farmers f JOIN users u ON u.id = f.assigned_officer_id
-    WHERE ${DEMO_ACCOUNT} AND f.is_demo = false ORDER BY f.id`,
+  unflaggedFarmers: `SELECT f.id::text AS id FROM farmers f WHERE ${DEMO_FARMER} AND f.is_demo = false ORDER BY f.id`,
   flaggedAccounts: `SELECT count(*)::int AS n FROM users u WHERE ${DEMO_ACCOUNT} AND u.is_demo = true`,
-  flaggedFarmers: `SELECT count(*)::int AS n FROM farmers f JOIN users u ON u.id = f.assigned_officer_id
-    WHERE ${DEMO_ACCOUNT} AND f.is_demo = true`,
+  flaggedFarmers: `SELECT count(*)::int AS n FROM farmers f WHERE ${DEMO_FARMER} AND f.is_demo = true`,
 };
 
 /** The problems found, as sentences; none means every demo record is flagged. */
@@ -43,8 +46,8 @@ if (require.main === module) {
   const client = new Client({ connectionString: process.env.DATABASE_URL });
   (async () => {
     await client.connect();
-    // prisma/seed.cjs makes the demo officer and four regional managers, and the demo farmers.
-    const problems = await demoFlagProblems((sql) => client.query(sql), { minAccounts: 5, minFarmers: 1 });
+    // prisma/seed.cjs makes the demo officer, four regional managers and 12 demo farmers.
+    const problems = await demoFlagProblems((sql) => client.query(sql), { minAccounts: 5, minFarmers: 12 });
     await client.end();
     if (problems.length) {
       for (const problem of problems) console.error(problem);
