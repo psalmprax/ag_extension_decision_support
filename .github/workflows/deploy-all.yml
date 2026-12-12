@@ -474,13 +474,14 @@ jobs:
                   exit 1
                 fi
                 if echo "$MIGRATE_OUTPUT" | grep -q P3005; then
-                  echo "P3005 detected — baselining existing DB to 0_init..."
-                  mkdir -p prisma/migrations/0_init
-                  node_modules/.bin/prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > prisma/migrations/0_init/migration.sql
-                  node_modules/.bin/prisma migrate resolve --applied 0_init
-                  node_modules/.bin/prisma migrate deploy
-                  MIGRATION_DONE=1
-                  break
+                  # Tables but no migration history. Never baseline here: that records migrations as
+                  # applied without checking the schema matches them (CLAUDE.md: failed migrations are
+                  # never auto-resolved). An operator baselines by hand (docs/CICD_QA_PLAYLIST.md Q34).
+                  echo "FATAL: the database has tables but no migration history (P3005); an operator must baseline it by hand." >&2
+                  echo "----- last migrate output -----" >&2
+                  echo "$MIGRATE_OUTPUT" >&2
+                  echo "-------------------------------" >&2
+                  exit 1
                 fi
                 if echo "$MIGRATE_OUTPUT" | grep -qE "(already exists|P3018|P3009)"; then
                   FAILED_MIG=$(echo "$MIGRATE_OUTPUT" | grep -oE "Migration name: [0-9]+_[a-zA-Z0-9_]+" | cut -d" " -f3 || true)
@@ -1000,6 +1001,9 @@ jobs:
             ALTER ROLE CURRENT_USER WITH PASSWORD :'pw';
             SQL
             echo "  done"
+            # Migrations cannot be undone: dump the database before the new backend starts and
+            # migrates it, and stop the deploy if the dump does not finish.
+            bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "$HOME/backups/pre-deploy" "$(git rev-parse --short HEAD)" || exit 1
             # Uploads lived inside the backend container until it had a volume; copy them
             # out before the recreate and back into the volume after (no-op once on a volume).
             bash ../scripts/preserve-uploads.sh save
@@ -1024,6 +1028,10 @@ jobs:
               fi
             fi
             bash ../scripts/preserve-uploads.sh restore
+            # Daily dumps (scripts/db-backup-sidecar.sh), recreated on every deploy so it uses the
+            # current database password. A backup problem never fails the deploy.
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --no-deps --force-recreate db-backup \
+              || echo "::warning::The database backup service did not start, so no daily dumps are being taken."
 
       # ── Step 4/5: Migrations against the FRESHLY BUILT backend image ──
       - name: 4/5 Migrate — prisma migrate deploy (extension pre-create + visible retry)
@@ -1061,13 +1069,14 @@ jobs:
                   exit 1
                 fi
                 if echo "$MIGRATE_OUTPUT" | grep -q P3005; then
-                  echo "P3005 detected — baselining existing DB to 0_init..."
-                  mkdir -p prisma/migrations/0_init
-                  node_modules/.bin/prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > prisma/migrations/0_init/migration.sql
-                  node_modules/.bin/prisma migrate resolve --applied 0_init
-                  node_modules/.bin/prisma migrate deploy
-                  MIGRATION_DONE=1
-                  break
+                  # Tables but no migration history. Never baseline here: that records migrations as
+                  # applied without checking the schema matches them (CLAUDE.md: failed migrations are
+                  # never auto-resolved). An operator baselines by hand (docs/CICD_QA_PLAYLIST.md Q34).
+                  echo "FATAL: the database has tables but no migration history (P3005); an operator must baseline it by hand." >&2
+                  echo "----- last migrate output -----" >&2
+                  echo "$MIGRATE_OUTPUT" >&2
+                  echo "-------------------------------" >&2
+                  exit 1
                 fi
                 if echo "$MIGRATE_OUTPUT" | grep -qE "(already exists|P3018|P3009)"; then
                   FAILED_MIG=$(echo "$MIGRATE_OUTPUT" | grep -oE "Migration name: [0-9]+_[a-zA-Z0-9_]+" | cut -d" " -f3 || true)
@@ -1176,15 +1185,10 @@ jobs:
             echo "  Certificate: $CERT_SUBJECT"
 
             if echo "$CERT_SUBJECT" | grep -qi "TRAEFIK DEFAULT CERT"; then
-              echo "Traefik serving default cert — triggering ACME renewal..."
-              COMPOSE_FILES="-f docker-compose.yml -f docker-compose.prod.yml"
-              docker compose $COMPOSE_FILES exec -T traefik rm -f /letsencrypt/acme.json 2>/dev/null || true
-              VOLUME_PATH=$(docker volume inspect ag-extension-dashboard_traefik_letsencrypt -f '{{.Mountpoint}}' 2>/dev/null || echo "")
-              if [ -n "$VOLUME_PATH" ] && [ -f "$VOLUME_PATH/acme.json" ]; then
-                rm -f "$VOLUME_PATH/acme.json"
-              fi
-              docker compose $COMPOSE_FILES restart traefik
-              echo "  Traefik restarted — cert should be issued within 60s"
+              # Traefik can serve its default certificate for a moment while it loads the stored one,
+              # so a deploy never deletes acme.json: deleting a good certificate forces a new one and
+              # can hit the issuer's weekly limit. Re-issuing stays a manual step (ssl-cert-fix.yml).
+              echo "::warning::Traefik is serving its default certificate. If it still does in a few minutes, run the SSL certificate workflow (ssl-cert-fix.yml) with force renewal."
             elif echo "$CERT_SUBJECT" | grep -qi "gpexts"; then
               echo "Valid SSL certificate detected"
             fi
