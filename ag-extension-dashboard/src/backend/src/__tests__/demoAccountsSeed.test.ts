@@ -79,8 +79,23 @@ function pick(user: FakeUser, select: Select): Partial<FakeUser> {
 class FakePrisma {
   /** Runs after the accounts are read and before they are written: someone using the app meanwhile. */
   afterRead: () => void = () => undefined;
+  /** Makes flagging farmers fail, as a lost connection would. */
+  failFarmers = false;
 
   constructor(public users: FakeUser[], public farmers: FakeFarmer[] = []) {}
+
+  /** All or nothing, as Prisma's interactive transaction is. */
+  $transaction = async <T>(work: (tx: FakePrisma) => Promise<T>): Promise<T> => {
+    const users = structuredClone(this.users);
+    const farmers = structuredClone(this.farmers);
+    try {
+      return await work(this);
+    } catch (error) {
+      this.users = users;
+      this.farmers = farmers;
+      throw error;
+    }
+  };
 
   user = {
     findMany: async ({ where, select }: { where: UserWhere; select: Select }) => {
@@ -103,6 +118,7 @@ class FakePrisma {
       where: { isDemo: boolean; OR: [{ assignedOfficerId: { in: string[] } }, { userId: { in: string[] } }] };
       data: Partial<FakeFarmer>;
     }) => {
+      if (this.failFarmers) throw new Error('could not reach the database');
       const among = (id: string | null, ids: string[]) => id !== null && ids.includes(id);
       const hit = this.farmers.filter(
         f =>
@@ -211,8 +227,17 @@ describe('lockPublicDemoAccounts (prisma/demoAccounts.cjs, run by every deploy)'
     expect(result.farmersFlagged).toBe(0);
   });
 
-  it('keeps a password someone changes while the seed runs', async () => {
-    const prisma = new FakePrisma([{ id: 'o1', email: 'officer.osei@agridemo.com', passwordHash: publicHash, isDemo: false }]);
+  it('keeps a password someone changes while the seed runs, and leaves that account\'s farmers alone', async () => {
+    const prisma = new FakePrisma(
+      [
+        { id: 'o1', email: 'officer.osei@agridemo.com', passwordHash: publicHash, isDemo: false },
+        { id: 'o2', email: 'officer.mwale@agridemo.com', passwordHash: publicHash, isDemo: false },
+      ],
+      [
+        { id: 'f-o1', isDemo: false, assignedOfficerId: 'o1', userId: null },
+        { id: 'f-o2', isDemo: false, assignedOfficerId: 'o2', userId: null },
+      ]
+    );
     prisma.afterRead = () => {
       prisma.users[0].passwordHash = privateHash;
     };
@@ -220,7 +245,25 @@ describe('lockPublicDemoAccounts (prisma/demoAccounts.cjs, run by every deploy)'
     const result = await lockPublicDemoAccounts({ prisma, bcrypt, lockedHash, seededEmails });
 
     expect(prisma.users[0]).toMatchObject({ passwordHash: privateHash, isDemo: false });
-    expect(result.locked).toBe(0);
+    expect(prisma.users[1]).toMatchObject({ passwordHash: lockedHash, isDemo: true });
+    expect(prisma.farmers.map(f => [f.id, f.isDemo])).toEqual([['f-o1', false], ['f-o2', true]]);
+    expect(result).toEqual({ locked: 1, private: 1, farmersFlagged: 1 });
+  });
+
+  it('closes no account when its farmers cannot be flagged, so the next run still finds them', async () => {
+    const prisma = new FakePrisma(
+      [{ id: 'o1', email: 'officer.osei@agridemo.com', passwordHash: publicHash, isDemo: false }],
+      [{ id: 'f-o1', isDemo: false, assignedOfficerId: 'o1', userId: null }]
+    );
+    prisma.failFarmers = true;
+
+    await expect(lockPublicDemoAccounts({ prisma, bcrypt, lockedHash, seededEmails })).rejects.toThrow('could not reach the database');
+    expect(prisma.users[0]).toMatchObject({ passwordHash: publicHash, isDemo: false });
+
+    prisma.failFarmers = false;
+    const retry = await lockPublicDemoAccounts({ prisma, bcrypt, lockedHash, seededEmails });
+    expect(retry).toMatchObject({ locked: 1, farmersFlagged: 1 });
+    expect(prisma.farmers[0].isDemo).toBe(true);
   });
 
   it('treats a missing or malformed hash as private, never throwing', async () => {

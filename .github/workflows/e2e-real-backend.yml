@@ -109,20 +109,25 @@ jobs:
         working-directory: ag-extension-dashboard/src/backend
         run: |
           node scripts/check-demo-flags.cjs
-          # The person's own account kept its password and is still a real account; the old one on
-          # the published password was given another password and made read-only.
-          read -r kept closed < <(psql "$DATABASE_URL" -tA -F ' ' -v ON_ERROR_STOP=1 \
-            -v hash="$(cat "$RUNNER_TEMP/person-account.hash")" -v public="$(cat "$RUNNER_TEMP/public-account.hash")" <<'SQL'
-          SELECT
-            (SELECT count(*) FROM users WHERE email = 'person.private@agridemo.com' AND password_hash = :'hash' AND is_demo = false),
-            (SELECT count(*) FROM users WHERE email = 'legacy.public@agridemo.com' AND password_hash <> :'public' AND is_demo = true);
+          # The person's own account kept its password and is still a real account.
+          kept=$(psql "$DATABASE_URL" -tA -v ON_ERROR_STOP=1 -v hash="$(cat "$RUNNER_TEMP/person-account.hash")" <<'SQL'
+          SELECT count(*) FROM users
+            WHERE email = 'person.private@agridemo.com' AND password_hash = :'hash' AND is_demo = false;
           SQL
           )
           if [ "$kept" != 1 ]; then
             echo "::error::The seed changed a person's own @agridemo.com account (its password or demo flag)."
             exit 1
           fi
-          if [ "$closed" != 1 ]; then
+          # The old account on the published password is read-only, and password123 no longer signs
+          # in to it (checked with bcrypt, as sign-in does).
+          read -r legacy_demo legacy_hash < <(psql "$DATABASE_URL" -tA -F ' ' -v ON_ERROR_STOP=1 \
+            -c "SELECT is_demo, password_hash FROM users WHERE email = 'legacy.public@agridemo.com'")
+          if [ "$legacy_demo" != t ]; then
+            echo "::error::The seed left an @agridemo.com account on the published password with full access."
+            exit 1
+          fi
+          if ! node -e "try { process.exit(require('bcryptjs').compareSync('password123', process.argv[1]) ? 1 : 0) } catch (e) { console.error(e.message); process.exit(2) }" "$legacy_hash"; then
             echo "::error::The seed left an @agridemo.com account open on the published password."
             exit 1
           fi

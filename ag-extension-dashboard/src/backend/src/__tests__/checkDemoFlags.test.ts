@@ -47,8 +47,11 @@ describe('the demo-flag check', () => {
     expect(problems).toEqual([]);
   });
 
-  it('counts only flagged accounts\' farmers as demo farmers', () => {
-    expect(QUERIES.unflaggedFarmers).toContain('AND u.is_demo = true');
+  it("classifies farmers by the seed's evidence, not by the account's flag", () => {
+    // The seed's named accounts, or still on the published password (pgcrypto); never is_demo alone.
+    expect(QUERIES.unflaggedFarmers).toContain("lower(u.email) IN ('demo@agridemo.com', 'rm.lilongwe@agridemo.com'");
+    expect(QUERIES.unflaggedFarmers).toContain("crypt('password123'");
+    expect(QUERIES.unflaggedFarmers).not.toContain('u.is_demo');
   });
 
   it('leaves the system administrator to its own flag handling', () => {

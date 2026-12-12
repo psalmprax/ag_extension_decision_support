@@ -105,16 +105,19 @@ UPDATE farmers SET user_id = 'd3000000-0000-0000-0000-000000000003' WHERE id = '
 UPDATE farmers SET user_id = 'd3000000-0000-0000-0000-000000000004' WHERE id = 'f4000000-0000-0000-0000-000000000001';
 
 -- 4. ALL OF THE ABOVE IS DEMO DATA: read-only accounts, kept out of real people's views.
--- Only accounts that still carry this file's public password: an @agridemo.com account with
--- a private password was made by a person and is left alone, and so are its farmers.
+-- Only accounts that still open with the published password (password123), whatever their
+-- salt, and only their farmers: an @agridemo.com account with a private password was made by a
+-- person and is left alone, and so are its farmers, even when it is already flagged.
+-- pgcrypto's crypt() (the migrations install it) reads $2a$ hashes; $2b$ and $2y$ hash a short
+-- ASCII password the same way, so they are read as $2a$ (as prisma/demoAccounts.cjs does).
 -- The system administrator is left out: prisma/systemAdministrator.cjs manages its flag.
-UPDATE users SET is_demo = true
-  WHERE lower(email) LIKE '%@agridemo.com' AND lower(email) <> 'admin@agridemo.com'
-    AND password_hash = '$2a$10$uU3LeGTW2gCSS6cPf7r1ZOCnOenK3SUXV4NgeLq42BwewrFJAdkDu';
-UPDATE farmers SET is_demo = true
-  WHERE assigned_officer_id IN (
-    SELECT id FROM users
-      WHERE lower(email) LIKE '%@agridemo.com' AND lower(email) <> 'admin@agridemo.com' AND is_demo = true
-  );
+WITH demo AS (
+  UPDATE users SET is_demo = true
+    WHERE lower(email) LIKE '%@agridemo.com' AND lower(email) <> 'admin@agridemo.com'
+      AND password_hash ~ '^\$2[aby]\$'
+      AND crypt('password123', '$2a$' || substr(password_hash, 5)) = '$2a$' || substr(password_hash, 5)
+    RETURNING id
+)
+UPDATE farmers SET is_demo = true WHERE assigned_officer_id IN (SELECT id FROM demo);
 
 COMMIT;

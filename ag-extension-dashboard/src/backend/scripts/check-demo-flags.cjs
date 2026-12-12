@@ -13,15 +13,23 @@
 'use strict';
 
 const bcrypt = require('bcryptjs');
-const { opensWithPublicPassword } = require('../prisma/demoAccounts.cjs');
+const { SEEDED_DEMO_EMAILS, opensWithPublicPassword, opensWithPublicPasswordSql } = require('../prisma/demoAccounts.cjs');
 
 const DEMO_ACCOUNT = "lower(u.email) LIKE '%@agridemo.com' AND lower(u.email) <> 'admin@agridemo.com'";
 
-// A demo farmer: one of the seeded d1… farmers, or one assigned to or signed in as a demo
-// account (flagged); the farmers of a person's own @agridemo.com account are real.
+// The seed's evidence that an account's farmers are demo data: it is one of the seed's own named
+// accounts, or it still opens with the published password. A person's own @agridemo.com account,
+// flagged demo or not, is neither, and its farmers are real (prisma/demoAccounts.cjs).
+const SEEDED = SEEDED_DEMO_EMAILS.map((email) => {
+  if (!/^[a-z0-9.@-]+$/.test(email)) throw new Error(`check-demo-flags: unexpected seeded address ${email}`);
+  return `'${email}'`;
+}).join(', ');
+const SEED_DEMO_ACCOUNT = `${DEMO_ACCOUNT} AND (lower(u.email) IN (${SEEDED}) OR ${opensWithPublicPasswordSql('u.password_hash')})`;
+
+// A demo farmer: one of the seeded d1… farmers, or one assigned to or signed in as such an account.
 const DEMO_FARMER = `(f.id::text LIKE 'd1000000-%'
-    OR f.assigned_officer_id IN (SELECT u.id FROM users u WHERE ${DEMO_ACCOUNT} AND u.is_demo = true)
-    OR f.user_id IN (SELECT u.id FROM users u WHERE ${DEMO_ACCOUNT} AND u.is_demo = true))`;
+    OR f.assigned_officer_id IN (SELECT u.id FROM users u WHERE ${SEED_DEMO_ACCOUNT})
+    OR f.user_id IN (SELECT u.id FROM users u WHERE ${SEED_DEMO_ACCOUNT}))`;
 
 const QUERIES = {
   unflaggedAccounts: `SELECT u.email, u.password_hash FROM users u WHERE ${DEMO_ACCOUNT} AND u.is_demo = false ORDER BY u.email`,

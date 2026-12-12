@@ -14,6 +14,16 @@
 
 const { SYSTEM_ADMIN_EMAIL, PUBLIC_DEFAULT_PASSWORD } = require('./systemAdministrator.cjs');
 
+/** The seed's own named demo accounts (seed.cjs upserts them; check-demo-flags.cjs reads them). */
+const DEMO_OFFICER_EMAIL = 'demo@agridemo.com';
+const REGIONAL_MANAGERS = [
+  { email: 'rm.lilongwe@agridemo.com', firstName: 'Grace', lastName: 'Banda', region: 'Lilongwe' },
+  { email: 'rm.kumasi@agridemo.com', firstName: 'Kwame', lastName: 'Asante', region: 'Kumasi' },
+  { email: 'rm.lusaka@agridemo.com', firstName: 'Blessing', lastName: 'Zulu', region: 'Lusaka' },
+  { email: 'rm.dhaka@agridemo.com', firstName: 'Rahima', lastName: 'Begum', region: 'Dhaka' },
+];
+const SEEDED_DEMO_EMAILS = [DEMO_OFFICER_EMAIL, ...REGIONAL_MANAGERS.map((rm) => rm.email)];
+
 /** Every @agridemo.com account except the system administrator's own row. */
 const agridemoAccount = {
   email: { endsWith: '@agridemo.com', mode: 'insensitive' },
@@ -31,9 +41,23 @@ async function opensWithPublicPassword(bcrypt, passwordHash) {
 }
 
 /**
+ * The same test in SQL, for a password-hash column: pgcrypto's crypt() (the migrations install
+ * it) reads $2a$ hashes, and $2b$/$2y$ hash a short ASCII password the same way, so they are
+ * read as $2a$. Keep seed-quality-data.sql's copy in step.
+ */
+function opensWithPublicPasswordSql(column) {
+  if (!/^[a-z_.]+$/.test(column) || !/^[A-Za-z0-9]+$/.test(PUBLIC_DEFAULT_PASSWORD)) {
+    throw new Error('opensWithPublicPasswordSql: unexpected column or password');
+  }
+  const asA = `'$2a$' || substr(${column}, 5)`;
+  return `(${column} ~ '^\\$2[aby]\\$' AND crypt('${PUBLIC_DEFAULT_PASSWORD}', ${asA}) = ${asA})`;
+}
+
+/**
  * Closes every @agridemo.com account that still opens with the public password, and flags
- * the farmers of those accounts and of the seed's own named accounts (seededEmails). Logs
- * nothing: callers report the counts.
+ * the farmers of the accounts it closed and of the seed's own named accounts (seededEmails).
+ * The writes are one transaction: if the farmers cannot be flagged, no account is closed, so
+ * the next run still finds them. Logs nothing: callers report the counts.
  *
  * @param {{ prisma: any, bcrypt: { compare: Function }, lockedHash: string, seededEmails: string[] }} deps
  * @returns {Promise<{ locked: number, private: number, farmersFlagged: number }>}
@@ -48,29 +72,42 @@ async function lockPublicDemoAccounts({ prisma, bcrypt, lockedHash, seededEmails
   for (const account of accounts) {
     if (await opensWithPublicPassword(bcrypt, account.passwordHash)) open.push(account);
   }
-  // Only while the hash is still the public one read above: a password changed meanwhile stays.
-  const locked = open.length
-    ? (
-        await prisma.user.updateMany({
-          where: { OR: open.map((account) => ({ id: account.id, passwordHash: account.passwordHash })) },
-          data: { isDemo: true, passwordHash: lockedHash },
-        })
-      ).count
-    : 0;
+  const seededIds = accounts.filter((a) => seeded.has(a.email.toLowerCase())).map((a) => a.id);
 
-  // The farmers of demo accounts are demo data too; those of a person's account are not, even
-  // when that account is flagged.
-  const demoIds = [...open.map((account) => account.id), ...accounts.filter((a) => seeded.has(a.email.toLowerCase())).map((a) => a.id)];
-  const farmersFlagged = demoIds.length
-    ? (
-        await prisma.farmer.updateMany({
-          where: { isDemo: false, OR: [{ assignedOfficerId: { in: demoIds } }, { userId: { in: demoIds } }] },
-          data: { isDemo: true },
-        })
-      ).count
-    : 0;
-  const ownAccounts = accounts.filter((a) => !seeded.has(a.email.toLowerCase())).length;
-  return { locked, private: ownAccounts - open.length, farmersFlagged };
+  const { closed, farmersFlagged } = await prisma.$transaction(async (tx) => {
+    const closedIds = [];
+    for (const account of open) {
+      // Only while the hash is still the public one read above: a password changed meanwhile stays.
+      const { count } = await tx.user.updateMany({
+        where: { id: account.id, passwordHash: account.passwordHash },
+        data: { isDemo: true, passwordHash: lockedHash },
+      });
+      if (count === 1) closedIds.push(account.id);
+    }
+    // The farmers of demo accounts are demo data too; those of a person's account are not, even
+    // when that account is flagged.
+    const demoIds = [...closedIds, ...seededIds];
+    const flagged = demoIds.length
+      ? (
+          await tx.farmer.updateMany({
+            where: { isDemo: false, OR: [{ assignedOfficerId: { in: demoIds } }, { userId: { in: demoIds } }] },
+            data: { isDemo: true },
+          })
+        ).count
+      : 0;
+    return { closed: closedIds, farmersFlagged: flagged };
+  });
+
+  const ownAccounts = accounts.length - seededIds.length;
+  return { locked: closed.length, private: ownAccounts - closed.length, farmersFlagged };
 }
 
-module.exports = { agridemoAccount, opensWithPublicPassword, lockPublicDemoAccounts };
+module.exports = {
+  DEMO_OFFICER_EMAIL,
+  REGIONAL_MANAGERS,
+  SEEDED_DEMO_EMAILS,
+  agridemoAccount,
+  opensWithPublicPassword,
+  opensWithPublicPasswordSql,
+  lockPublicDemoAccounts,
+};
