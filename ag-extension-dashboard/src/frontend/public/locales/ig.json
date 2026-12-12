@@ -1225,7 +1225,7 @@
     "ui_features_zero_smartphone_required": "Ọ dịghị mkpa iji smartphone",
     "ui_field_intel_cards_30_days": "Ụbọchị 30",
     "ui_field_intel_cards_no_officer_activity_in_the_last_30_d": "Ọ dịghị ọrụ onye ọrụ n'ime ụbọchị 30 gara aga.",
-    "ui_field_intel_cards_no_officer_activity_in_your_region": "Ọ dịghị ọrụ onye ọrụ na mpaghara gị n'ime ụbọchị 30 gara aga.",
+    "ui_field_intel_cards_no_officer_activity_in_your_region": "Ọ dịghị onye ọrụ na mpaghara gị mechara nleta ma ọ bụ dekọọ nsonaazụ n'ime ụbọchị 30 gara aga.",
     "ui_field_intel_cards_leaderboard_unavailable": "Enweghị ike ibudata ndepụta ọkwa.",
     "ui_field_intel_cards_officer_leaderboard": "Ndepụta ndị ọrụ kacha mma",
     "ui_field_intel_cards_visits": "nleta ·",

@@ -1225,7 +1225,7 @@
     "ui_features_zero_smartphone_required": "Nessuno smartphone richiesto",
     "ui_field_intel_cards_30_days": "30 giorni",
     "ui_field_intel_cards_no_officer_activity_in_the_last_30_d": "Nessuna attività dell'agente negli ultimi 30 giorni.",
-    "ui_field_intel_cards_no_officer_activity_in_your_region": "Nessuna attività degli agenti nella tua regione negli ultimi 30 giorni.",
+    "ui_field_intel_cards_no_officer_activity_in_your_region": "Nessun agente della tua regione ha completato una visita o registrato un esito negli ultimi 30 giorni.",
     "ui_field_intel_cards_leaderboard_unavailable": "Impossibile caricare la classifica.",
     "ui_field_intel_cards_officer_leaderboard": "Classifica degli agenti",
     "ui_field_intel_cards_visits": "visite ·",

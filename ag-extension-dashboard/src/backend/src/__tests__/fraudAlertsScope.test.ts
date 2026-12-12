@@ -3,12 +3,18 @@ import request from 'supertest';
 import { query } from '@/services/databaseService';
 import { getPrincipalTenantId } from '@/services/dataGovernanceService';
 
-jest.mock('@/middleware/authorize', () => ({
-    authorize: () => (req: express.Request, _res: express.Response, next: express.NextFunction) => {
-        req.user = { userId: req.header('X-Test-User') ?? 'user-1', role: req.header('X-Test-Role') ?? 'admin', email: 'x@example.org' } as never;
-        next();
-    },
-}));
+jest.mock('@/middleware/authorize', () => {
+    const { isUserRole } = jest.requireActual<typeof import('@/middleware/authorize')>('@/middleware/authorize');
+    return {
+        authorize: () => (req: express.Request, _res: express.Response, next: express.NextFunction) => {
+            const role = req.header('X-Test-Role');
+            // An unknown role fails the test instead of reaching the route as a bare string.
+            if (role !== undefined && !isUserRole(role)) return next(new Error(`Unsupported X-Test-Role: ${role}`));
+            req.user = { userId: req.header('X-Test-User') ?? 'user-1', role: role ?? 'admin', email: 'x@example.org' };
+            next();
+        },
+    };
+});
 jest.mock('@/services/databaseService', () => ({
     query: jest.fn(async (sql: string) =>
         String(sql).includes('SELECT region FROM users') ? { rows: [{ region: 'Northern Region (Mzuzu)' }] } : { rows: [] }),

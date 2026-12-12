@@ -1225,7 +1225,7 @@
     "ui_features_zero_smartphone_required": "Nenhum smartphone necessário",
     "ui_field_intel_cards_30_days": "30 dias",
     "ui_field_intel_cards_no_officer_activity_in_the_last_30_d": "Nenhuma atividade do oficial nos últimos 30 dias.",
-    "ui_field_intel_cards_no_officer_activity_in_your_region": "Nenhuma atividade de oficiais na sua região nos últimos 30 dias.",
+    "ui_field_intel_cards_no_officer_activity_in_your_region": "Nenhum oficial da sua região concluiu uma visita ou registrou um resultado nos últimos 30 dias.",
     "ui_field_intel_cards_leaderboard_unavailable": "Não foi possível carregar a classificação.",
     "ui_field_intel_cards_officer_leaderboard": "Classificação dos Oficiais",
     "ui_field_intel_cards_visits": "visitas ·",

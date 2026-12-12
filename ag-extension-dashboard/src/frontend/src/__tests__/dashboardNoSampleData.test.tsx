@@ -101,6 +101,7 @@ describe('real accounts never see sample dashboard data', () => {
     expect(screen.getByText('No farmers in your region yet.')).toBeInTheDocument();
     expect(screen.getByText('No crops recorded in your region yet.')).toBeInTheDocument();
     expect(viewerScopeOf('extension_officer')).toBe('officer');
+    expect(viewerScopeOf('agent')).toBe('officer'); // the legacy officer role, scoped as one by the backend
     expect(viewerScopeOf('regional_manager')).toBe('manager');
     expect(viewerScopeOf('admin')).toBe('organisation');
     expect(viewerScopeOf(undefined)).toBe('organisation');

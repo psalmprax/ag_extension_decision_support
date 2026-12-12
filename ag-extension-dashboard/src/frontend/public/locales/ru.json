@@ -1225,7 +1225,7 @@
     "ui_features_zero_smartphone_required": "Смартфон не требуется",
     "ui_field_intel_cards_30_days": "30 дней",
     "ui_field_intel_cards_no_officer_activity_in_the_last_30_d": "Отсутствие активности сотрудников за последние 30 дней.",
-    "ui_field_intel_cards_no_officer_activity_in_your_region": "В вашем регионе за последние 30 дней нет активности сотрудников.",
+    "ui_field_intel_cards_no_officer_activity_in_your_region": "За последние 30 дней ни один сотрудник в вашем регионе не завершил посещение и не записал результат.",
     "ui_field_intel_cards_leaderboard_unavailable": "Не удалось загрузить рейтинг.",
     "ui_field_intel_cards_officer_leaderboard": "Таблица лидеров сотрудников",
     "ui_field_intel_cards_visits": "визитов ·",

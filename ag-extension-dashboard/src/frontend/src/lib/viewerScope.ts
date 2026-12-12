@@ -6,5 +6,8 @@
  */
 export type ViewerScope = 'officer' | 'manager' | 'organisation';
 
+// The legacy 'agent' role is an extension officer: the backend scopes it as one (authorize.ts effectiveRole).
+const OFFICER_ROLES = new Set(['extension_officer', 'agent']);
+
 export const viewerScopeOf = (role?: string): ViewerScope =>
-  role === 'extension_officer' ? 'officer' : role === 'regional_manager' ? 'manager' : 'organisation';
+  role !== undefined && OFFICER_ROLES.has(role) ? 'officer' : role === 'regional_manager' ? 'manager' : 'organisation';

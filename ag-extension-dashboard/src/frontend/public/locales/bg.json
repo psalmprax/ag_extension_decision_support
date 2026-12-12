@@ -1225,7 +1225,7 @@
     "ui_features_zero_smartphone_required": "Не е необходим смартфон",
     "ui_field_intel_cards_30_days": "30 дни",
     "ui_field_intel_cards_no_officer_activity_in_the_last_30_d": "Няма активност на служители през последните 30 дни.",
-    "ui_field_intel_cards_no_officer_activity_in_your_region": "Няма активност на служители във вашия регион през последните 30 дни.",
+    "ui_field_intel_cards_no_officer_activity_in_your_region": "Нито един служител във вашия регион не е приключил посещение или записал резултат през последните 30 дни.",
     "ui_field_intel_cards_leaderboard_unavailable": "Класацията не можа да бъде заредена.",
     "ui_field_intel_cards_officer_leaderboard": "Класация на служителите",
     "ui_field_intel_cards_visits": "посещения ·",

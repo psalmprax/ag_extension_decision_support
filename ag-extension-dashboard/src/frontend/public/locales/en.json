@@ -1225,7 +1225,7 @@
     "ui_features_zero_smartphone_required": "Zero smartphone required",
     "ui_field_intel_cards_30_days": "30 days",
     "ui_field_intel_cards_no_officer_activity_in_the_last_30_d": "No officer activity in the last 30 days.",
-    "ui_field_intel_cards_no_officer_activity_in_your_region": "No officer activity in your region in the last 30 days.",
+    "ui_field_intel_cards_no_officer_activity_in_your_region": "No officer in your region completed a visit or recorded an outcome in the last 30 days.",
     "ui_field_intel_cards_leaderboard_unavailable": "The leaderboard could not be loaded.",
     "ui_field_intel_cards_officer_leaderboard": "Officer leaderboard",
     "ui_field_intel_cards_visits": "visits ·",

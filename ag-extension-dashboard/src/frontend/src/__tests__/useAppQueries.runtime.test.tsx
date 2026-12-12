@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAppQueries } from '@/hooks/useAppQueries';
 import { useAppStore, type User } from '@/store/useAppStore';
 import { fetchDashboardData } from '@/api/dashboardService';
@@ -61,6 +61,18 @@ describe('useAppQueries runtime orchestration', () => {
     expect(mockedFarmers).toHaveBeenCalledTimes(1);
     expect(mockedVisits).not.toHaveBeenCalled();
     expect(result.current.effectiveFarmers[0]).toMatchObject({ id: 'farmer-1', firstName: 'Ada' });
+  });
+
+  it('reports the dashboard as loading while offline, before the request is sent', async () => {
+    onlineManager.setOnline(false);
+    try {
+      const { result } = renderHook(() => useAppQueries('dashboard', ''), { wrapper: wrapper() });
+      await waitFor(() => expect(result.current.isLoading).toBe(true));
+      expect(result.current.dashboardData).toBeUndefined();
+      expect(mockedDashboard).not.toHaveBeenCalled();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it('does not call live APIs for demo mode and returns derived demo data', () => {

@@ -1225,7 +1225,7 @@
     "ui_features_zero_smartphone_required": "Kein Smartphone erforderlich",
     "ui_field_intel_cards_30_days": "30 Tage",
     "ui_field_intel_cards_no_officer_activity_in_the_last_30_d": "Keine Aktivität des Außendienstmitarbeiters in den letzten 30 Tagen.",
-    "ui_field_intel_cards_no_officer_activity_in_your_region": "Keine Aktivität von Außendienstmitarbeitern in Ihrer Region in den letzten 30 Tagen.",
+    "ui_field_intel_cards_no_officer_activity_in_your_region": "Kein Außendienstmitarbeiter in Ihrer Region hat in den letzten 30 Tagen einen Besuch abgeschlossen oder ein Ergebnis erfasst.",
     "ui_field_intel_cards_leaderboard_unavailable": "Die Rangliste konnte nicht geladen werden.",
     "ui_field_intel_cards_officer_leaderboard": "Rangliste der Außendienstmitarbeiter",
     "ui_field_intel_cards_visits": "Besuche ·",

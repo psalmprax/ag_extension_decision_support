@@ -1225,7 +1225,7 @@
     "ui_features_zero_smartphone_required": "无需智能手机",
     "ui_field_intel_cards_30_days": "30 天",
     "ui_field_intel_cards_no_officer_activity_in_the_last_30_d": "过去 30 天内无专员活动。",
-    "ui_field_intel_cards_no_officer_activity_in_your_region": "过去 30 天内您的区域无专员活动。",
+    "ui_field_intel_cards_no_officer_activity_in_your_region": "过去 30 天内，您所在区域没有专员完成拜访或记录结果。",
     "ui_field_intel_cards_leaderboard_unavailable": "无法加载排行榜。",
     "ui_field_intel_cards_officer_leaderboard": "专员排行榜",
     "ui_field_intel_cards_visits": "次访问 ·",

@@ -14,9 +14,62 @@ vi.mock('@/lib/LanguageContext', () => ({
   }),
 }));
 
+/** Every prop TabContent requires, checked against its type; only the dashboard ones matter here. */
+function dashboardTabProps(dashboardError: boolean) {
+  return {
+    activeTab: 'dashboard',
+    headingClass: '',
+    isOfficer: true,
+    user: null,
+    addNotification: vi.fn(),
+    dashboardData: undefined,
+    isLoading: true,
+    dashboardError,
+    onRetryDashboard: vi.fn(),
+    performanceData: undefined,
+    effectiveFarmers: [],
+    isMapExpanded: false,
+    setIsMapExpanded: vi.fn(),
+    handleStartConversation: vi.fn(async () => false),
+    handleOpenFarmerDetail: vi.fn(),
+    selectedFarmers: new Set<string>(),
+    handleSelectFarmer: vi.fn(),
+    showBulkSmsComposer: false,
+    setShowBulkSmsComposer: vi.fn(),
+    bulkSmsMessage: '',
+    setBulkSmsMessage: vi.fn(),
+    handleBulkSMS: vi.fn(),
+    handleBulkExport: vi.fn(),
+    handleBulkDelete: vi.fn(),
+    setSelectedFarmers: vi.fn(),
+    visits: [],
+    setShowVisitModal: vi.fn(),
+    refetchVisits: vi.fn(),
+    reports: [],
+    handleGenerateReport: vi.fn(),
+    isGeneratingReport: false,
+    viewingReport: null,
+    setViewingReport: vi.fn(),
+    reportContent: null,
+    setReportContent: vi.fn(),
+    isLoadingReport: false,
+    setIsLoadingReport: vi.fn(),
+    farmerConversations: [],
+    activeFarmerConvId: null,
+    setActiveFarmerConvId: vi.fn(),
+    loadFarmerMessages: vi.fn(),
+    farmerChatMessages: [],
+    farmerHistory: { hasEarlier: false, loadEarlier: vi.fn() },
+    farmerChatInput: '',
+    setFarmerChatInput: vi.fn(),
+    handleFarmerChatSend: vi.fn(),
+    loadFarmers: vi.fn(),
+    setShowFarmerModal: vi.fn(),
+  } satisfies React.ComponentProps<typeof TabContent>;
+}
+
 function renderDashboardTab(dashboardError: boolean) {
-  const props = { activeTab: 'dashboard', dashboardError, isLoading: true, onRetryDashboard: vi.fn(), isOfficer: true, addNotification: vi.fn() };
-  return render(<TabContent {...(props as unknown as React.ComponentProps<typeof TabContent>)} />);
+  return render(<TabContent {...dashboardTabProps(dashboardError)} />);
 }
 
 describe('the dashboard tab', () => {

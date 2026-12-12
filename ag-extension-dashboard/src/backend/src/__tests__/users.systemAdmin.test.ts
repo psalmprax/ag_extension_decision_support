@@ -403,7 +403,7 @@ describe('System administrator gate on user management', () => {
 });
 
 describe('Regional manager directory scoping', () => {
-  function regionalManager(id: string, region: string, tenant = 'org-a'): string {
+  function regionalManager(id: string, region: string, tenant: string | null = 'org-a'): string {
     state.users.set(
       id,
       userRow({ id, email: `${id}@example.org`, role: 'regional_manager', region, tenant_id: tenant })
@@ -428,7 +428,7 @@ describe('Regional manager directory scoping', () => {
   });
 
   it('shows a manager with no organisation on record no staff at all', async () => {
-    const token = regionalManager('rm-orphan', 'Rift Valley', null as unknown as string);
+    const token = regionalManager('rm-orphan', 'Rift Valley', null);
     state.users.set('officer-no-org', userRow({ id: 'officer-no-org', role: 'extension_officer', region: 'Rift Valley', tenant_id: null }));
     state.users.set('officer-org-a', userRow({ id: 'officer-org-a', role: 'extension_officer', region: 'Rift Valley' }));
     const auth = { Authorization: `Bearer ${token}` };

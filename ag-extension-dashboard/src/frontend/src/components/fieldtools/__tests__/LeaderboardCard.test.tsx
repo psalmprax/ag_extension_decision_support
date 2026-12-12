@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { LeaderboardCard } from '../FieldIntelCards';
 
@@ -23,7 +23,7 @@ describe('the officer leaderboard card', () => {
     getLeaderboard.mockResolvedValue([]);
     for (const scope of ['officer', 'manager'] as const) {
       const { unmount } = renderCard(scope);
-      expect(await screen.findByText('No officer activity in your region in the last 30 days.')).toBeInTheDocument();
+      expect(await screen.findByText('No officer in your region completed a visit or recorded an outcome in the last 30 days.')).toBeInTheDocument();
       unmount();
     }
   });
@@ -38,14 +38,28 @@ describe('the officer leaderboard card', () => {
     getLeaderboard.mockReturnValue(new Promise(() => undefined));
     renderCard('officer');
     expect(await screen.findByText('Loading…')).toBeInTheDocument();
-    expect(screen.queryByText(/No officer activity/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No officer/)).not.toBeInTheDocument();
+  });
+
+  it('says it is loading while offline, when the request waits to be sent', async () => {
+    // The query is paused: pending, but not loading. The card must not claim no one was active.
+    getLeaderboard.mockClear().mockResolvedValue([]);
+    onlineManager.setOnline(false);
+    try {
+      renderCard('manager');
+      expect(await screen.findByText('Loading…')).toBeInTheDocument();
+      expect(screen.queryByText(/No officer/)).not.toBeInTheDocument();
+      expect(getLeaderboard).not.toHaveBeenCalled();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it('says the standings could not be loaded when the request fails', async () => {
     getLeaderboard.mockRejectedValue(new Error('500'));
     renderCard('officer');
     expect(await screen.findByText('The leaderboard could not be loaded.')).toBeInTheDocument();
-    expect(screen.queryByText(/No officer activity/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No officer/)).not.toBeInTheDocument();
   });
 
   it('lists the officers the API returns', async () => {

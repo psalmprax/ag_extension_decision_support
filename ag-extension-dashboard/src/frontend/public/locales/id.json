@@ -1225,7 +1225,7 @@
     "ui_features_zero_smartphone_required": "Tidak memerlukan ponsel pintar",
     "ui_field_intel_cards_30_days": "30 hari",
     "ui_field_intel_cards_no_officer_activity_in_the_last_30_d": "Tidak ada aktivitas petugas dalam 30 hari terakhir.",
-    "ui_field_intel_cards_no_officer_activity_in_your_region": "Tidak ada aktivitas petugas di wilayah Anda dalam 30 hari terakhir.",
+    "ui_field_intel_cards_no_officer_activity_in_your_region": "Tidak ada petugas di wilayah Anda yang menyelesaikan kunjungan atau mencatat hasil dalam 30 hari terakhir.",
     "ui_field_intel_cards_leaderboard_unavailable": "Papan peringkat tidak dapat dimuat.",
     "ui_field_intel_cards_officer_leaderboard": "Papan peringkat petugas",
     "ui_field_intel_cards_visits": "kunjungan ·",

@@ -1225,7 +1225,7 @@
     "ui_features_zero_smartphone_required": "Nevyžaduje sa žiadny smartfón",
     "ui_field_intel_cards_30_days": "30 dní",
     "ui_field_intel_cards_no_officer_activity_in_the_last_30_d": "Žiadna aktivita pracovníka za posledných 30 dní.",
-    "ui_field_intel_cards_no_officer_activity_in_your_region": "Vo vašom regióne za posledných 30 dní nebola žiadna aktivita pracovníkov.",
+    "ui_field_intel_cards_no_officer_activity_in_your_region": "Žiadny pracovník vo vašom regióne za posledných 30 dní nedokončil návštevu ani nezaznamenal výsledok.",
     "ui_field_intel_cards_leaderboard_unavailable": "Rebríček sa nepodarilo načítať.",
     "ui_field_intel_cards_officer_leaderboard": "Rebríček pracovníkov",
     "ui_field_intel_cards_visits": "návštevy ·",

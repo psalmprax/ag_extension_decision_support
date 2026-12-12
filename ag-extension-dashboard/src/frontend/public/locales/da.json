@@ -1225,7 +1225,7 @@
     "ui_features_zero_smartphone_required": "Ingen smartphone påkrævet",
     "ui_field_intel_cards_30_days": "30 dage",
     "ui_field_intel_cards_no_officer_activity_in_the_last_30_d": "Ingen konsulentaktivitet de sidste 30 dage.",
-    "ui_field_intel_cards_no_officer_activity_in_your_region": "Ingen konsulentaktivitet i din region de sidste 30 dage.",
+    "ui_field_intel_cards_no_officer_activity_in_your_region": "Ingen konsulent i din region har gennemført et besøg eller registreret et resultat de sidste 30 dage.",
     "ui_field_intel_cards_leaderboard_unavailable": "Ranglisten kunne ikke indlæses.",
     "ui_field_intel_cards_officer_leaderboard": "Konsulent-rangliste",
     "ui_field_intel_cards_visits": "besøg ·",

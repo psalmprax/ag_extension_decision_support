@@ -69,7 +69,9 @@ export function useAppQueries(activeTab: string, searchQuery: string) {
 
   const {
     data: dashboardResponse,
-    isLoading,
+    // Pending, not just in flight: while the request waits to be sent (offline) the figures are
+    // still to come, and the dashboard must say it is loading, not that there are no farmers.
+    isPending: isLoading,
     isError,
     refetch: refetchDashboard,
   } = useQuery({

@@ -21,7 +21,9 @@ export function LeaderboardCard({ scope = 'organisation' }: { scope?: ViewerScop
     const { t } = useLanguage();
     const { cardClass } = useThemeClasses();
     const { isDemo } = useDemoMode();
-    const { data, isLoading, isError } = useQuery({
+    // isPending, not isLoading: until the standings first arrive (also while the request waits
+    // to be sent) the card says it is loading, never that no one was active.
+    const { data, isPending, isError } = useQuery({
         queryKey: ['leaderboard', isDemo],
         queryFn: async () => {
             if (isDemo) return DEMO_LEADERBOARD;
@@ -38,13 +40,13 @@ export function LeaderboardCard({ scope = 'organisation' }: { scope?: ViewerScop
             </div>
             {!data || data.length === 0 ? (
                 <p className="text-xs text-gray-400">
-                    {isLoading
+                    {isPending
                         ? t('common_loading', 'Loading…')
                         : isError
                             ? t('ui_field_intel_cards_leaderboard_unavailable', 'The leaderboard could not be loaded.')
                             : scope === 'organisation'
                                 ? t('ui_field_intel_cards_no_officer_activity_in_the_last_30_d')
-                                : t('ui_field_intel_cards_no_officer_activity_in_your_region', 'No officer activity in your region in the last 30 days.')}
+                                : t('ui_field_intel_cards_no_officer_activity_in_your_region', 'No officer in your region completed a visit or recorded an outcome in the last 30 days.')}
                 </p>
             ) : (
                 <ol className="space-y-2">
