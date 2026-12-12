@@ -4,6 +4,11 @@ jest.mock('../services/databaseService', () => ({
     query: jest.fn(),
 }));
 jest.mock('../utils/logger', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
+// A manager reaches a farmer by the shared visibility rule (region within their own organisation);
+// its SQL runs on a real schema in crossOrganisationWrites.integration.test.ts.
+jest.mock('../services/access/farmerScope', () => ({ canSeeFarmer: jest.fn() }));
+import { canSeeFarmer } from '../services/access/farmerScope';
+const mockCanSeeFarmer = canSeeFarmer as jest.Mock;
 
 import { query } from '../services/databaseService';
 const mockQuery = query as jest.Mock;
@@ -40,14 +45,17 @@ describe('message write-scope guard', () => {
         expect(farmerId).toBeNull();
     });
 
-    it('blocks an officer messaging a farmer outside their region for a manager role', async () => {
+    it('blocks a regional manager messaging a farmer they may not see', async () => {
         const southernOther = { farmer_id: 'farm-3', assigned_officer_id: 'off-2', user_id: null, region: 'Southern', tenant_id: null, is_active: true };
         mockQuery.mockResolvedValueOnce({ rows: [southernOther], rowCount: 1 });
+        mockCanSeeFarmer.mockResolvedValueOnce(false);
         await expect(checkMessageAccess(manager, { farmerId: 'farm-3' })).rejects.toThrow(MessageAccessError);
+        expect(mockCanSeeFarmer).toHaveBeenCalledWith(expect.objectContaining({ userId: 'mgr-1', role: 'regional_manager' }), 'farm-3');
     });
 
-    it('allows a regional manager to message a farmer in their region', async () => {
+    it('allows a regional manager to message a farmer they may see', async () => {
         mockQuery.mockResolvedValueOnce({ rows: [{ ...otherFarmer, region: 'Central' }], rowCount: 1 });
+        mockCanSeeFarmer.mockResolvedValueOnce(true);
         const farmerId = await checkMessageAccess(manager, { farmerId: 'farm-2' });
         expect(farmerId).toBe('farm-2');
     });

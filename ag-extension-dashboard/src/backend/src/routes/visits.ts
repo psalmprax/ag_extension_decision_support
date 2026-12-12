@@ -24,7 +24,7 @@ import { safeError } from '@/utils/safeResponse';
 import { executeIdempotentMutation } from '@/services/idempotencyService';
 import { getFarmerForPrincipal, getPrincipalTenantId } from '@/services/dataGovernanceService';
 import type { PoolClient } from 'pg';
-import { linkedDemoSql } from '@/services/demoScope';
+import { linkedDemoSql, viewerIsDemo } from '@/services/demoScope';
 
 const router = Router();
 
@@ -782,8 +782,7 @@ router.post('/bulk/delete', async (req: Request, res: Response) => {
 
         const result = await bulkOperationsService.bulkDeleteVisits(
             { ids: ids as string[], reason },
-            user.userId,
-            user.role
+            { userId: user.userId, role: user.role, isDemo: viewerIsDemo(user) }
         );
 
         res.json({

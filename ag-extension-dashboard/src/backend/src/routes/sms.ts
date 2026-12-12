@@ -15,6 +15,7 @@ import { farmerScopeSql } from '@/services/access/farmerScope';
 import { detectLanguage } from '@/utils/languageDetector';
 import { onboardingEngine } from '@/services/onboardingEngine';
 import { checkMessageAccess, MessageAccessError } from '@/services/messageAccessService';
+import { optedOutRecipients } from '@/services/notify/optedOutRecipients';
 import { logger } from '@/utils/logger';
 import { verifySmsGatewayWebhook } from '@/middleware/webhookSignature';
 import { routeSpecialSms } from '@/services/sms/smsInboundRouting';
@@ -220,12 +221,13 @@ router.post('/bulk', checkUsageLimit('sms', { meter: false }), validate({ body: 
             await checkMessageAccess(req.user!, { farmerId, phone: to });
         }
 
-        const result = await smsService.sendBulkSMS({
-            recipients,
-            message,
-            farmerId,
-            senderId
-        });
+        // A broadcast is a notice: farmers who sent STOP are left out (an officer's one-to-one
+        // text still reaches them, as their STOP confirmation says).
+        const optedOut = await optedOutRecipients(recipients);
+        const reachable = (recipients as string[]).filter(to => !optedOut.has(to));
+        const result = reachable.length > 0
+            ? await smsService.sendBulkSMS({ recipients: reachable, message, farmerId, senderId })
+            : { sent: 0, failed: 0, suppressed: 0, results: [] };
 
         if (result.sent > 0) {
             await usageService.incrementUsageBy(senderId, 'sms', result.sent);
@@ -235,7 +237,8 @@ router.post('/bulk', checkUsageLimit('sms', { meter: false }), validate({ body: 
             success: true,
             sent: result.sent,
             failed: result.failed,
-            suppressed: result.suppressed,
+            suppressed: (result.suppressed ?? 0) + optedOut.size,
+            optedOut: [...optedOut],
             results: result.results,
         });
     } catch (error) {
