@@ -10,8 +10,9 @@ name: Errors in production
 #
 # Needs the MONITORING_TOKEN repository secret (the same value the deploy writes to the
 # server's .env). Without it the check is skipped with a notice. When the server refuses the
-# check (404 or 403), an issue labelled "monitoring" says which known cause fits and closes
-# after the next check that reads the summary, so errors never go unchecked unnoticed.
+# check (403 or 404), an issue labelled "monitoring" says what refused it and how to fix it,
+# and closes after the next check that reads the summary, so errors never go unchecked
+# unnoticed. Nothing in the issue describes the secret: this repository is public.
 # It uses HTTPS only, never production SSH.
 on:
   schedule:
@@ -52,16 +53,16 @@ jobs:
           # curl prints 000 itself when nothing answers, then fails; don't print it again.
           code=$(curl -s -o summary.json -w '%{http_code}' --max-time 30 \
             -H "x-monitoring-token: $MONITORING_TOKEN" "$SITE/api/v1/monitoring/failures?hours=2") || code=000
-          if [ "$code" = 000 ]; then
-            # The uptime check reports the site being down.
-            echo "::warning::The failure summary did not answer, so errors were not checked."
+          if [ "$code" = 403 ] || [ "$code" = 404 ]; then
+            node scripts/error-watch.cjs --refused "$code" summary.json monitoring.md
             echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "refused=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$code" != 200 ]; then
-            node scripts/error-watch.cjs --refused "$code" monitoring.md
+            # No answer, or a passing error (a deploy at :17): the uptime check reports the site being down.
+            echo "::warning::The failure summary answered HTTP $code, so errors were not checked this hour."
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "refused=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "refused=false" >> "$GITHUB_OUTPUT"
@@ -70,7 +71,7 @@ jobs:
       - name: Open the monitoring issue when the server refuses the check
         if: steps.read.outputs.refused == 'true'
         run: |
-          open=$(gh api "repos/$REPO/issues?state=open&labels=monitoring" --jq '.[0].number // empty')
+          open=$(gh api "repos/$REPO/issues?state=open&labels=monitoring" --jq '[.[] | select(.pull_request == null)][0].number // empty')
           if [ -z "$open" ]; then
             gh api "repos/$REPO/labels" -f name=monitoring -f color=fbca04 >/dev/null 2>&1 || true
             gh api "repos/$REPO/issues" -f title="Production errors are not being checked" -F body=@monitoring.md -f 'labels[]=monitoring' --jq .html_url
@@ -80,7 +81,7 @@ jobs:
       - name: Close the monitoring issue once the check reads the summary
         if: steps.read.outputs.refused == 'false'
         run: |
-          for number in $(gh api "repos/$REPO/issues?state=open&labels=monitoring" --jq '.[].number'); do
+          for number in $(gh api "repos/$REPO/issues?state=open&labels=monitoring" --jq '.[] | select(.pull_request == null) | .number'); do
             gh api "repos/$REPO/issues/$number/comments" -f body="The failure summary was read again at $(date -u '+%Y-%m-%d %H:%M UTC')." >/dev/null
             gh api -X PATCH "repos/$REPO/issues/$number" -f state=closed >/dev/null
           done

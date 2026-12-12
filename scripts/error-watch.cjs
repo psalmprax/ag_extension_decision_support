@@ -12,8 +12,8 @@
  * Writes `alert=true|false` and a Markdown table to the files given as arguments
  * (normally $GITHUB_OUTPUT and a body file).
  *
- * `error-watch.cjs --refused <status> <body file>` writes the issue text for a summary the
- * server refused, saying which known cause fits the MONITORING_TOKEN this check sent.
+ * `error-watch.cjs --refused <status> <answer file> <body file>` writes the issue text for a
+ * summary the server refused (403 or 404): what refused it and how to fix it.
  */
 'use strict';
 
@@ -55,37 +55,53 @@ function report(summary) {
   return { alert: true, body };
 }
 
-/** Traits that earlier deploys wrote to .env unquoted, so Docker Compose cut the value short. */
-const COMPOSE_DAMAGES = /\$|\s#|^\s|\s$|^["']/;
+/** Whether a refused summary's answer came from the app itself (its JSON error body). */
+function answeredByApp(text) {
+  try {
+    const body = JSON.parse(text);
+    return Boolean(body) && body.success === false && typeof body.error === 'string';
+  } catch {
+    return false;
+  }
+}
 
 /**
- * Says why the server refused the failure summary, from the HTTP status and the token this
- * check sent. The token itself is never part of the answer.
+ * Says why the server refused the failure summary (403 or 404) and how to fix it. It never
+ * looks at the token: this repository is public, so nothing here may describe the secret.
  */
-function whyRefused(status, token) {
+function whyRefused(status, fromApp) {
+  if (!fromApp) {
+    return `The ${status} did not come from the app: something in front of it (a proxy or a firewall) answered instead.`;
+  }
   if (status === 404) {
-    return 'The server has no MONITORING_TOKEN, so it hides the failure summary. Deploy production after setting the repository secret.';
+    return 'The server has no MONITORING_TOKEN, so it hides the failure summary. Set the repository secret, then deploy production.';
   }
-  if (status !== 403) return `The failure summary answered HTTP ${status}.`;
-  if (token.length < 16) {
-    return 'The MONITORING_TOKEN secret is shorter than 16 characters, and the server refuses any token that short. Set a secret of 16 characters or more (for example the output of `openssl rand -hex 32`), then deploy production.';
-  }
-  if (COMPOSE_DAMAGES.test(token)) {
-    return 'The MONITORING_TOKEN secret holds a "$", a space before "#", outer spaces or a leading quote. Earlier deploys wrote it to the server\'s .env so that Docker Compose cut it short; deploys now write it whole (scripts/set-env-value.sh). Deploy production again.';
-  }
-  return 'The server\'s token differs from the MONITORING_TOKEN secret. If the secret changed after the last production deploy, deploy production again; otherwise set the secret to the value in the server\'s .env.';
+  return [
+    "The server's MONITORING_TOKEN differs from the repository secret this check sends. Known causes:",
+    '- the production environment has its own MONITORING_TOKEN secret: the deploy writes that one, this check sends the repository one;',
+    '- the secret is shorter than 16 characters, which the server refuses;',
+    '- the secret holds a "$" or a space before "#", which deploys before scripts/set-env-value.sh wrote to .env so that Docker Compose cut it short.',
+    '',
+    'One fix covers all three: set a value of letters and digits only (for example the output of `openssl rand -hex 32`) as the repository secret, delete the production environment\'s copy or give it the same value, then deploy production.',
+  ].join('\n');
 }
 
 /** The issue text for a refused check. */
-function refusedBody(status, token, when) {
-  return `Production errors are not being checked: the failure summary (/api/v1/monitoring/failures) answered HTTP ${status} at ${when}.\n\n${whyRefused(status, token)}\n\nThis issue closes itself after the next check that reads the summary.\n`;
+function refusedBody(status, fromApp, when) {
+  return `Production errors are not being checked: the failure summary (/api/v1/monitoring/failures) answered HTTP ${status} at ${when}.\n\n${whyRefused(status, fromApp)}\n\nThis issue closes itself after the next check that reads the summary.\n`;
 }
 
 if (require.main === module && process.argv[2] === '--refused') {
-  const [, , , status, bodyFile] = process.argv;
-  const body = refusedBody(Number(status), process.env.MONITORING_TOKEN || '', new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC');
-  fs.writeFileSync(bodyFile, body);
-  console.log(`::warning::${whyRefused(Number(status), process.env.MONITORING_TOKEN || '')}`);
+  const [, , , status, summaryFile, bodyFile] = process.argv;
+  let answer = '';
+  try {
+    answer = fs.readFileSync(summaryFile, 'utf8');
+  } catch (error) {
+    console.error(`error-watch: no answer to read (${error.message})`);
+  }
+  const fromApp = answeredByApp(answer);
+  fs.writeFileSync(bodyFile, refusedBody(Number(status), fromApp, `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`));
+  console.log(`::warning::The failure summary answered HTTP ${status}, so errors were not checked. ${whyRefused(Number(status), fromApp).split('\n')[0]}`);
 } else if (require.main === module) {
   const [outputFile, bodyFile] = process.argv.slice(2);
   let summary;
@@ -101,4 +117,4 @@ if (require.main === module && process.argv[2] === '--refused') {
   console.log(alert ? body : 'Nothing over the alert limits.');
 }
 
-module.exports = { needsAttention, report, whyRefused, refusedBody, THRESHOLDS };
+module.exports = { needsAttention, report, answeredByApp, whyRefused, refusedBody, THRESHOLDS };

@@ -8,39 +8,35 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { stepScript } = require('./workflow-step.cjs');
 
-const WORKFLOW = path.join(__dirname, '..', '.github', 'workflows', 'uptime.yml');
+const WRITE_OUT = '%{http_code} %{exitcode} %{time_connect} %{time_appconnect}';
 
-/** The `run: |` block of the step with the given name, unindented. */
-function stepScript(name) {
-  const lines = fs.readFileSync(WORKFLOW, 'utf8').split('\n');
-  const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
-  assert.notEqual(start, -1, `no step named ${name}`);
-  const run = lines.findIndex((line, i) => i > start && line.trim() === 'run: |');
-  const indent = lines[run + 1].match(/^ */)[0].length;
-  const body = [];
-  for (const line of lines.slice(run + 1)) {
-    if (line.trim() !== '' && line.match(/^ */)[0].length < indent) break;
-    body.push(line.slice(indent));
-  }
-  return body.join('\n');
-}
-
-/** Runs the probe; `answer` is what the stand-in curl prints and its exit status. */
+/**
+ * Runs the probe; the stand-in curl prints `answer.out` and exits with `answer.exit`, but only
+ * when it is asked for the write-out fields the probe reads, in that order, with a time limit.
+ */
 function probe(answer) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-'));
   try {
     const bin = path.join(dir, 'bin');
     fs.mkdirSync(bin);
-    fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\nprintf '%s' '${answer.out}'\nexit ${answer.exit}\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'curl'), [
+      '#!/bin/bash',
+      `[[ " $* " == *" -w ${WRITE_OUT} "* && " $* " == *" --max-time 20 "* ]] || { echo "unexpected curl call: $*" >&2; exit 99; }`,
+      `printf '%s' '${answer.out}'`,
+      `exit ${answer.exit}`,
+      '',
+    ].join('\n'), { mode: 0o755 });
     fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const output = path.join(dir, 'out');
-    fs.writeFileSync(path.join(dir, 'probe.sh'), stepScript('Probe the API and the app'));
+    fs.writeFileSync(path.join(dir, 'probe.sh'), stepScript('uptime.yml', 'Probe the API and the app'));
     const result = spawnSync('bash', ['-e', path.join(dir, 'probe.sh')], {
       env: { PATH: `${bin}:/usr/bin:/bin`, SITE: 'https://example.invalid', GITHUB_OUTPUT: output },
       encoding: 'utf8',
     });
     assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stderr, /unexpected curl call/);
     return fs.readFileSync(output, 'utf8').trim();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

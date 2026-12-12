@@ -24,8 +24,9 @@ function write(name, value, envText = '') {
 }
 
 const composeAvailable = spawnSync('docker', ['compose', 'version'], { encoding: 'utf8' }).status === 0;
+const needsCompose = { skip: !composeAvailable && !process.env.CI && 'docker compose is not installed here' };
 
-/** The value Docker Compose hands a service for T, reading the given .env text (null when it cannot load the file). */
+/** The value Docker Compose hands a service for T reading this .env text, or null when it cannot load it. */
 function composeReads(envText) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compose-env-'));
   try {
@@ -41,60 +42,95 @@ function composeReads(envText) {
   }
 }
 
-test('writes a plain value exactly as before, replacing the old line and keeping the others', () => {
-  const out = write('API_KEY', 'sk-abc_123=xyz', 'A=1\nAPI_KEY=old\nB=2\n');
+test('writes a plain value exactly as before, replacing only its own line', () => {
+  const out = write('T', 'sk-abc_123=xyz', 'A=1\nT=old\nT2=keep\nTX=keep\nB=2\n');
   assert.equal(out.status, 0, out.stderr);
-  assert.equal(out.env, 'A=1\nB=2\nAPI_KEY=sk-abc_123=xyz\n');
+  assert.equal(out.env, 'A=1\nT2=keep\nTX=keep\nB=2\nT=sk-abc_123=xyz\n');
   assert.equal(out.stdout, '');
 });
 
 test('replaces a value written in quotes by an earlier deploy', () => {
-  const out = write('T', 'plain', "T='old$value'\n");
-  assert.equal(out.env, 'T=plain\n');
+  assert.equal(write('T', 'plain', "T='old$value'\n").env, 'T=plain\n');
 });
 
-const DAMAGED = [
-  ['a dollar sign', 'abcdefghij$klmnop123'],
-  ['a variable reference', 'ab${HOME}cd'],
-  ['a space before a hash', 'abcdefghij klmnop #x'],
-  ['a leading space', ' abcdef'],
-  ['a trailing space', 'abcdef '],
-  ['a leading double quote', '"abcdef'],
+// Values Compose has been reading whole: the line must not change, so neither does what the app gets.
+const UNCHANGED = [
+  ['outer spaces', '  tok  '],
+  ['a carriage return', 'abc\r'],
+  ['double quotes around it', '"sk-x"'],
+  ['single quotes around it', "'sk-x'"],
+  ['a hash with no space before it', 'abc#def'],
+  ['a backslash at the end', 'abc\\'],
 ];
-
-for (const [what, value] of DAMAGED) {
-  test(`quotes a value with ${what}, so Compose reads it whole`, { skip: !composeAvailable && !process.env.CI && 'docker compose is not installed here' }, () => {
-    assert.notEqual(composeReads(`T=${value}\n`), value, 'Compose should damage this value when it is written unquoted');
+for (const [what, value] of UNCHANGED) {
+  test(`writes a value with ${what} as before, so the app keeps reading what it reads now`, () => {
     const out = write('T', value);
     assert.equal(out.status, 0, out.stderr);
-    assert.equal(out.env, `T='${value}'\n`);
-    assert.match(out.stdout, /Quoted T in \.env/);
-    assert.equal(composeReads(out.env), value);
+    assert.equal(out.env, `T=${value}\n`);
+    assert.equal(out.stdout, '');
   });
 }
 
-test('never prints the value it writes', () => {
-  const out = write('T', 'secret$value');
-  assert.doesNotMatch(out.stdout + out.stderr, /secret/);
-});
+// Values Compose cut short: written so Compose reads them whole (outer spaces trimmed, as before).
+const CUT_SHORT = [
+  ['a dollar sign', 'abcdefghij$klmnop123', 'abcdefghij$klmnop123'],
+  ['a variable reference', 'ab${HOME}cd', 'ab${HOME}cd'],
+  ['a space before a hash', 'abcdefghij klmnop #x', 'abcdefghij klmnop #x'],
+  ['a dollar sign and outer spaces', '  ab$cd \r', 'ab$cd'],
+];
+for (const [what, value, read] of CUT_SHORT) {
+  test(`quotes a value with ${what}, so Compose reads it whole`, needsCompose, () => {
+    assert.notEqual(composeReads(`T=${value}\n`), read, 'Compose should cut this value short when it is written unquoted');
+    const out = write('T', value);
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(composeReads(out.env), read);
+    assert.equal(out.stdout, '', 'quoting needs no message, and a message would describe the secret in a public log');
+  });
+}
 
-test('warns, and writes as before, when a value Compose changes also holds a single quote', () => {
-  const out = write('T', "ab$c'd");
+test('quotes a value whose opening quote is never closed, so Compose can load .env again', needsCompose, () => {
+  assert.equal(composeReads('T="abcdef\n'), null, 'Compose should not load this line unquoted');
+  const out = write('T', '"abcdef');
   assert.equal(out.status, 0, out.stderr);
-  assert.equal(out.env, "T=ab$c'd\n");
-  assert.match(out.stdout, /::warning::T holds characters Docker Compose changes and a single quote/);
+  assert.equal(composeReads(out.env), '"abcdef');
 });
 
-test('never changes how Compose reads an encryption key, and says why', () => {
-  const out = write('CREDENTIAL_ENCRYPTION_KEY', 'abcdefgh$ijklmnop');
-  assert.equal(out.status, 0, out.stderr);
-  assert.equal(out.env, 'CREDENTIAL_ENCRYPTION_KEY=abcdefgh$ijklmnop\n');
-  assert.match(out.stdout, /::warning::CREDENTIAL_ENCRYPTION_KEY .* encrypted so far unreadable/);
+test('keeps the old line, with a warning, when a cut-short value holds a single quote or ends in a backslash', needsCompose, () => {
+  for (const value of ["ab$c'd", 'ab$c\\']) {
+    const out = write('T', value);
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.env, `T=${value}\n`);
+    assert.match(out.stdout, /::warning::T cannot be written so that Docker Compose reads it whole/);
+  }
 });
 
-test('warns about a value with a line break', () => {
-  const out = write('T', 'line one\nline two');
+test('stops, before writing, when an unloadable value cannot be quoted', () => {
+  const out = write('T', "'abc", 'T=old\n');
+  assert.equal(out.status, 1);
+  assert.equal(out.env, 'T=old\n');
+  assert.match(out.stderr, /::error::T cannot be written so that Docker Compose can load \.env/);
+});
+
+test('leaves keys that sign or encrypt as Compose has been reading them, and says so', () => {
+  for (const name of ['JWT_SECRET', 'CREDENTIAL_ENCRYPTION_KEY', 'SHARE_SIGNING_KEY']) {
+    const out = write(name, 'abcdefgh$ijklmnop');
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.env, `${name}=abcdefgh$ijklmnop\n`);
+    assert.match(out.stdout, new RegExp(`::warning::${name} is left as Docker Compose has been reading it`));
+  }
+});
+
+test('keeps a trailing line break of the value and warns about it', () => {
+  const out = write('T', 'value\n');
+  assert.equal(out.env, 'T=value\n\n');
   assert.match(out.stdout, /::warning::T holds a line break/);
+});
+
+test('never prints the value it writes', () => {
+  for (const [name, value] of [['T', 'secret$value'], ['T', "secret$va'lue"], ['JWT_SECRET', 'secret$value'], ['T', "'secret"]]) {
+    const out = write(name, value);
+    assert.doesNotMatch(out.stdout + out.stderr, /secret\$|va'lue|'secret/);
+  }
 });
 
 test('refuses a name that is not a variable name', () => {

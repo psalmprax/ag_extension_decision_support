@@ -30,14 +30,15 @@ jobs:
         run: |
           # Where a request with no answer stopped, so an outage report tells a host that is
           # down or unreachable from one that takes connections but does not answer them.
+          max_time=20
           stopped() {
             case "$1" in
               6) echo "the name did not resolve" ;;
               7) echo "the connection was refused" ;;
               28)
-                if awk -v t="$2" 'BEGIN { exit !(t + 0 == 0) }'; then echo "no connection within 20 s"
-                elif awk -v t="$3" 'BEGIN { exit !(t + 0 == 0) }'; then echo "connected, but the TLS handshake did not finish within 20 s"
-                else echo "connected, but no response within 20 s"; fi ;;
+                if awk -v t="$2" 'BEGIN { exit !(t + 0 == 0) }'; then echo "no connection within ${max_time} s"
+                elif awk -v t="$3" 'BEGIN { exit !(t + 0 == 0) }'; then echo "connected, but the TLS handshake did not finish within ${max_time} s"
+                else echo "connected, but no response within ${max_time} s"; fi ;;
               *) echo "curl exit ${1:-unknown}" ;;
             esac
           }
@@ -46,7 +47,7 @@ jobs:
             ok=0
             for attempt in 1 2 3; do
               # curl prints its write-out (status 000) even when nothing answers, then fails.
-              read -r code exitcode connect tls <<<"$(curl -s -o /dev/null -w '%{http_code} %{exitcode} %{time_connect} %{time_appconnect}' --max-time 20 "$SITE$path")" || true
+              read -r code exitcode connect tls <<<"$(curl -s -o /dev/null -w '%{http_code} %{exitcode} %{time_connect} %{time_appconnect}' --max-time "$max_time" "$SITE$path")" || true
               code=${code:-000}
               if [ "$code" -ge 200 ] && [ "$code" -lt 400 ]; then ok=1; break; fi
               sleep 10
