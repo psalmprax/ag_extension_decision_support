@@ -105,12 +105,16 @@ UPDATE farmers SET user_id = 'd3000000-0000-0000-0000-000000000003' WHERE id = '
 UPDATE farmers SET user_id = 'd3000000-0000-0000-0000-000000000004' WHERE id = 'f4000000-0000-0000-0000-000000000001';
 
 -- 4. ALL OF THE ABOVE IS DEMO DATA: read-only accounts, kept out of real people's views.
+-- Only accounts that still carry this file's public password: an @agridemo.com account with
+-- a private password was made by a person and is left alone, and so are its farmers.
 -- The system administrator is left out: prisma/systemAdministrator.cjs manages its flag.
 UPDATE users SET is_demo = true
-  WHERE lower(email) LIKE '%@agridemo.com' AND lower(email) <> 'admin@agridemo.com';
+  WHERE lower(email) LIKE '%@agridemo.com' AND lower(email) <> 'admin@agridemo.com'
+    AND password_hash = '$2a$10$uU3LeGTW2gCSS6cPf7r1ZOCnOenK3SUXV4NgeLq42BwewrFJAdkDu';
 UPDATE farmers SET is_demo = true
   WHERE assigned_officer_id IN (
-    SELECT id FROM users WHERE lower(email) LIKE '%@agridemo.com' AND lower(email) <> 'admin@agridemo.com'
+    SELECT id FROM users
+      WHERE lower(email) LIKE '%@agridemo.com' AND lower(email) <> 'admin@agridemo.com' AND is_demo = true
   );
 
 COMMIT;
