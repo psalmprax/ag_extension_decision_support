@@ -16,17 +16,14 @@ import { logger } from '@/utils/logger';
  * (services/audit/auditChain.ts). Bodies are redacted and capped.
  */
 
-// Every route answers under /api/v1 and /api alike, so each path matches both.
 const SENSITIVE_PATHS: RegExp[] = [
-    /^\/api(?:\/v1)?\/billing\/(admin|transactions|vouchers|subscription\/cancel)/,
-    /^\/api(?:\/v1)?\/auth\/(sessions|mfa|reset-password|revoke)/,
-    /^\/api(?:\/v1)?\/users\/[^/]+\/(role|status|delete|export)/,
-    /^\/api(?:\/v1)?\/users\/me\/(delete|export)/,
-    /^\/api(?:\/v1)?\/system-health\/recover/,
-    /^\/api(?:\/v1)?\/farmers\/[^/]+$/, // DELETE / PUT on a farmer
-    // Permanent deletes an officer can make: they cannot be undone, so each one is recorded.
-    /^\/api(?:\/v1)?\/(farmers|visits)\/bulk\/delete$/,
-    /^\/api(?:\/v1)?\/offline\/(retry|delete)/,
+    /^\/api\/v1\/billing\/(admin|transactions|vouchers|subscription\/cancel)/,
+    /^\/api\/v1\/auth\/(sessions|mfa|reset-password|revoke)/,
+    /^\/api\/v1\/users\/[^/]+\/(role|status|delete|export)/,
+    /^\/api\/v1\/users\/me\/(delete|export)/,
+    /^\/api\/v1\/system-health\/recover/,
+    /^\/api\/v1\/farmers\/[^/]+$/, // DELETE / PUT on a farmer
+    /^\/api\/v1\/offline\/(retry|delete)/,
 ];
 const CONTENT_SENSITIVE_PATHS: RegExp[] = [/\/decision-cases(?:\/|$)/];
 

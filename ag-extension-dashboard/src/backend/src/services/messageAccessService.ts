@@ -127,8 +127,10 @@ export async function checkMessageAccess(
   }
 
   if (principal.role === 'regional_manager') {
-    const managerRegion = principal.region ?? (await resolvePrincipalRegion(principal.userId));
-    if (!managerRegion || target.region !== managerRegion) {
+    // The farmer's region in the manager's own organisation, by the rule every list uses: a
+    // region name is not unique across organisations.
+    const visible = Boolean(target.farmer_id) && await canSeeFarmer({ userId: principal.userId, role: principal.role, isDemo: viewerIsDemo(principal) }, target.farmer_id as string);
+    if (!visible) {
       throw new MessageAccessError('You can only message farmers within your region.');
     }
     return target.farmer_id;

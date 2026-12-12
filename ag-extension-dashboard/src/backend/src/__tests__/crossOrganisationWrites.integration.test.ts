@@ -2,7 +2,7 @@ import { Client } from 'pg';
 import { randomUUID } from 'node:crypto';
 
 /**
- * Deleting visits and opening a farmer's conversation, run against a real migrated PostgreSQL
+ * Deleting visits and listing, opening, starting and sending to a farmer's conversation, run against a real migrated PostgreSQL
  * schema. Two organisations both have a "Rift Valley": a regional manager must reach only their
  * own organisation's records there. Before this was checked, a manager could delete any visit
  * anywhere and open any conversation in a region of the same name. Point
@@ -21,7 +21,9 @@ jest.mock('@/services/databaseService', () => ({
 jest.mock('@/services/prismaService', () => ({ getPrisma: () => ({}) }));
 
 import { bulkOperationsService } from '@/services/bulkOperationsService';
-import { assertConversationAccess } from '@/services/messageAccessService';
+import { assertConversationAccess, checkMessageAccess } from '@/services/messageAccessService';
+import { farmerThreadScope, resolveRegionalManagerParticipants } from '@/routes/chatbot/conversations';
+import { optedOutRecipients } from '@/services/notify/optedOutRecipients';
 
 (databaseUrl ? describe : describe.skip)('no manager reaches another organisation through a region of the same name, on a real schema', () => {
     const tenantA = randomUUID();
@@ -29,7 +31,9 @@ import { assertConversationAccess } from '@/services/messageAccessService';
     const id = {
         managerA: randomUUID(), managerB: randomUUID(), officerB: randomUUID(), admin: randomUUID(),
         farmB: randomUUID(), visitKept: randomUUID(), visitDeleted: randomUUID(), visitByAdmin: randomUUID(), conversation: randomUUID(),
+        stoppedSpaced: randomUUID(), stoppedDashed: randomUUID(),
     };
+    const farmers = [id.farmB, id.stoppedSpaced, id.stoppedDashed];
     const visits = [id.visitKept, id.visitDeleted, id.visitByAdmin];
 
     const visitExists = async (visitId: string) =>
@@ -55,6 +59,14 @@ import { assertConversationAccess } from '@/services/messageAccessService';
              VALUES ($1, 'Writes', 'Farmer', 'Rift Valley', $2, $3, true)`,
             [id.farmB, tenantB, id.officerB],
         );
+        // Two farmers who sent STOP, their numbers stored with spaces and with dashes.
+        for (const [farmerId, phone] of [[id.stoppedSpaced, '+254 711 000 104'], [id.stoppedDashed, '0711-000-105']]) {
+            await db.query(
+                `INSERT INTO farmers (id, first_name, last_name, region, tenant_id, phone, sms_opt_out, is_active)
+                 VALUES ($1, 'Stopped', 'Farmer', 'Rift Valley', $2, $3, true, true)`,
+                [farmerId, tenantB, phone],
+            );
+        }
         for (const visitId of visits) {
             await db.query('INSERT INTO visits (id, farmer_id, officer_id) VALUES ($1, $2, $3)', [visitId, id.farmB, id.officerB]);
         }
@@ -66,7 +78,7 @@ import { assertConversationAccess } from '@/services/messageAccessService';
         if (!db) return;
         await db.query('DELETE FROM chat_conversations WHERE id = $1', [id.conversation]);
         await db.query('DELETE FROM visits WHERE id = ANY($1::uuid[])', [visits]);
-        await db.query('DELETE FROM farmers WHERE id = $1', [id.farmB]);
+        await db.query('DELETE FROM farmers WHERE id = ANY($1::uuid[])', [farmers]);
         await db.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [[id.managerA, id.managerB, id.officerB, id.admin]]);
         await db.query('DELETE FROM tenants WHERE id = ANY($1::uuid[])', [[tenantA, tenantB]]);
         await db.end();
@@ -92,5 +104,31 @@ import { assertConversationAccess } from '@/services/messageAccessService';
     it("refuses a manager another organisation's farmer conversation, and opens it to that organisation's manager", async () => {
         await expect(assertConversationAccess({ userId: id.managerA, role: 'regional_manager' }, id.conversation)).rejects.toMatchObject({ statusCode: 403 });
         await expect(assertConversationAccess({ userId: id.managerB, role: 'regional_manager' }, id.conversation)).resolves.toMatchObject({ kind: 'farmer_thread' });
+    });
+
+    it("keeps another organisation's conversations out of a manager's list, and lists them to that organisation's manager", async () => {
+        const listed = async (userId: string) => {
+            const params: unknown[] = [];
+            const scope = await farmerThreadScope({ userId, role: 'regional_manager' } as never, params);
+            const { rows } = await mockDb.client!.query<{ id: string }>(
+                `SELECT cv.id FROM chat_conversations cv LEFT JOIN farmers f ON f.id = cv.farmer_id WHERE cv.id = $${params.length + 1} AND ${scope}`,
+                [...params, id.conversation],
+            );
+            return rows.length;
+        };
+        expect(await listed(id.managerA)).toBe(0);
+        expect(await listed(id.managerB)).toBe(1);
+    });
+
+    it("refuses a manager a message to, or a new conversation with, another organisation's farmer", async () => {
+        await expect(checkMessageAccess({ userId: id.managerA, role: 'regional_manager' }, { farmerId: id.farmB })).rejects.toMatchObject({ statusCode: 403 });
+        await expect(checkMessageAccess({ userId: id.managerB, role: 'regional_manager' }, { farmerId: id.farmB })).resolves.toBe(id.farmB);
+        await expect(resolveRegionalManagerParticipants({ userId: id.managerA, role: 'regional_manager' } as never, id.farmB)).rejects.toMatchObject({ statusCode: 403 });
+        await expect(resolveRegionalManagerParticipants({ userId: id.managerB, role: 'regional_manager' } as never, id.farmB)).resolves.toMatchObject({ targetFarmerId: id.farmB, targetOfficerId: id.officerB });
+    });
+
+    it('finds farmers who sent STOP whatever the spelling of their number, and every spelling of a recipient', async () => {
+        const optedOut = await optedOutRecipients(['+254711000104', '0711000104', '+254711000105', '+254711000199']);
+        expect([...optedOut].sort()).toEqual(['+254711000104', '+254711000105', '0711000104']);
     });
 });

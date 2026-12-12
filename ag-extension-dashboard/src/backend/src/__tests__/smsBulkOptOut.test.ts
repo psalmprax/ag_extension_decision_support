@@ -37,8 +37,10 @@ function app() {
 beforeEach(() => {
   mockQuery.mockReset().mockImplementation(async (sql: string, params?: unknown[]) => {
     if (sql.includes('sms_opt_out = true')) {
-      const phones = (params?.[0] as string[]) ?? [];
-      return { rows: phones.includes(STOPPED) ? [{ phone: STOPPED }] : [] };
+      // The lookup matches on digits; this farmer's number is stored as STOPPED.
+      const digits = (params?.[0] as string[]) ?? [];
+      const stored = STOPPED.replace(/\D/g, '');
+      return { rows: digits.includes(stored) ? [{ digits: stored }] : [] };
     }
     return { rows: [] };
   });
