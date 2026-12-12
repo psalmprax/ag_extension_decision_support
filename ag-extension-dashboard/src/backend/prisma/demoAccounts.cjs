@@ -14,10 +14,10 @@
 
 const { SYSTEM_ADMIN_EMAIL, PUBLIC_DEFAULT_PASSWORD } = require('./systemAdministrator.cjs');
 
-/** Every @agridemo.com account except the system administrator. */
+/** Every @agridemo.com account except the system administrator's own row. */
 const agridemoAccount = {
   email: { endsWith: '@agridemo.com', mode: 'insensitive' },
-  NOT: { email: { equals: SYSTEM_ADMIN_EMAIL, mode: 'insensitive' } },
+  NOT: { email: SYSTEM_ADMIN_EMAIL },
 };
 
 /** True only when the stored hash opens with the public password; never throws. */
@@ -31,29 +31,46 @@ async function opensWithPublicPassword(bcrypt, passwordHash) {
 }
 
 /**
- * Closes every @agridemo.com account that still opens with the public password and flags
- * the farmers of demo accounts. Logs nothing: callers report the counts.
+ * Closes every @agridemo.com account that still opens with the public password, and flags
+ * the farmers of those accounts and of the seed's own named accounts (seededEmails). Logs
+ * nothing: callers report the counts.
  *
- * @param {{ prisma: any, bcrypt: { compare: Function }, lockedHash: string }} deps
- * @returns {Promise<{ locked: number, leftAlone: number, farmersFlagged: number }>}
+ * @param {{ prisma: any, bcrypt: { compare: Function }, lockedHash: string, seededEmails: string[] }} deps
+ * @returns {Promise<{ locked: number, private: number, farmersFlagged: number }>}
  */
-async function lockPublicDemoAccounts({ prisma, bcrypt, lockedHash }) {
-  const accounts = await prisma.user.findMany({ where: agridemoAccount, select: { id: true, passwordHash: true } });
+async function lockPublicDemoAccounts({ prisma, bcrypt, lockedHash, seededEmails }) {
+  const seeded = new Set(seededEmails.map((email) => email.toLowerCase()));
+  const accounts = await prisma.user.findMany({
+    where: agridemoAccount,
+    select: { id: true, email: true, passwordHash: true },
+  });
   const open = [];
   for (const account of accounts) {
-    if (await opensWithPublicPassword(bcrypt, account.passwordHash)) open.push(account.id);
+    if (await opensWithPublicPassword(bcrypt, account.passwordHash)) open.push(account);
   }
+  // Only while the hash is still the public one read above: a password changed meanwhile stays.
   const locked = open.length
-    ? (await prisma.user.updateMany({ where: { id: { in: open } }, data: { isDemo: true, passwordHash: lockedHash } })).count
+    ? (
+        await prisma.user.updateMany({
+          where: { OR: open.map((account) => ({ id: account.id, passwordHash: account.passwordHash })) },
+          data: { isDemo: true, passwordHash: lockedHash },
+        })
+      ).count
     : 0;
 
-  // A demo account's farmers are demo data too; the farmers of a person's account are not.
-  const demoAccount = { ...agridemoAccount, isDemo: true };
-  const farmers = await prisma.farmer.updateMany({
-    where: { isDemo: false, OR: [{ assignedOfficer: { is: demoAccount } }, { user: { is: demoAccount } }] },
-    data: { isDemo: true },
-  });
-  return { locked, leftAlone: accounts.length - open.length, farmersFlagged: farmers.count };
+  // The farmers of demo accounts are demo data too; those of a person's account are not, even
+  // when that account is flagged.
+  const demoIds = [...open.map((account) => account.id), ...accounts.filter((a) => seeded.has(a.email.toLowerCase())).map((a) => a.id)];
+  const farmersFlagged = demoIds.length
+    ? (
+        await prisma.farmer.updateMany({
+          where: { isDemo: false, OR: [{ assignedOfficerId: { in: demoIds } }, { userId: { in: demoIds } }] },
+          data: { isDemo: true },
+        })
+      ).count
+    : 0;
+  const ownAccounts = accounts.filter((a) => !seeded.has(a.email.toLowerCase())).length;
+  return { locked, private: ownAccounts - open.length, farmersFlagged };
 }
 
 module.exports = { agridemoAccount, opensWithPublicPassword, lockPublicDemoAccounts };

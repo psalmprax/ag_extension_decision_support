@@ -88,12 +88,16 @@ jobs:
         run: |
           npx prisma generate
           npx prisma migrate deploy
-          # A person's own @agridemo.com account with a private password (production has one):
-          # the seed must leave it exactly as it is. Checked with the demo flags, then removed.
+          # Two @agridemo.com accounts the seed did not make, checked with the demo flags, then removed:
+          # a person's own, with a private password (production has one), which the seed must leave
+          # exactly as it is; and an old one still on the published password, which it must close.
           node -e "process.stdout.write(require('bcryptjs').hashSync(require('crypto').randomBytes(24).toString('hex'), 10))" > "$RUNNER_TEMP/person-account.hash"
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v hash="$(cat "$RUNNER_TEMP/person-account.hash")" <<'SQL'
-          INSERT INTO users (email, password_hash, first_name, last_name)
-            VALUES ('person.private@agridemo.com', :'hash', 'Private', 'Person');
+          node -e "process.stdout.write(require('bcryptjs').hashSync('password123', 10))" > "$RUNNER_TEMP/public-account.hash"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v hash="$(cat "$RUNNER_TEMP/person-account.hash")" \
+            -v public="$(cat "$RUNNER_TEMP/public-account.hash")" <<'SQL'
+          INSERT INTO users (email, password_hash, first_name, last_name) VALUES
+            ('person.private@agridemo.com', :'hash', 'Private', 'Person'),
+            ('legacy.public@agridemo.com', :'public', 'Legacy', 'Public');
           SQL
           node prisma/seed.cjs
           npm run seed:realworld
@@ -105,18 +109,26 @@ jobs:
         working-directory: ag-extension-dashboard/src/backend
         run: |
           node scripts/check-demo-flags.cjs
-          # The person's own account kept its password and is still a real account.
-          kept=$(psql "$DATABASE_URL" -tA -v ON_ERROR_STOP=1 -v hash="$(cat "$RUNNER_TEMP/person-account.hash")" <<'SQL'
-          SELECT count(*) FROM users
-            WHERE email = 'person.private@agridemo.com' AND password_hash = :'hash' AND is_demo = false;
+          # The person's own account kept its password and is still a real account; the old one on
+          # the published password was given another password and made read-only.
+          read -r kept closed < <(psql "$DATABASE_URL" -tA -F ' ' -v ON_ERROR_STOP=1 \
+            -v hash="$(cat "$RUNNER_TEMP/person-account.hash")" -v public="$(cat "$RUNNER_TEMP/public-account.hash")" <<'SQL'
+          SELECT
+            (SELECT count(*) FROM users WHERE email = 'person.private@agridemo.com' AND password_hash = :'hash' AND is_demo = false),
+            (SELECT count(*) FROM users WHERE email = 'legacy.public@agridemo.com' AND password_hash <> :'public' AND is_demo = true);
           SQL
           )
           if [ "$kept" != 1 ]; then
             echo "::error::The seed changed a person's own @agridemo.com account (its password or demo flag)."
             exit 1
           fi
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DELETE FROM users WHERE email = 'person.private@agridemo.com'"
-          echo "A person's own @agridemo.com account kept its password and stayed a real account."
+          if [ "$closed" != 1 ]; then
+            echo "::error::The seed left an @agridemo.com account open on the published password."
+            exit 1
+          fi
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -c "DELETE FROM users WHERE email IN ('person.private@agridemo.com', 'legacy.public@agridemo.com')"
+          echo "A person's own @agridemo.com account was left alone; one on the published password was closed."
 
       - name: Check every SQL statement against the migrated schema
         working-directory: ag-extension-dashboard/src/backend

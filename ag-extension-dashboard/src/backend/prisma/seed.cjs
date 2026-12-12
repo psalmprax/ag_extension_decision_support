@@ -533,10 +533,11 @@ async function main() {
   // Any other @agridemo.com account that still opens with the public password (an older seed,
   // seed-quality-data.sql) is closed to it and made read-only. An account with a private
   // password was made by a person and is left exactly as it is (prisma/demoAccounts.cjs).
-  const demo = await lockPublicDemoAccounts({ prisma, bcrypt, lockedHash });
+  const seededEmails = ['demo@agridemo.com', ...regionalManagers.map((rm) => rm.email)];
+  const demo = await lockPublicDemoAccounts({ prisma, bcrypt, lockedHash, seededEmails });
   console.log(
     `✅ Demo accounts closed to the public password: ${demo.locked}; ` +
-      `other @agridemo.com accounts left as they are: ${demo.leftAlone}; demo farmers newly flagged: ${demo.farmersFlagged}`
+      `people's own @agridemo.com accounts left alone: ${demo.private}; demo farmers newly flagged: ${demo.farmersFlagged}`
   );
 
   console.log('🎉 Seeding completed successfully!');
