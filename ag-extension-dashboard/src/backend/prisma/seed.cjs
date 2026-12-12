@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 require('dotenv').config();
 const { SYSTEM_ADMIN_EMAIL, ensureSystemAdministrator } = require('./systemAdministrator.cjs');
+const { DEMO_OFFICER_EMAIL, REGIONAL_MANAGERS, SEEDED_DEMO_EMAILS, lockPublicDemoAccounts } = require('./demoAccounts.cjs');
 
 const prisma = new PrismaClient({
   datasourceUrl: process.env.DATABASE_URL,
@@ -350,14 +351,14 @@ async function main() {
   // in create and update alike: the read-only demo guard and every demo/real split key off
   // it, and the 2026-08-29 backfill only flagged accounts that existed then.
   const user = await prisma.user.upsert({
-    where: { email: 'demo@agridemo.com' },
+    where: { email: DEMO_OFFICER_EMAIL },
     update: {
       passwordHash: lockedHash,
       tenantId: globalTenant.id,
       isDemo: true,
     },
     create: {
-      email: 'demo@agridemo.com',
+      email: DEMO_OFFICER_EMAIL,
       passwordHash: lockedHash,
       firstName: 'Demo',
       lastName: 'User',
@@ -385,14 +386,7 @@ async function main() {
   });
 
   // 3. Regional Managers
-  const regionalManagers = [
-    { email: 'rm.lilongwe@agridemo.com', firstName: 'Grace', lastName: 'Banda', region: 'Lilongwe' },
-    { email: 'rm.kumasi@agridemo.com', firstName: 'Kwame', lastName: 'Asante', region: 'Kumasi' },
-    { email: 'rm.lusaka@agridemo.com', firstName: 'Blessing', lastName: 'Zulu', region: 'Lusaka' },
-    { email: 'rm.dhaka@agridemo.com', firstName: 'Rahima', lastName: 'Begum', region: 'Dhaka' },
-  ];
-
-  for (const rm of regionalManagers) {
+  for (const rm of REGIONAL_MANAGERS) {
     const seededRm = await prisma.user.upsert({
       where: { email: rm.email },
       update: { passwordHash: lockedHash, role: 'regional_manager', tenantId: globalTenant.id, isDemo: true },
@@ -529,19 +523,14 @@ async function main() {
     });
   }
 
-  // Every other @agridemo.com account (seed-quality-data.sql, older seeds) and its farmers are
-  // demo data too: read-only, out of real people's views, and closed to the public password.
-  // The system administrator keeps its own handling (systemAdministrator.cjs).
-  const demoAccount = {
-    email: { endsWith: '@agridemo.com', mode: 'insensitive' },
-    NOT: { email: { equals: SYSTEM_ADMIN_EMAIL, mode: 'insensitive' } },
-  };
-  const accounts = await prisma.user.updateMany({ where: demoAccount, data: { isDemo: true, passwordHash: lockedHash } });
-  const farmers = await prisma.farmer.updateMany({
-    where: { isDemo: false, OR: [{ assignedOfficer: { is: demoAccount } }, { user: { is: demoAccount } }] },
-    data: { isDemo: true },
-  });
-  console.log(`✅ Demo accounts kept read-only: ${accounts.count}; demo farmers newly flagged: ${farmers.count}`);
+  // Any other @agridemo.com account that still opens with the public password (an older seed,
+  // seed-quality-data.sql) is closed to it and made read-only. An account with a private
+  // password was made by a person and is left exactly as it is (prisma/demoAccounts.cjs).
+  const demo = await lockPublicDemoAccounts({ prisma, bcrypt, lockedHash, seededEmails: SEEDED_DEMO_EMAILS });
+  console.log(
+    `✅ Demo accounts closed to the public password: ${demo.locked}; ` +
+      `people's own @agridemo.com accounts left alone: ${demo.private}; demo farmers newly flagged: ${demo.farmersFlagged}`
+  );
 
   console.log('🎉 Seeding completed successfully!');
 }
