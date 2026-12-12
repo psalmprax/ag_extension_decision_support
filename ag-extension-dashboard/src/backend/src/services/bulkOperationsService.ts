@@ -7,6 +7,7 @@ import { toE164 } from '@/services/country/phone';
 import { farmerCountryFor } from '@/services/country/countryContext';
 import { resolveCreationOfficer } from '@/services/farmerOfficerAssignment';
 import { farmerListWhere } from '@/services/access/farmerListScope';
+import { rowsOfVisibleFarmersSql, type ScopePrincipal } from '@/services/access/farmerScope';
 import { REAL_WORLD_TENANT_ID } from '@/seed/realWorldSeed';
 import { isPosition, LATITUDE_LIMIT, LONGITUDE_LIMIT } from '@/utils/coordinates';
 
@@ -160,7 +161,8 @@ class BulkOperationsService {
         });
     }
 
-    async bulkDeleteVisits(request: BulkDeleteRequest, userId: string, userRole: string): Promise<BulkOperationResult> {
+    async bulkDeleteVisits(request: BulkDeleteRequest, principal: ScopePrincipal): Promise<BulkOperationResult> {
+        const { userId } = principal;
         const operationId = this.generateOperationId();
         let processed = 0;
         let failed = 0;
@@ -172,11 +174,7 @@ class BulkOperationsService {
             const batch = request.ids.slice(i, i + 20);
             for (const visitId of batch) {
                 try {
-                    const permissionCheck = await query(
-                        'SELECT v.id FROM visits v LEFT JOIN farmers f ON f.id = v.farmer_id WHERE v.id = $1 AND (v.officer_id = $2 OR f.assigned_officer_id = $2 OR $3 IN ($4, $5))',
-                        [visitId, userId, userRole, 'admin', 'regional_manager']
-                    );
-                    if (permissionCheck.rows.length === 0) { failed++; errors.push(`Access denied for visit ${visitId}`); continue; }
+                    if (!(await this.mayDeleteVisit(visitId, principal))) { failed++; errors.push(`Access denied for visit ${visitId}`); continue; }
                     await query('DELETE FROM visits WHERE id = $1', [visitId]);
                     processed++;
                 } catch (error) {
@@ -189,6 +187,20 @@ class BulkOperationsService {
         const result = { success: failed === 0, processed, failed, errors, operationId };
         logger.info(`Bulk visit deletion completed`, { operationId, processed, failed });
         return result;
+    }
+
+    /**
+     * An administrator may delete any visit; anyone else only their own visits and the visits of
+     * farmers they may see (for a manager: their region in their own organisation, as a region
+     * name is not unique across organisations).
+     */
+    private async mayDeleteVisit(visitId: string, principal: ScopePrincipal): Promise<boolean> {
+        if (principal.role === 'admin') {
+            return (await query('SELECT v.id FROM visits v WHERE v.id = $1', [visitId])).rows.length > 0;
+        }
+        const scope = await rowsOfVisibleFarmersSql(principal, 'v.farmer_id', 3);
+        const { rows } = await query(`SELECT v.id FROM visits v WHERE v.id = $1 AND (v.officer_id = $2 OR ${scope.sql})`, [visitId, principal.userId, ...scope.params]);
+        return rows.length > 0;
     }
 
     async bulkDeleteReports(request: BulkDeleteRequest, userId: string, userRole: string): Promise<BulkOperationResult> {

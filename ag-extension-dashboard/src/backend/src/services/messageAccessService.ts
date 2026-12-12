@@ -1,6 +1,7 @@
 import { query } from './databaseService';
 import { logger } from '@/utils/logger';
 import { viewerIsDemo } from '@/services/demoScope';
+import { canSeeFarmer } from '@/services/access/farmerScope';
 import { DEFAULT_CONVERSATION_KIND, parseConversationKind, type ConversationKind } from '@/services/chat/conversationKind';
 import { phoneVariants } from '@/services/country/phone';
 
@@ -183,7 +184,7 @@ export interface ConversationAccess {
  * Enforce read/write access to a single conversation.
  *
  *  - admin: unrestricted.
- *  - regional_manager: conversations whose farmer is in the manager's region.
+ *  - regional_manager: conversations whose farmer is in the manager's region, in their own organisation.
  *  - extension_officer: conversations they own (officer_id).
  *  - farmer: their own thread (farmer_id, matched via the farmer record or user id).
  *
@@ -228,8 +229,10 @@ async function mayOpenFarmerThread(principal: MessagePrincipal, row: Conversatio
     return row.farmer_id === farmerId || row.officer_id === principal.userId;
   }
   if (principal.role === 'regional_manager') {
-    const region = principal.region ?? (await resolvePrincipalRegion(principal.userId));
-    return Boolean(region && row.region === region);
+    // The farmer's region in the manager's own organisation, by the rule every list uses: a
+    // region name is not unique across organisations. A thread with no farmer stays closed.
+    if (!row.farmer_id) return false;
+    return canSeeFarmer({ userId: principal.userId, role: principal.role, isDemo: viewerIsDemo(principal) }, row.farmer_id);
   }
   return row.officer_id === principal.userId;
 }
