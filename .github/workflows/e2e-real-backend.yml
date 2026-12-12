@@ -125,9 +125,11 @@ jobs:
           gzip -dc "$dump" | awk 'NR == 40 { print "SELECT * FROM no_such_table;" } { print }' | gzip > "$RUNNER_TEMP/broken.sql.gz"
           rows() { psql "$DATABASE_URL" -tAc "SELECT (SELECT count(*) FROM users) || '/' || (SELECT count(*) FROM farmers) || '/' || (SELECT count(*) FROM _prisma_migrations)"; }
           before=$(rows)
-          if bash scripts/restore-dump.sh "$DB_CONTAINER" "$RUNNER_TEMP/broken.sql.gz"; then
+          # The broken dump must be refused; its refusal is expected, so it is shown as a plain line.
+          if refusal=$(bash scripts/restore-dump.sh "$DB_CONTAINER" "$RUNNER_TEMP/broken.sql.gz" 2>&1); then
             echo "::error::A broken dump was restored."; exit 1
           fi
+          echo "Refused as expected: $(printf '%s\n' "${refusal//::error::/}" | tail -n 1)"
           [ "$(rows)" = "$before" ] || { echo "::error::A failed restore changed the database."; exit 1; }
           bash scripts/restore-dump.sh "$DB_CONTAINER" "$dump"
           [ "$(rows)" = "$before" ] || { echo "::error::The restored database differs: $(rows), was $before."; exit 1; }
