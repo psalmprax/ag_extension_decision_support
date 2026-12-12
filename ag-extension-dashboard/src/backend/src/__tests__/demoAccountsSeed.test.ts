@@ -45,22 +45,30 @@ type Select = Partial<Record<keyof FakeUser, true>>;
 
 const fold = (value: string, filter: StringFilter) => (filter.mode === 'insensitive' ? value.toLowerCase() : value);
 
+/** An email filter: an exact string, or endsWith/equals with an optional case-insensitive mode. */
+function matchesEmail(value: string, filter: StringFilter | string | undefined): boolean {
+  if (filter === undefined) return true;
+  if (typeof filter === 'string') return value === filter;
+  const email = fold(value, filter);
+  if (filter.endsWith !== undefined && !email.endsWith(fold(filter.endsWith, filter))) return false;
+  return filter.equals === undefined || email === fold(filter.equals, filter);
+}
+
+function matchesId(id: string, filter: UserWhere['id']): boolean {
+  if (filter === undefined) return true;
+  return typeof filter === 'string' ? id === filter : filter.in.includes(id);
+}
+
 /** The Prisma filter shapes the helper uses, read as Prisma reads them. */
 function matchesUser(user: FakeUser, where: UserWhere): boolean {
-  if (typeof where.email === 'string') {
-    if (user.email !== where.email) return false;
-  } else if (where.email) {
-    const email = fold(user.email, where.email);
-    if (where.email.endsWith !== undefined && !email.endsWith(fold(where.email.endsWith, where.email))) return false;
-    if (where.email.equals !== undefined && email !== fold(where.email.equals, where.email)) return false;
-  }
-  if (where.NOT && matchesUser(user, where.NOT)) return false;
-  if (where.OR && !where.OR.some(branch => matchesUser(user, branch))) return false;
-  if (where.isDemo !== undefined && user.isDemo !== where.isDemo) return false;
-  if (typeof where.id === 'string' && user.id !== where.id) return false;
-  if (typeof where.id === 'object' && !where.id.in.includes(user.id)) return false;
-  if (where.passwordHash !== undefined && user.passwordHash !== where.passwordHash) return false;
-  return true;
+  return (
+    matchesEmail(user.email, where.email) &&
+    matchesId(user.id, where.id) &&
+    !(where.NOT && matchesUser(user, where.NOT)) &&
+    (where.OR === undefined || where.OR.some(branch => matchesUser(user, branch))) &&
+    (where.isDemo === undefined || user.isDemo === where.isDemo) &&
+    (where.passwordHash === undefined || user.passwordHash === where.passwordHash)
+  );
 }
 
 /** Only the selected fields, as Prisma returns them. */
