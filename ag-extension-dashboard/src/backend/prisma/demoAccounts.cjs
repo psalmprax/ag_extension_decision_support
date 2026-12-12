@@ -63,6 +63,7 @@ function opensWithPublicPasswordSql(column) {
  * @returns {Promise<{ locked: number, private: number, farmersFlagged: number }>}
  */
 async function lockPublicDemoAccounts({ prisma, bcrypt, lockedHash, seededEmails }) {
+  // The seed upserts exactly these lowercase addresses; a look-alike in other letters is not its own.
   const seeded = new Set(seededEmails.map((email) => email.toLowerCase()));
   const accounts = await prisma.user.findMany({
     where: agridemoAccount,
@@ -72,7 +73,7 @@ async function lockPublicDemoAccounts({ prisma, bcrypt, lockedHash, seededEmails
   for (const account of accounts) {
     if (await opensWithPublicPassword(bcrypt, account.passwordHash)) open.push(account);
   }
-  const seededIds = accounts.filter((a) => seeded.has(a.email.toLowerCase())).map((a) => a.id);
+  const seededIds = accounts.filter((a) => seeded.has(a.email)).map((a) => a.id);
 
   const { closed, farmersFlagged } = await prisma.$transaction(async (tx) => {
     const closedIds = [];

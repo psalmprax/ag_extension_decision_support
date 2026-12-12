@@ -227,6 +227,18 @@ describe('lockPublicDemoAccounts (prisma/demoAccounts.cjs, run by every deploy)'
     expect(result.farmersFlagged).toBe(0);
   });
 
+  it("does not take a look-alike of a seeded address for the seed's own account", async () => {
+    const prisma = new FakePrisma(
+      [{ id: 'look', email: 'Demo@AgriDemo.com', passwordHash: privateHash, isDemo: false }],
+      [{ id: 'f-look', isDemo: false, assignedOfficerId: 'look', userId: null }]
+    );
+
+    const result = await lockPublicDemoAccounts({ prisma, bcrypt, lockedHash, seededEmails });
+
+    expect(prisma.farmers[0].isDemo).toBe(false);
+    expect(result).toEqual({ locked: 0, private: 1, farmersFlagged: 0 });
+  });
+
   it('keeps a password someone changes while the seed runs, and leaves that account\'s farmers alone', async () => {
     const prisma = new FakePrisma(
       [

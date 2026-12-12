@@ -24,7 +24,7 @@ const SEEDED = SEEDED_DEMO_EMAILS.map((email) => {
   if (!/^[a-z0-9.@-]+$/.test(email)) throw new Error(`check-demo-flags: unexpected seeded address ${email}`);
   return `'${email}'`;
 }).join(', ');
-const SEED_DEMO_ACCOUNT = `${DEMO_ACCOUNT} AND (lower(u.email) IN (${SEEDED}) OR ${opensWithPublicPasswordSql('u.password_hash')})`;
+const SEED_DEMO_ACCOUNT = `${DEMO_ACCOUNT} AND (u.email IN (${SEEDED}) OR ${opensWithPublicPasswordSql('u.password_hash')})`;
 
 // A demo farmer: one of the seeded d1… farmers, or one assigned to or signed in as such an account.
 const DEMO_FARMER = `(f.id::text LIKE 'd1000000-%'
