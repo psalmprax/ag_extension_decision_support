@@ -85,17 +85,8 @@ async function resolveTargetFarmer(recipient: MessageRecipient): Promise<FarmerW
   return null;
 }
 
-/**
- * Resolve a user's region. The JWT does not carry `region`, so it is loaded
- * from the DB on demand; callers may pass it in to skip the lookup.
- */
-export async function resolvePrincipalRegion(userId: string): Promise<string | null> {
-  const { rows } = await query<{ region: string | null }>(
-    'SELECT region FROM users WHERE id = $1',
-    [userId]
-  );
-  return rows[0]?.region ?? null;
-}
+// Lives with the access rules (farmerScope uses it too); re-exported for existing callers.
+export { resolvePrincipalRegion } from '@/services/access/principalRegion';
 
 /**
  * Enforce the outbound-message write scope:

@@ -1,4 +1,4 @@
-jest.mock('@/services/messageAccessService', () => ({ resolvePrincipalRegion: jest.fn(async () => 'Rift Valley') }));
+jest.mock('@/services/access/principalRegion', () => ({ resolvePrincipalRegion: jest.fn(async () => 'Rift Valley') }));
 jest.mock('@/services/databaseService', () => ({ query: jest.fn(async () => ({ rows: [{ id: 'f1' }] })) }));
 
 import { farmerScopeSql, rowsOfVisibleFarmersSql, visibleFarmerIds } from '@/services/access/farmerScope';
