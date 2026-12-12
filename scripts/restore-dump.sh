@@ -29,8 +29,10 @@ kept="${db}_before_restore_$(date -u +%Y%m%d%H%M%S)"
 psql_in() {
   docker exec -i "$container" sh -c "psql -v ON_ERROR_STOP=1 -qtA -U \"\${POSTGRES_USER:-postgres}\" -d $1"
 }
+# People and programs connected to either database. Autovacuum workers are left out: they show
+# up on a freshly loaded database, and DROP DATABASE and RENAME stop them by themselves.
 others() {
-  echo "SELECT count(*) FROM pg_stat_activity WHERE datname IN ('$db', '$restore') AND pid <> pg_backend_pid();" | psql_in postgres
+  echo "SELECT count(*) FROM pg_stat_activity WHERE datname IN ('$db', '$restore') AND backend_type = 'client backend' AND pid <> pg_backend_pid();" | psql_in postgres
 }
 
 busy=$(others)
@@ -61,7 +63,12 @@ if [ "$busy" != 0 ]; then
   echo "::error::$busy sessions connected to $db while the dump loaded: stop them and run this again. Nothing was changed."
   exit 1
 fi
-printf 'ALTER DATABASE "%s" RENAME TO "%s";\nALTER DATABASE "%s" RENAME TO "%s";\n' "$db" "$kept" "$restore" "$db" \
-  | docker exec -i "$container" sh -c 'psql -v ON_ERROR_STOP=1 --single-transaction -q -U "${POSTGRES_USER:-postgres}" -d postgres'
+if ! printf 'ALTER DATABASE "%s" RENAME TO "%s";\nALTER DATABASE "%s" RENAME TO "%s";\n' "$db" "$kept" "$restore" "$db" \
+  | docker exec -i "$container" sh -c 'psql -v ON_ERROR_STOP=1 --single-transaction -q -U "${POSTGRES_USER:-postgres}" -d postgres'; then
+  # Someone connected at the last moment: the renames rolled back together.
+  printf 'SET client_min_messages = warning;\nDROP DATABASE IF EXISTS "%s";\n' "$restore" | psql_in postgres || true
+  echo "::error::Someone connected to $db as it was being swapped, so it was not changed. Stop them and run this again."
+  exit 1
+fi
 
 echo "Restored $dump into $db ($tables tables). The database it replaced is kept as $kept; drop it once the site works: DROP DATABASE \"$kept\";"

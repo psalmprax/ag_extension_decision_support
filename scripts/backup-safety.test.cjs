@@ -232,6 +232,8 @@ test('a restore swaps the loaded database in, keeping the one it replaces', () =
 });
 
 test('a restore refuses while anyone is connected, and changes nothing', () => {
+  // Autovacuum workers on the freshly loaded copy are not people: only client sessions count.
+  assert.match(fs.readFileSync(RESTORE, 'utf8'), /backend_type = 'client backend'/);
   const run = restore({ busy: 2 });
   assert.equal(run.status, 1);
   assert.match(run.out, /2 sessions are connected to ag_extension/);
