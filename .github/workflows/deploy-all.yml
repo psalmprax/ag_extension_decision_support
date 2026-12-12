@@ -476,7 +476,7 @@ jobs:
                 if echo "$MIGRATE_OUTPUT" | grep -q P3005; then
                   # Tables but no migration history. Never baseline here: that records migrations as
                   # applied without checking the schema matches them (CLAUDE.md: failed migrations are
-                  # never auto-resolved). An operator baselines by hand (docs/CICD_QA_PLAYLIST.md Q34).
+                  # never auto-resolved). An operator baselines by hand, after checking the schema matches.
                   echo "FATAL: the database has tables but no migration history (P3005); an operator must baseline it by hand." >&2
                   echo "----- last migrate output -----" >&2
                   echo "$MIGRATE_OUTPUT" >&2
@@ -996,14 +996,16 @@ jobs:
             # after replacement images are built, immediately before recreating
             # their consumers; rotating in the infrastructure step would leave
             # the old backend unable to reconnect during a failed/long build.
+            # Migrations cannot be undone: dump the database before the new backend starts and
+            # migrates it, and stop the deploy if the dump does not finish. It comes before the
+            # password alignment (it needs no password), so a failed dump never leaves the old
+            # backend behind a changed password.
+            bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "$(git rev-parse --short HEAD)" || exit 1
             echo "Aligning the database role password with .env..."
             docker exec -i ag-dashboard-db sh -c 'psql -v ON_ERROR_STOP=1 -q -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-postgres}" -v pw="$POSTGRES_PASSWORD"' <<'SQL'
             ALTER ROLE CURRENT_USER WITH PASSWORD :'pw';
             SQL
             echo "  done"
-            # Migrations cannot be undone: dump the database before the new backend starts and
-            # migrates it, and stop the deploy if the dump does not finish.
-            bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "$HOME/backups/pre-deploy" "$(git rev-parse --short HEAD)" || exit 1
             # Uploads lived inside the backend container until it had a volume; copy them
             # out before the recreate and back into the volume after (no-op once on a volume).
             bash ../scripts/preserve-uploads.sh save
@@ -1028,10 +1030,6 @@ jobs:
               fi
             fi
             bash ../scripts/preserve-uploads.sh restore
-            # Daily dumps (scripts/db-backup-sidecar.sh), recreated on every deploy so it uses the
-            # current database password. A backup problem never fails the deploy.
-            docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --no-deps --force-recreate db-backup \
-              || echo "::warning::The database backup service did not start, so no daily dumps are being taken."
 
       # ── Step 4/5: Migrations against the FRESHLY BUILT backend image ──
       - name: 4/5 Migrate — prisma migrate deploy (extension pre-create + visible retry)
@@ -1071,7 +1069,7 @@ jobs:
                 if echo "$MIGRATE_OUTPUT" | grep -q P3005; then
                   # Tables but no migration history. Never baseline here: that records migrations as
                   # applied without checking the schema matches them (CLAUDE.md: failed migrations are
-                  # never auto-resolved). An operator baselines by hand (docs/CICD_QA_PLAYLIST.md Q34).
+                  # never auto-resolved). An operator baselines by hand, after checking the schema matches.
                   echo "FATAL: the database has tables but no migration history (P3005); an operator must baseline it by hand." >&2
                   echo "----- last migrate output -----" >&2
                   echo "$MIGRATE_OUTPUT" >&2
@@ -1155,6 +1153,11 @@ jobs:
               || echo "::warning title=search_cache purge failed::Truncated or 'assistant unavailable' cached answers may still be served"
             docker compose $COMPOSE_FILES exec -T redis sh -c 'redis-cli --no-auth-warning -a "$REDIS_PASSWORD" --scan --pattern "rag:exact:*" | xargs -r redis-cli --no-auth-warning -a "$REDIS_PASSWORD" del' \
               || echo "::warning title=RAG cache purge failed::Redis rag:exact:* entries were not cleared"
+            # Daily dumps (scripts/db-backup-sidecar.sh). Started after the migrations, since its
+            # first dump runs at once and would hold up their ALTER TABLEs; recreated on every
+            # deploy so it uses the current database password. A backup problem never fails the deploy.
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --no-deps --force-recreate db-backup \
+              || echo "::warning::The database backup service did not start, so no daily dumps are being taken."
 
       # ── Step 5/5: SSL + Health Check ──────────────────────────
       - name: 5/5 SSL & Health Check — verify certificate and services

@@ -57,11 +57,12 @@ upload() {
   return 0
 }
 
-# A dump counts only when pg_dump finished it: plain-format dumps end with this line. A
+# A dump counts only when pg_dump finished it: plain-format dumps end with this line (then,
+# since pg_dump 16.10/15.14, a "\unrestrict" line, so the last 20 lines are searched). A
 # pipeline's status is gzip's, so without this a failed pg_dump (a wrong password after a
 # rotation, a dropped connection) left an "ok" file, and retention then pruned the good ones.
 dump_complete() {
-  gzip -dc "$1" 2>/dev/null | tail -n 5 | grep -q '^-- PostgreSQL database dump complete'
+  gzip -dc "$1" 2>/dev/null | tail -n 20 | grep -q '^-- PostgreSQL database dump complete'
 }
 
 echo "[db-backup] every ${INTERVAL}s, retention ${RETENTION}d, dir ${BACKUP_DIR}, off-site $( [ "$OFFSITE" = 1 ] && echo "s3://${BACKUP_S3_BUCKET}/${PREFIX}" || echo off)"
