@@ -661,10 +661,9 @@ jobs:
                 val=gemini-3.1-flash-lite
               fi
               if [ -n "$val" ]; then
-                # Remove existing key if it exists
-                sed -i "/^$var=/d" .env
-                # Append the new key/value
-                printf '%s=%s\n' "$var" "$val" >> .env
+                # Replaces the line, quoting a value Docker Compose would otherwise cut short
+                # (a "$", " #" or outer spaces); the value never reaches a command line.
+                printf '%s' "$val" | bash ../scripts/set-env-value.sh .env "$var" || exit 1
                 echo "Updated $var in .env from GitHub secrets/variables"
               else
                 case "$var" in
