@@ -73,5 +73,7 @@ export function staffScopeSql(viewer: ScopePrincipal, alias = 'u', firstParam = 
 export function staffScopeCacheKey(viewer: ScopePrincipal, basis?: StaffScopeBasis): string {
     if (viewer.role === 'admin') return `admin${viewerIsDemo(viewer) ? ':demo' : ''}`;
     const own = `${viewer.role}:${viewer.userId}`;
-    return basis ? `${own}:${encodeURIComponent(basis.region ?? '-')}:${basis.tenantId ?? '-'}` : own;
+    // '%' alone is never an encoded value, so "none" cannot equal a region or organisation named '-'.
+    const part = (value: string | null) => (value === null ? '%' : encodeURIComponent(value));
+    return basis ? `${own}:${part(basis.region)}:${part(basis.tenantId)}` : own;
 }

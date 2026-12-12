@@ -28,7 +28,9 @@ export function LeaderboardCard({ scope = 'organisation' }: { scope?: ViewerScop
         queryFn: async () => {
             if (isDemo) return DEMO_LEADERBOARD;
             return fieldIntelService.getLeaderboard();
-        }
+        },
+        // The demo standings are local: they never wait for a connection.
+        networkMode: isDemo ? 'always' : 'online',
     });
 
     return (

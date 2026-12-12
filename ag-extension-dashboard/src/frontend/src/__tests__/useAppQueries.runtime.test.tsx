@@ -75,6 +75,11 @@ describe('useAppQueries runtime orchestration', () => {
     }
   });
 
+  it('does not report the dashboard as loading on a tab where its query is off', () => {
+    const { result } = renderHook(() => useAppQueries('visits', ''), { wrapper: wrapper() });
+    expect(result.current.isLoading).toBe(false);
+  });
+
   it('does not call live APIs for demo mode and returns derived demo data', () => {
     mockedDemoMode.mockReturnValue({ isDemo: true } as ReturnType<typeof useDemoMode>);
 

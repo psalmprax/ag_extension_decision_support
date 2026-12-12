@@ -67,19 +67,21 @@ export function useAppQueries(activeTab: string, searchQuery: string) {
   const isAnalyticsOrDash = isDashboard || activeTab === 'analytics';
   const isBillingOrSearch = activeTab === 'billing' || searchQuery.trim().length > 0;
 
+  // Farmers have their own dashboard (farmer stats); the organisation dashboard is for staff.
+  const dashboardEnabled = isDemoQueryEnabled(isDashboard, hasUser, isDemo) && user?.role !== 'farmer';
   const {
     data: dashboardResponse,
-    // Pending, not just in flight: while the request waits to be sent (offline) the figures are
-    // still to come, and the dashboard must say it is loading, not that there are no farmers.
-    isPending: isLoading,
+    isPending,
     isError,
     refetch: refetchDashboard,
   } = useQuery({
     queryKey: ['dashboard', user?.id, isDemo],
     queryFn: fetchDashboardData,
-    // Farmers have their own dashboard (farmer stats); the organisation dashboard is for staff.
-    enabled: isDemoQueryEnabled(isDashboard, hasUser, isDemo) && user?.role !== 'farmer',
+    enabled: dashboardEnabled,
   });
+  // Pending, not just in flight: while the request waits to be sent (offline) the figures are
+  // still to come, and the dashboard must say it is loading, not that there are no farmers.
+  const isLoading = dashboardEnabled && isPending;
 
   const { data: farmersResponse } = useQuery({
     queryKey: ['farmers', user?.id, isDemo],

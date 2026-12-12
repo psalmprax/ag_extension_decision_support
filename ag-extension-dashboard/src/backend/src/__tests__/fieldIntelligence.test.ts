@@ -141,6 +141,24 @@ describe('officer gamification', () => {
         expect(staffScopeCacheKey({ userId: 'o1', role: 'extension_officer' })).not.toBe(staffScopeCacheKey({ userId: 'o2', role: 'extension_officer' }));
         expect(staffScopeCacheKey({ userId: 'm1', role: 'regional_manager' })).not.toBe(staffScopeCacheKey({ userId: 'a1', role: 'admin' }));
         expect(staffScopeCacheKey({ userId: 'a1', role: 'admin', isDemo: true })).not.toBe(staffScopeCacheKey({ userId: 'a1', role: 'admin' }));
+        // With a basis, the key names the region and organisation; "none" never equals a region named '-'.
+        const officer = { userId: 'o1', role: 'extension_officer' as const };
+        expect(staffScopeCacheKey(officer, { region: null, tenantId: 'org-a' }))
+            .not.toBe(staffScopeCacheKey(officer, { region: '-', tenantId: 'org-a' }));
+        expect(staffScopeCacheKey(officer, { region: 'Rift Valley', tenantId: 'org-a' }))
+            .not.toBe(staffScopeCacheKey(officer, { region: 'Coast', tenantId: 'org-a' }));
+    });
+
+    it('binds a given basis as parameters numbered from firstParam, without the organisation for demo staff', () => {
+        const basis = { region: 'Rift Valley', tenantId: 'org-a' };
+        const live = staffScopeSql({ userId: 'o', role: 'extension_officer' }, 'u', 3, basis);
+        expect(live.params).toEqual(['Rift Valley', 'org-a']);
+        expect(live.sql).toContain('u.region = $3');
+        expect(live.sql).toContain('u.tenant_id = $4');
+        const demo = staffScopeSql({ userId: 'd', role: 'regional_manager', isDemo: true }, 'u', 3, basis);
+        expect(demo.params).toEqual(['Rift Valley']);
+        expect(demo.sql).toContain('u.region = $3');
+        expect(demo.sql).not.toContain('tenant_id');
     });
 });
 

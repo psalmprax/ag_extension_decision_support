@@ -5,7 +5,8 @@ import { LeaderboardCard } from '../FieldIntelCards';
 
 const getLeaderboard = vi.fn();
 vi.mock('@/api/fieldIntelService', () => ({ fieldIntelService: { getLeaderboard: () => getLeaderboard() } }));
-vi.mock('@/demo', () => ({ useDemoMode: () => ({ isDemo: false }) }));
+const demoMode = vi.hoisted(() => ({ isDemo: false }));
+vi.mock('@/demo', () => ({ useDemoMode: () => demoMode }));
 vi.mock('@/hooks/useThemeClasses', () => ({ useThemeClasses: () => ({ cardClass: '' }) }));
 vi.mock('@/lib/LanguageContext', () => ({
   useLanguage: () => ({ t: (key: string, fallback?: string) => ({
@@ -52,6 +53,18 @@ describe('the officer leaderboard card', () => {
       expect(getLeaderboard).not.toHaveBeenCalled();
     } finally {
       onlineManager.setOnline(true);
+    }
+  });
+
+  it('shows the demo standings offline, since they are local', async () => {
+    demoMode.isDemo = true;
+    onlineManager.setOnline(false);
+    try {
+      renderCard('organisation');
+      expect(await screen.findByText(/Samuel Omondi/)).toBeInTheDocument();
+    } finally {
+      onlineManager.setOnline(true);
+      demoMode.isDemo = false;
     }
   });
 
