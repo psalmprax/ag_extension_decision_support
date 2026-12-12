@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { randomBytes } from 'crypto';
 import dotenv from 'dotenv';
 import { DEMO_SEED_FARMERS } from './demoFarmers';
 // Plain CommonJS so the deployed seed.cjs and this file share one implementation.
@@ -13,6 +14,9 @@ const prisma = new PrismaClient({
 
 async function main() {
   const passwordHash = await bcrypt.hash('password123', 10);
+  // Demo accounts need no password ("Try the demo" uses /auth/demo): a new random one on every
+  // seed keeps the password in this public file from opening them.
+  const lockedHash = await bcrypt.hash(randomBytes(32).toString('hex'), 10);
 
   // Users
   // 1. System Administrator: same rules as seed.cjs (see prisma/systemAdministrator.cjs).
@@ -39,12 +43,12 @@ async function main() {
   const user = await prisma.user.upsert({
     where: { email: 'demo@agridemo.com' },
     update: {
-      passwordHash,
+      passwordHash: lockedHash,
       isDemo: true,
     },
     create: {
       email: 'demo@agridemo.com',
-      passwordHash,
+      passwordHash: lockedHash,
       firstName: 'Demo',
       lastName: 'User',
       role: 'extension_officer',
@@ -64,10 +68,10 @@ async function main() {
   for (const rm of regionalManagers) {
     await prisma.user.upsert({
       where: { email: rm.email },
-      update: { passwordHash, role: 'regional_manager', isDemo: true },
+      update: { passwordHash: lockedHash, role: 'regional_manager', isDemo: true },
       create: {
         email: rm.email,
-        passwordHash,
+        passwordHash: lockedHash,
         firstName: rm.firstName,
         lastName: rm.lastName,
         role: 'regional_manager',

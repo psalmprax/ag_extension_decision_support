@@ -40,12 +40,8 @@ ssh -i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o PasswordAuthentication=
             if ./node_modules/.bin/prisma migrate deploy 2>&1; then
               echo 'Migrations up to date.';
             elif ./node_modules/.bin/prisma migrate deploy 2>&1 | grep -q P3005; then
-              echo 'P3005 detected — baselining existing database...';
-              mkdir -p prisma/migrations/0_init;
-              ./node_modules/.bin/prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > prisma/migrations/0_init/migration.sql;
-              ./node_modules/.bin/prisma migrate resolve --applied 0_init;
-              echo 'Baseline applied. Running migrate deploy...';
-              ./node_modules/.bin/prisma migrate deploy;
+              echo 'FATAL: the database has tables but no migration history (P3005). Never baseline it automatically: an operator does it by hand after checking the schema matches (CLAUDE.md).' >&2;
+              exit 1;
             else
               echo 'migrate deploy failed (non-P3005). Aborting.' >&2;
               exit 1;

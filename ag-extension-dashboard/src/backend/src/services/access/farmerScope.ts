@@ -1,6 +1,6 @@
 import { query } from '@/services/databaseService';
 import { demoFarmerSql, viewerIsDemo, type DemoViewer } from '@/services/demoScope';
-import { resolvePrincipalRegion } from '@/services/messageAccessService';
+import { resolvePrincipalRegion } from '@/services/access/principalRegion';
 import { isUuid } from '@/utils/uuid';
 
 export interface ScopePrincipal extends DemoViewer {

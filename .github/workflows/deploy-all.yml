@@ -474,13 +474,14 @@ jobs:
                   exit 1
                 fi
                 if echo "$MIGRATE_OUTPUT" | grep -q P3005; then
-                  echo "P3005 detected — baselining existing DB to 0_init..."
-                  mkdir -p prisma/migrations/0_init
-                  node_modules/.bin/prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > prisma/migrations/0_init/migration.sql
-                  node_modules/.bin/prisma migrate resolve --applied 0_init
-                  node_modules/.bin/prisma migrate deploy
-                  MIGRATION_DONE=1
-                  break
+                  # Tables but no migration history. Never baseline here: that records migrations as
+                  # applied without checking the schema matches them (CLAUDE.md: failed migrations are
+                  # never auto-resolved). An operator baselines by hand, after checking the schema matches.
+                  echo "FATAL: the database has tables but no migration history (P3005); an operator must baseline it by hand." >&2
+                  echo "----- last migrate output -----" >&2
+                  echo "$MIGRATE_OUTPUT" >&2
+                  echo "-------------------------------" >&2
+                  exit 1
                 fi
                 if echo "$MIGRATE_OUTPUT" | grep -qE "(already exists|P3018|P3009)"; then
                   FAILED_MIG=$(echo "$MIGRATE_OUTPUT" | grep -oE "Migration name: [0-9]+_[a-zA-Z0-9_]+" | cut -d" " -f3 || true)
@@ -661,10 +662,9 @@ jobs:
                 val=gemini-3.1-flash-lite
               fi
               if [ -n "$val" ]; then
-                # Remove existing key if it exists
-                sed -i "/^$var=/d" .env
-                # Append the new key/value
-                printf '%s=%s\n' "$var" "$val" >> .env
+                # Replaces the line, quoting a value Docker Compose would otherwise cut short
+                # (a "$", " #" or outer spaces); the value never reaches a command line.
+                printf '%s' "$val" | bash ../scripts/set-env-value.sh .env "$var" || exit 1
                 echo "Updated $var in .env from GitHub secrets/variables"
               else
                 case "$var" in
@@ -995,6 +995,16 @@ jobs:
             # after replacement images are built, immediately before recreating
             # their consumers; rotating in the infrastructure step would leave
             # the old backend unable to reconnect during a failed/long build.
+            # Migrations cannot be undone: dump the database before the new backend starts and
+            # migrates it, and stop the deploy if the dump does not finish. It comes before the
+            # password alignment (it needs no password), so a failed dump never leaves the old
+            # backend behind a changed password.
+            # Named for the commit about to be deployed: the dump holds the schema from before it.
+            bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)" || exit 1
+            # The backup service starts after the migrations, in a step with a short time limit:
+            # fetch its image now, while there is time (it never fails the deploy).
+            timeout 300 docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml pull --quiet db-backup \
+              || echo "::warning::The database backup image could not be fetched; the backup service may not start."
             echo "Aligning the database role password with .env..."
             docker exec -i ag-dashboard-db sh -c 'psql -v ON_ERROR_STOP=1 -q -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-postgres}" -v pw="$POSTGRES_PASSWORD"' <<'SQL'
             ALTER ROLE CURRENT_USER WITH PASSWORD :'pw';
@@ -1061,13 +1071,14 @@ jobs:
                   exit 1
                 fi
                 if echo "$MIGRATE_OUTPUT" | grep -q P3005; then
-                  echo "P3005 detected — baselining existing DB to 0_init..."
-                  mkdir -p prisma/migrations/0_init
-                  node_modules/.bin/prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > prisma/migrations/0_init/migration.sql
-                  node_modules/.bin/prisma migrate resolve --applied 0_init
-                  node_modules/.bin/prisma migrate deploy
-                  MIGRATION_DONE=1
-                  break
+                  # Tables but no migration history. Never baseline here: that records migrations as
+                  # applied without checking the schema matches them (CLAUDE.md: failed migrations are
+                  # never auto-resolved). An operator baselines by hand, after checking the schema matches.
+                  echo "FATAL: the database has tables but no migration history (P3005); an operator must baseline it by hand." >&2
+                  echo "----- last migrate output -----" >&2
+                  echo "$MIGRATE_OUTPUT" >&2
+                  echo "-------------------------------" >&2
+                  exit 1
                 fi
                 if echo "$MIGRATE_OUTPUT" | grep -qE "(already exists|P3018|P3009)"; then
                   FAILED_MIG=$(echo "$MIGRATE_OUTPUT" | grep -oE "Migration name: [0-9]+_[a-zA-Z0-9_]+" | cut -d" " -f3 || true)
@@ -1146,6 +1157,11 @@ jobs:
               || echo "::warning title=search_cache purge failed::Truncated or 'assistant unavailable' cached answers may still be served"
             docker compose $COMPOSE_FILES exec -T redis sh -c 'redis-cli --no-auth-warning -a "$REDIS_PASSWORD" --scan --pattern "rag:exact:*" | xargs -r redis-cli --no-auth-warning -a "$REDIS_PASSWORD" del' \
               || echo "::warning title=RAG cache purge failed::Redis rag:exact:* entries were not cleared"
+            # Daily dumps (scripts/db-backup-sidecar.sh). Started after the migrations, since its
+            # first dump runs at once and would hold up their ALTER TABLEs; recreated on every
+            # deploy so it uses the current database password. A backup problem never fails the deploy.
+            timeout 60 docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --no-deps --force-recreate db-backup \
+              || echo "::warning::The database backup service did not start, so no daily dumps are being taken."
 
       # ── Step 5/5: SSL + Health Check ──────────────────────────
       - name: 5/5 SSL & Health Check — verify certificate and services
@@ -1176,15 +1192,10 @@ jobs:
             echo "  Certificate: $CERT_SUBJECT"
 
             if echo "$CERT_SUBJECT" | grep -qi "TRAEFIK DEFAULT CERT"; then
-              echo "Traefik serving default cert — triggering ACME renewal..."
-              COMPOSE_FILES="-f docker-compose.yml -f docker-compose.prod.yml"
-              docker compose $COMPOSE_FILES exec -T traefik rm -f /letsencrypt/acme.json 2>/dev/null || true
-              VOLUME_PATH=$(docker volume inspect ag-extension-dashboard_traefik_letsencrypt -f '{{.Mountpoint}}' 2>/dev/null || echo "")
-              if [ -n "$VOLUME_PATH" ] && [ -f "$VOLUME_PATH/acme.json" ]; then
-                rm -f "$VOLUME_PATH/acme.json"
-              fi
-              docker compose $COMPOSE_FILES restart traefik
-              echo "  Traefik restarted — cert should be issued within 60s"
+              # Traefik can serve its default certificate for a moment while it loads the stored one,
+              # so a deploy never deletes acme.json: deleting a good certificate forces a new one and
+              # can hit the issuer's weekly limit. Re-issuing stays a manual step (ssl-cert-fix.yml).
+              echo "::warning::Traefik is serving its default certificate. If it still does in a few minutes, run the SSL certificate workflow (ssl-cert-fix.yml) with force renewal."
             elif echo "$CERT_SUBJECT" | grep -qi "gpexts"; then
               echo "Valid SSL certificate detected"
             fi

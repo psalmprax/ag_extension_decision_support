@@ -13,9 +13,10 @@ import {
 import { logger } from '@/utils/logger';
 import { safeError } from '@/utils/safeResponse';
 import { authorize } from '@/middleware/authorize';
-import { assertConversationAccess, MessageAccessError, resolveFarmerId, resolvePrincipalRegion } from '@/services/messageAccessService';
+import { assertConversationAccess, MessageAccessError, resolveFarmerId } from '@/services/messageAccessService';
 import { getRealtimeServer } from '@/services/realtimeHub';
-import { linkedDemoSql } from '@/services/demoScope';
+import { linkedDemoSql, viewerIsDemo } from '@/services/demoScope';
+import { canSeeFarmer, farmerScopeSql } from '@/services/access/farmerScope';
 import { DEFAULT_CONVERSATION_KIND, parseConversationKind, type ConversationKind } from '@/services/chat/conversationKind';
 import { requirePaidPlan } from '@/middleware/subscriptionMiddleware';
 import { listAttachments } from '@/services/uploadAttachments';
@@ -44,13 +45,15 @@ function ownAiChatScope(user: AuthenticatedRequestUser, params: unknown[]): stri
   return `cv.officer_id = $${params.length}`;
 }
 
-/** Which farmer threads a role may list. */
-async function farmerThreadScope(user: AuthenticatedRequestUser, params: unknown[]): Promise<string> {
+/** Which farmer threads a role may list. Exported for the real-database access test. */
+export async function farmerThreadScope(user: AuthenticatedRequestUser, params: unknown[]): Promise<string> {
   if (user.role === 'admin') return '1=1';
   if (user.role === 'regional_manager') {
-    // Scope by the farmer's region, not merely the assigned officer's region.
-    params.push((await resolvePrincipalRegion(user.userId)) ?? '');
-    return `f.region = $${params.length}`;
+    // The farmer's region in the manager's own organisation (farmerScopeSql): a region name is
+    // not unique across organisations.
+    const scope = await farmerScopeSql({ userId: user.userId, role: user.role, isDemo: viewerIsDemo(user) }, 'f', params.length + 1);
+    params.push(...scope.params);
+    return scope.sql;
   }
   if (user.role === 'farmer') {
     // A farmer sees the thread with their officer (1-to-1).
@@ -245,17 +248,17 @@ const resolveOfficerParticipants = async (user: AuthenticatedRequestUser, target
   return { targetFarmerId, targetOfficerId: user.userId };
 };
 
-const resolveRegionalManagerParticipants = async (user: AuthenticatedRequestUser, targetFarmerId: string | null) => {
+export const resolveRegionalManagerParticipants = async (user: AuthenticatedRequestUser, targetFarmerId: string | null) => {
   if (!targetFarmerId) {
     throw new MessageAccessError('A farmer in your region is required.');
   }
-  const region = await resolvePrincipalRegion(user.userId);
-  const { rows } = await query<{ region: string | null; assigned_officer_id: string | null }>(
-    `SELECT region, assigned_officer_id FROM farmers WHERE id = $1 LIMIT 1`,
-    [targetFarmerId]
-  );
+  // The farmer's region in the manager's own organisation, by the rule every list uses.
+  const visible = await canSeeFarmer({ userId: user.userId, role: user.role, isDemo: viewerIsDemo(user) }, targetFarmerId);
+  const { rows } = visible
+    ? await query<{ assigned_officer_id: string | null }>(`SELECT assigned_officer_id FROM farmers WHERE id = $1 LIMIT 1`, [targetFarmerId])
+    : { rows: [] };
   const farmer = rows[0];
-  if (!region || !farmer || farmer.region !== region) {
+  if (!farmer) {
     throw new MessageAccessError('You can only create conversations within your region.');
   }
   return { targetFarmerId, targetOfficerId: farmer.assigned_officer_id ?? user.userId };
