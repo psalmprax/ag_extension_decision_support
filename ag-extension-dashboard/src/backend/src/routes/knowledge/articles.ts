@@ -21,6 +21,10 @@ import { readableByUser } from '@/services/knowledge/partnerRecordingReaders';
 
 const router = Router();
 const knowledgeAdminRoles: UserRole[] = ['admin', 'regional_manager', 'extension_officer'];
+// Articles belong to no organisation and keep no history, and the AI answers every farmer from
+// them. Staff may add articles; changing an existing one, or the order everyone sees, rewrites
+// what everyone is told, so only an administrator does that.
+const knowledgeEditorRoles: UserRole[] = ['admin'];
 
 function sanitizeKnowledgeContent(content: string, contentType: string): string {
     if (contentType !== 'html') return content;
@@ -170,7 +174,7 @@ router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
 });
 
 // Reorder knowledge articles
-router.post('/reorder', authorize(knowledgeAdminRoles), async (req: Request, res: Response) => {
+router.post('/reorder', authorize(knowledgeEditorRoles), async (req: Request, res: Response) => {
     try {
         const { items } = req.body;
         const prisma = getPrisma();
@@ -347,7 +351,7 @@ async function processUpdateArticle(req: Request, res: Response) {
 }
 
 // Update a knowledge article
-router.put('/:id', authorize(knowledgeAdminRoles), async (req: Request, res: Response) => {
+router.put('/:id', authorize(knowledgeEditorRoles), async (req: Request, res: Response) => {
     try {
         await processUpdateArticle(req, res);
     } catch (error) {

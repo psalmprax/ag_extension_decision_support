@@ -1,6 +1,7 @@
 import { optimizeRoute, haversineKm, stopPriority, RouteStop } from '../services/routeOptimizationService';
 import { milestonesForCrop, PLAN_TEMPLATES } from '../services/farmPlanService';
 import { officerGamificationService } from '../services/officerGamificationService';
+import { staffScopeSql, staffScopeCacheKey } from '../services/access/staffScope';
 import { triageSymptoms, PLAYBOOKS } from '../services/symptomTriageService';
 import { parseSoilLabCsv, EXPECTED_COLUMNS } from '../services/soilLabService';
 import { misExportService, MIS_VERSION } from '../services/misExportService';
@@ -103,7 +104,7 @@ describe('officer gamification', () => {
             ],
             rowCount: 2,
         });
-        const board = await officerGamificationService.getLeaderboard();
+        const board = await officerGamificationService.getLeaderboard({ userId: 'admin-1', role: 'admin' });
         expect(board[0].officerName).toBe('Alice Banda');
         expect(board[0].efficacySuccessRate).toBe(80);
         expect(board[0].badges).toContain('Field Regular');
@@ -111,6 +112,53 @@ describe('officer gamification', () => {
         expect(board[0].badges).toContain('Community Anchor');
         expect(board[1].efficacySuccessRate).toBe(0);
         expect(board[1].badges).toEqual([]);
+    });
+
+    it('shows an officer or manager only the officers of their own organisation and region', async () => {
+        for (const role of ['extension_officer', 'regional_manager']) {
+            mockQuery.mockReset();
+            mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+            await officerGamificationService.getLeaderboard({ userId: 'me-1', role });
+            const [sql, params] = mockQuery.mock.calls[0];
+            expect(sql).toContain('u.region = (SELECT me_u.region FROM users me_u WHERE me_u.id = $3)');
+            expect(sql).toContain('u.tenant_id = (SELECT me_u.tenant_id FROM users me_u WHERE me_u.id = $3 AND me_u.is_active = true)');
+            expect(sql).toContain('COALESCE(u.is_demo, false) = false');
+            expect(params).toEqual(['30', 20, 'me-1']);
+        }
+    });
+
+    it('shows an administrator every live officer, a demo session only demo officers, anyone else no one', () => {
+        expect(staffScopeSql({ userId: 'a', role: 'admin' }, 'u', 3)).toEqual({ sql: 'COALESCE(u.is_demo, false) = false', params: [] });
+        const demo = staffScopeSql({ userId: 'd', role: 'extension_officer', isDemo: true }, 'u', 3);
+        expect(demo.sql).toContain('COALESCE(u.is_demo, false) = true');
+        expect(demo.sql).not.toContain('tenant_id');
+        expect(staffScopeSql({ userId: 'f', role: 'farmer' }, 'u', 3).sql).toContain('FALSE');
+        expect(() => staffScopeSql({ userId: 'a', role: 'admin' }, 'u; DROP TABLE users', 1)).toThrow('invalid SQL identifier');
+    });
+
+    it('keeps each officer\'s cached view apart and shares only the administrators\' view', () => {
+        expect(staffScopeCacheKey({ userId: 'a1', role: 'admin' })).toBe(staffScopeCacheKey({ userId: 'a2', role: 'admin' }));
+        expect(staffScopeCacheKey({ userId: 'o1', role: 'extension_officer' })).not.toBe(staffScopeCacheKey({ userId: 'o2', role: 'extension_officer' }));
+        expect(staffScopeCacheKey({ userId: 'm1', role: 'regional_manager' })).not.toBe(staffScopeCacheKey({ userId: 'a1', role: 'admin' }));
+        expect(staffScopeCacheKey({ userId: 'a1', role: 'admin', isDemo: true })).not.toBe(staffScopeCacheKey({ userId: 'a1', role: 'admin' }));
+        // With a basis, the key names the region and organisation; "none" never equals a region named '-'.
+        const officer = { userId: 'o1', role: 'extension_officer' as const };
+        expect(staffScopeCacheKey(officer, { region: null, tenantId: 'org-a' }))
+            .not.toBe(staffScopeCacheKey(officer, { region: '-', tenantId: 'org-a' }));
+        expect(staffScopeCacheKey(officer, { region: 'Rift Valley', tenantId: 'org-a' }))
+            .not.toBe(staffScopeCacheKey(officer, { region: 'Coast', tenantId: 'org-a' }));
+    });
+
+    it('binds a given basis as parameters numbered from firstParam, without the organisation for demo staff', () => {
+        const basis = { region: 'Rift Valley', tenantId: 'org-a' };
+        const live = staffScopeSql({ userId: 'o', role: 'extension_officer' }, 'u', 3, basis);
+        expect(live.params).toEqual(['Rift Valley', 'org-a']);
+        expect(live.sql).toContain('u.region = $3');
+        expect(live.sql).toContain('u.tenant_id = $4');
+        const demo = staffScopeSql({ userId: 'd', role: 'regional_manager', isDemo: true }, 'u', 3, basis);
+        expect(demo.params).toEqual(['Rift Valley']);
+        expect(demo.sql).toContain('u.region = $3');
+        expect(demo.sql).not.toContain('tenant_id');
     });
 });
 

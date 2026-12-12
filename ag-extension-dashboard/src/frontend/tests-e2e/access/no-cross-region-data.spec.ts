@@ -1,13 +1,15 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { SEEDED, apiToken } from '../helpers/auth';
-import { JOURNEY } from '../helpers/journey';
+import { JOURNEY, apiAs, daysFromNow } from '../helpers/journey';
 
 const routes = JSON.parse(readFileSync(new URL('./get-routes.json', import.meta.url), 'utf8')) as string[];
 
 /**
  * Every list the API serves is called as people from the Mzuzu region (an officer, a
- * manager, a farmer), and no response may carry a Nakuru farmer's id or phone number.
+ * manager, a farmer), and no response may carry a Nakuru farmer's id, phone number or
+ * name, nor the Nakuru officer's or manager's account id or name (a leaderboard, the
+ * per-officer figures and the fraud alerts once named them to every region).
  * A Nakuru farmer must not see any other farmer either. The route list is generated from
  * the API itself (npm run routes:inventory), so a new route is checked from the day it
  * is added.
@@ -21,7 +23,8 @@ const NOT_CALLED = new Set([
   '/api/v1/channels/telegram/webhook',
 ]);
 
-interface FarmerRow { id: string; phone?: string | null; firstName?: string; lastName?: string }
+// The farm position arrives as a string: the column is a Decimal, which JSON carries as text.
+interface FarmerRow { id: string; phone?: string | null; firstName?: string; lastName?: string; locationLat?: number | string | null; locationLng?: number | string | null }
 
 const digits = (phone?: string | null) => (phone ?? '').replace(/\D/g, '');
 
@@ -30,6 +33,58 @@ async function farmersOf(request: APIRequestContext, token: string): Promise<Far
   expect(res.status()).toBe(200);
   const body = (await res.json()) as { data?: FarmerRow[] | { farmers?: FarmerRow[] } };
   return Array.isArray(body.data) ? body.data : (body.data?.farmers ?? []);
+}
+
+/** The Nakuru officer's and manager's account ids and names, as leak markers. */
+async function nakuruStaffMarkers(request: APIRequestContext): Promise<Map<string, string>> {
+  const markers = new Map<string, string>();
+  for (const [email, name] of [[SEEDED.officerNakuru, SEEDED.officerNakuruName], [SEEDED.managerNakuru.email, SEEDED.managerNakuru.name]]) {
+    const me = await (await apiAs(request, email)).get('/api/v1/auth/me');
+    expect(me.status()).toBe(200);
+    markers.set(((await me.json()) as { data: { id: string } }).data.id, `account id of ${name}`);
+    markers.set(name, `name of ${name}`);
+  }
+  return markers;
+}
+
+/** About 2.2 km north, in degrees of latitude: well outside the 200 m a report may be filed from. */
+const AWAY_FROM_FARM = 0.02;
+
+/**
+ * The Nakuru officer completes a visit to a farm but files the report 2.2 km away, so the officer
+ * leaderboard, the per-officer figures and the fraud alerts' visit evidence (a geofence breach)
+ * all have a Nakuru officer and farmer that a Mzuzu account could be shown. The Nakuru manager
+ * must see the evidence, or the Mzuzu checks would prove nothing.
+ */
+async function completeNakuruVisit(request: APIRequestContext, farmer: FarmerRow, farm: { lat: number; lng: number }): Promise<void> {
+  const officer = await apiAs(request, SEEDED.officerNakuru);
+  const visitIds = async () =>
+    ((await (await officer.get(`/api/v1/visits?farmerId=${farmer.id}&limit=500`)).json()) as { data: { visits: Array<{ id: string }> } }).data.visits.map(visit => visit.id);
+  const before = new Set(await visitIds());
+  const planned = await officer.post('/api/v1/visits', {
+    farmer_id: farmer.id, visit_type: 'assessment', scheduled_at: `${daysFromNow(0).date}T08:00:00.000Z`, notes: 'Access check: a visit no Mzuzu account may see',
+  });
+  expect(planned.status(), await planned.text()).toBeLessThan(300);
+  const visitId = (await visitIds()).find(id => !before.has(id));
+  expect(visitId, 'the visit just planned').toBeTruthy();
+  const done = await officer.patch(`/api/v1/visits/${visitId}`, {
+    status: 'completed', completedAt: new Date().toISOString(), durationMinutes: 30, followUpRequired: false,
+    outcomes: 'Scouted the maize; no fall armyworm found.',
+    location: { latitude: farm.lat + AWAY_FROM_FARM, longitude: farm.lng, accuracy: 15 },
+  });
+  expect(done.status(), await done.text()).toBeLessThan(300);
+
+  const manager = await apiAs(request, SEEDED.managerNakuru.email);
+  const alerts = await manager.get('/api/v1/verification/fraud-alerts');
+  expect(alerts.status()).toBe(200);
+  const name = `${farmer.firstName} ${farmer.lastName}`;
+  const flagged = ((await alerts.json()) as { data: Array<{ farmerName: string; officerName: string }> }).data;
+  expect(flagged.some(alert => alert.farmerName === name && alert.officerName === SEEDED.officerNakuruName),
+    'the Nakuru manager sees the report filed away from the farm').toBe(true);
+  const board = await manager.get('/api/v1/field-intel/leaderboard');
+  expect(board.status()).toBe(200);
+  expect(((await board.json()) as { data: Array<{ officerName: string }> }).data.map(row => row.officerName),
+    'the Nakuru manager sees the Nakuru officer on the leaderboard').toContain(SEEDED.officerNakuruName);
 }
 
 /**
@@ -62,10 +117,17 @@ test.describe('no list shows another region’s or another farmer’s data', () 
   test.describe.configure({ timeout: 600_000 });
 
   let nakuru: FarmerRow[] = [];
+  let nakuruStaff = new Map<string, string>();
 
   test.beforeAll(async ({ request }) => {
     nakuru = await farmersOf(request, await apiToken(request, SEEDED.officerNakuru));
     expect(nakuru.length, 'the Nakuru officer has farmers to compare against').toBeGreaterThan(0);
+    // A farmer no other story uses, so the extra visit changes nothing they count.
+    const visited = nakuru.find(farmer => `${farmer.firstName} ${farmer.lastName}` === SEEDED.nakuruFarmers[5]);
+    const farm = { lat: Number(visited?.locationLat), lng: Number(visited?.locationLng) };
+    expect(visited && Number.isFinite(farm.lat) && Number.isFinite(farm.lng), `${SEEDED.nakuruFarmers[5]}'s farm has a position`).toBe(true);
+    await completeNakuruVisit(request, visited!, farm);
+    nakuruStaff = await nakuruStaffMarkers(request);
   });
 
   const markersOf = (farmers: FarmerRow[]) => {
@@ -78,13 +140,20 @@ test.describe('no list shows another region’s or another farmer’s data', () 
     return markers;
   };
 
+  /** Farmers' full names, as leak markers for callers outside their region. */
+  const namesOf = (farmers: FarmerRow[]) => new Map(farmers
+    .map(farmer => `${farmer.firstName ?? ''} ${farmer.lastName ?? ''}`.trim())
+    .filter(name => name.includes(' '))
+    .map(name => [name, `name of ${name}`] as [string, string]));
+
   for (const [role, email] of [
     ['Mzuzu officer', SEEDED.officerMzuzu],
     ['Mzuzu manager', SEEDED.managerMzuzu.email],
     ['Mzuzu farmer', JOURNEY.otherRegionFarmer.email],
   ] as const) {
     test(`${role} sees nothing from Nakuru`, async ({ request }) => {
-      const leaks = await leaksFor(request, await apiToken(request, email), markersOf(nakuru), nakuru[0].id);
+      const markers = new Map([...markersOf(nakuru), ...namesOf(nakuru), ...nakuruStaff]);
+      const leaks = await leaksFor(request, await apiToken(request, email), markers, nakuru[0].id);
       expect(leaks, leaks.join('\n')).toEqual([]);
     });
   }

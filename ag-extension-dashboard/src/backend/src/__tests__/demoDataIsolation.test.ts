@@ -6,17 +6,23 @@ import { getPrisma } from '@/services/prismaService';
 import { query } from '@/services/databaseService';
 import { cacheGet } from '@/services/cacheService';
 
-jest.mock('@/middleware/authorize', () => ({
-    authorize: () => (req: express.Request, _res: express.Response, next: express.NextFunction) => {
-        req.user = {
-            userId: 'demo-officer',
-            role: 'admin',
-            email: 'test@example.com',
-            isDemo: req.header('X-Test-Demo') === 'true',
-        };
-        next();
-    },
-}));
+jest.mock('@/middleware/authorize', () => {
+    const { isUserRole } = jest.requireActual<typeof import('@/middleware/authorize')>('@/middleware/authorize');
+    return {
+        authorize: () => (req: express.Request, _res: express.Response, next: express.NextFunction) => {
+            const role = req.header('X-Test-Role');
+            // An unknown role fails the test instead of reaching the route as a bare string.
+            if (role !== undefined && !isUserRole(role)) return next(new Error(`Unsupported X-Test-Role: ${role}`));
+            req.user = {
+                userId: req.header('X-Test-User') ?? 'demo-officer',
+                role: role ?? 'admin',
+                email: 'test@example.com',
+                isDemo: req.header('X-Test-Demo') === 'true',
+            };
+            next();
+        },
+    };
+});
 jest.mock('@/services/prismaService', () => ({ getPrisma: jest.fn() }));
 jest.mock('@/services/databaseService', () => ({
     getPool: jest.fn(() => ({})),
@@ -96,6 +102,45 @@ describe('Demo and live data separation', () => {
         const timelineQuery = queries.find(sql => sql.includes('GROUP BY DATE(created_at)'));
         expect(timelineQuery).toContain('SELECT v.completed_at as created_at');
         expect(timelineQuery).toContain('SELECT c.created_at,');
-        expect(cacheGet).toHaveBeenCalledWith('analytics:performance:live-v3:legacy:month:all:all');
+        expect(cacheGet).toHaveBeenCalledWith('analytics:performance:live-v4:legacy:admin:month:all:all');
+    });
+
+    /** Answers the viewer's own region and organisation lookup; every other query returns nothing. */
+    function officerOn(places: Record<string, { region: string; tenant: string }>) {
+        (query as jest.Mock).mockImplementation(async (sql: string, params?: unknown[]) => {
+            if (sql.startsWith('SELECT region, tenant_id, is_active FROM users')) {
+                const place = places[String(params?.[0])];
+                return { rows: place ? [{ region: place.region, tenant_id: place.tenant, is_active: true }] : [] };
+            }
+            return { rows: [] };
+        });
+    }
+    const ORG = `${'0'.repeat(8)}-0000-0000-0000-${'0'.repeat(12)}`;
+
+    it("names only an officer's own region and organisation in the per-officer figures, cached for them alone", async () => {
+        officerOn({ 'officer-mzuzu': { region: 'Northern Region (Mzuzu)', tenant: 'org-mw' }, 'officer-nakuru': { region: 'Rift Valley', tenant: 'org-ke' } });
+        for (const [userId, region, tenant] of [['officer-mzuzu', 'Northern Region (Mzuzu)', 'org-mw'], ['officer-nakuru', 'Rift Valley', 'org-ke']]) {
+            const response = await request(app).get('/analytics/performance').set('X-Test-Role', 'extension_officer').set('X-Test-User', userId);
+            expect(response.status).toBe(200);
+            const officerCall = jest.mocked(query).mock.calls.find(([sql]) => String(sql).includes('LEFT JOIN visits'));
+            expect(String(officerCall?.[0])).toContain('u.region = $1');
+            expect(String(officerCall?.[0])).toContain('u.tenant_id = $2');
+            expect(officerCall?.[1]).toEqual([region, tenant]);
+            expect(cacheGet).toHaveBeenLastCalledWith(`analytics:performance:live-v4:${ORG}:extension_officer:${userId}:${encodeURIComponent(region)}:${tenant}:month:all:all`);
+            jest.mocked(query).mockClear();
+        }
+    });
+
+    it('serves an officer who moved region a new response, never the old region cached', async () => {
+        const keys: string[] = [];
+        for (const region of ['Rift Valley', 'Central']) {
+            officerOn({ 'officer-moving': { region, tenant: 'org-ke' } });
+            await request(app).get('/analytics/performance').set('X-Test-Role', 'extension_officer').set('X-Test-User', 'officer-moving').expect(200);
+            keys.push(String(jest.mocked(cacheGet).mock.lastCall?.[0]));
+            const officerCall = jest.mocked(query).mock.calls.find(([sql]) => String(sql).includes('LEFT JOIN visits'));
+            expect(officerCall?.[1]).toEqual([region, 'org-ke']);
+            jest.mocked(query).mockClear();
+        }
+        expect(keys[0]).not.toEqual(keys[1]);
     });
 });

@@ -51,11 +51,19 @@ jobs:
           persist-credentials: false
 
       - name: Check the target
+        env:
+          REF: ${{ github.ref }}
         run: |
           case "$TARGET" in
             stage|production) echo "Testing $TARGET" ;;
             *) echo "::error::target must be stage or production (got '$TARGET')"; exit 1 ;;
           esac
+          # A production run executes this branch's seed inside production's backend, against
+          # its database: only the reviewed master branch may do that.
+          if [ "$TARGET" = production ] && [ "$REF" != refs/heads/master ]; then
+            echo "::error::Production runs only from master (this run is on $REF)."
+            exit 1
+          fi
 
       - name: SSH access to the site's host
         env:

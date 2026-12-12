@@ -91,6 +91,13 @@ jobs:
           node prisma/seed.cjs
           npm run seed:realworld
 
+      # The seeds' password is public, so a demo account the read-only guard does not know is a
+      # demo account is a real one anyone can sign in to. A fresh database is where the flag
+      # went missing (the 2026-08-29 backfill only flagged accounts that existed then).
+      - name: Check every seeded demo account and farmer is flagged as demo
+        working-directory: ag-extension-dashboard/src/backend
+        run: node scripts/check-demo-flags.cjs
+
       - name: Check every SQL statement against the migrated schema
         working-directory: ag-extension-dashboard/src/backend
         run: npm run check:sql
@@ -105,11 +112,42 @@ jobs:
           npm run seed:realworld
 
       # On the real schema: the one rule for whose farmers each person sees (and the farm map's
-      # count built on it) keeps organisations apart that share a region name. Backend tests run
+      # count built on it), and who appears on the officer leaderboard, keep organisations apart
+      # that share a region name. Backend tests run
       # through `npm test`, whose pretest copies the shared API into src/shared-api.
-      - name: Check who sees which farmers on the real database
+      - name: Check who sees which farmers and officers on the real database
         working-directory: ag-extension-dashboard/src/backend
-        run: FARMER_SCOPE_TEST_DATABASE_URL="$DATABASE_URL" npm test -- src/__tests__/farmerScope.integration.test.ts
+        run: FARMER_SCOPE_TEST_DATABASE_URL="$DATABASE_URL" npm test -- src/__tests__/farmerScope.integration.test.ts src/__tests__/officerLeaderboardScope.integration.test.ts
+
+      # Organisations that share a region name: a manager reaches only their own organisation's
+      # visits, conversations and farmers to message; bulk texts leave out farmers who sent STOP.
+      - name: Check who changes or messages which farmers on the real database
+        working-directory: ag-extension-dashboard/src/backend
+        run: FARMER_SCOPE_TEST_DATABASE_URL="$DATABASE_URL" npm test -- src/__tests__/crossOrganisationWrites.integration.test.ts
+
+      # Restoring a backup on production's database image, as an operator would: the pre-deploy
+      # dump of this seeded database (scripts/pre-deploy-dump.sh), a broken copy that must leave
+      # the database untouched, then the real restore (scripts/restore-dump.sh). The journeys
+      # below then run on the restored database, so a restore that loses anything fails them.
+      - name: Restore a backup of this database, as on production
+        env:
+          DB_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          dir="$RUNNER_TEMP/dumps"
+          bash scripts/pre-deploy-dump.sh "$DB_CONTAINER" "$dir" before-drill
+          dump=$(ls "$dir"/*.sql.gz)
+          gzip -dc "$dump" | awk 'NR == 40 { print "SELECT * FROM no_such_table;" } { print }' | gzip > "$RUNNER_TEMP/broken.sql.gz"
+          rows() { psql "$DATABASE_URL" -tAc "SELECT (SELECT count(*) FROM users) || '/' || (SELECT count(*) FROM farmers) || '/' || (SELECT count(*) FROM _prisma_migrations)"; }
+          before=$(rows)
+          # The broken dump must be refused; its refusal is expected, so it is shown as a plain line.
+          if refusal=$(bash scripts/restore-dump.sh "$DB_CONTAINER" "$RUNNER_TEMP/broken.sql.gz" 2>&1); then
+            echo "::error::A broken dump was restored."; exit 1
+          fi
+          echo "Refused as expected: $(printf '%s\n' "${refusal//::error::/}" | tail -n 1)"
+          [ "$(rows)" = "$before" ] || { echo "::error::A failed restore changed the database."; exit 1; }
+          bash scripts/restore-dump.sh "$DB_CONTAINER" "$dump"
+          [ "$(rows)" = "$before" ] || { echo "::error::The restored database differs: $(rows), was $before."; exit 1; }
+          echo "Restored database matches (users/farmers/migrations: $before)."
 
       # Playwright runs the tests without checking their types; a test that reads a field that is
       # not there (an email string's `.email`) would only fail at run time, a quarter of an hour in.

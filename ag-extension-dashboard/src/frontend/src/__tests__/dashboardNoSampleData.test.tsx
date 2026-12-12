@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveActivityStream } from '@/components/LiveActivityStream';
 import { DistributionPanels } from '@/components/dashboard/DistributionPanels';
+import { viewerScopeOf } from '@/lib/viewerScope';
 import { useAppStore } from '@/store/useAppStore';
 import { LanguageProvider } from '@/lib/LanguageContext';
 import type { DashboardData } from '@/types/dashboard';
@@ -74,6 +75,50 @@ describe('real accounts never see sample dashboard data', () => {
     expect(screen.queryByText(/Uasin Gishu/)).not.toBeInTheDocument();
     expect(screen.queryByText(/SC-419/)).not.toBeInTheDocument();
     expect(screen.queryByText('Sample')).not.toBeInTheDocument();
+  });
+
+  it('says nothing about farmers until the figures have arrived', () => {
+    render(<DistributionPanels dashboardData={undefined} isLoading t={t} cardClass="" />);
+    expect(screen.getAllByText('Loading…')).toHaveLength(2);
+    expect(screen.queryByText(/No farmers registered yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No crops recorded yet/)).not.toBeInTheDocument();
+  });
+
+  it('does not report "no farmers" when the figures failed to load', () => {
+    render(<DistributionPanels dashboardData={undefined} isError t={t} cardClass="" />);
+    expect(screen.getAllByText(/Dashboard figures could not be loaded/)).toHaveLength(2);
+    expect(screen.queryByText(/No farmers registered yet/)).not.toBeInTheDocument();
+  });
+
+  it('says "none registered" only where the counts cover the whole organisation', () => {
+    const { unmount } = render(<DistributionPanels dashboardData={undefined} scope="officer" t={t} cardClass="" />);
+    expect(screen.getByText(/No farmers are assigned to you yet/)).toBeInTheDocument();
+    expect(screen.getByText('No crops recorded for your farmers yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/No farmers registered yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No crops recorded yet/)).not.toBeInTheDocument();
+    unmount();
+    render(<DistributionPanels dashboardData={undefined} scope="manager" t={t} cardClass="" />);
+    expect(screen.getByText('No farmers in your region yet.')).toBeInTheDocument();
+    expect(screen.getByText('No crops recorded in your region yet.')).toBeInTheDocument();
+    expect(viewerScopeOf('extension_officer')).toBe('officer');
+    expect(viewerScopeOf('agent')).toBe('officer'); // the legacy officer role, scoped as one by the backend
+    expect(viewerScopeOf('regional_manager')).toBe('manager');
+    expect(viewerScopeOf('admin')).toBe('organisation');
+    expect(viewerScopeOf(undefined)).toBe('organisation');
+  });
+
+  it('shows the figures once they arrive, even while a refresh is loading', () => {
+    render(<DistributionPanels dashboardData={withFarmers} isLoading isError t={t} cardClass="" />);
+    expect(screen.getByText('Kisumu')).toBeInTheDocument();
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+  });
+
+  it('says "none registered" once an empty answer has arrived, even while a refresh is loading', () => {
+    const none: DashboardData = { ...withFarmers, overview: { ...withFarmers.overview, totalFarmers: 0 }, crops: [], geography: [] };
+    render(<DistributionPanels dashboardData={none} isLoading isError t={t} cardClass="" />);
+    expect(screen.getByText(/No farmers registered yet/)).toBeInTheDocument();
+    expect(screen.getByText(/No crops recorded yet/)).toBeInTheDocument();
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
   });
 
   it('lists the account\'s own crops and regions when it has farmers', () => {

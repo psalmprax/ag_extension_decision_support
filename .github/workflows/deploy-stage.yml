@@ -302,8 +302,8 @@ jobs:
                 export AI_PRIMARY_MODEL="$val"
               fi
               if [ -n "$val" ]; then
-                sed -i "/^$var=/d" ag-extension-dashboard/.env
-                printf '%s=%s\n' "$var" "$val" >> ag-extension-dashboard/.env
+                # Replaces the line, quoting a value Docker Compose would otherwise cut short.
+                printf '%s' "$val" | bash scripts/set-env-value.sh ag-extension-dashboard/.env "$var" || exit 1
                 echo "Updated $var in .env from GitHub secrets/variables"
               else
                 case "$var" in

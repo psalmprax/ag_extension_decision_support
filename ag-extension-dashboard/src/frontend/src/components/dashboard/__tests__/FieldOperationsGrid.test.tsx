@@ -6,7 +6,9 @@ vi.mock('@/components/efficacy/EfficacyCard', () => ({ EfficacyCard: () => <sect
 vi.mock('@/components/advisories/AdvisoriesCard', () => ({ AdvisoriesCard: () => <section>Advisories</section> }));
 vi.mock('@/components/alerts/AlertsToReviewCard', () => ({ AlertsToReviewCard: () => <section>Alerts to review</section> }));
 vi.mock('@/components/fieldtools/FieldToolsCard', () => ({ FieldToolsCard: () => <section>Field tools</section> }));
-vi.mock('@/components/fieldtools/FieldIntelCards', () => ({ LeaderboardCard: () => <section>Officer leaderboard</section> }));
+vi.mock('@/components/fieldtools/FieldIntelCards', () => ({
+  LeaderboardCard: ({ scope }: { scope?: string }) => <section>Officer leaderboard{scope ? ` (${scope})` : ''}</section>,
+}));
 vi.mock('@/components/campaigns/OutreachDeliveryWidget', () => ({ OutreachDeliveryWidget: () => <section>Outreach</section> }));
 
 describe('the dashboard field operations', () => {
@@ -19,6 +21,11 @@ describe('the dashboard field operations', () => {
       'Field tools', 'Officer leaderboard', 'Alerts to review', 'Advisories', 'Follow-ups', 'Outreach', 'System',
     ]);
     for (const card of grid.children) expect(card).toHaveClass('break-inside-avoid');
+  });
+
+  it("gives the leaderboard the viewer's scope, so its empty state can say whose officers it covers", () => {
+    render(<FieldOperationsGrid showReview={false} scope="officer" />);
+    expect(screen.getByText('Officer leaderboard (officer)')).toBeInTheDocument();
   });
 
   it('leaves out the review card and the extra card when they do not apply', () => {

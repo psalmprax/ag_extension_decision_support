@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import { CardSkeleton } from '@/components/Skeleton';
 import { FarmerMap } from '@/components/FarmerMap';
-import { useSystemHealth } from '@/hooks/useSystemHealth';
 import { latestHarvest } from '@/components/map/mapConstants';
 import { StatCard } from '../components/StatCard';
 import { Farmer, DashboardData } from '../types/dashboard';
@@ -31,11 +30,12 @@ import { DashboardHeader } from './DashboardHeader';
 import type { PerformanceData } from '@/api/analyticsService';
 import { SupportEfficiencyCard } from '@/components/dashboard/SupportEfficiencyCard';
 import { DistributionPanels } from '@/components/dashboard/DistributionPanels';
+import { viewerScopeOf } from '@/lib/viewerScope';
 import { DashboardToolbar } from '@/components/dashboard/DashboardToolbar';
 import { useZoneFarmers } from '@/hooks/useDashboardZone';
 import { SoilClimateSampleCard } from '@/components/dashboard/SoilClimateSampleCard';
 import { FieldOperationsGrid } from '@/components/dashboard/FieldOperationsGrid';
-import { formatLabel } from '@/lib/formatLabel';
+import { ActivePulseCard } from '@/components/dashboard/ActivePulseCard';
 import { CardHeading } from '@/components/ui/CardHeading';
 
 const REGION_MAP_MAX_RETRIES = 3;
@@ -44,6 +44,8 @@ const REGION_MAP_RETRY_BASE_DELAY_MS = 800;
 interface DashboardPageProps {
   dashboardData: DashboardData | undefined;
   isLoading: boolean;
+  /** The dashboard figures failed to load (the page shows DashboardLoadError above). */
+  dashboardError?: boolean;
   isOfficer: boolean;
   performanceData:
     | PerformanceData
@@ -119,83 +121,6 @@ const DashboardStats: React.FC<{
     </>
   );
 };
-
-const ActivePulseCard: React.FC<{ cardClass: string; isLoading: boolean }> = ({ cardClass, isLoading }) => {
-  const { t } = useLanguage();
-  const { data: health, isLoading: hl, isError } = useSystemHealth();
-
-  // A failed /health call must not spin forever: surface an honest degraded
-  // state; refetchInterval keeps retrying automatically.
-  const showLoading = isLoading || hl || (!health && !isError);
-  const dbConnected = health?.services?.database === 'connected';
-  const cacheConnected = health?.services?.cache === 'connected';
-  const uptime = health?.uptime ? formatPulseUptime(health.uptime) : null;
-
-  return (
-    <div className={`${cardClass} p-4 sm:p-6`}>
-      <CardHeading
-        className="mb-4 sm:mb-6"
-        icon={<span className={`w-2 h-2 rounded-full ${health?.status?.startsWith('healthy') ? 'bg-emerald-400' : 'bg-amber-400'}`} aria-hidden="true" />}
-        title={t('dashboard_active_pulse', { defaultValue: 'System health' })}
-      />
-      <div className="space-y-3 sm:space-y-4">
-        {isError ? (
-          <div className="flex items-center justify-center py-6">
-            <p className="text-xs text-slate-500">
-              {t('dashboard_pulse_unavailable', { defaultValue: 'Health status unavailable — retrying' })}
-            </p>
-          </div>
-        ) : showLoading ? (
-          <div className="flex items-center justify-center py-6">
-            <Loader2 className="w-5 h-5 animate-spin text-primary-400" />
-          </div>
-        ) : (
-          <>
-            {[
-              {
-                label: t('dashboard_database', { defaultValue: 'Database' }),
-                status: dbConnected ? t('dashboard_connected', { defaultValue: 'Connected' }) : t('dashboard_disconnected', { defaultValue: 'Disconnected' }),
-                ok: dbConnected,
-              },
-              {
-                label: t('dashboard_redis_cache', { defaultValue: 'Redis cache' }),
-                status: cacheConnected ? t('dashboard_connected', { defaultValue: 'Connected' }) : t('dashboard_disconnected', { defaultValue: 'Disconnected' }),
-                ok: cacheConnected,
-              },
-              {
-                label: t('dashboard_uptime', { defaultValue: 'Uptime' }),
-                status: uptime || t('dashboard_unknown', { defaultValue: 'Unknown' }),
-                ok: !!uptime,
-              },
-            ].map((item, i) => (
-              <div
-                key={i}
-                className="flex justify-between items-center border-b border-white/5 pb-2.5 sm:pb-3 last:border-0 last:pb-0"
-              >
-                <div>
-                  <p className="text-xs font-medium text-gray-900 dark:text-white">
-                    {item.label}
-                  </p>
-                  <p className="text-xxs text-slate-500">{health?.environment || ''}</p>
-                </div>
-                <span className={`text-xxs font-medium  ${item.ok ? 'text-emerald-400' : 'text-amber-400'}`}>{formatLabel(item.status)}</span>
-              </div>
-            ))}
-          </>
-        )}
-      </div>
-    </div>
-  );
-};
-
-function formatPulseUptime(seconds: number): string {
-  const d = Math.floor(seconds / 86400);
-  const h = Math.floor((seconds % 86400) / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  if (d > 0) return `${d}d ${h}h ${m}m`;
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
-}
 
 const DashboardMapSection: React.FC<{
   effectiveFarmers: Farmer[];
@@ -458,6 +383,7 @@ const MapFallbackEmptyState: React.FC<{
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   dashboardData,
   isLoading,
+  dashboardError = false,
   isOfficer,
   performanceData,
   effectiveFarmers,
@@ -474,6 +400,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const storeUser = useAppStore(state => state.user);
   const effectiveUser = user || storeUser;
   const isAdmin = effectiveUser?.role === 'admin' || effectiveUser?.role === 'superadmin';
+  // Officers and managers see figures for their own farmers or region only (empty states say so).
+  const viewerScope = viewerScopeOf(effectiveUser?.role);
   const { isDemo } = useDemoMode();
   const openFarmerChat = useOpenFarmerChat({ role: effectiveUser?.role, handleStartConversation, handleOpenFarmerDetail });
   const zoneFarmers = useZoneFarmers(effectiveFarmers);
@@ -515,6 +443,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
       <FieldOperationsGrid
         showReview={isOfficer || isAdmin}
+        scope={viewerScope}
         extra={isAdmin ? <ActivePulseCard cardClass={cardClass} isLoading={isLoading} /> : isDemo ? <SoilClimateSampleCard cardClass={cardClass} /> : null}
       />
 
@@ -527,7 +456,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         />
       </div>
 
-      <DistributionPanels dashboardData={dashboardData} t={t} cardClass={cardClass} />
+      <DistributionPanels
+        dashboardData={dashboardData}
+        isLoading={isLoading}
+        isError={dashboardError}
+        scope={viewerScope}
+        t={t}
+        cardClass={cardClass}
+      />
     </div>
   );
 };
