@@ -190,3 +190,78 @@ test('only a maintainer-forced renewal deletes the stored certificate', () => {
   assert.match(SSL, /FORCE_RENEW: \$\{\{ github\.event\.inputs\.force_renew == 'true' \}\}/);
   assert.match(SSL, /envs: ACME_EMAIL,FORCE_RENEW/);
 });
+
+const RESTORE = path.join(__dirname, 'restore-dump.sh');
+
+/**
+ * Runs restore-dump.sh against a stand-in docker that answers like the database container:
+ * `busy` sessions connected, and a load that fails when `loadFails`. Returns the SQL it was sent.
+ */
+function restore({ busy = 0, loadFails = false, dump = COMPLETE } = {}) {
+  const dir = tmp();
+  try {
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    const log = path.join(dir, 'sql.log');
+    fs.writeFileSync(path.join(bin, 'docker'), [
+      '#!/bin/bash',
+      'cmd="${!#}"',
+      'if [[ "$cmd" == *POSTGRES_DB* && "$cmd" == printf* ]]; then printf ag_extension; exit 0; fi',
+      'input=$(cat)',
+      `printf '%s\\n---\\n' "$input" >> '${log}'`,
+      `if [[ "$input" == *pg_stat_activity* ]]; then echo ${busy}; exit 0; fi`,
+      'if [[ "$input" == *information_schema.tables* ]]; then echo 108; exit 0; fi',
+      `if [[ "$input" == *"dump complete"* ]]; then ${loadFails ? 'exit 3' : 'exit 0'}; fi`,
+      'exit 0',
+      '',
+    ].join('\n'), { mode: 0o755 });
+    const file = path.join(dir, 'dump.sql.gz');
+    fs.writeFileSync(file, spawnSync('gzip', ['-c'], { input: dump }).stdout);
+    const result = spawnSync('bash', [RESTORE, 'ag-dashboard-db', file], { env: { PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8' });
+    return { status: result.status, out: result.stdout + result.stderr, sql: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '' };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('a restore swaps the loaded database in, keeping the one it replaces', () => {
+  const run = restore();
+  assert.equal(run.status, 0, run.out);
+  assert.match(run.sql, /CREATE DATABASE "ag_extension_restore"/);
+  assert.match(run.sql, /ALTER DATABASE "ag_extension" RENAME TO "ag_extension_before_restore_\d{14}";\nALTER DATABASE "ag_extension_restore" RENAME TO "ag_extension";/);
+});
+
+test('a restore refuses while anyone is connected, and changes nothing', () => {
+  const run = restore({ busy: 2 });
+  assert.equal(run.status, 1);
+  assert.match(run.out, /2 sessions are connected to ag_extension/);
+  assert.doesNotMatch(run.sql, /CREATE DATABASE|RENAME/);
+});
+
+test('a dump that does not load leaves the live database alone and removes the half-loaded copy', () => {
+  const run = restore({ loadFails: true });
+  assert.equal(run.status, 1);
+  assert.match(run.out, /The dump did not load, so ag_extension was not changed/);
+  assert.doesNotMatch(run.sql, /RENAME/);
+  assert.match(run.sql.split('dump complete').pop(), /DROP DATABASE IF EXISTS "ag_extension_restore"/);
+});
+
+test('a restore refuses an unfinished dump before touching anything', () => {
+  const run = restore({ dump: DUMPS.truncated.out });
+  assert.equal(run.status, 1);
+  assert.equal(run.sql, '');
+});
+
+test('CI restores a backup of its database on the production image before the journeys run on it', () => {
+  const e2e = fs.readFileSync(path.join(WORKFLOWS, 'e2e-real-backend.yml'), 'utf8');
+  const drill = e2e.indexOf('name: Restore a backup of this database, as on production');
+  assert.ok(drill > 0 && drill < e2e.indexOf('name: Run the officer'), 'the drill runs before the journeys');
+  assert.match(e2e.slice(drill, drill + 1500), /bash scripts\/restore-dump\.sh "\$DB_CONTAINER" "\$RUNNER_TEMP\/broken\.sql\.gz"/);
+  assert.match(e2e, /image: postgis\/postgis:15-3\.4/);
+});
+
+test('the deploy names dumps for what they hold, and the backup service cannot hold up the deploy', () => {
+  assert.match(PRODUCTION, /pre-deploy-dump\.sh ag-dashboard-db "\$\{HOME:\?\}\/backups\/pre-deploy" "before-\$\(git rev-parse --short HEAD\)"/);
+  assert.match(PRODUCTION, /timeout 300 docker compose [^\n]* pull --quiet db-backup/);
+  assert.match(PRODUCTION, /timeout 60 docker compose [^\n]* up -d --no-deps --force-recreate db-backup/);
+});

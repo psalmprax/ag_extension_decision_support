@@ -1000,7 +1000,12 @@ jobs:
             # migrates it, and stop the deploy if the dump does not finish. It comes before the
             # password alignment (it needs no password), so a failed dump never leaves the old
             # backend behind a changed password.
-            bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "$(git rev-parse --short HEAD)" || exit 1
+            # Named for the commit about to be deployed: the dump holds the schema from before it.
+            bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)" || exit 1
+            # The backup service starts after the migrations, in a step with a short time limit:
+            # fetch its image now, while there is time (it never fails the deploy).
+            timeout 300 docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml pull --quiet db-backup \
+              || echo "::warning::The database backup image could not be fetched; the backup service may not start."
             echo "Aligning the database role password with .env..."
             docker exec -i ag-dashboard-db sh -c 'psql -v ON_ERROR_STOP=1 -q -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-postgres}" -v pw="$POSTGRES_PASSWORD"' <<'SQL'
             ALTER ROLE CURRENT_USER WITH PASSWORD :'pw';
@@ -1156,7 +1161,7 @@ jobs:
             # Daily dumps (scripts/db-backup-sidecar.sh). Started after the migrations, since its
             # first dump runs at once and would hold up their ALTER TABLEs; recreated on every
             # deploy so it uses the current database password. A backup problem never fails the deploy.
-            docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --no-deps --force-recreate db-backup \
+            timeout 60 docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml up -d --no-deps --force-recreate db-backup \
               || echo "::warning::The database backup service did not start, so no daily dumps are being taken."
 
       # ── Step 5/5: SSL + Health Check ──────────────────────────

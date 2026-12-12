@@ -9,15 +9,10 @@
 #
 # Usage: pre-deploy-dump.sh <database container> <directory> [label]
 #
-# Restoring one (it replaces the whole database, so nothing may be using it):
-#   1. Stop what writes to it:  docker compose ... stop backend agent-zero crew-ai discovery-scraper db-backup
-#   2. Empty it:  docker exec ag-dashboard-db sh -c 'dropdb -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
-#   3. Load it, stopping at the first error and keeping nothing if any statement fails:
-#        gunzip -c <file> | docker exec -i ag-dashboard-db sh -c 'psql -v ON_ERROR_STOP=1 --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-#   4. Start the backend image that matches the restored schema: the deploy tags the one it
-#      replaced as ag-extension-dashboard-backend:prev-stable (BACKEND_IMAGE_ID in .env).
-# Piping a dump into psql without steps 1-2 does not restore anything: every statement fails
-# against the existing tables, and psql still exits 0.
+# Restore one with scripts/restore-dump.sh <database container> <file>: it loads the dump into a
+# new database, checks it, and only then swaps it in, keeping the replaced database. (Piping a
+# dump into psql over the existing database restores nothing: every statement fails against the
+# existing tables, and psql still exits 0.)
 set -euo pipefail
 umask 077
 
