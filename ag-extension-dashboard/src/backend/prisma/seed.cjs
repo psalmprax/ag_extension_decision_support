@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 require('dotenv').config();
 const { SYSTEM_ADMIN_EMAIL, ensureSystemAdministrator } = require('./systemAdministrator.cjs');
+const { lockPublicDemoAccounts } = require('./demoAccounts.cjs');
 
 const prisma = new PrismaClient({
   datasourceUrl: process.env.DATABASE_URL,
@@ -529,19 +530,14 @@ async function main() {
     });
   }
 
-  // Every other @agridemo.com account (seed-quality-data.sql, older seeds) and its farmers are
-  // demo data too: read-only, out of real people's views, and closed to the public password.
-  // The system administrator keeps its own handling (systemAdministrator.cjs).
-  const demoAccount = {
-    email: { endsWith: '@agridemo.com', mode: 'insensitive' },
-    NOT: { email: { equals: SYSTEM_ADMIN_EMAIL, mode: 'insensitive' } },
-  };
-  const accounts = await prisma.user.updateMany({ where: demoAccount, data: { isDemo: true, passwordHash: lockedHash } });
-  const farmers = await prisma.farmer.updateMany({
-    where: { isDemo: false, OR: [{ assignedOfficer: { is: demoAccount } }, { user: { is: demoAccount } }] },
-    data: { isDemo: true },
-  });
-  console.log(`✅ Demo accounts kept read-only: ${accounts.count}; demo farmers newly flagged: ${farmers.count}`);
+  // Any other @agridemo.com account that still opens with the public password (an older seed,
+  // seed-quality-data.sql) is closed to it and made read-only. An account with a private
+  // password was made by a person and is left exactly as it is (prisma/demoAccounts.cjs).
+  const demo = await lockPublicDemoAccounts({ prisma, bcrypt, lockedHash });
+  console.log(
+    `✅ Demo accounts closed to the public password: ${demo.locked}; ` +
+      `other @agridemo.com accounts left as they are: ${demo.leftAlone}; demo farmers newly flagged: ${demo.farmersFlagged}`
+  );
 
   console.log('🎉 Seeding completed successfully!');
 }
