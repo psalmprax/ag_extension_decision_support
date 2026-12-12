@@ -5,12 +5,15 @@ import { AlertsToReviewCard } from '@/components/alerts/AlertsToReviewCard';
 import { FieldToolsCard } from '@/components/fieldtools/FieldToolsCard';
 import { LeaderboardCard } from '@/components/fieldtools/FieldIntelCards';
 import { OutreachDeliveryWidget } from '@/components/campaigns/OutreachDeliveryWidget';
+import type { ViewerScope } from '@/lib/viewerScope';
 
 interface FieldOperationsGridProps {
   /** Officers and administrators review crop-stress and outbreak alerts before farmers hear. */
   showReview: boolean;
   /** A last card that depends on the dashboard's own state (role, demo). */
   extra?: React.ReactNode;
+  /** Whose officers the leaderboard covers: an officer's or manager's own region, or everyone. */
+  scope?: ViewerScope;
 }
 
 /**
@@ -18,10 +21,10 @@ interface FieldOperationsGridProps {
  * The cards flow through balanced columns rather than three fixed ones, so a long card (alerts to
  * review with many alerts) does not leave the columns beside it half empty. Each card stays whole.
  */
-export const FieldOperationsGrid: React.FC<FieldOperationsGridProps> = ({ showReview, extra }) => {
+export const FieldOperationsGrid: React.FC<FieldOperationsGridProps> = ({ showReview, extra, scope }) => {
   const cards: Array<[string, React.ReactNode]> = [
     ['tools', <FieldToolsCard />],
-    ['leaderboard', <LeaderboardCard />],
+    ['leaderboard', <LeaderboardCard scope={scope} />],
     ...(showReview ? [['review', <AlertsToReviewCard />] as [string, React.ReactNode]] : []),
     ['advisories', <AdvisoriesCard />],
     ['follow-ups', <EfficacyCard />],

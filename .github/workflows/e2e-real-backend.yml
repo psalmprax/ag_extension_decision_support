@@ -112,11 +112,12 @@ jobs:
           npm run seed:realworld
 
       # On the real schema: the one rule for whose farmers each person sees (and the farm map's
-      # count built on it) keeps organisations apart that share a region name. Backend tests run
+      # count built on it), and who appears on the officer leaderboard, keep organisations apart
+      # that share a region name. Backend tests run
       # through `npm test`, whose pretest copies the shared API into src/shared-api.
-      - name: Check who sees which farmers on the real database
+      - name: Check who sees which farmers and officers on the real database
         working-directory: ag-extension-dashboard/src/backend
-        run: FARMER_SCOPE_TEST_DATABASE_URL="$DATABASE_URL" npm test -- src/__tests__/farmerScope.integration.test.ts
+        run: FARMER_SCOPE_TEST_DATABASE_URL="$DATABASE_URL" npm test -- src/__tests__/farmerScope.integration.test.ts src/__tests__/officerLeaderboardScope.integration.test.ts
 
       # Organisations that share a region name: a manager reaches only their own organisation's
       # visits, conversations and farmers to message; bulk texts leave out farmers who sent STOP.

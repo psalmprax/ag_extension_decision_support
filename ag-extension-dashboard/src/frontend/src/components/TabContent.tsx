@@ -25,7 +25,6 @@ const FarmerChatPage = React.lazy(() =>
   import('@/pages/FarmerChatPage').then(m => ({ default: m.FarmerChatPage }))
 );
 const FarmerOfficerChatPage = React.lazy(() => import('@/pages/FarmerOfficerChatPage'));
-
 const FarmerDashboard = React.lazy(() =>
   import('@/components/FarmerDashboard').then(m => ({ default: m.FarmerDashboard }))
 );
@@ -136,6 +135,7 @@ export function TabContent(props: TabContentProps) {
           <DashboardPage
             dashboardData={props.dashboardData as unknown as DashboardData | undefined}
             isLoading={props.isLoading}
+            dashboardError={props.dashboardError}
             isOfficer={isOfficer}
             performanceData={props.performanceData}
             effectiveFarmers={props.effectiveFarmers}

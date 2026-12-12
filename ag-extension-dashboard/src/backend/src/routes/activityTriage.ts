@@ -150,9 +150,10 @@ interface ChatRow {
 
 /**
  * Whose activity the caller sees: a farmer their own; an officer their
- * assigned farmers'; a regional manager the farmers in their region (managers
- * used to be unscoped and saw every region's messages and phone numbers);
- * admins everything.
+ * assigned farmers'; a regional manager the farmers in their region of their own
+ * organisation (managers used to be unscoped and saw every region's messages and
+ * phone numbers; a region name is not unique to one organisation, and a manager
+ * with no organisation on record sees none, as in farmerScope.ts); admins everything.
  */
 function activityScope(alias: string, userId: string, role: string, params: unknown[]): string {
   // The stream is farmer activity: messages to or from staff (SMS command replies,
@@ -163,7 +164,7 @@ function activityScope(alias: string, userId: string, role: string, params: unkn
   if (role === 'regional_manager') {
     return `AND ${alias}.farmer_id IN (SELECT f2.id FROM farmers f2
               JOIN users mgr ON mgr.id = $1
-             WHERE mgr.region IS NOT NULL AND f2.region = mgr.region)`;
+             WHERE mgr.region IS NOT NULL AND f2.region = mgr.region AND f2.tenant_id = mgr.tenant_id)`;
   }
   return `AND ${alias}.farmer_id IN (SELECT id FROM farmers WHERE assigned_officer_id = $1)`;
 }

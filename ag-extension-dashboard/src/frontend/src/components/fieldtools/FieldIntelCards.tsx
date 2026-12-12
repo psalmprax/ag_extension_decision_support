@@ -5,22 +5,32 @@ import { useThemeClasses } from '@/hooks/useThemeClasses';
 import { useDemoMode } from '@/demo';
 import { DEMO_LEADERBOARD } from '@/demo/demoMode';
 import { useLanguage } from '@/lib/LanguageContext';
+import type { ViewerScope } from '@/lib/viewerScope';
 
 // ── Route planner ────────────────────────────────────────────────────────────
 
 
 // ── Leaderboard ──────────────────────────────────────────────────────────────
 
-export function LeaderboardCard() {
+/**
+ * The 30-day officer standings. An officer or a regional manager is shown only the officers of
+ * their own region and organisation, so their empty state says so rather than "no activity";
+ * nothing is called empty while the standings load or after they fail.
+ */
+export function LeaderboardCard({ scope = 'organisation' }: { scope?: ViewerScope }) {
     const { t } = useLanguage();
     const { cardClass } = useThemeClasses();
     const { isDemo } = useDemoMode();
-    const { data } = useQuery({
+    // isPending, not isLoading: until the standings first arrive (also while the request waits
+    // to be sent) the card says it is loading, never that no one was active.
+    const { data, isPending, isError } = useQuery({
         queryKey: ['leaderboard', isDemo],
         queryFn: async () => {
             if (isDemo) return DEMO_LEADERBOARD;
             return fieldIntelService.getLeaderboard();
-        }
+        },
+        // The demo standings are local: they never wait for a connection.
+        networkMode: isDemo ? 'always' : 'online',
     });
 
     return (
@@ -31,7 +41,15 @@ export function LeaderboardCard() {
                 <span className="text-xxs text-gray-400 ms-auto">{t('ui_field_intel_cards_30_days')}</span>
             </div>
             {!data || data.length === 0 ? (
-                <p className="text-xs text-gray-400">{t('ui_field_intel_cards_no_officer_activity_in_the_last_30_d')}</p>
+                <p className="text-xs text-gray-400">
+                    {isPending
+                        ? t('common_loading', 'Loading…')
+                        : isError
+                            ? t('ui_field_intel_cards_leaderboard_unavailable', 'The leaderboard could not be loaded.')
+                            : scope === 'organisation'
+                                ? t('ui_field_intel_cards_no_officer_activity_in_the_last_30_d')
+                                : t('ui_field_intel_cards_no_officer_activity_in_your_region', 'No officer in your region completed a visit or recorded an outcome in the last 30 days.')}
+                </p>
             ) : (
                 <ol className="space-y-2">
                     {data.slice(0, 5).map((o, idx) => (

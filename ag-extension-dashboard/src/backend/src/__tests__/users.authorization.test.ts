@@ -71,7 +71,7 @@ const SQL_ROUTES: Array<[string, (sql: string, params: unknown[]) => Reply]> = [
   // System-administrator flag, read from the database on every request.
   ['SELECT is_system_admin FROM users', (_sql, params) => one({ is_system_admin: SYSTEM_ADMINS.has(String(params[0])) })],
   // A regional manager's directory is scoped to the region on their own account.
-  ['SELECT region FROM users WHERE id = $1', (_sql, params) => (params[0] === 'manager' ? one({ region: 'Rift Valley' }) : EMPTY)],
+  ['SELECT region, tenant_id FROM users WHERE id = $1', (_sql, params) => (params[0] === 'manager' ? one({ region: 'Rift Valley', tenant_id: 'org-a' }) : EMPTY)],
   // Guard row loaded before every update or deactivation of a user.
   ['SELECT id, role, is_active, is_system_admin FROM users', (_sql, params) =>
     params[0] === 'target'
@@ -183,9 +183,9 @@ describe('demo accounts in the staff directory', () => {
   it('hides demo accounts from regional managers and scopes them to their own region', async () => {
     const res = await request(app).get('/users').set('Authorization', `Bearer ${token('manager', 'regional_manager')}`);
     expect(res.status).toBe(200);
-    expect(sqlMatching('AS is_demo')).toContain('WHERE COALESCE(is_demo, false) = $1 AND users.region = $2');
-    // Real accounts only, and the region comes from the manager's own account, not the request.
-    expect(mockQuery.mock.calls.find(([sql]) => String(sql).includes('AS is_demo'))?.[1]).toEqual([false, 'Rift Valley']);
+    expect(sqlMatching('AS is_demo')).toContain('WHERE COALESCE(is_demo, false) = $1 AND users.region = $2 AND users.tenant_id = $3');
+    // Real accounts only, and the region and organisation come from the manager's own account, not the request.
+    expect(mockQuery.mock.calls.find(([sql]) => String(sql).includes('AS is_demo'))?.[1]).toEqual([false, 'Rift Valley', 'org-a']);
   });
 
   it('never offers demo accounts when picking an officer', async () => {
