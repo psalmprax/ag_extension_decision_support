@@ -22,7 +22,7 @@ VALUES
     ('b1000000-0000-0000-0000-000000000002', 'rm.kumasi@agridemo.com', '$2a$10$uU3LeGTW2gCSS6cPf7r1ZOCnOenK3SUXV4NgeLq42BwewrFJAdkDu', 'Kwame', 'Asante', 'regional_manager', 'Kumasi', '+233200000002', NOW()),
     ('b1000000-0000-0000-0000-000000000003', 'rm.lusaka@agridemo.com', '$2a$10$uU3LeGTW2gCSS6cPf7r1ZOCnOenK3SUXV4NgeLq42BwewrFJAdkDu', 'Blessing', 'Zulu', 'regional_manager', 'Lusaka', '+260950000003', NOW()),
     ('b1000000-0000-0000-0000-000000000004', 'rm.dhaka@agridemo.com', '$2a$10$uU3LeGTW2gCSS6cPf7r1ZOCnOenK3SUXV4NgeLq42BwewrFJAdkDu', 'Rahima', 'Begum', 'regional_manager', 'Dhaka', '+880170000004', NOW())
-ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash;
+ON CONFLICT (email) DO NOTHING; -- the password is public: never reset it on an existing account
 
 -- Extension Officers (2 per region = 8 total)
 INSERT INTO users (id, email, password_hash, first_name, last_name, role, region, phone, created_at)
@@ -39,7 +39,7 @@ VALUES
     -- Dhaka, Bangladesh
     ('c2000000-0000-0000-0000-000000000007', 'officer.hossain@agridemo.com', '$2a$10$uU3LeGTW2gCSS6cPf7r1ZOCnOenK3SUXV4NgeLq42BwewrFJAdkDu', 'Karim', 'Hossain', 'extension_officer', 'Dhaka', '+880171000007', NOW()),
     ('c2000000-0000-0000-0000-000000000008', 'officer.akter@agridemo.com', '$2a$10$uU3LeGTW2gCSS6cPf7r1ZOCnOenK3SUXV4NgeLq42BwewrFJAdkDu', 'Fatima', 'Akter', 'extension_officer', 'Dhaka', '+880171000008', NOW())
-ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash;
+ON CONFLICT (email) DO NOTHING; -- the password is public: never reset it on an existing account
 
 -- Farmer users (4 total, 1 per region)
 INSERT INTO users (id, email, password_hash, first_name, last_name, role, region, phone, created_at)
@@ -48,7 +48,7 @@ VALUES
     ('d3000000-0000-0000-0000-000000000002', 'farmer.boateng@agridemo.com', '$2a$10$uU3LeGTW2gCSS6cPf7r1ZOCnOenK3SUXV4NgeLq42BwewrFJAdkDu', 'Akua', 'Boateng', 'farmer', 'Kumasi', '+233202000002', NOW()),
     ('d3000000-0000-0000-0000-000000000003', 'farmer.tembo@agridemo.com', '$2a$10$uU3LeGTW2gCSS6cPf7r1ZOCnOenK3SUXV4NgeLq42BwewrFJAdkDu', 'Loveness', 'Tembo', 'farmer', 'Lusaka', '+260952000003', NOW()),
     ('d3000000-0000-0000-0000-000000000004', 'farmer.rahman@agridemo.com', '$2a$10$uU3LeGTW2gCSS6cPf7r1ZOCnOenK3SUXV4NgeLq42BwewrFJAdkDu', 'Nasrin', 'Rahman', 'farmer', 'Dhaka', '+880172000004', NOW())
-ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash;
+ON CONFLICT (email) DO NOTHING; -- the password is public: never reset it on an existing account
 
 -- 2. FARMERS (5 per region = 20 total, assigned to officers)
 -- =============================================================
@@ -99,3 +99,12 @@ UPDATE farmers SET user_id = 'd3000000-0000-0000-0000-000000000001' WHERE id = '
 UPDATE farmers SET user_id = 'd3000000-0000-0000-0000-000000000002' WHERE id = 'f2000000-0000-0000-0000-000000000001';
 UPDATE farmers SET user_id = 'd3000000-0000-0000-0000-000000000003' WHERE id = 'f3000000-0000-0000-0000-000000000001';
 UPDATE farmers SET user_id = 'd3000000-0000-0000-0000-000000000004' WHERE id = 'f4000000-0000-0000-0000-000000000001';
+
+-- 4. ALL OF THE ABOVE IS DEMO DATA: read-only accounts, kept out of real people's views.
+-- The system administrator is left out: prisma/systemAdministrator.cjs manages its flag.
+UPDATE users SET is_demo = true
+  WHERE lower(email) LIKE '%@agridemo.com' AND lower(email) <> 'admin@agridemo.com';
+UPDATE farmers SET is_demo = true
+  WHERE assigned_officer_id IN (
+    SELECT id FROM users WHERE lower(email) LIKE '%@agridemo.com' AND lower(email) <> 'admin@agridemo.com'
+  );

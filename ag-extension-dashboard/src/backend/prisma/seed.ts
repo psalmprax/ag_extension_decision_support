@@ -64,7 +64,8 @@ async function main() {
   for (const rm of regionalManagers) {
     await prisma.user.upsert({
       where: { email: rm.email },
-      update: { passwordHash, role: 'regional_manager', isDemo: true },
+      // The password is public (this file is): never reset it on an existing account.
+      update: { role: 'regional_manager', isDemo: true },
       create: {
         email: rm.email,
         passwordHash,

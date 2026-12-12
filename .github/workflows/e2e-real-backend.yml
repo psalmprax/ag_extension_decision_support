@@ -91,6 +91,13 @@ jobs:
           node prisma/seed.cjs
           npm run seed:realworld
 
+      # The seeds' password is public, so a demo account the read-only guard does not know is a
+      # demo account is a real one anyone can sign in to. A fresh database is where the flag
+      # went missing (the 2026-08-29 backfill only flagged accounts that existed then).
+      - name: Check every seeded demo account and farmer is flagged as demo
+        working-directory: ag-extension-dashboard/src/backend
+        run: node scripts/check-demo-flags.cjs
+
       - name: Check every SQL statement against the migrated schema
         working-directory: ag-extension-dashboard/src/backend
         run: npm run check:sql

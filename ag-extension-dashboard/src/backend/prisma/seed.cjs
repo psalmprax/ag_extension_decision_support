@@ -341,12 +341,15 @@ async function main() {
     },
   });
 
-  // 2. Demo Extension Officer
+  // 2. Demo Extension Officer. Every @agridemo.com account and demo farmer carries isDemo,
+  // in create and update alike: the read-only demo guard and every demo/real split key off
+  // it, and the 2026-08-29 backfill only flagged accounts that existed then.
   const user = await prisma.user.upsert({
     where: { email: 'demo@agridemo.com' },
     update: {
       passwordHash,
       tenantId: globalTenant.id,
+      isDemo: true,
     },
     create: {
       email: 'demo@agridemo.com',
@@ -356,6 +359,7 @@ async function main() {
       role: 'extension_officer',
       region: 'Kenya',
       tenantId: globalTenant.id,
+      isDemo: true,
     },
   });
   console.log('✅ Demo user verified/seeded:', user.email);
@@ -386,7 +390,9 @@ async function main() {
   for (const rm of regionalManagers) {
     const seededRm = await prisma.user.upsert({
       where: { email: rm.email },
-      update: { passwordHash, role: 'regional_manager', tenantId: globalTenant.id },
+      // The password is public (this file is), so a deploy never resets it on an existing
+      // account, and the account is always a read-only demo account.
+      update: { role: 'regional_manager', tenantId: globalTenant.id, isDemo: true },
       create: {
         email: rm.email,
         passwordHash,
@@ -395,6 +401,7 @@ async function main() {
         role: 'regional_manager',
         region: rm.region,
         tenantId: globalTenant.id,
+        isDemo: true,
       },
     });
 
@@ -488,6 +495,7 @@ async function main() {
         assignedOfficerId: user.id,
         tenantId: globalTenant.id,
         isActive: true,
+        isDemo: true,
       },
       create: {
         id: seed.id,
@@ -513,6 +521,7 @@ async function main() {
         assignedOfficerId: user.id,
         tenantId: globalTenant.id,
         isActive: true,
+        isDemo: true,
       },
     });
   }
