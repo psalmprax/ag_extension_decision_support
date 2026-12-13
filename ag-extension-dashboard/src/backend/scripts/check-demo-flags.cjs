@@ -3,32 +3,52 @@
  * Fails when a seeded demo account or demo farmer is not flagged as demo.
  *
  * The read-only demo guard and every demo/real split key off is_demo, and the seeds'
- * password is public, so an unflagged @agridemo.com account is a real account that anyone
- * can sign in to. The system administrator (admin@agridemo.com) is left out:
- * prisma/systemAdministrator.cjs manages its flag.
+ * password is public, so an unflagged @agridemo.com account that still opens with it is a
+ * real account anyone can sign in to. An @agridemo.com account with a private password was
+ * made by a person and is not demo data (prisma/demoAccounts.cjs leaves it alone). The system
+ * administrator (admin@agridemo.com) is left out: prisma/systemAdministrator.cjs manages it.
  *
  * Usage: DATABASE_URL=postgresql://... node scripts/check-demo-flags.cjs
  */
 'use strict';
 
+const bcrypt = require('bcryptjs');
+const { SEEDED_DEMO_EMAILS, opensWithPublicPassword, opensWithPublicPasswordSql } = require('../prisma/demoAccounts.cjs');
+
 const DEMO_ACCOUNT = "lower(u.email) LIKE '%@agridemo.com' AND lower(u.email) <> 'admin@agridemo.com'";
 
-// A demo farmer: one of the seeded d1… farmers, or one assigned to or signed in as a demo account.
+// The seed's evidence that an account's farmers are demo data: it is one of the seed's own named
+// accounts, or it still opens with the published password. A person's own @agridemo.com account,
+// flagged demo or not, is neither, and its farmers are real (prisma/demoAccounts.cjs).
+const SEEDED = SEEDED_DEMO_EMAILS.map((email) => {
+  if (!/^[a-z0-9.@-]+$/.test(email)) throw new Error(`check-demo-flags: unexpected seeded address ${email}`);
+  return `'${email}'`;
+}).join(', ');
+const SEED_DEMO_ACCOUNT = `${DEMO_ACCOUNT} AND (u.email IN (${SEEDED}) OR ${opensWithPublicPasswordSql('u.password_hash')})`;
+
+// A demo farmer: one of the seeded d1… farmers, or one assigned to or signed in as such an account.
 const DEMO_FARMER = `(f.id::text LIKE 'd1000000-%'
-    OR f.assigned_officer_id IN (SELECT u.id FROM users u WHERE ${DEMO_ACCOUNT})
-    OR f.user_id IN (SELECT u.id FROM users u WHERE ${DEMO_ACCOUNT}))`;
+    OR f.assigned_officer_id IN (SELECT u.id FROM users u WHERE ${SEED_DEMO_ACCOUNT})
+    OR f.user_id IN (SELECT u.id FROM users u WHERE ${SEED_DEMO_ACCOUNT}))`;
 
 const QUERIES = {
-  unflaggedAccounts: `SELECT u.email FROM users u WHERE ${DEMO_ACCOUNT} AND u.is_demo = false ORDER BY u.email`,
+  unflaggedAccounts: `SELECT u.email, u.password_hash FROM users u WHERE ${DEMO_ACCOUNT} AND u.is_demo = false ORDER BY u.email`,
   unflaggedFarmers: `SELECT f.id::text AS id FROM farmers f WHERE ${DEMO_FARMER} AND f.is_demo = false ORDER BY f.id`,
   flaggedAccounts: `SELECT count(*)::int AS n FROM users u WHERE ${DEMO_ACCOUNT} AND u.is_demo = true`,
   flaggedFarmers: `SELECT count(*)::int AS n FROM farmers f WHERE ${DEMO_FARMER} AND f.is_demo = true`,
 };
 
+const opensWithSeedPassword = (passwordHash) => opensWithPublicPassword(bcrypt, passwordHash);
+
 /** The problems found, as sentences; none means every demo record is flagged. */
-async function demoFlagProblems(query, { minAccounts = 1, minFarmers = 1 } = {}) {
+async function demoFlagProblems(query, { minAccounts = 1, minFarmers = 1, opensWithPublic = opensWithSeedPassword } = {}) {
   const problems = [];
-  const accounts = (await query(QUERIES.unflaggedAccounts)).rows.map((row) => row.email);
+  // Unflagged and still on the public password: anyone can sign in with full access. Unflagged
+  // with a private password: a person's own account, not demo data.
+  const accounts = [];
+  for (const row of (await query(QUERIES.unflaggedAccounts)).rows) {
+    if (await opensWithPublic(row.password_hash)) accounts.push(row.email);
+  }
   if (accounts.length) problems.push(`Demo accounts not flagged as demo (public password, full access): ${accounts.join(', ')}`);
   const farmers = (await query(QUERIES.unflaggedFarmers)).rows.map((row) => row.id);
   if (farmers.length) problems.push(`Demo farmers not flagged as demo (shown as real farmers): ${farmers.join(', ')}`);
