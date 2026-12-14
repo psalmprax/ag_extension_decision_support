@@ -427,6 +427,7 @@
   "POST /api/v1/whatsapp/send",
   "POST /api/v1/workflows",
   "POST /api/v1/workflows/:id/publish",
+  "POST /api/v1/workflows/write-receipt",
   "PUT /api/v1/account/sms-pin",
   "PUT /api/v1/advisories/preferences",
   "PUT /api/v1/chatbot/conversations/:id",
