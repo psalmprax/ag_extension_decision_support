@@ -229,3 +229,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Independent human review of maintainability/security changes and exact-head CI acceptance before feature expansion.
 
 - [ ] Database schema parity: validate 21 index-name mappings against migration replay; reconcile remaining foreign-key actions/names, missing or extra indexes and precision differences one by one. Keep strict live-schema comparator available and structural migration check mandatory; do not drop constraints or change deletion semantics to silence drift.
+
+- [ ] Verify migration diff stdout/stderr separation on exact head; confirm measured remaining drift and continue targeted schema reconciliation without weakening structural checks.

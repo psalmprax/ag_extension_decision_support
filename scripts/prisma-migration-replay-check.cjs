@@ -68,11 +68,16 @@ function run(cmd, args) {
   const result = spawnSync(bin, args, {
     cwd: BACKEND_DIR,
     encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    timeout: 180_000,
     env: { ...process.env, DATABASE_URL: DB_URL },
   });
   return {
     status: result.status,
-    output: `${result.stdout ?? ''}${result.stderr ?? ''}`,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? '',
+    output: `${result.stdout ?? ''}\n${result.stderr ?? ''}`,
+    error: result.error,
   };
 }
 
@@ -318,6 +323,11 @@ function classifyForwardDiff(statements, db) {
 // Main
 // ---------------------------------------------------------------------------
 
+/** Classify successful CLI results; diagnostic stderr is never SQL input. */
+function classifyMigrationDiff(forward, reverse) {
+  return classifyForwardDiff(parseDiffScript(forward.stdout), buildDbContextFromScript(reverse.stdout));
+}
+
 function main() {
   if (!process.env.MIGRATION_CHECK_DATABASE_URL) {
     console.log('ℹ MIGRATION_CHECK_DATABASE_URL not set; using the default disposable URL:');
@@ -366,8 +376,11 @@ function main() {
       return { ok: false, detail: rev.output || 'reverse prisma migrate diff failed', exitCode: 2 };
     }
 
-    const db = buildDbContextFromScript(rev.output);
-    const classified = classifyForwardDiff(parseDiffScript(fwd.output), db);
+    // Prisma SQL is stdout; npm/config diagnostics are stderr. Combining
+    // the streams can corrupt the final FK statement and invent drift.
+    if (fwd.stderr) process.stderr.write(fwd.stderr);
+    if (rev.stderr) process.stderr.write(rev.stderr);
+    const classified = classifyMigrationDiff(fwd, rev);
 
     const structural = classified.filter(s => s.verdict === 'structural');
     const cosmetic = classified.filter(s => s.verdict === 'cosmetic');
@@ -430,6 +443,7 @@ module.exports = {
   parseDiffScript,
   buildDbContextFromScript,
   classifyForwardDiff,
+  classifyMigrationDiff,
   normalizeType,
   ALLOW_TABLES,
 };

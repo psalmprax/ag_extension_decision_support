@@ -153,20 +153,24 @@ function runPrismaDiff(dbUrl, verbose) {
   const result = spawnSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', args, {
     cwd: BACKEND_DIR,
     encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    timeout: 180_000,
     env: { ...process.env, DATABASE_URL: dbUrl },
   });
 
-  const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+  // Parse only the SQL stream; diagnostics must not contaminate the final statement.
+  const output = result.stdout ?? '';
+  const diagnostics = result.stderr ?? '';
 
   if (result.error) {
     return { ok: false, error: `Unable to run prisma: ${result.error.message}` };
   }
   if (result.status !== 0) {
-    const unreachable = /P1001|Can't reach database|ECONNREFUSED/i.test(output);
+    const unreachable = /P1001|Can't reach database|ECONNREFUSED/i.test(`${output}\n${diagnostics}`);
     return { ok: false, error: unreachable ? 'Database unreachable' : `prisma migrate diff failed (exit ${result.status})` };
   }
 
-  if (verbose) process.stderr.write(output);
+  if (verbose) process.stderr.write(`${output}\n${diagnostics}`);
   return { ok: true, output };
 }
 

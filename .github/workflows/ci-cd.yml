@@ -163,6 +163,9 @@ jobs:
           cd ag-extension-dashboard/src/backend
           npx --no-install prisma generate
 
+      - name: Test migration diff parser
+        run: node --test scripts/prisma-migration-replay-check.test.cjs
+
       # The backend exercises the deployed schema, including raw-SQL tables
       # and triggers. Apply the same structural parity gate as migration-replay
       # to this exact disposable database, not the db-push-only strict diff.
