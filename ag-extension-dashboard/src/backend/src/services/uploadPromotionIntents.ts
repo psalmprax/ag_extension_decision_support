@@ -15,6 +15,9 @@ const ELIGIBLE = `(
     OR (state = 'writing' AND EXISTS (
         SELECT 1 FROM upload_client_write_barriers b
          WHERE b.storage_key = upload_promotion_intents.final_key
+           -- A refused conditional PUT may belong to a pre-existing
+           -- external object. Quiescence alone cannot authorize its removal.
+           AND b.orphan_purge_authorized IS TRUE
            AND b.verified_at >= upload_promotion_intents.created_at
            AND b.verified_at <= NOW()
     ))

@@ -54,6 +54,13 @@ describe('enqueueAdvisoryReview', () => {
             expect(mockQuery.mock.calls[0]?.[0]).toContain('JOIN LATERAL');
             expect(mockQuery.mock.calls[0]?.[0]).not.toContain('LEFT JOIN LATERAL');
         });
+        it('retains the entire knowledge review and uses the database deadline', async () => {
+            mockQuery.mockResolvedValueOnce({ rows: [{ id: 'r' }] });
+            const recommendation = 'a'.repeat(12000) + ' final evidence';
+            await expect(enqueueKnowledgeReview({ userId: 'u1', question: 'question', recommendation, trigger: 'safety_boundary' })).resolves.toBe('r');
+            expect(mockQuery.mock.calls[0][1][1]).toBe(`Question:\nquestion\n\nAnswer:\n${recommendation}`);
+            expect(mockQuery.mock.calls[0][2]).toEqual({ statementTimeoutMs: 1500 });
+        });
     });
 
     it('queues nothing for a conversation without a farmer', async () => {

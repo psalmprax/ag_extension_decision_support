@@ -247,7 +247,7 @@ const scan = jest.mocked(scanForStorage);
         await expect(cleanupExpiredStagedUploads()).resolves.toBe(0);
         await expect(reconcilePromotionIntents()).resolves.toEqual({ purged: 0, pending: 1 });
         expect(storage.deleteObject).not.toHaveBeenCalled();
-        await pool.query("INSERT INTO upload_client_write_barriers(storage_key,evidence_reference) VALUES ($1,'fixture: final writer fenced')", [finalKey]);
+        await pool.query("INSERT INTO upload_client_write_barriers(storage_key,evidence_reference,orphan_purge_authorized) VALUES ($1,'fixture: final writer fenced and object ownership verified',true)", [finalKey]);
         await expect(reconcilePromotionIntents()).resolves.toEqual({ purged: 1, pending: 0 });
         await expect(cleanupExpiredStagedUploads()).resolves.toBe(1);
     });

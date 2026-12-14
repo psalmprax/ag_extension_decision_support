@@ -1,7 +1,7 @@
 -- Reserve and track final keys before the object write, independently of parent deletion.
 BEGIN;
 CREATE TABLE upload_promotion_intents (
-    final_key VARCHAR(255) PRIMARY KEY,
+    final_key VARCHAR(255) PRIMARY KEY REFERENCES upload_object_keys(storage_key) ON DELETE RESTRICT ON UPDATE NO ACTION,
     upload_id UUID NOT NULL,
     sha256 CHAR(64) NOT NULL,
     state VARCHAR(20) NOT NULL DEFAULT 'writing' CHECK (state IN ('writing','written','purge_pending')),

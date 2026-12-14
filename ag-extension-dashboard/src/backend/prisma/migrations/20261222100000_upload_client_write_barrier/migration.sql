@@ -13,7 +13,8 @@ UPDATE upload_deletion_jobs SET client_write_key = COALESCE(staging_key, storage
 CREATE TABLE upload_client_write_barriers (
     storage_key VARCHAR(255) PRIMARY KEY,
     verified_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    evidence_reference TEXT NOT NULL CHECK (length(trim(evidence_reference)) BETWEEN 10 AND 2000)
+    evidence_reference TEXT NOT NULL CHECK (length(trim(evidence_reference)) BETWEEN 10 AND 2000),
+    orphan_purge_authorized BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE FUNCTION protect_client_write_barrier() RETURNS trigger
@@ -29,7 +30,9 @@ CREATE FUNCTION preserve_client_write_key() RETURNS trigger
 LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 BEGIN
     IF TG_OP = 'INSERT' THEN
-        NEW.client_write_key := NEW.direct_staging_key;
+        -- Rolling older writers may still create a legacy pending direct key.
+        NEW.client_write_key := COALESCE(NEW.direct_staging_key,
+            CASE WHEN NEW.status = 'pending' THEN NEW.storage_key END);
     ELSIF NEW.client_write_key IS DISTINCT FROM OLD.client_write_key THEN
         RAISE EXCEPTION 'Upload client-write provenance is immutable' USING ERRCODE = '23514';
     END IF;

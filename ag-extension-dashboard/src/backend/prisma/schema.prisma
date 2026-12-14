@@ -1182,6 +1182,7 @@ model UploadPromotionIntent {
   writtenAt DateTime? @map("written_at") @db.Timestamp(6)
   attemptedAt DateTime? @map("attempted_at") @db.Timestamp(6)
   attempts Int @default(0)
+  key UploadObjectKey @relation(fields: [finalKey], references: [storageKey], onDelete: Restrict, onUpdate: NoAction)
   @@index([uploadId])
   @@index([state, attemptedAt])
   @@map("upload_promotion_intents")
@@ -1192,12 +1193,14 @@ model UploadClientWriteBarrier {
   storageKey String @id @map("storage_key") @db.VarChar(255)
   verifiedAt DateTime @default(now()) @map("verified_at") @db.Timestamp(6)
   evidenceReference String @map("evidence_reference")
+  orphanPurgeAuthorized Boolean @default(false) @map("orphan_purge_authorized")
   @@map("upload_client_write_barriers")
 }
 
 model UploadObjectKey {
   storageKey   String   @id @map("storage_key") @db.VarChar(255)
   registeredAt DateTime @default(now()) @map("registered_at") @db.Timestamp(6)
+  promotion UploadPromotionIntent?
   @@map("upload_object_keys")
 }
 

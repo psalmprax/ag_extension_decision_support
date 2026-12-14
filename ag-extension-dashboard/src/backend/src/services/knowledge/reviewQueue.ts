@@ -106,7 +106,7 @@ export async function enqueueKnowledgeReview(params: {
              RETURNING id`,
             [
                 params.userId,
-                `Question:\n${params.question}\n\nAnswer:\n${params.recommendation}`.slice(0, 10000),
+                `Question:\n${params.question}\n\nAnswer:\n${params.recommendation}`,
                 params.trigger,
             ],
             { statementTimeoutMs: REVIEW_STATEMENT_TIMEOUT_MS },
