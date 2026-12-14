@@ -4,6 +4,7 @@ import { Client,Pool } from 'pg';
 import { getPool } from '@/services/db/pool';
 import { query } from '@/services/db/query';
 import { persistAdvisoryReviewIntent,deliverAdvisoryReviewIntents,advisoryReviewHealth,requeueAdvisoryReviewDeadLetters } from '@/services/knowledge/advisoryReviewOutbox';
+import { enqueueKnowledgeReview } from '@/services/knowledge/reviewQueue';
 import { reviewAccessSql } from '@/services/knowledge/reviewAccess';
 
 jest.mock('@/services/db/pool',()=>({getPool:jest.fn()}));
@@ -23,7 +24,7 @@ const input={conversationId:conversation,createdBy:owner,tenantId:tenant,deliver
         jest.mocked(getPool).mockReturnValue(pool);
         await pool.query(`
             CREATE TABLE users(id uuid PRIMARY KEY,role text,tenant_id uuid,is_active boolean,is_demo boolean,is_system_admin boolean,region text);
-            CREATE TABLE farmers(id uuid PRIMARY KEY,user_id uuid,tenant_id uuid,assigned_officer_id uuid,is_active boolean,is_demo boolean,region text);
+            CREATE TABLE farmers(id uuid PRIMARY KEY,user_id uuid,tenant_id uuid,assigned_officer_id uuid,is_active boolean,is_demo boolean,region text,created_at timestamp DEFAULT NOW());
             CREATE TABLE chat_conversations(id uuid PRIMARY KEY,farmer_id uuid,officer_id uuid,kind text);
             CREATE TABLE chat_messages(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),conversation_id uuid REFERENCES chat_conversations(id),
                 role varchar(20),content text,language varchar(20),metadata jsonb);
@@ -34,13 +35,13 @@ const input={conversationId:conversation,createdBy:owner,tenantId:tenant,deliver
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261230100000_advisory_review_outbox/migration.sql'),'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261231100000_advisory_review_recovery/migration.sql'),'utf8'));
         await pool.query("INSERT INTO users VALUES ($1,'farmer',$6,true,false,false,'A'),($2,'extension_officer',$6,true,false,false,'A'),($3,'admin',$6,true,false,false,'A'),($4,'admin',$7,true,false,false,'A'),($5,'admin',NULL,true,false,true,NULL)",[owner,officer,tenantAdmin,foreignAdmin,systemAdmin,tenant,otherTenant]);
-        await pool.query("INSERT INTO farmers VALUES ($1,$2,$3,$4,true,false,'A')",[farmer,owner,tenant,officer]);
+        await pool.query("INSERT INTO farmers(id,user_id,tenant_id,assigned_officer_id,is_active,is_demo,region) VALUES ($1,$2,$3,$4,true,false,'A')",[farmer,owner,tenant,officer]);
         await pool.query("INSERT INTO chat_conversations VALUES ($1,$2,$3,'farmer_thread'),($4,NULL,$3,'officer_ai')",[conversation,farmer,officer,privateConversation]);
     });
     beforeEach(async()=>{
         await pool.query('TRUNCATE recommendation_reviews,advisory_review_intents,chat_messages,analytics_events');
-        await pool.query("UPDATE farmers SET is_active=true,tenant_id=$1,assigned_officer_id=$2 WHERE id=$3",[tenant,officer,farmer]);
-        await pool.query("UPDATE users SET is_active=true WHERE id=$1",[owner]);
+        await pool.query("UPDATE farmers SET is_active=true,is_demo=false,tenant_id=$1,assigned_officer_id=$2 WHERE id=$3",[tenant,officer,farmer]);
+        await pool.query("UPDATE users SET is_active=true,is_demo=false,role='farmer',tenant_id=$2 WHERE id=$1",[owner,tenant]);
     });
     afterAll(async()=>{
         if(pool)await pool.end();
@@ -49,6 +50,26 @@ const input={conversationId:conversation,createdBy:owner,tenantId:tenant,deliver
     async function count(table:'chat_messages'|'advisory_review_intents'|'recommendation_reviews'){
         return (await pool.query(`SELECT COUNT(*)::int AS n FROM ${table}`)).rows[0].n;
     }
+    it('persists standalone knowledge evidence only for a currently authorized farmer',async()=>{
+        const request={userId:owner,question:'Private question',recommendation:'Private answer',trigger:'no_sources' as const};
+        await pool.query('UPDATE users SET tenant_id=$1 WHERE id=$2',[otherTenant,owner]);
+        await expect(enqueueKnowledgeReview(request)).resolves.toBeNull();
+        await pool.query('UPDATE users SET tenant_id=$1,is_active=false WHERE id=$2',[tenant,owner]);
+        await expect(enqueueKnowledgeReview(request)).resolves.toBeNull();
+        await pool.query('UPDATE users SET is_active=true,is_demo=true WHERE id=$1',[owner]);
+        await expect(enqueueKnowledgeReview(request)).resolves.toBeNull();
+        await pool.query('UPDATE users SET is_demo=false WHERE id=$1',[owner]);
+        await pool.query('UPDATE farmers SET is_demo=true WHERE id=$1',[farmer]);
+        await expect(enqueueKnowledgeReview(request)).resolves.toBeNull();
+        await pool.query('UPDATE farmers SET is_demo=false,is_active=NULL WHERE id=$1',[farmer]);
+        await expect(enqueueKnowledgeReview(request)).resolves.toBeNull();
+        await pool.query('UPDATE farmers SET is_active=true WHERE id=$1',[farmer]);
+        await expect(enqueueKnowledgeReview({...request,userId:officer})).resolves.toBeNull();
+        expect(await count('recommendation_reviews')).toBe(0);
+        await expect(enqueueKnowledgeReview(request)).resolves.toEqual(expect.any(String));
+        expect((await pool.query('SELECT tenant_id,farmer_id,created_by,recommendation FROM recommendation_reviews')).rows)
+            .toEqual([{tenant_id:tenant,farmer_id:farmer,created_by:owner,recommendation:'Question:\nPrivate question\n\nAnswer:\nPrivate answer'}]);
+    });
     it('commits safe message with private intent and atomically delivers once across competing workers',async()=>{
         const result=await persistAdvisoryReviewIntent(input);
         expect(result).toMatchObject({queued:true,message:{content:input.deliveredText,metadata:{review:input.trigger,reviewDelivery:'durable_intent'}}});
