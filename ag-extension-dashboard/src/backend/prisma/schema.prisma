@@ -135,7 +135,7 @@ model OfflineMutation {
   updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, mutationKey])
+  @@unique([userId, mutationKey], map: "offline_mutations_user_key_unique")
   @@index([userId])
   @@index([status])
   @@map("offline_mutations")
@@ -1113,7 +1113,7 @@ model DataConsent {
   recorder    User      @relation("ConsentRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
   diagnosisDatasetAssets DiagnosisDatasetAsset[]
 
-  @@index([farmerId, purpose, status])
+  @@index([farmerId, purpose, status], map: "data_consents_farmer_purpose_idx")
   @@index([recordedBy])
   @@index([tenantId])
   @@map("data_consents")
@@ -1294,7 +1294,7 @@ model RecommendationReview {
   reviewer       User?    @relation("ReviewAssignee", fields: [reviewedBy], references: [id])
   knowledgeArticle KnowledgeArticle? @relation(fields: [knowledgeArticleId], references: [id], onDelete: SetNull)
 
-  @@index([tenantId, status])
+  @@index([tenantId, status], map: "recommendation_reviews_tenant_status_idx")
   @@index([farmerId])
   @@index([knowledgeArticleId])
   @@unique([createdBy, requestKeyHash], map: "recommendation_reviews_request_identity_key")
@@ -1360,8 +1360,8 @@ model FarmerAssignmentHistory {
   officer      User?     @relation("AssignmentOfficer", fields: [officerId], references: [id])
   reassignedByUser User  @relation("AssignmentReassigner", fields: [reassignedBy], references: [id])
 
-  @@index([farmerId])
-  @@index([officerId])
+  @@index([farmerId], map: "farmer_assignment_history_farmer_idx")
+  @@index([officerId], map: "farmer_assignment_history_officer_idx")
   @@map("farmer_assignment_history")
 }
 
@@ -1385,8 +1385,8 @@ model RecommendationOutcome {
 
   @@index([visitId])
   @@index([farmerId])
-  @@index([officerId, measuredAt])
-  @@index([crop, adviceCategory])
+  @@index([officerId, measuredAt], map: "recommendation_outcomes_officer_measured_idx")
+  @@index([crop, adviceCategory], map: "recommendation_outcomes_crop_category_idx")
   @@map("recommendation_outcomes")
 }
 
@@ -1409,10 +1409,10 @@ model AdvisoryDispatch {
   channel       String   @db.VarChar(20)
   audienceCount Int      @default(0) @map("audience_count")
   payload       Json
-  dedupeHash    String   @unique @map("dedupe_hash") @db.Char(64)
+  dedupeHash    String   @unique(map: "advisory_dispatches_dedupe_unique") @map("dedupe_hash") @db.Char(64)
   dispatchedAt  DateTime @default(now()) @map("dispatched_at") @db.Timestamp(6)
 
-  @@index([ruleKey, district, dispatchedAt])
+  @@index([ruleKey, district, dispatchedAt], map: "advisory_dispatches_rule_district_idx")
   @@map("advisory_dispatches")
 }
 
@@ -1433,7 +1433,7 @@ model DiagnosisEvent {
   farmer Farmer? @relation(fields: [farmerId], references: [id])
   user   User?   @relation("UserDiagnosisEvents", fields: [userId], references: [id], onDelete: SetNull)
 
-  @@index([district, crop, createdAt])
+  @@index([district, crop, createdAt], map: "diagnosis_events_district_crop_idx")
   @@index([createdAt])
   @@index([userId, createdAt])
   @@map("diagnosis_events")
@@ -1461,7 +1461,7 @@ model CropCycleMilestone {
 
   cropCycle CropCycle @relation(fields: [cropCycleId], references: [id], onDelete: Cascade)
 
-  @@index([cropCycleId, dueDate])
+  @@index([cropCycleId, dueDate], map: "crop_cycle_milestones_cycle_idx")
   @@map("crop_cycle_milestones")
 }
 
@@ -1484,7 +1484,7 @@ model SoilLabResult {
   farmer Farmer? @relation(fields: [farmerId], references: [id])
   field  Field?  @relation(fields: [fieldId], references: [id], onDelete: SetNull)
 
-  @@index([farmerId, testedAt])
+  @@index([farmerId, testedAt], map: "soil_lab_results_farmer_idx")
   @@index([fieldId])
   @@map("soil_lab_results")
 }
@@ -1624,7 +1624,7 @@ model AdvisoryWorkflow {
   creator     User?     @relation("CreatedWorkflows", fields: [createdBy], references: [id], onDelete: SetNull)
   tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
 
-  @@index([tenantId])
+  @@index([tenantId], map: "advisory_workflows_tenant_idx")
   @@index([status])
   @@index([category])
   @@index([createdBy])
@@ -2026,10 +2026,10 @@ model DecisionCase {
   opener          User?    @relation("DecisionCaseOpener", fields: [openedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
   events          DecisionEvent[]
 
-  @@index([farmerId, status])
-  @@index([tenantId, openedAt])
-  @@index([district, openedAt])
-  @@index([fieldId])
+  @@index([farmerId, status], map: "decision_cases_farmer_status_idx")
+  @@index([tenantId, openedAt], map: "decision_cases_tenant_opened_idx")
+  @@index([district, openedAt], map: "decision_cases_district_opened_idx")
+  @@index([fieldId], map: "decision_cases_field_idx")
   @@map("decision_cases")
 }
 
@@ -2052,8 +2052,8 @@ model DecisionEvent {
 
   @@unique([caseId, seq], map: "decision_events_case_seq_unique")
   @@unique([caseId, refTable, refId], map: "decision_events_case_ref_unique")
-  @@index([refTable, refId])
-  @@index([caseId, createdAt])
+  @@index([refTable, refId], map: "decision_events_ref_idx")
+  @@index([caseId, createdAt], map: "decision_events_case_created_idx")
   @@map("decision_events")
 }
 
@@ -2066,8 +2066,8 @@ model DecisionCaseDeletion {
   databaseRole  String   @map("database_role") @db.VarChar(120)
   reason        String?  @db.VarChar(80)
 
-  @@index([caseId])
-  @@index([transactionId])
+  @@index([caseId], map: "decision_case_deletions_case_idx")
+  @@index([transactionId], map: "decision_case_deletions_tx_idx")
   @@map("decision_case_deletions")
 }
 

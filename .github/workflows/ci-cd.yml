@@ -163,18 +163,14 @@ jobs:
           cd ag-extension-dashboard/src/backend
           npx --no-install prisma generate
 
-      - name: Apply production migrations to backend test database
-        run: |
-          cd ag-extension-dashboard/src/backend
-          npx --no-install prisma migrate deploy
+      # The backend exercises the deployed schema, including raw-SQL tables
+      # and triggers. Apply the same structural parity gate as migration-replay
+      # to this exact disposable database, not the db-push-only strict diff.
+      - name: Replay production migrations and check backend test database parity
+        run: node scripts/prisma-migration-replay-check.cjs
         env:
-          DATABASE_URL: postgres://psalmprax:password@localhost:5432/ag_extension
-
-      - name: Drift check — schema.prisma vs live DB
-        run: |
-          node scripts/prisma-drift-check.cjs
-        env:
-          DATABASE_URL: postgres://psalmprax:password@localhost:5432/ag_extension
+          MIGRATION_CHECK_DATABASE_URL: postgres://psalmprax:password@localhost:5432/ag_extension
+          MIGRATION_CHECK_SKIP_RESET: '1'
 
       - name: Generate vendored shared API contract for backend checks
         run: |
