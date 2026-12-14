@@ -471,6 +471,32 @@ describe('Object Storage & Media Pipeline', () => {
         expect(write).not.toHaveBeenCalled();
       } finally { write.mockRestore(); }
     });
+    it('does not repopulate local disk from a cloud read completing after strict deletion', async () => {
+      const key = `${randomUUID()}.png`;
+      const readLocal = jest.spyOn(fsPromises, 'readFile').mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }));
+      const write = jest.spyOn(fsPromises, 'writeFile');
+      let finishRead: (bytes: Uint8Array) => void = () => { throw new Error('read not started'); };
+      let signalReadStarted: () => void = () => {};
+      const readStarted = new Promise<void>(resolve => { signalReadStarted = resolve; });
+      const cloudBytes = new Promise<Uint8Array>(resolve => { finishRead = resolve; });
+      send.mockResolvedValueOnce({ Body: { transformToByteArray: () => {
+        signalReadStarted();
+        return cloudBytes;
+      } } });
+      send.mockResolvedValueOnce({});
+      try {
+        const reading = objectStorage.getObject(key);
+        await readStarted;
+        await objectStorage.deleteObject(key, { strict: true });
+        finishRead(Buffer.from('previous bytes'));
+        await expect(reading).resolves.toEqual(Buffer.from('previous bytes'));
+        expect(write).not.toHaveBeenCalled();
+      } finally {
+        readLocal.mockRestore();
+        write.mockRestore();
+      }
+    });
+
     it('returns the exact bytes from a fresh bounded GET', async () => {
       send.mockResolvedValueOnce({ ContentLength: 4, Body: Readable.from([Buffer.from('ab'), Buffer.from('cd')]) });
       await expect(objectStorage.readDirectStagingObject(staging, 4)).resolves.toEqual(Buffer.from('abcd'));

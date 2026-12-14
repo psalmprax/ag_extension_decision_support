@@ -338,13 +338,9 @@ class ObjectStorageService {
         const byteArray = await response.Body.transformToByteArray();
         const buffer = Buffer.from(byteArray);
 
-        // Populate local cache asynchronously
-        if (this.config.localCacheEnabled) {
-          this.ensureParentDir(localPath)
-            .then(() => fs.writeFile(localPath, buffer, { mode: 0o600 }))
-            .catch(err => logger.warn(`[ObjectStorage] Failed to cache ${cleanKey}:`, err));
-        }
-
+        // A cloud read may have begun before a concurrent deletion. Do not
+        // repopulate disk from its response: an asynchronous cache fill can
+        // resurrect bytes after strict deletion has already acknowledged them.
         return buffer;
       } catch (err) {
         logger.error(`[ObjectStorage] Failed to get object ${cleanKey} from S3/R2:`, err);
