@@ -181,8 +181,12 @@ describe('answers shared between users', () => {
             userId: 'user-2',
             question: 'How should I treat maize leaf rust?',
             trigger: expect.any(String),
+            recommendation: 'Apply a fungicide at 2 ml per litre of water.',
+            provenance: expect.objectContaining({origin:'cached',candidateHash:expect.stringMatching(/^[0-9a-f]{64}$/),deliveredHash:expect.stringMatching(/^[0-9a-f]{64}$/)}),
         }));
         expect(logSearch).toHaveBeenCalledTimes(1);
+        expect(result.answer).not.toContain('Apply a fungicide at 2 ml per litre of water.');
+        expect(logSearch).not.toHaveBeenCalledWith(expect.anything(),expect.anything(),expect.anything(),expect.anything(),'Apply a fungicide at 2 ml per litre of water.',expect.anything(),expect.anything());
     });
 
     it('queues a generated high-impact answer and returns its pending review state', async () => {
@@ -198,7 +202,11 @@ describe('answers shared between users', () => {
             userId: 'user-1',
             question: 'How should I treat maize leaf rust?',
             trigger: expect.any(String),
+            recommendation: 'Apply a fungicide at 2 ml per litre of water.',
+            provenance: expect.objectContaining({origin:'generated',candidateHash:expect.stringMatching(/^[0-9a-f]{64}$/),deliveredHash:expect.stringMatching(/^[0-9a-f]{64}$/)}),
         }));
+        expect(result.answer).not.toContain('Apply a fungicide at 2 ml per litre of water.');
+        expect(JSON.stringify(result)).not.toContain('candidateHash');
     });
 
     it("prefers the user's own cached answer over a shared one", async () => {

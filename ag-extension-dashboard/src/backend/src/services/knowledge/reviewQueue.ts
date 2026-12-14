@@ -90,12 +90,13 @@ export async function enqueueKnowledgeReview(params: {
     question: string;
     recommendation: string;
     trigger: ReviewTrigger;
+    provenance?: { version: 1; origin: 'generated' | 'cached' | 'extractive'; candidateHash: string; deliveredHash: string; decisionHash: string; evidenceStatus: string };
 }): Promise<string | null> {
     try {
         const result = await withReviewWriteSlot(() => query<{ id: string }>(
             `INSERT INTO recommendation_reviews
-               (tenant_id, farmer_id, created_by, recommendation, evidence_status, trigger)
-             SELECT f.tenant_id, f.id, u.id, $2, 'no_verified_source', $3
+               (tenant_id, farmer_id, created_by, recommendation, evidence_status, trigger, review_provenance)
+             SELECT f.tenant_id, f.id, u.id, $2, 'no_verified_source', $3, $4::jsonb
                FROM users u
                JOIN LATERAL (
                  SELECT profile.id, profile.tenant_id FROM farmers profile
@@ -110,6 +111,7 @@ export async function enqueueKnowledgeReview(params: {
                 params.userId,
                 `Question:\n${params.question}\n\nAnswer:\n${params.recommendation}`,
                 params.trigger,
+                params.provenance ? JSON.stringify(params.provenance) : null,
             ],
             { statementTimeoutMs: REVIEW_STATEMENT_TIMEOUT_MS },
         ));

@@ -162,7 +162,7 @@ function answerAfterPreDelivery(
 async function queueKnowledgeReview(
     userId: string,
     question: string,
-    recommendation: string,
+    answer: { candidate: string; delivered: string; origin: 'generated' | 'cached' | 'extractive' },
     evidence: ReturnType<typeof validateAdvisoryCitations>['evidence'],
     safetyPassed: boolean,
     deliveryDecision: ReturnType<typeof preDeliveryAnswer>,
@@ -170,7 +170,17 @@ async function queueKnowledgeReview(
     const trigger: ReviewTrigger | null = reviewTriggerFor(evidence, safetyPassed) ??
         (deliveryDecision.requiresHumanReview ? 'claim_not_adjudicated' : null);
     if (!trigger) return 'not_required';
-    const reviewId = await enqueueKnowledgeReview({ userId, question, recommendation, trigger });
+    const reviewId = await enqueueKnowledgeReview({
+        userId, question, recommendation: answer.candidate, trigger,
+        provenance: {
+            version: 1,
+            origin: answer.origin,
+            candidateHash: createHash('sha256').update(answer.candidate).digest('hex'),
+            deliveredHash: createHash('sha256').update(answer.delivered).digest('hex'),
+            decisionHash: deliveryDecision.decisionHash,
+            evidenceStatus: evidence.status,
+        },
+    });
     return reviewId ? 'pending' : 'unavailable';
 }
 
@@ -319,7 +329,7 @@ async function finalizeAnswer(
         cached: false
     };
     response.reviewStatus = await queueKnowledgeReview(
-        userId, queryText, deliveryAnswer, validated.evidence,
+        userId, queryText, { candidate: reasoningResult.answer, delivered: deliveryAnswer, origin: 'generated' }, validated.evidence,
         guarded.boundaryCheck.safe, deliveryDecision,
     );
 
@@ -548,7 +558,7 @@ async function buildFallbackResponse(
     };
     if (response.answerMode !== 'unavailable') {
         response.reviewStatus = await queueKnowledgeReview(
-            userId, queryText, response.answer, validated.evidence,
+            userId, queryText, { candidate: fallback.answer, delivered: response.answer, origin: fallback.cached ? 'cached' : 'extractive' }, validated.evidence,
             guarded.boundaryCheck.safe, deliveryDecision,
         );
         logSearchWithTimeout(userId, queryText, queryCategories[0], undefined, response.answer, response.reasoning, response.visuals);

@@ -63,6 +63,13 @@ describe('enqueueAdvisoryReview', () => {
             expect(sql).toContain('FOR SHARE OF u');
             expect(sql).not.toContain('COALESCE(f.tenant_id');
         });
+        it('stores structured provenance only in the private review row', async () => {
+            mockQuery.mockResolvedValueOnce({rows:[{id:'review-id'}]});
+            const provenance={version:1 as const,origin:'generated' as const,candidateHash:'a'.repeat(64),deliveredHash:'b'.repeat(64),decisionHash:'decision',evidenceStatus:'general_guidance_only'};
+            await expect(enqueueKnowledgeReview({userId:'u1',question:'question',recommendation:'private candidate',trigger:'safety_boundary',provenance})).resolves.toBe('review-id');
+            expect(mockQuery.mock.calls[0][0]).toContain('review_provenance');
+            expect(JSON.parse(mockQuery.mock.calls[0][1][3])).toEqual(provenance);
+        });
         it('retains the entire knowledge review and uses the database deadline', async () => {
             mockQuery.mockResolvedValueOnce({ rows: [{ id: 'r' }] });
             const recommendation = 'a'.repeat(12000) + ' final evidence';
