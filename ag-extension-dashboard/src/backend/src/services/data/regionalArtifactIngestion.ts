@@ -71,7 +71,7 @@ function digest(value: unknown): string {
 
 interface Policy {
   id: string; source_id: string; product_version: string; status: string;
-  rights_verified: boolean; unexpired: boolean; permitted_uses: unknown;
+  rights_verified: boolean; unexpired: boolean; reviewer_authorized: boolean; permitted_uses: unknown;
   licence: string; licence_url: string; source_url: string; attribution: string;
   restrictions: unknown; publisher_permission_reference: string; reviewed_at: Date;
   maximum_decision_scale: string;
@@ -90,17 +90,17 @@ async function lockCurrentPolicy(client: PoolClient, principalId: string, artifa
   const { rows } = await client.query<Policy>(
     `SELECT id,source_id,product_version,status,rights_verified,
             (expires_at IS NULL OR expires_at > clock_timestamp()) AS unexpired,
+            EXISTS (SELECT 1 FROM users reviewer WHERE reviewer.id=p.reviewed_by
+              AND reviewer.role='admin' AND reviewer.is_system_admin IS TRUE
+              AND reviewer.is_active IS TRUE AND reviewer.is_demo IS NOT TRUE) AS reviewer_authorized,
             permitted_uses,licence,licence_url,source_url,attribution,restrictions,
             publisher_permission_reference,reviewed_at,maximum_decision_scale
        FROM data_source_policies p WHERE source_id=$1
-        AND EXISTS (SELECT 1 FROM users reviewer WHERE reviewer.id=p.reviewed_by
-          AND reviewer.role='admin' AND reviewer.is_system_admin IS TRUE
-          AND reviewer.is_active IS TRUE AND reviewer.is_demo IS NOT TRUE)
       ORDER BY reviewed_at DESC, created_at DESC, id DESC LIMIT 1 FOR SHARE`, [artifact.sourceId]);
   const p = rows[0];
   const uses = new Set(Array.isArray(p?.permitted_uses) ? p.permitted_uses : []);
   if (!p || p.product_version !== artifact.productVersion || p.status !== 'active' ||
-      p.rights_verified !== true || p.unexpired !== true || !p.publisher_permission_reference ||
+      p.rights_verified !== true || p.unexpired !== true || p.reviewer_authorized !== true || !p.publisher_permission_reference ||
       !uses.has('commercial_service') || !uses.has('persistent_storage')) {
     throw new ArtifactIngestionError('No current exact-product policy permits commercial ingestion and persistent storage', 409);
   }
