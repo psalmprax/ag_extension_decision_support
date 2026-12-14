@@ -149,13 +149,13 @@ describe('chat completions conversation ownership (IDOR)', () => {
         expect(historyCall![1][1]).toBe(FARMER_RECORD_ID);
     });
 
-    it('schedules an unsourced answer for review without waiting for the insert', async () => {
+    it('confirms an unsourced answer is queued only after a successful insert', async () => {
         const token = tokenFor(FARMER_USER_ID, 'farmer');
         mockFarmerCompletionsDb({ ownershipParam: FARMER_RECORD_ID });
         const ownerDb = mockQuery.getMockImplementation()!;
         mockQuery.mockImplementation((sql: string, params?: unknown[]) =>
             typeof sql === 'string' && sql.includes('INSERT INTO recommendation_reviews')
-                ? new Promise(() => {})
+                ? Promise.resolve({ rows: [{ id: 'review-1' }], rowCount: 1 })
                 : ownerDb(sql, params));
 
         const res = await request(app)
@@ -166,10 +166,29 @@ describe('chat completions conversation ownership (IDOR)', () => {
         expect(res.status).toBe(200);
         // RAG is mocked to return no citations, so this is the model's own guidance.
         expect(res.body.data.advisoryQuality.status).toBe('general_guidance_only');
-        expect(res.body.data.review).toEqual({ queued: false, scheduled: true, trigger: 'no_sources' });
-        await new Promise(resolve => setImmediate(resolve));
+        expect(res.body.data.review).toEqual({ queued: true, trigger: 'no_sources' });
         const insert = mockQuery.mock.calls.find(c => typeof c[0] === 'string' && c[0].includes('INSERT INTO recommendation_reviews'));
         expect(insert![1]).toEqual([CONVERSATION_ID, FARMER_USER_ID, expect.any(String), 'no_sources']);
+    });
+
+    it.each(['rejected', 'stalled'] as const)('returns safe guidance without claiming review persistence when the insert is %s', async (failure) => {
+        const token = tokenFor(FARMER_USER_ID, 'farmer');
+        mockFarmerCompletionsDb({ ownershipParam: FARMER_RECORD_ID });
+        const ownerDb = mockQuery.getMockImplementation()!;
+        mockQuery.mockImplementation((sql: string, params?: unknown[]) =>
+            typeof sql === 'string' && sql.includes('INSERT INTO recommendation_reviews')
+                ? failure === 'rejected' ? Promise.reject(new Error('review store unavailable')) : new Promise(() => {})
+                : ownerDb(sql, params));
+
+        const res = await request(app)
+            .post('/api/chatbot/completions')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ message: 'what should I spray on my maize?', conversation_id: CONVERSATION_ID });
+
+        expect(res.status).toBe(200);
+        expect(res.body.data.advisoryQuality.status).toBe('general_guidance_only');
+        expect(res.body.data.review).toEqual({ queued: false });
+        expect(mockQuery.mock.calls.some(c => typeof c[0] === 'string' && c[0].includes('INSERT INTO recommendation_reviews'))).toBe(true);
     });
 
     it('does not label answers with invalid references as source-backed when shared', async () => {

@@ -258,8 +258,19 @@ async function scheduleAdvisoryReview(
   trigger: ReviewTrigger | null,
 ): Promise<ReviewTrigger | null> {
   if (!conversationId || !trigger) return null;
-  const id = await enqueueAdvisoryReview({ conversationId, createdBy, recommendation, trigger });
-  return id ? trigger : null;
+  try {
+    // The safe answer must remain available even if review storage stalls.
+    // A timed-out insert may complete later; never report it as confirmed.
+    const id = await withAdvisoryTimeout(
+      () => enqueueAdvisoryReview({ conversationId, createdBy, recommendation, trigger }),
+      2_000,
+      'Advisory review persistence',
+    );
+    return id ? trigger : null;
+  } catch (error) {
+    logger.warn('Could not confirm advisory review persistence:', error);
+    return null;
+  }
 }
 
 export interface AdvisoryAnswerRequest {

@@ -130,7 +130,7 @@ router.post('/completions', authorize(['admin', 'regional_manager', 'extension_o
         safety: answer.safety,
         draft: parsed.mode === 'draft',
         review: answer.reviewTrigger
-          ? { queued: false, scheduled: true, trigger: answer.reviewTrigger }
+          ? { queued: true, trigger: answer.reviewTrigger }
           : { queued: false },
       },
     });
