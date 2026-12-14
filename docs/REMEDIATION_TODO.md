@@ -262,3 +262,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify German advisory recovery candidate and obtain native Luganda review using ADVISORY_RECOVERY_LOCALE_REVIEW.md before activating Luganda translations; complete other pilot locales.
 
 - [ ] Verify Advisory Studio atomic snapshot publication, incomplete acknowledgement and tenant-scoped update on exact-head CI and actual PostgreSQL; address concurrency/version conflicts, idempotency and ordinary update scope consistency separately.
+
+- [ ] Verify two POSIX descendant controls and process-group cleanup on exact head. Native Windows automatic boot migration intentionally unsupported; document explicit migration plus DB_SYNC_ON_BOOT=false. Audit manual fixture isolation and database trigger contracts next. Do not promote stage without full exact-head checks and backup/review gates.

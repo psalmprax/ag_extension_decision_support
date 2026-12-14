@@ -1,4 +1,7 @@
 import type { Pool } from 'pg';
+import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { migrateOnBoot, runBoundedMigrationCommand } from '@/services/db/bootMigration';
 
 jest.mock('@/utils/logger', () => ({ logger: { info: jest.fn() } }));
@@ -92,4 +95,58 @@ describe('real boot migration subprocess boundaries', () => {
     await expect(migrateOnBoot(pool, url, run, 0)).rejects.toThrow('Invalid boot migration lock timeout');
     expect(connect).not.toHaveBeenCalled();
   });
+});
+
+// A real descendant writes a heartbeat independently of the CLI's stdio.
+// Checking the file after cancellation avoids treating a dead parent as
+// evidence that its engine also stopped.
+(process.platform === 'win32' ? describe.skip : describe)('POSIX migration descendant cleanup', () => {
+  let directory: string;
+  beforeEach(() => { directory = mkdtempSync(join(tmpdir(), 'ag-boot-group-')); });
+  afterEach(() => { rmSync(directory, { recursive: true, force: true }); });
+
+  const descendant = [
+    'const fs = require("node:fs");',
+    'const file = process.argv[1];',
+    'fs.appendFileSync(file, "started\\n");',
+    'setInterval(() => { if (!fs.existsSync(file)) process.exit(0); fs.appendFileSync(file, "alive\\n"); }, 25);',
+  ].join(' ');
+
+  function parentScript(exitEarly: boolean): string {
+    return [
+      'const fs = require("node:fs"); const {spawn} = require("node:child_process");',
+      'const child = spawn(process.execPath, ["-e", process.argv[1], process.argv[2]], {stdio:"ignore"});',
+      exitEarly
+        ? 'const poll = setInterval(() => { if (fs.existsSync(process.argv[2])) { clearInterval(poll); child.unref(); process.exit(0); } }, 10);'
+        : 'setInterval(() => {}, 1000);',
+    ].join(' ');
+  }
+
+  async function assertStopped(heartbeat: string): Promise<void> {
+    expect(existsSync(heartbeat)).toBe(true);
+    // Allow a write already in progress during SIGKILL to complete.
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const observed = readFileSync(heartbeat, 'utf8');
+    expect(observed).toContain('started');
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(readFileSync(heartbeat, 'utf8')).toBe(observed);
+  }
+
+  it('terminates the descendant as well as a CLI that reaches its deadline', async () => {
+    const heartbeat = join(directory, 'heartbeat');
+    await expect(runBoundedMigrationCommand(process.execPath,
+      ['-e', parentScript(false), descendant, heartbeat], url,
+      { timeoutMs: 2000, outputBytes: 1024 },
+    )).rejects.toThrow('time limit exceeded');
+    await assertStopped(heartbeat);
+  }, 8000);
+
+  it('rejects apparent success when the CLI leaves a descendant running', async () => {
+    const heartbeat = join(directory, 'heartbeat');
+    await expect(runBoundedMigrationCommand(process.execPath,
+      ['-e', parentScript(true), descendant, heartbeat], url,
+      { timeoutMs: 3000, outputBytes: 1024 },
+    )).rejects.toThrow('migration process group remained after CLI exit');
+    await assertStopped(heartbeat);
+  }, 8000);
 });

@@ -51,6 +51,17 @@ export function runBoundedMigrationCommand(
     child.once('error', () => { terminate('could not start or control process'); });
     child.once('close', code => {
       clearTimeout(timer);
+      // A CLI can exit while a descendant with independent stdio remains.
+      // Do not report a successful migration with an orphaned process group.
+      if (grouped && child.pid && !failure) {
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+          failure = 'migration process group remained after CLI exit';
+        } catch (error) {
+          const errno = error as NodeJS.ErrnoException;
+          if (errno.code !== 'ESRCH') failure = 'migration process group cleanup could not be confirmed';
+        }
+      }
       if (failure || code !== 0) {
         reject(new Error('Boot migration failed: ' + (failure ?? 'nonzero exit') + '; run prisma migrate deploy to diagnose'));
       } else {
@@ -62,6 +73,12 @@ export function runBoundedMigrationCommand(
 
 /** The CLI is the only writer of persistent schema during boot. */
 async function deploy(databaseUrl: string): Promise<void> {
+  // Native Windows cannot provide the POSIX process-group guarantee with
+  // this runner. Keep migrations explicit there rather than silently weaken
+  // cleanup; manual migrate deploy + DB_SYNC_ON_BOOT=false is supported.
+  if (process.platform === 'win32') {
+    throw new Error('Automatic boot migrations require POSIX process groups; run prisma migrate deploy explicitly and set DB_SYNC_ON_BOOT=false');
+  }
   await runBoundedMigrationCommand('./node_modules/.bin/prisma', ['migrate', 'deploy'], databaseUrl);
 }
 
