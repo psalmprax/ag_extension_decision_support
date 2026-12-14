@@ -94,3 +94,7 @@ An AFTER DELETE trigger captures upload keys transactionally before record/owner
 ### Upload key registry candidate
 
 Application upload keys remain reserved after logical or hard deletion, and after the deletion job is acknowledged. A transactional migration backfills existing final/staging and queued deletion keys and installs a trigger preventing cross-record/cross-role reuse. Staged activation is the only supported storage-key change; arbitrary rewrites are rejected. Validate existing data and lock duration before rollout. This database guard does not protect pre-insert object writes, other storage writers, or historical keys no longer recorded; pre-write intents and conditional provider writes remain mandatory. No production activation is authorized by this change.
+
+### Create-only media writes (candidate)
+
+Standard media and staged final objects request cloud If-None-Match: * (bounded request) or exclusive local creation; a provider refusal must not downgrade to unconditional writes. Report/archive updates keep their existing behavior. Verify the actual configured provider before rollout; conditional writes alone do not reserve database identities before object creation, prevent externally authorized overwrites, or reconcile ambiguous writes and orphaned bytes. Keep production direct staging disabled pending acceptance.

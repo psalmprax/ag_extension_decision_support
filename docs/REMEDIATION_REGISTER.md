@@ -71,3 +71,7 @@ The independent deletion-ledger candidate now rejects duplicate capture identiti
 ### AG-012 database key non-reuse candidate
 
 The candidate migration adds a permanent registry of opaque upload keys, including final and staging keys and pending deletion-job keys. The database rejects reuse across records or key roles; existing collisions abort the migration rather than being silently accepted. Only pending staged activation may change the storage key, and the original staging identity remains reserved. This is database identity protection, not storage-level immutability or pre-write allocation. Candidate CI pending.
+
+### AG-012 conditional media creation candidate
+
+New standard upload and staged-promotion final objects now request create-only storage writes: cloud If-None-Match: * with a 60-second abort deadline, or exclusive local file creation. A refusal does not fall back to an unconditional write or delete an existing object. Existing mutable report/archive paths keep their prior behavior. Provider support must be independently tested; durable pre-write intents remain required.

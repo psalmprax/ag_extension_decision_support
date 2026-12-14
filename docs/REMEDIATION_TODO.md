@@ -187,3 +187,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] AG-012: verify duplicate deletion-job identity fails closed with original intent and source record retained; separately enforce object-key non-reuse across concurrent/external writers.
 
 - [ ] AG-012: validate key registry migration against existing data, staged activation, cross-column collision, rollback and post-purge key reuse refusal. Review deployment lock duration, registry retention and legacy collisions. Implement durable pre-write intent and conditional object writes before claiming global non-reuse or orphan prevention.
+
+- [ ] AG-012: verify conditional cloud media creation and local exclusive writes, no unsafe downgrade on refusal, and preserved existing bytes. Test actual provider support and failures, implement durable pre-write intent and allocation, and reconcile objects left by ambiguous or partial writes before claiming physical storage compliance.
