@@ -180,6 +180,7 @@ describe('answers shared between users', () => {
         expect(result.reviewStatus).toBe('pending');
         expect(enqueueKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({
             userId: 'user-2',
+            expectedTenantId: TENANT,
             question: 'How should I treat maize leaf rust?',
             trigger: expect.any(String),
             recommendation: 'Apply a fungicide at 2 ml per litre of water.',
@@ -201,6 +202,7 @@ describe('answers shared between users', () => {
         expect(result.reviewStatus).toBe('pending');
         expect(enqueueKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({
             userId: 'user-1',
+            expectedTenantId: TENANT,
             question: 'How should I treat maize leaf rust?',
             trigger: expect.any(String),
             recommendation: 'Apply a fungicide at 2 ml per litre of water.',

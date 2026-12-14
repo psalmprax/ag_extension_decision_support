@@ -65,10 +65,23 @@ const schema = `review_deadline_test_${process.pid}`;
             await query(sql, params, options);
             throw new Error('simulated lost COMMIT acknowledgement');
         });
-        const id = await enqueueKnowledgeReview({ userId: 'farmer-user', question: 'q', recommendation: 'ambiguous private candidate', trigger: 'no_sources' });
+        const id = await enqueueKnowledgeReview({ userId: 'farmer-user', expectedTenantId: 'tenant', question: 'q', recommendation: 'ambiguous private candidate', trigger: 'no_sources' });
         expect(id).toEqual(expect.any(String));
         const rows = await pool.query("SELECT id FROM recommendation_reviews WHERE recommendation LIKE '%ambiguous private candidate'");
         expect(rows.rows).toEqual([{ id }]);
+    });
+
+    it('rejects review persistence after a transfer since retrieval', async () => {
+        await pool.query("UPDATE farmers SET tenant_id='new-tenant' WHERE id='farmer'");
+        await pool.query("UPDATE users SET tenant_id='new-tenant' WHERE id='farmer-user'");
+        try {
+            await expect(enqueueKnowledgeReview({ userId: 'farmer-user', expectedTenantId: 'tenant', question: 'q', recommendation: 'stale tenant candidate', trigger: 'no_sources' })).resolves.toBeNull();
+            const count = await pool.query("SELECT COUNT(*)::int AS n FROM recommendation_reviews WHERE recommendation LIKE '%stale tenant candidate'");
+            expect(count.rows[0]?.n).toBe(0);
+        } finally {
+            await pool.query("UPDATE farmers SET tenant_id='tenant' WHERE id='farmer'");
+            await pool.query("UPDATE users SET tenant_id='tenant' WHERE id='farmer-user'");
+        }
     });
 
     it('does not confirm a formerly committed review after a tenant transfer', async () => {
@@ -78,7 +91,7 @@ const schema = `review_deadline_test_${process.pid}`;
             throw new Error('simulated lost COMMIT acknowledgement after transfer');
         });
         try {
-            await expect(enqueueKnowledgeReview({ userId: 'farmer-user', question: 'q', recommendation: 'transfer candidate', trigger: 'no_sources' })).resolves.toBeNull();
+            await expect(enqueueKnowledgeReview({ userId: 'farmer-user', expectedTenantId: 'tenant', question: 'q', recommendation: 'transfer candidate', trigger: 'no_sources' })).resolves.toBeNull();
         } finally {
             await pool.query("UPDATE farmers SET tenant_id='tenant' WHERE id='farmer'");
         }
@@ -90,7 +103,7 @@ const schema = `review_deadline_test_${process.pid}`;
             await pool.query('DELETE FROM recommendation_reviews WHERE id=$1', [params?.[4]]);
             throw new Error('simulated lost COMMIT acknowledgement after erasure');
         });
-        await expect(enqueueKnowledgeReview({ userId: 'farmer-user', question: 'q', recommendation: 'erased candidate', trigger: 'no_sources' })).resolves.toBeNull();
+        await expect(enqueueKnowledgeReview({ userId: 'farmer-user', expectedTenantId: 'tenant', question: 'q', recommendation: 'erased candidate', trigger: 'no_sources' })).resolves.toBeNull();
         const count = await pool.query("SELECT COUNT(*)::int AS n FROM recommendation_reviews WHERE recommendation LIKE '%erased candidate'");
         expect(count.rows[0]?.n).toBe(0);
     });

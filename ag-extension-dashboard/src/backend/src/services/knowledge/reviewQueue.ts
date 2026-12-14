@@ -88,17 +88,17 @@ export async function enqueueAdvisoryReview(params: {
 // A failed COMMIT acknowledgement does not prove rollback. Confirm only the
 // server-generated operation ID, under current authorization; never reinsert
 // an uncertain write (which could recreate evidence erased in the meantime).
-async function confirmKnowledgeReview(id: string, userId: string): Promise<string | null> {
+async function confirmKnowledgeReview(id: string, userId: string, expectedTenantId: string): Promise<string | null> {
     try {
         const result = await query<{ id: string }>(
             `SELECT r.id FROM recommendation_reviews r
               JOIN users u ON u.id = r.created_by
               JOIN farmers f ON f.id = r.farmer_id
               WHERE r.id = $1 AND r.created_by = $2 AND u.role = 'farmer'
-                AND r.tenant_id IS NOT DISTINCT FROM f.tenant_id
+                AND r.tenant_id = $3 AND r.tenant_id IS NOT DISTINCT FROM f.tenant_id
                 AND ${reviewFarmerAccessSql('f','u',true)}
               FOR SHARE OF r,u,f`,
-            [id, userId], { statementTimeoutMs: 500 },
+            [id, userId, expectedTenantId], { statementTimeoutMs: 500 },
         );
         return result.rows[0]?.id ?? null;
     } catch {
@@ -110,11 +110,14 @@ async function confirmKnowledgeReview(id: string, userId: string): Promise<strin
 /** Queue a knowledge answer for a user-scoped human review, including cached answers. */
 export async function enqueueKnowledgeReview(params: {
     userId: string;
+    expectedTenantId: string | null;
     question: string;
     recommendation: string;
     trigger: ReviewTrigger;
     provenance?: { version: 1; origin: 'generated' | 'cached' | 'extractive'; candidateHash: string; deliveredHash: string; decisionHash: string; evidenceStatus: string };
 }): Promise<string | null> {
+    const expectedTenantId = params.expectedTenantId;
+    if (!expectedTenantId) return null;
     const reviewId = randomUUID();
     try {
         const result = await withReviewWriteSlot(async () => {
@@ -130,7 +133,7 @@ export async function enqueueKnowledgeReview(params: {
                   ORDER BY profile.created_at DESC, profile.id
                   LIMIT 1 FOR SHARE OF profile
                ) f ON true
-              WHERE u.id = $1 AND u.role = 'farmer'
+              WHERE u.id = $1 AND u.role = 'farmer' AND f.tenant_id = $6
               FOR SHARE OF u
              RETURNING id`,
             [
@@ -139,11 +142,12 @@ export async function enqueueKnowledgeReview(params: {
                 params.trigger,
                 params.provenance ? JSON.stringify(params.provenance) : null,
                 reviewId,
+                expectedTenantId,
             ],
             { statementTimeoutMs: REVIEW_STATEMENT_TIMEOUT_MS },
                 );
             } catch {
-                const confirmed = await confirmKnowledgeReview(reviewId, params.userId);
+                const confirmed = await confirmKnowledgeReview(reviewId, params.userId, expectedTenantId);
                 return { rows: confirmed ? [{ id: confirmed }] : [], rowCount: confirmed ? 1 : 0 };
             }
         });

@@ -167,12 +167,13 @@ async function queueKnowledgeReview(
     evidence: ReturnType<typeof validateAdvisoryCitations>['evidence'],
     safetyPassed: boolean,
     deliveryDecision: ReturnType<typeof preDeliveryAnswer>,
+    expectedTenantId: string | null,
 ): Promise<FinalAnswer['reviewStatus']> {
     const trigger: ReviewTrigger | null = reviewTriggerFor(evidence, safetyPassed) ??
         (deliveryDecision.requiresHumanReview ? 'claim_not_adjudicated' : null);
     if (!trigger) return 'not_required';
     const reviewId = await enqueueKnowledgeReview({
-        userId, question, recommendation: answer.candidate, trigger,
+        userId, expectedTenantId, question, recommendation: answer.candidate, trigger,
         provenance: {
             version: 1,
             origin: answer.origin,
@@ -331,7 +332,7 @@ async function finalizeAnswer(
     };
     response.reviewStatus = await queueKnowledgeReview(
         userId, queryText, { candidate: reasoningResult.answer, delivered: deliveryAnswer, origin: 'generated' }, validated.evidence,
-        guarded.boundaryCheck.safe, deliveryDecision,
+        guarded.boundaryCheck.safe, deliveryDecision, options?.tenantId ?? null,
     );
 
     await cacheAndLogResponse(userId, queryText, attachments, keys.redisKey, queryCategories, response);
@@ -561,7 +562,7 @@ async function buildFallbackResponse(
     if (response.answerMode !== 'unavailable') {
         response.reviewStatus = await queueKnowledgeReview(
             userId, queryText, { candidate: fallback.answer, delivered: response.answer, origin: fallback.cached ? 'cached' : 'extractive' }, validated.evidence,
-            guarded.boundaryCheck.safe, deliveryDecision,
+            guarded.boundaryCheck.safe, deliveryDecision, reasonOptions.tenantId ?? null,
         );
         logSearchWithTimeout(userId, queryText, queryCategories[0], undefined, response.answer, response.reasoning, response.visuals);
     } else {
@@ -586,7 +587,7 @@ export async function runAskQuestion(
     Object.assign(userContext, locationContext, { tenantId });
     const reasonOptions: ReasonOptions = { ...options, ...extractedQuery.context, ...locationContext, tenantId };
     const scope = createHash('sha256').update(JSON.stringify({
-        userId, query: cleanQueryText, country: userContext.country,
+        userId, tenantId, query: cleanQueryText, country: userContext.country,
         region: reasonOptions.region, language: options?.language,
         provider: options?.preferredProvider, day: new Date().toISOString().slice(0, 10),
         allowTools: options?.allowTools,
