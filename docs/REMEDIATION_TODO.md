@@ -235,3 +235,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify actor indexes and deployed index/FK mappings against fresh migrations; assess redundant API key lookup index separately using query plans; reconcile remaining foreign-key update rules, duplicate constraints, support-ticket ownership and precision only from verified deployed definitions.
 
 - [ ] Verify FK declaration alignment and support-ticket removal from the raw table allowlist on fresh migration replay. Audit soil_lab_results duplicate constraints using actual catalog definitions before any forward migration. Revisit classifier handling of duplicate and unique constraints rather than silently accepting losses.
+
+- [ ] Validate soil FK guarded migration and strict zero non-allowlisted schema parity on exact head; ensure native PostgreSQL constraints remain enforced. Audit the remaining raw-SQL allowlist and test the classifier against more composite and unique-constraint cases.

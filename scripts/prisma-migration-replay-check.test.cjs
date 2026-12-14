@@ -43,3 +43,31 @@ test('non-FK missing columns remain structural', () => {
   const missing = {stdout:'-- AlterTable\nALTER TABLE "sms_feedback" ADD COLUMN "new_value" TEXT;\n',stderr:reverse.stderr};
   assert.deepEqual(classifyMigrationDiff(missing, reverse).map(s => s.verdict), ['structural']);
 });
+
+test('removing two equivalent foreign keys with only one replacement is structural', () => {
+  const extra = reverse.stdout.replaceAll('sms_feedback_tenant_id_fkey', 'duplicate_fk');
+  const db = {...reverse, stdout: reverse.stdout + extra};
+  const diff = {...forward, stdout: forward.stdout.replace('-- AddForeignKey', '-- DropForeignKey\nALTER TABLE "sms_feedback" DROP CONSTRAINT "duplicate_fk";\n\n-- AddForeignKey')};
+  assert.ok(classifyMigrationDiff(diff, db).some(s => s.verdict === 'structural'));
+});
+
+test('same constraint name on an unrelated table cannot satisfy a foreign key', () => {
+  const db = {...reverse, stdout: reverse.stdout.replace('"public"."sms_feedback"', '"public"."other_table"')};
+  assert.deepEqual(classifyMigrationDiff(forward, db).map(s => s.verdict), ['structural','structural']);
+});
+
+test('missing unique index is structural', () => {
+  const diff = {stdout:'-- CreateIndex\nCREATE UNIQUE INDEX "unique_actor" ON "sms_feedback"("tenant_id");\n',stderr:''};
+  assert.equal(classifyMigrationDiff(diff, reverse)[0].verdict, 'structural');
+});
+
+test('dropping a unique index is structural', () => {
+  const db = {...reverse,stdout:reverse.stdout+'\n-- CreateIndex\nCREATE UNIQUE INDEX "public"."unique_actor" ON "public"."sms_feedback"("tenant_id");\n'};
+  const diff = {stdout:'-- DropIndex\nDROP INDEX "unique_actor";\n',stderr:''};
+  assert.equal(classifyMigrationDiff(diff, db)[0].verdict, 'structural');
+});
+
+test('ordinary index creation remains cosmetic outside strict mode', () => {
+  const diff = {stdout:'-- CreateIndex\nCREATE INDEX "actor_lookup" ON "sms_feedback"("tenant_id");\n',stderr:''};
+  assert.equal(classifyMigrationDiff(diff, reverse)[0].verdict, 'cosmetic');
+});

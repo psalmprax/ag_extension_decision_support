@@ -1485,8 +1485,8 @@ model SoilLabResult {
   testedAt        DateTime? @map("tested_at") @db.Timestamp(6)
   importedAt      DateTime  @default(now()) @map("imported_at") @db.Timestamp(6)
 
-  farmer Farmer? @relation(fields: [farmerId], references: [id])
-  field  Field?  @relation(fields: [fieldId], references: [id], onDelete: SetNull)
+  farmer Farmer? @relation(fields: [farmerId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "soil_lab_results_farmer_fkey")
+  field  Field?  @relation(fields: [fieldId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([farmerId, testedAt], map: "soil_lab_results_farmer_idx")
   @@index([fieldId])
