@@ -184,6 +184,27 @@ describe('chat completions conversation ownership (IDOR)', () => {
         expect(candidate.length).toBeGreaterThan(10000);
     });
 
+    it('does not allow stalled review writes to consume all application pool capacity', async () => {
+        const { enqueueAdvisoryReview, enqueueKnowledgeReview } = await import('../services/knowledge/reviewQueue');
+        const pending: Array<() => void> = [];
+        mockQuery.mockImplementation(() => new Promise(resolve => {
+            pending.push(() => resolve({ rows: [{ id: 'review' }], rowCount: 1 }));
+        }));
+        const advisory = { conversationId: CONVERSATION_ID, createdBy: FARMER_USER_ID, recommendation: 'candidate', trigger: 'no_sources' as const };
+        const knowledge = { userId: FARMER_USER_ID, question: 'question', recommendation: 'answer', trigger: 'no_sources' as const };
+        const first = enqueueAdvisoryReview(advisory);
+        const second = enqueueKnowledgeReview(knowledge);
+        try {
+            await expect(enqueueAdvisoryReview(advisory)).resolves.toBeNull();
+            expect(mockQuery).toHaveBeenCalledTimes(2);
+        } finally {
+            pending.forEach(release => release());
+            await Promise.all([first, second]);
+        }
+        mockQuery.mockResolvedValueOnce({ rows: [{ id: 'recovered' }], rowCount: 1 });
+        await expect(enqueueAdvisoryReview(advisory)).resolves.toBe('recovered');
+    });
+
     it.each(['rejected', 'stalled'] as const)('returns safe guidance without claiming review persistence when the insert is %s', async (failure) => {
         const token = tokenFor(FARMER_USER_ID, 'farmer');
         mockFarmerCompletionsDb({ ownershipParam: FARMER_RECORD_ID });
