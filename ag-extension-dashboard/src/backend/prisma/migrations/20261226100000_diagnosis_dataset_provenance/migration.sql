@@ -48,6 +48,43 @@ $$;
 CREATE TRIGGER diagnosis_dataset_split_binding_immutable BEFORE UPDATE OR DELETE ON diagnosis_dataset_split_bindings
     FOR EACH ROW EXECUTE FUNCTION guard_diagnosis_dataset_split_binding();
 
+-- Immutable evidence facts and legal review transitions. FK SET NULL may
+-- remove personal identities/consent after erasure, invalidating eligibility.
+CREATE FUNCTION guard_diagnosis_dataset_asset() RETURNS trigger
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $
+BEGIN
+    IF (to_jsonb(NEW) - ARRAY['review_status','reviewed_by','reviewed_at','review_method',
+           'review_evidence','reviewer_qualification','submitted_by','consent_id'])
+        IS DISTINCT FROM
+       (to_jsonb(OLD) - ARRAY['review_status','reviewed_by','reviewed_at','review_method',
+           'review_evidence','reviewer_qualification','submitted_by','consent_id']) THEN
+        RAISE EXCEPTION 'Dataset provenance is immutable; submit a new version' USING ERRCODE='55000';
+    END IF;
+    IF NEW.submitted_by IS DISTINCT FROM OLD.submitted_by AND NEW.submitted_by IS NOT NULL
+       OR NEW.consent_id IS DISTINCT FROM OLD.consent_id AND NEW.consent_id IS NOT NULL THEN
+        RAISE EXCEPTION 'Dataset submitter and consent cannot be reassigned' USING ERRCODE='55000';
+    END IF;
+    IF OLD.review_status='pending' AND NEW.review_status IN ('approved','rejected') THEN
+        IF NEW.reviewed_by IS NULL OR NEW.submitted_by IS NULL OR NEW.reviewed_by=NEW.submitted_by
+           OR EXISTS (SELECT 1 FROM diagnosis_test_images t WHERE t.id=OLD.image_id AND t.labelled_by=NEW.reviewed_by) THEN
+            RAISE EXCEPTION 'Independent reviewer required' USING ERRCODE='23514';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NEW.review_status IS DISTINCT FROM OLD.review_status
+       OR (NEW.reviewed_by IS DISTINCT FROM OLD.reviewed_by AND NEW.reviewed_by IS NOT NULL)
+       OR NEW.reviewed_at IS DISTINCT FROM OLD.reviewed_at
+       OR NEW.review_method IS DISTINCT FROM OLD.review_method
+       OR NEW.review_evidence IS DISTINCT FROM OLD.review_evidence
+       OR NEW.reviewer_qualification IS DISTINCT FROM OLD.reviewer_qualification THEN
+        RAISE EXCEPTION 'Dataset review evidence is immutable' USING ERRCODE='55000';
+    END IF;
+    RETURN NEW;
+END;
+$;
+CREATE TRIGGER diagnosis_dataset_asset_guard BEFORE UPDATE ON diagnosis_dataset_assets
+    FOR EACH ROW EXECUTE FUNCTION guard_diagnosis_dataset_asset();
+
 -- This view grants no access to the bytes itself. Every evaluator must also
 -- verify the actual content hash and recheck eligibility before dispatch.
 CREATE VIEW diagnosis_eligible_evaluation_assets AS
@@ -78,5 +115,7 @@ SELECT a.id AS asset_id,a.image_id,a.content_hash,a.crop,a.label,a.dataset_key,
        OR (a.source_type IN ('public_dataset','partner_provided') AND u.farmer_id IS NULL
          AND p.status='active' AND p.rights_verified IS TRUE
          AND (p.expires_at IS NULL OR p.expires_at > clock_timestamp())
-         AND p.permitted_uses ? 'commercial_service' AND p.permitted_uses ? 'persistent_storage'));
+         AND p.permitted_uses ? 'commercial_service' AND p.permitted_uses ? 'persistent_storage'
+         AND EXISTS (SELECT 1 FROM users pr WHERE pr.id=p.reviewed_by AND pr.role='admin'
+            AND pr.is_system_admin IS TRUE AND pr.is_active IS TRUE AND pr.is_demo IS NOT TRUE)));
 COMMIT;
