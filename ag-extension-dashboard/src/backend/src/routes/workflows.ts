@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { validate } from '@/middleware/validate';
 import { authorize } from '@/middleware/authorize';
@@ -194,6 +195,36 @@ router.post(
     } catch {
       logger.error('Failed to create advisory workflow');
       return safeError(res, 500, 'Failed to create advisory workflow');
+    }
+  }
+);
+
+/**
+ * POST /api/v1/workflows/write-receipt — Read a current committed receipt.
+ * Keep the opaque key out of URLs; never return historical protocol content.
+ * An absent receipt does not prove that the original request failed.
+ */
+router.post('/write-receipt',
+  validate({ body: z.object({ requestKey: z.string().uuid() }).strict() }),
+  async (req: AuthedRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const keyHash = createHash('sha256').update(req.body.requestKey).digest('hex');
+      const scope = accountScope(req, 2, true);
+      const { rows } = await query<{ id: string; version: number; status: string }>(
+        `SELECT advisory_workflows.id, advisory_workflows.version, advisory_workflows.status
+         FROM advisory_workflow_write_identities AS receipt
+         JOIN advisory_workflows ON advisory_workflows.id = receipt.workflow_id
+           AND advisory_workflows.version = receipt.workflow_version
+         WHERE receipt.request_key_hash = $1 AND receipt.created_by = $2 AND ${scope.sql}`,
+        [keyHash, ...scope.params]
+      );
+      const row = rows[0];
+      if (!row) return safeError(res, 404, 'Current workflow receipt unavailable');
+      return res.json({ success: true, data: row });
+    } catch {
+      logger.error('Failed to retrieve current workflow receipt');
+      return safeError(res, 500, 'Failed to retrieve workflow receipt');
     }
   }
 );
