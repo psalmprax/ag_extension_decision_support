@@ -127,20 +127,31 @@ export const uploadLargeMediaDirect = async (
       xhr.onabort = () => reject(new Error('Direct object storage upload aborted'));
       xhr.send(file);
     });
-    // Confirmation is domain-idempotent: the same staging key returns the
-    // same final object. One retry on an ambiguous transport failure is safe.
-    try {
-      return await confirmDirectUpload(storageKey);
-    } catch (error) {
-      if (!axios.isAxiosError(error) || error.code === 'ERR_CANCELED' ||
-          (error.response && error.response.status < 500)) throw error;
-      return await confirmDirectUpload(storageKey);
-    }
   } catch {
-    // This recovery error crosses the API/UI boundary. Preserve only the
-    // staging identity; the raw transport error may contain request details.
-    throw Object.assign(new Error('Direct upload was not confirmed; retry confirmation with the existing staging key.'), {
-      stagingKey: storageKey,
+    throw Object.assign(new Error('Direct storage upload did not complete successfully.'), {
+      stagingKey: storageKey, failureKind: 'storage_put_failed',
     });
   }
+  // Confirmation is domain-idempotent; retry once for ambiguous transport
+  // outcomes, never on a definitive client refusal or explicit cancellation.
+  const ambiguous = (error: unknown): boolean => axios.isAxiosError(error) &&
+    error.code !== 'ERR_CANCELED' && (!error.response || error.response.status >= 500);
+  let failure: unknown;
+  try {
+    return await confirmDirectUpload(storageKey);
+  } catch (error) {
+    failure = error;
+    if (ambiguous(error)) {
+      try { return await confirmDirectUpload(storageKey); }
+      catch (retryError) { failure = retryError; }
+    }
+  }
+  const retryable = ambiguous(failure) ||
+    (axios.isAxiosError(failure) && failure.code === 'ERR_CANCELED');
+  throw Object.assign(new Error(retryable
+    ? 'Direct upload was not confirmed; retry confirmation with the existing staging key.'
+    : 'Direct upload confirmation was refused or could not be completed.'), {
+    stagingKey: storageKey,
+    failureKind: retryable ? 'confirmation_uncertain' : 'confirmation_refused',
+  });
 };

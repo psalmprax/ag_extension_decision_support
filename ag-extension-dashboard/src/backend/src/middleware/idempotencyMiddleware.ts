@@ -54,8 +54,15 @@ export async function idempotencyMiddleware(req: Request, res: Response, next: N
     res.status(400).json({ success: false, errorCode: 'INVALID_IDEMPOTENCY_KEY', error: 'Invalid idempotency key' });
     return;
   }
-  const requestHash = crypto.createHash('sha256')
-    .update(canonicalJson({ body: req.body, query: req.query })).digest('hex');
+  let requestHash: string;
+  try {
+    requestHash = crypto.createHash('sha256')
+      .update(canonicalJson({ body: req.body, query: req.query })).digest('hex');
+  } catch {
+    // Reject unrepresentable payloads before acquiring a replay reservation.
+    res.status(400).json({ success: false, errorCode: 'INVALID_IDEMPOTENCY_PAYLOAD', error: 'Request payload cannot be processed' });
+    return;
+  }
 
   const key = scopedKey(req, rawKey);
   const cacheKey = `idem:${key}`;

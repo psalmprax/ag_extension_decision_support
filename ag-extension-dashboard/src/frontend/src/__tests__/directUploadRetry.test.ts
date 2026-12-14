@@ -42,11 +42,25 @@ describe('direct media retry boundaries', () => {
         expect(post.mock.calls[1][1]).toEqual({ storageKey: 'direct-staging-1.png' });
         expect(post.mock.calls[2][1]).toEqual(post.mock.calls[1][1]);
     });
+    it('does not advise confirmation after storage rejects a PUT', async () => {
+        vi.stubGlobal('XMLHttpRequest', class extends FakeXHR { status = 403; });
+        post.mockResolvedValueOnce(reservation);
+        await expect(uploadLargeMediaDirect(file)).rejects.toMatchObject({ failureKind: 'storage_put_failed' });
+        expect(post.mock.calls.map(call => call[0])).toEqual(['/upload/presign']);
+    });
+    it('preserves same-key recovery after two ambiguous confirmation failures', async () => {
+        post.mockResolvedValueOnce(reservation).mockRejectedValueOnce({ isAxiosError: true }).mockRejectedValueOnce({ isAxiosError: true });
+        await expect(uploadLargeMediaDirect(file)).rejects.toMatchObject({
+            failureKind: 'confirmation_uncertain', stagingKey: 'direct-staging-1.png',
+        });
+        expect(post.mock.calls.map(call => call[0])).toEqual(['/upload/presign', '/upload/confirm', '/upload/confirm']);
+    });
     it('preserves staging identity and does not expose raw transport errors or fall back after unsuccessful confirmation', async () => {
         const transportError = { ...rejected(400, 'scan refused'), config: { url: 'https://private-storage.example/signed-request' } };
         post.mockResolvedValueOnce(reservation).mockRejectedValueOnce(transportError);
         const recoveryError = await uploadLargeMediaDirect(file).catch((error: unknown) => error);
-        expect(recoveryError).toMatchObject({ stagingKey: 'direct-staging-1.png' });
+        expect(recoveryError).toMatchObject({ stagingKey: 'direct-staging-1.png', failureKind: 'confirmation_refused' });
+        expect(recoveryError).not.toMatchObject({ message: expect.stringContaining('retry confirmation') });
         expect(recoveryError).toBeInstanceOf(Error);
         expect(recoveryError).not.toHaveProperty('cause');
         expect(recoveryError).not.toHaveProperty('config');

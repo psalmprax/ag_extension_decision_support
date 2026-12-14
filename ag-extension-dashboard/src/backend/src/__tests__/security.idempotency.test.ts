@@ -78,12 +78,23 @@ describe('Deep-Tier Network Reliability — Idempotency Key Middleware', () => {
     await idempotencyMiddleware(mockRequest as Request, mockResponse as Response, nextFunction);
     mockResponse.json({ success: true });
     const retry = { ...mockRequest, body: { farmerId: 'other' } };
-    const response = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
+    const response: MockResponse = { statusCode: 200, status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
     const next = jest.fn();
-    await idempotencyMiddleware(retry as Request, response as unknown as Response, next);
+    await idempotencyMiddleware(retry as Request, response as Response, next);
     expect(next).not.toHaveBeenCalled();
     expect(response.status).toHaveBeenCalledWith(409);
     expect(response.json).toHaveBeenCalledWith(expect.objectContaining({ errorCode: 'IDEMPOTENCY_KEY_REUSED' }));
+  });
+  it('rejects excessively nested JSON without reserving the key or calling the handler', async () => {
+    mockRequest.body = JSON.parse('['.repeat(20000) + '0' + ']'.repeat(20000));
+    await expect(idempotencyMiddleware(mockRequest as Request, mockResponse as Response, nextFunction)).resolves.toBeUndefined();
+    expect(nextFunction).not.toHaveBeenCalled();
+    expect(mockResponse.statusCode).toBe(400);
+    expect(mockResponse.body).toEqual(expect.objectContaining({ errorCode: 'INVALID_IDEMPOTENCY_PAYLOAD' }));
+    // A valid request with the same key can still acquire the reservation.
+    mockRequest.body = { farmerId: 'farmer_001' };
+    await idempotencyMiddleware(mockRequest as Request, mockResponse as Response, nextFunction);
+    expect(nextFunction).toHaveBeenCalledTimes(1);
   });
   it.each(['/api/upload/confirm', '/api/v1/upload/confirm', '/api/v1/en/upload/confirm/'])('does not cache domain-idempotent direct confirmation: %s', async path => {
     mockRequest = { ...mockRequest, path };

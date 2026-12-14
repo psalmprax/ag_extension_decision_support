@@ -1,5 +1,6 @@
 import { reserveHttpReplay, completeHttpReplay, resetHttpReplayForTests } from '@/services/httpReplayStore';
 import { getCache } from '@/services/cacheService';
+import { createClient } from 'redis';
 
 jest.mock('@/services/cacheService', () => ({ getCache: jest.fn() }));
 const cache = jest.mocked(getCache);
@@ -44,8 +45,10 @@ describe('HTTP replay reservations', () => {
     });
 
     it('does not fall back to memory when a configured Redis operation fails', async () => {
-        const evaluate = jest.fn().mockRejectedValue(new Error('redis unavailable'));
-        cache.mockReturnValue({ isOpen: true, eval: evaluate } as unknown as NonNullable<ReturnType<typeof getCache>>);
+        const client = createClient();
+        jest.spyOn(client, 'isOpen', 'get').mockReturnValue(true);
+        const evaluate = jest.spyOn(client, 'eval').mockRejectedValue(new Error('redis unavailable'));
+        cache.mockReturnValue(client);
         await expect(reserveHttpReplay('cache', 'lock', 'a', 1000)).rejects.toThrow('redis unavailable');
         expect(evaluate).toHaveBeenCalledTimes(1);
     });

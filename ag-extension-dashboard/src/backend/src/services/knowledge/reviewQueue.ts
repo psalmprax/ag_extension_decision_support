@@ -52,7 +52,7 @@ export async function enqueueAdvisoryReview(params: {
              JOIN farmers f ON f.id = cv.farmer_id
              WHERE cv.id = $1 AND cv.kind = 'farmer_thread'
              RETURNING id`,
-            [params.conversationId, params.createdBy, params.recommendation.slice(0, 10000), params.trigger],
+            [params.conversationId, params.createdBy, params.recommendation, params.trigger],
         );
         const id = result.rows[0]?.id ?? null;
         if (id) logger.info(`Queued AI recommendation ${id} for agronomic review (${params.trigger})`);
