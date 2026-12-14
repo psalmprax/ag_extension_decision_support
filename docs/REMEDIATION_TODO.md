@@ -1,6 +1,6 @@
 # AG-Extension — Implementation TODO and acceptance checklist
 
-Updated 2026-12-14. Source findings: [remediation register](REMEDIATION_REGISTER.md). Evidence ledger: [progress log](REMEDIATION_PROGRESS.md). Scope: PR [#283](https://github.com/psalmprax/ag_extension_decision_support/pull/283), target stage. This is a working checklist, not a completion claim.
+Updated 2026-12-14. Source findings: [remediation register](REMEDIATION_REGISTER.md). Evidence ledger: [progress log](REMEDIATION_PROGRESS.md). Scope: consolidated PR [#286](https://github.com/psalmprax/ag_extension_decision_support/pull/286), target stage; #283 superseded. This is a working checklist, not a completion claim.
 
 ## Mandatory development policy
 
@@ -270,3 +270,13 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify actual migrated PostgreSQL advisory workflow route tests, including parameter binding, simultaneous writers and current account scope. Complete durable request identity and legacy version policy before accepting the finding.
 
 - [ ] Verify transactional advisory workflow write receipts and migration parity, integrate stable client request keys, confirm retention and legacy writer policy, and implement conflict/reload UX before closing the workflow gate.
+
+### Cost-aware intelligence (AG-023 / AG-018 cross-cutting workstream)
+
+- [ ] **COST-01 — Baseline and attribution:** Measure requests, cache outcomes, provider attempts (including failed/fallback calls), reported input/output tokens, latency, CPU, database/Redis overhead, and actual invoiced cost. Separate unknown pricing/usage from zero. Use bounded, privacy-safe telemetry and authorized tenant aggregates. Acceptance: reproducible workload, cost reconciliation and measurement coverage.
+- [ ] **COST-02 — Embedding efficiency:** Coalesce identical concurrent requests, keep bounded cache/in-flight work, distinguish model/provider/dimensions, reject unsafe vectors and measure hit/coalescing counts. Candidate implemented; validate CI, contention, failure/timeout and workload impact.
+- [ ] **COST-03 — Answer and external data reuse:** Measure validated exact/shared hits, rejected stale hits, and provider/API calls avoided; deduplicate eligible weather/market/satellite fetches with correct location, time, licence, tenant and freshness boundaries. No private answer sharing or unsafe review reuse. Acceptance: real concurrent tests and stale/unauthorized negative controls.
+- [ ] **COST-04 — Tiered reasoning:** Evaluate deterministic verified retrieval, symbolic rules/constraints, lightweight models, advanced inference, and mandatory scientific/human review. Escalate for uncertainty; never treat retrieval as proof or bypass existing claim, safety and rights gates. Acceptance: frozen representative questions and independent agronomic adjudication, comparison with current quality/latency/cost.
+- [ ] **COST-05 — Budgets and model routing:** Version provider price schedules, preserve unknowns, measure token and tool budgets, route only among capability- and safety-qualified providers, validate fallback and quota behavior; use local models only after measured cost/quality comparison.
+- [ ] **COST-06 — Precomputation and batch efficiency:** Evaluate regional evidence materialization, safe request coalescing, asynchronous noninteractive processing and resource utilization with freshness/revocation controls.
+- [ ] **COST-07 — Unit economics and release gate:** Report cost per question, verified recommendation and active farmer, incremental cache infrastructure expense, p50/p95 latency, quality and safety. Compare cold/warm and concurrent workloads, provider invoice reconciliation and uncertainty. No savings claim without measured baseline. R2–R7 remain gated by remediation policy.

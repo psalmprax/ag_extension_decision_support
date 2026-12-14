@@ -33,8 +33,7 @@ router.get('/metrics', authorize(['admin']), async (req: Request, res: Response)
                     }
                 },
                 embeddingCache: {
-                    size: embeddingCache.size,
-                    maxSize: embeddingCache.maxSize,
+                    ...embeddingCache,
                     utilization: Math.round((embeddingCache.size / embeddingCache.maxSize) * 100)
                 }
             }
