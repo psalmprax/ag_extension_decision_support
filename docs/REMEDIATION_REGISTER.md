@@ -49,3 +49,7 @@ Production scan rejection and atomic Redis reservation are intentionally conserv
 ## Detailed tracking
 
 The [implementation TODO checklist](REMEDIATION_TODO.md) maps all 31 findings to concrete work, acceptance evidence and dependencies. The [progress and evidence log](REMEDIATION_PROGRESS.md) records implemented subtasks, exact revision validation and remaining blockers. Update all three together after each remediation batch. The checklist is authoritative for full acceptance; an implemented subtask is not a closed finding.
+
+### CI regression hold — 2026-12-14
+
+AG-012 frontend recovery error triggered the modern-web-guidance js/error-cause rule on 6471fc69. Repair at the API/UI boundary deliberately removes the raw transport error (potential request details), preserving only the staging key and safe recovery message. Regression test added. Current-head CI required before further quota/object-reconciliation implementation. No scanner rule, CI check or security gate disabled.

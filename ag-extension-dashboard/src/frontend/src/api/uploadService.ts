@@ -136,11 +136,11 @@ export const uploadLargeMediaDirect = async (
           (error.response && error.response.status < 500)) throw error;
       return await confirmDirectUpload(storageKey);
     }
-  } catch (cause) {
-    // Keep the reservation identity available to the caller for recovery.
-    // Never log or expose the signed PUT URL in the error.
+  } catch {
+    // This recovery error crosses the API/UI boundary. Preserve only the
+    // staging identity; the raw transport error may contain request details.
     throw Object.assign(new Error('Direct upload was not confirmed; retry confirmation with the existing staging key.'), {
-      cause, stagingKey: storageKey,
+      stagingKey: storageKey,
     });
   }
 };

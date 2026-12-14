@@ -42,9 +42,15 @@ describe('direct media retry boundaries', () => {
         expect(post.mock.calls[1][1]).toEqual({ storageKey: 'direct-staging-1.png' });
         expect(post.mock.calls[2][1]).toEqual(post.mock.calls[1][1]);
     });
-    it('preserves staging identity and does not fall back after unsuccessful confirmation', async () => {
-        post.mockResolvedValueOnce(reservation).mockRejectedValueOnce(rejected(400, 'scan refused'));
-        await expect(uploadLargeMediaDirect(file)).rejects.toMatchObject({ stagingKey: 'direct-staging-1.png' });
+    it('preserves staging identity and does not expose raw transport errors or fall back after unsuccessful confirmation', async () => {
+        const transportError = { ...rejected(400, 'scan refused'), config: { url: 'https://private-storage.example/signed-request' } };
+        post.mockResolvedValueOnce(reservation).mockRejectedValueOnce(transportError);
+        const recoveryError = await uploadLargeMediaDirect(file).catch((error: unknown) => error);
+        expect(recoveryError).toMatchObject({ stagingKey: 'direct-staging-1.png' });
+        expect(recoveryError).toBeInstanceOf(Error);
+        expect(recoveryError).not.toHaveProperty('cause');
+        expect(recoveryError).not.toHaveProperty('config');
+        expect(JSON.stringify(recoveryError)).not.toContain('signed-request');
         expect(post.mock.calls.map(call => call[0])).toEqual(['/upload/presign', '/upload/confirm']);
     });
 });

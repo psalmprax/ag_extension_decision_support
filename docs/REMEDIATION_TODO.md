@@ -165,3 +165,7 @@ Address outstanding limitations before advancing. Fix regressions on the same PR
 ## Progress recording rule
 
 For every completed implementation record date, finding ID, exact commit SHA, changed files, validation/run links, results and remaining limitations in REMEDIATION_PROGRESS.md. Update the matching register row and checklist item in the same PR. Do not mark the entire finding complete when only a subtask is implemented. If CI has not completed, use pending; if a regression is found, record and reopen the affected item. Production/field acceptance requires evidence beyond CI.
+
+### Active CI hold (AG-R1)
+
+- [ ] Verify the corrected direct-upload recovery error against modern web guidance and the complete current-head CI; regression test must confirm no raw request configuration/cause is exposed. Then resume AG-012 transactional quota and orphan reconciliation. No later-stage promotion.
