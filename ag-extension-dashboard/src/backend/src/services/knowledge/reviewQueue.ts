@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { query } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
 import { reviewFarmerAccessSql } from './reviewAccess';
+import type { KnowledgeRetrievalScope } from './types';
 
 /**
  * Why an AI recommendation was queued for human agronomic review.
@@ -99,6 +100,7 @@ interface KnowledgeReviewInput {
     recommendation: string;
     trigger: ReviewTrigger | null;
     requestKeyHash?: string;
+    expectedScope?: KnowledgeRetrievalScope | null;
     history: KnowledgeReviewHistory;
     provenance?: { version: 1; origin: 'generated' | 'cached' | 'extractive'; candidateHash: string; deliveredHash: string; decisionHash: string; evidenceStatus: string };
 }
@@ -162,12 +164,14 @@ async function writeKnowledgeReview(params: KnowledgeReviewInput, reviewId: stri
             `WITH eligible_user AS MATERIALIZED (
                  SELECT u.* FROM users u WHERE u.id=$1 AND u.is_active IS TRUE AND u.is_demo IS NOT TRUE
                    AND u.tenant_id IS NOT DISTINCT FROM $6
+                   AND ($13::text IS NULL OR u.role::text=$13::text)
                  FOR SHARE OF u
              ), eligible_farmer AS MATERIALIZED (
                  SELECT f.id,f.tenant_id,u.id AS created_by FROM eligible_user u
                  JOIN LATERAL (
                     SELECT profile.id,profile.tenant_id FROM farmers profile
                      WHERE profile.user_id=u.id AND ${reviewFarmerAccessSql('profile','u',true)}
+                       AND ($14::text IS NULL OR profile.id::text=$14::text)
                      ORDER BY profile.created_at DESC,profile.id LIMIT 1 FOR SHARE OF profile
                  ) f ON true
                  WHERE u.role = 'farmer' AND f.tenant_id = $6
@@ -214,6 +218,8 @@ async function writeKnowledgeReview(params: KnowledgeReviewInput, reviewId: stri
                 params.history.visuals == null ? null : JSON.stringify(params.history.visuals),
                 params.history.category ?? null,
                 params.requestKeyHash ?? null,
+                params.expectedScope?.role ?? null,
+                params.expectedScope?.farmerId ?? null,
             ],
             { statementTimeoutMs: REVIEW_STATEMENT_TIMEOUT_MS },
         );
@@ -231,6 +237,11 @@ async function writeKnowledgeReview(params: KnowledgeReviewInput, reviewId: stri
 /** Atomically persist safe history and a private review where current farmer scope requires one. */
 export async function persistKnowledgeReview(params: KnowledgeReviewInput): Promise<PersistedKnowledgeReview | null> {
     if (params.requestKeyHash !== undefined && !/^[a-f0-9]{64}$/.test(params.requestKeyHash)) return null;
+    // The standalone pipeline supplies null on lookup failure. Only legacy
+    // internal callers omit the snapshot; never accept an ambiguous farmer.
+    if (params.expectedScope === null) return null;
+    if (params.expectedScope && (params.expectedScope.tenantId !== params.expectedTenantId
+        || (params.expectedScope.role === 'farmer' && !params.expectedScope.farmerId))) return null;
     try {
         const row = await withReviewWriteSlot(() => writeKnowledgeReview(params, randomUUID()));
         if (!row) return null;

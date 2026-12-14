@@ -1,5 +1,7 @@
 import { query } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
+import type { KnowledgeRetrievalScope } from './types';
+import { reviewFarmerAccessSql } from './reviewAccess';
 
 /** Resolved location/crop context for personalizing answers. */
 export interface UserLocation {
@@ -9,6 +11,7 @@ export interface UserLocation {
     region?: string;
     lat?: number;
     lng?: number;
+    retrievalScope?: KnowledgeRetrievalScope;
 }
 
 interface UserRegionRow {
@@ -17,6 +20,7 @@ interface UserRegionRow {
 }
 
 interface FarmerContextRow {
+    farmer_id: string;
     location: string | null;
     region: string | null;
     location_lat: string | number | null;
@@ -25,7 +29,16 @@ interface FarmerContextRow {
     country: string | null;
 }
 
+interface ScopedContextRow extends Omit<FarmerContextRow, 'farmer_id'> {
+    farmer_id: string | null;
+    user_country: string | null;
+    user_region: string | null;
+    tenant_id: string | null;
+    role: string;
+}
+
 interface MutableContextData {
+    retrievalScope?: KnowledgeRetrievalScope;
     finalCrop?: string;
     finalCountry?: string;
     finalLocation?: string;
@@ -73,13 +86,28 @@ function assignFarmerData(farmersResult: { rows: FarmerContextRow[] }, finalData
 
 async function fetchUserAndFarmerContext(userId: string, finalData: MutableContextData): Promise<void> {
     try {
-        const [userResult, farmersResult] = await Promise.all([
-            query<UserRegionRow>('SELECT country, region FROM users WHERE id = $1', [userId]),
-            query<FarmerContextRow>(`SELECT location, region, location_lat, location_lng, crops, country FROM farmers WHERE user_id = $1 LIMIT 5`, [userId])
-        ]);
-
-        assignUserRegion(userResult, finalData);
-        assignFarmerData(farmersResult, finalData);
+        // One statement snapshot: profile location and retrieval scope cannot
+        // come from different tenant/account states. Two matches are sufficient
+        // to detect ambiguity; never silently choose the latest profile.
+        const result = await query<ScopedContextRow>(
+            `SELECT u.country AS user_country,u.region AS user_region,u.tenant_id,u.role,
+                    f.id AS farmer_id,f.location,f.region,f.location_lat,f.location_lng,f.crops,f.country
+               FROM users u LEFT JOIN LATERAL (
+                 SELECT profile.id,profile.location,profile.region,profile.location_lat,profile.location_lng,profile.crops,profile.country
+                   FROM farmers profile
+                  WHERE u.role='farmer' AND profile.user_id=u.id AND ${reviewFarmerAccessSql('profile','u',true)}
+                  ORDER BY profile.id LIMIT 2
+               ) f ON true
+              WHERE u.id=$1 AND u.is_active IS TRUE AND u.is_demo IS NOT TRUE`,
+            [userId], { statementTimeoutMs: 2000 },
+        );
+        const account = result.rows[0];
+        if (!account) return;
+        const farmers = result.rows.filter((row): row is ScopedContextRow & { farmer_id: string } => row.farmer_id !== null);
+        const farmerId = farmers.length === 1 ? farmers[0].farmer_id : null;
+        finalData.retrievalScope = { tenantId: account.tenant_id, role: account.role, farmerId };
+        assignUserRegion({ rows: [{ country: account.user_country, region: account.user_region }] }, finalData);
+        assignFarmerData({ rows: farmers }, finalData);
     } catch (err) {
         logger.error('Error fetching context metadata for user/farmer:', err);
     }
@@ -97,5 +125,5 @@ export async function resolveUserContext(userId: string, queryText: string): Pro
     if (userId) {
         await fetchUserAndFarmerContext(userId, finalData);
     }
-    return { crop: finalData.finalCrop, country: finalData.finalCountry, location: finalData.finalLocation, region: finalData.finalRegion, lat: finalData.finalLat, lng: finalData.finalLng };
+    return { crop: finalData.finalCrop, country: finalData.finalCountry, location: finalData.finalLocation, region: finalData.finalRegion, lat: finalData.finalLat, lng: finalData.finalLng, retrievalScope: finalData.retrievalScope };
 }

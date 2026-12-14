@@ -11,6 +11,12 @@ export interface KnowledgeAttachment {
     mimeType?: string;
 }
 
+export interface KnowledgeRetrievalScope {
+    tenantId: string | null;
+    role: string;
+    farmerId: string | null;
+}
+
 export interface ReasonOptions {
     preferredProvider?: string;
     country?: string;
@@ -25,6 +31,8 @@ export interface ReasonOptions {
     tenantId?: string | null;
     /** Internal server-derived digest for durable knowledge request admission. */
     requestKeyHash?: string;
+    /** Internal server-derived scope captured with profile context, never a request claim. */
+    retrievalScope?: KnowledgeRetrievalScope | null;
 }
 
 export interface AskOptions extends ReasonOptions {

@@ -5,7 +5,6 @@ import { VectorService, type SearchResult } from '@/services/vectorService';
 import { createHash } from 'crypto';
 import { cacheSet } from '@/services/cacheService';
 import { logger } from '@/utils/logger';
-import { getPrincipalTenantId } from '@/services/dataGovernanceService';
 import { extractAgronomicIntakeContext, normalizeAgronomicQuery, isAgronomicContent } from '@/utils/agronomicQueryNormalizer';
 import { checkExactCachesOnly } from '@/services/knowledge/cacheLookup';
 import { enrichContextWithWebFallbacks } from '@/services/knowledge/webEnrichment';
@@ -169,12 +168,13 @@ async function queueKnowledgeReview(
     deliveryDecision: ReturnType<typeof preDeliveryAnswer>,
     expectedTenantId: string | null,
     requestKeyHash?: string,
+    retrievalScope?: ReasonOptions['retrievalScope'],
 ): Promise<{ status: NonNullable<FinalAnswer['reviewStatus']>; historyHandled: boolean; requestConflict?: boolean }> {
     const trigger: ReviewTrigger | null = reviewTriggerFor(evidence, safetyPassed) ??
         (deliveryDecision.requiresHumanReview ? 'claim_not_adjudicated' : null);
     if (!trigger && !requestKeyHash) return { status: 'not_required', historyHandled: false };
     const persisted = await persistKnowledgeReview({
-        userId, expectedTenantId, question, recommendation: answer.candidate, trigger, requestKeyHash, history: answer.history,
+        userId, expectedTenantId, question, recommendation: answer.candidate, trigger, requestKeyHash, expectedScope: retrievalScope ?? null, history: answer.history,
         provenance: {
             version: 1,
             origin: answer.origin,
@@ -335,7 +335,7 @@ async function finalizeAnswer(
     const review = await queueKnowledgeReview(
         userId, queryText, { candidate: reasoningResult.answer, delivered: deliveryAnswer, origin: 'generated',
             history: { answer: response.answer, reasoning: response.reasoning, visuals: response.visuals, category: queryCategories[0] || 'general_inquiry' } }, validated.evidence,
-        guarded.boundaryCheck.safe, deliveryDecision, options?.tenantId ?? null, options?.requestKeyHash,
+        guarded.boundaryCheck.safe, deliveryDecision, options?.tenantId ?? null, options?.requestKeyHash, options?.retrievalScope,
     );
     response.reviewStatus = review.status;
     if (review.requestConflict) response.requestConflict = true;
@@ -482,16 +482,6 @@ function resolveLocationContext(
     };
 }
 
-/** The asker's organisation, or none when it cannot be read: then no partner recording grounds the answer. */
-async function askerTenantSafely(userId: string): Promise<string | null> {
-    if (!userId) return null;
-    try {
-        return await getPrincipalTenantId(userId);
-    } catch (error) {
-        logger.warn('Could not read the asker\'s organisation; partner recordings will not ground this answer:', error);
-        return null;
-    }
-}
 
 async function resolveUserContextSafely(userId: string, queryText: string): Promise<UserLocation> {
     try {
@@ -568,7 +558,7 @@ async function buildFallbackResponse(
         const review = await queueKnowledgeReview(
             userId, queryText, { candidate: fallback.answer, delivered: response.answer, origin: fallback.cached ? 'cached' : 'extractive',
                 history: { answer: response.answer, reasoning: response.reasoning, visuals: response.visuals, category: queryCategories[0] } }, validated.evidence,
-            guarded.boundaryCheck.safe, deliveryDecision, reasonOptions.tenantId ?? null, reasonOptions.requestKeyHash,
+            guarded.boundaryCheck.safe, deliveryDecision, reasonOptions.tenantId ?? null, reasonOptions.requestKeyHash, reasonOptions.retrievalScope,
         );
         response.reviewStatus = review.status;
         if (review.requestConflict) response.requestConflict = true;
@@ -591,11 +581,12 @@ export async function runAskQuestion(
 
     const userContext: UserLocation & { tenantId?: string | null } = await resolveUserContextSafely(userId, cleanQueryText);
     const locationContext = resolveLocationContext(cleanQueryText, options, extractedQuery.context, userContext);
-    const tenantId = await askerTenantSafely(userId);
+    const retrievalScope = userContext.retrievalScope ?? null;
+    const tenantId = retrievalScope?.tenantId ?? null;
     Object.assign(userContext, locationContext, { tenantId });
-    const reasonOptions: ReasonOptions = { ...options, ...extractedQuery.context, ...locationContext, tenantId };
+    const reasonOptions: ReasonOptions = { ...options, ...extractedQuery.context, ...locationContext, tenantId, retrievalScope };
     const scope = createHash('sha256').update(JSON.stringify({
-        userId, tenantId, query: cleanQueryText, country: userContext.country,
+        userId, tenantId, retrievalRole: retrievalScope?.role, farmerId: retrievalScope?.farmerId, query: cleanQueryText, country: userContext.country,
         region: reasonOptions.region, language: options?.language,
         provider: options?.preferredProvider, day: new Date().toISOString().slice(0, 10),
         allowTools: options?.allowTools,

@@ -25,7 +25,7 @@ jest.mock('@/services/knowledge/sharedAnswerCache', () => ({
     knowledgeSourcesRevision: jest.fn(),
 }));
 jest.mock('@/services/knowledge/userContext', () => ({
-    resolveUserContext: jest.fn(async () => ({ crop: 'maize', country: 'Kenya', region: 'Nakuru' })),
+    resolveUserContext: jest.fn(async () => ({ crop: 'maize', country: 'Kenya', region: 'Nakuru', retrievalScope: {tenantId:'a1000000-0000-4000-8000-000000000001',role:'farmer',farmerId:'profile-1'} })),
 }));
 jest.mock('@/services/knowledge/reasoning', () => ({
     callReasoningAgentic: jest.fn(),
@@ -181,6 +181,7 @@ describe('answers shared between users', () => {
         expect(persistKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({
             userId: 'user-2',
             expectedTenantId: TENANT,
+            expectedScope: {tenantId:TENANT,role:'farmer',farmerId:'profile-1'},
             question: 'How should I treat maize leaf rust?',
             trigger: expect.any(String),
             recommendation: 'Apply a fungicide at 2 ml per litre of water.',
@@ -204,6 +205,7 @@ describe('answers shared between users', () => {
         expect(persistKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({
             userId: 'user-1',
             expectedTenantId: TENANT,
+            expectedScope: {tenantId:TENANT,role:'farmer',farmerId:'profile-1'},
             question: 'How should I treat maize leaf rust?',
             trigger: expect.any(String),
             recommendation: 'Apply a fungicide at 2 ml per litre of water.',

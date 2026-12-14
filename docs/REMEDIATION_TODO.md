@@ -217,3 +217,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] AG-007/017: validate durable keyed knowledge admission, migrations, client key propagation, full safe replay, mandatory/compatible key policy, concurrent quota reservation, retention and uncommitted-intent recovery.
 
 - [ ] AG-007: validate internal history operation-scope marker and history-only acknowledgement reconciliation, including changed role/profile and erased-review controls; complete retrieval-time profile binding and scoped retention.
+
+- [ ] AG-007: validate retrieval snapshot, role and original farmer binding on exact head; complete profile ambiguity/lifecycle and ordinary history retention controls.

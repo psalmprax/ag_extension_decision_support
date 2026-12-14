@@ -219,6 +219,31 @@ const schema = `review_deadline_test_${process.pid}`;
         await expect(persistKnowledgeReview({...input,history:{answer:'Safe retry'}})).resolves.toMatchObject({reviewStatus:'pending'});
     });
 
+    it('rejects a replaced or ambiguous retrieval profile before the initial write', async () => {
+        const input = {userId:'farmer-user',expectedTenantId:'tenant',question:'stale retrieval profile',recommendation:'private evidence',trigger:'no_sources' as const,history:{answer:'Safe guidance'}};
+        await pool.query("UPDATE farmers SET is_active=false WHERE id='farmer'");
+        await pool.query("INSERT INTO farmers (id,tenant_id,is_active,user_id) VALUES ('replacement-before-write','tenant',true,'farmer-user')");
+        try {
+            await expect(persistKnowledgeReview({...input,expectedScope:{tenantId:'tenant',role:'farmer',farmerId:'farmer'}})).resolves.toBeNull();
+            await expect(persistKnowledgeReview({...input,expectedScope:{tenantId:'tenant',role:'farmer',farmerId:null}})).resolves.toBeNull();
+            await expect(persistKnowledgeReview({...input,expectedScope:null})).resolves.toBeNull();
+            expect((await pool.query("SELECT COUNT(*)::int AS n FROM knowledge_searches WHERE query='stale retrieval profile'")).rows[0].n).toBe(0);
+            await expect(persistKnowledgeReview({...input,expectedScope:{tenantId:'tenant',role:'farmer',farmerId:'replacement-before-write'}})).resolves.toMatchObject({reviewStatus:'pending'});
+        } finally {
+            await pool.query("DELETE FROM farmers WHERE id='replacement-before-write'");
+            await pool.query("UPDATE farmers SET is_active=true WHERE id='farmer'");
+        }
+    });
+
+    it('rejects a role change between retrieval and the initial write', async () => {
+        const input={userId:'staff-user',expectedTenantId:'tenant',expectedScope:{tenantId:'tenant',role:'extension_officer',farmerId:null},question:'old retrieval role',recommendation:'private evidence',trigger:null,history:{answer:'Safe guidance'}};
+        await pool.query("UPDATE users SET role='admin' WHERE id='staff-user'");
+        try {
+            await expect(persistKnowledgeReview(input)).resolves.toBeNull();
+            expect((await pool.query("SELECT COUNT(*)::int AS n FROM knowledge_searches WHERE query='old retrieval role'")).rows[0].n).toBe(0);
+        } finally { await pool.query("UPDATE users SET role='extension_officer' WHERE id='staff-user'"); }
+    });
+
     it('does not insert review evidence for an inactive farmer', async () => {
         await pool.query("UPDATE farmers SET is_active=false WHERE id='farmer'");
         await expect(enqueueAdvisoryReview(input)).resolves.toBeNull();
