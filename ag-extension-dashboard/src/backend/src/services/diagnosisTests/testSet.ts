@@ -88,8 +88,10 @@ export async function listClasses(): Promise<ClassRow[]> {
                 s.samples, s.correct, s.distinct_farmers
            FROM diagnosis_test_images t
            -- Only results measured on a named model count, as for farmers (gate.ts).
-           LEFT JOIN diagnosis_class_status s ON s.crop = t.crop AND s.label = t.label
-                 AND EXISTS (SELECT 1 FROM diagnosis_eval_runs r WHERE r.id = s.run_id AND r.model LIKE '%/%')
+           LEFT JOIN diagnosis_governed_class_status s ON s.crop=t.crop AND s.label=t.label
+                AND s.run_id=(SELECT r.id FROM diagnosis_eval_runs r
+                   WHERE r.manifest_hash IS NOT NULL AND r.status='finished' AND r.model LIKE '%/%'
+                   ORDER BY r.finished_at DESC,r.id DESC LIMIT 1)
           GROUP BY t.crop, t.label, s.samples, s.correct, s.distinct_farmers
           ORDER BY t.crop, t.label`,
     );

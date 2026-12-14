@@ -58,13 +58,13 @@ router.delete('/images/:id', reviewers, async (req: Request, res: Response) => {
     } catch (error) { return fail(res, error, 'remove the photo'); }
 });
 
-router.post('/runs', reviewers, async (req: Request, res: Response) => {
+router.post('/runs', reviewers, requireSystemAdmin, async (req: Request, res: Response) => {
     try {
         return res.status(202).json({ success: true, data: await startEvaluation(principalOf(req).userId) });
     } catch (error) { return fail(res, error, 'start the test'); }
 });
 
-router.get('/runs/:id/mistakes', reviewers, async (req: Request, res: Response) => {
+router.get('/runs/:id/mistakes', reviewers, requireSystemAdmin, async (req: Request, res: Response) => {
     try {
         return res.json({ success: true, data: await runMistakes(req.params.id) });
     } catch (error) { return fail(res, error, 'load the mistakes'); }
