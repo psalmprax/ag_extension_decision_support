@@ -243,3 +243,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Validate the 12-table catalog contract suite on fresh migration replay and backend CI; evaluate additional default/index/trigger/function contract coverage where required. Keep raw SQL ownership distinct from Prisma-managed parity.
 
 - [ ] Verify raw table default and lookup-index contracts with exact-head PostgreSQL CI; audit shared SQL routines and trigger semantics independently, and document which indexes/constraints are intentionally redundant.
+
+- [ ] Verify legacy cosine migration and 16 routine tests on exact head; confirm boot no longer overwrites routine. Audit remaining runtime DDL ownership and high-risk trigger behavior, then return to maintainability debt. Avoid using legacy cosine for indexed retrieval.

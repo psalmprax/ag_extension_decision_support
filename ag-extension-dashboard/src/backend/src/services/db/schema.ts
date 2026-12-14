@@ -526,54 +526,17 @@ export async function createTables(pool: Pool): Promise<void> {
     logger.debug('pgvector extension check failed (might not be superuser or supported): ' + err);
   }
 
-  let hasVector = false;
+  // The legacy array cosine routine is migration-owned. Boot-time schema
+  // synchronization must never overwrite its validated implementation.
+  // Active retrieval uses native indexed pgvector distance (vector/vectorSql).
   try {
-    const res = await pool.query("SELECT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'vector') as has_vector");
-    hasVector = res.rows[0].has_vector;
-  } catch (err) {
-    logger.debug('Error checking for vector type: ' + err);
-  }
-
-  const cosineSimilaritySQL = hasVector
-    ? `
-    CREATE OR REPLACE FUNCTION cosine_similarity(a float8[], b float8[]) RETURNS float8 AS $$
-    BEGIN
-        IF a IS NULL OR b IS NULL OR array_length(a, 1) != array_length(b, 1) THEN
-            RETURN 0;
-        END IF;
-        RETURN 1 - (a::real[]::vector <=> b::real[]::vector);
-    END;
-    $$ LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE;
-    `
-    : `
-    CREATE OR REPLACE FUNCTION cosine_similarity(a float8[], b float8[]) RETURNS float8 AS $$
-    DECLARE
-        dot_product float8 := 0;
-        mag_a float8 := 0;
-        mag_b float8 := 0;
-    BEGIN
-        IF a IS NULL OR b IS NULL OR array_length(a, 1) != array_length(b, 1) THEN
-            RETURN 0;
-        END IF;
-        FOR i IN 1..array_length(a, 1) LOOP
-            dot_product := dot_product + (a[i] * b[i]);
-            mag_a := mag_a + (a[i] * a[i]);
-            mag_b := mag_b + (b[i] * b[i]);
-        END LOOP;
-        IF mag_a = 0 OR mag_b = 0 THEN
-            RETURN 0;
-        END IF;
-        RETURN dot_product / (sqrt(mag_a) * sqrt(mag_b));
-    END;
-    $$ LANGUAGE plpgsql IMMUTABLE;
-    `;
-
-  // Embedding columns stay double precision[] (schema.prisma); the HNSW and
-  // full-text indexes are owned by migration 20261121090000_rag_retrieval_indexes.
-  try {
-    await pool.query(cosineSimilaritySQL);
-    logger.info('Database custom vector functions provisioned');
+    const result = await pool.query<{ routine_exists: boolean }>(
+      "SELECT to_regprocedure('public.cosine_similarity(double precision[],double precision[])') IS NOT NULL AS routine_exists",
+    );
+    if (!result.rows[0]?.routine_exists) {
+      logger.warn('Legacy cosine similarity routine missing; apply Prisma migrations');
+    }
   } catch (error) {
-    logger.warn('Error during database custom provisioning:', error);
+    logger.warn('Could not verify migration-owned cosine similarity routine', error);
   }
 }

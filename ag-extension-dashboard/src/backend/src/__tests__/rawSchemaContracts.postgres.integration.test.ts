@@ -220,4 +220,30 @@ interface ConstraintRow {
             });
         }
     });
+
+    it.each([
+        { label: 'identical', a: '{1,2}', b: '{1,2}', expected: 1 },
+        { label: 'opposite', a: '{1,2}', b: '{-1,-2}', expected: -1 },
+        { label: 'orthogonal', a: '{1,0}', b: '{0,1}', expected: 0 },
+        { label: 'nontrivial', a: '{1,0}', b: '{1,1}', expected: Math.SQRT1_2 },
+        { label: 'null array', a: null, b: '{1}', expected: 0 },
+        { label: 'empty array', a: '{}', b: '{}', expected: 0 },
+        { label: 'different lengths', a: '{1,2}', b: '{1}', expected: 0 },
+        { label: 'zero magnitude', a: '{0,0}', b: '{1,2}', expected: 0 },
+        { label: 'null component', a: '{1,NULL}', b: '{1,2}', expected: 0 },
+        { label: 'NaN component', a: '{NaN,1}', b: '{1,2}', expected: 0 },
+        { label: 'infinite component', a: '{Infinity,1}', b: '{1,2}', expected: 0 },
+        { label: 'negative infinity', a: '{1,2}', b: '{-Infinity,1}', expected: 0 },
+        { label: 'multidimensional array', a: '{{1,2},{3,4}}', b: '{{1,2},{3,4}}', expected: 0 },
+        { label: 'nonstandard array bounds', a: '[0:1]={1,2}', b: '{1,2}', expected: 0 },
+        { label: 'large magnitude', a: '{1e300,1e300}', b: '{1e300,1e300}', expected: 1 },
+        { label: 'small magnitude', a: '{1e-300,1e-300}', b: '{1e-300,1e-300}', expected: 1 },
+    ])('legacy cosine routine handles $label', async ({ a, b, expected }) => {
+        const result = await client.query<{ score: number }>(
+            'SELECT public.cosine_similarity($1::float8[], $2::float8[]) AS score', [a, b],
+        );
+        expect(Number.isFinite(result.rows[0].score)).toBe(true);
+        expect(result.rows[0].score).toBeCloseTo(expected, 12);
+    });
+
 });
