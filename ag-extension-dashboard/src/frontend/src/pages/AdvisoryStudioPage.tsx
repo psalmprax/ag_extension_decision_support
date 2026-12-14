@@ -12,7 +12,7 @@ import { StepCard } from './advisoryStudio/StepCard';
 import { PhonePreviewPanel } from './advisoryStudio/PhonePreviewPanel';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { downloadJson } from '@/lib/downloadJson';
-import { confirmedVersion } from './advisoryStudio/workflowWriteReceipt';
+import { confirmedVersion, recoverCommittedWorkflow } from './advisoryStudio/workflowWriteReceipt';
 import { WorkflowRecoveryNotice } from './advisoryStudio/WorkflowRecoveryNotice';
 import { createWorkflowRetry, isWorkflowConflict, type WriteAction } from './advisoryStudio/workflowRetry';
 
@@ -223,15 +223,19 @@ export function AdvisoryStudioPage() {
       )}
 
       {!isSaving && (pendingAction || reviewRequired) && (
-        <WorkflowRecoveryNotice reviewing={reviewRequired} conflict={conflict} onReview={() => {
+        <WorkflowRecoveryNotice reviewing={reviewRequired} conflict={conflict} onReview={async () => {
           if (writing.current) return;
-          retry.current.confirm();
-          setPendingAction(undefined);
-          setConflict(false);
-          setErrorMsg('');
+          let recovered: SavedProtocol | undefined;
+          if (!conflict && retry.current.requestKey) {
+            writing.current = true; setIsSaving(true);
+            try { recovered = await recoverCommittedWorkflow(retry.current.requestKey); }
+            catch { /* Unavailable is not proof of failure; require manual review. */ }
+            finally { writing.current = false; setIsSaving(false); }
+          }
+          retry.current.confirm(); setPendingAction(undefined); setConflict(false); setErrorMsg('');
           void refreshSaved();
-          // Keep the existing revision for the export; require explicit selection of a saved protocol.
-          setReviewRequired(true);
+          if (recovered) await handleOpenSaved(recovered);
+          else setReviewRequired(true);
         }} />
       )}
       <div className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden">
