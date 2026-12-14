@@ -1178,6 +1178,7 @@ model UploadPromotionIntent {
   uploadId String @map("upload_id") @db.Uuid
   sha256 String @db.Char(64)
   state String @default("writing") @db.VarChar(20)
+  kind String @default("staged") @db.VarChar(20)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
   writtenAt DateTime? @map("written_at") @db.Timestamp(6)
   attemptedAt DateTime? @map("attempted_at") @db.Timestamp(6)

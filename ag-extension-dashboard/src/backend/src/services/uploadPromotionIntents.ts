@@ -1,9 +1,9 @@
 import path from 'path';
-import { query } from '@/services/databaseService';
+import { query, withTransaction } from '@/services/databaseService';
 import { purgeStoredUpload } from '@/services/uploadService';
 import { logger } from '@/utils/logger';
 
-interface PromotionJob { final_key: string; upload_id: string }
+interface PromotionJob { final_key: string; upload_id: string; kind: 'staged' | 'standard' }
 
 // A writing intent may represent an ambiguous or still-running PUT. Do not
 // infer its outcome from age. Only externally verified irreversible write
@@ -26,7 +26,7 @@ const ELIGIBLE = `(
 export async function reconcilePromotionIntents(options: { limit?: number; budgetMs?: number } = {}): Promise<{ purged: number; pending: number }> {
     const deadline = Date.now() + (options.budgetMs ?? 60_000);
     const { rows } = await query<PromotionJob>(
-        `SELECT final_key, upload_id FROM upload_promotion_intents
+        `SELECT final_key, upload_id, kind FROM upload_promotion_intents
           WHERE ${ELIGIBLE}
             AND (attempted_at IS NULL OR attempted_at < NOW() - INTERVAL '5 minutes')
           ORDER BY attempted_at ASC NULLS FIRST, created_at ASC, final_key LIMIT $1`,
@@ -48,18 +48,38 @@ export async function reconcilePromotionIntents(options: { limit?: number; budge
             if (!key || path.basename(key) !== key || key.includes('\\') || key === '.' || key === '..') {
                 throw new Error('Promotion intent contains a non-canonical key');
             }
+            // A standard reservation is itself the intended reference. Move it
+            // to non-readable deletion_pending after the irreversible claim.
+            if (job.kind === 'standard') {
+                await query(
+                    `UPDATE upload_records SET status='deletion_pending',purge_attempted_at=NOW()
+                      WHERE id=$1 AND storage_key=$2 AND direct_staging_key IS NULL
+                        AND status IN ('server_pending','deletion_pending')`, [job.upload_id,key]);
+            }
             const refs = await query<{ present: boolean }>(
-                'SELECT EXISTS (SELECT 1 FROM upload_records WHERE storage_key=$1 OR direct_staging_key=$1) AS present',
-                [key]);
+                `SELECT EXISTS (SELECT 1 FROM upload_records
+                   WHERE (storage_key=$1 OR direct_staging_key=$1)
+                     AND NOT ($3='standard' AND id=$2 AND storage_key=$1 AND direct_staging_key IS NULL
+                              AND status='deletion_pending')) AS present`,
+                [key,job.upload_id,job.kind]);
             if (refs.rows[0]?.present !== false) {
                 logger.warn('Promotion purge blocked by a live or uncertain object reference', { finalKey: key });
                 continue;
             }
             await purgeStoredUpload(key);
-            const completed = await query(
-                "DELETE FROM upload_promotion_intents WHERE final_key=$1 AND attempts=$2 AND state='purge_pending'",
-                [key, attempt]);
-            purged += completed.rowCount;
+            const completed = await withTransaction(async client => {
+                const settled = await client.query(
+                    "DELETE FROM upload_promotion_intents WHERE final_key=$1 AND attempts=$2 AND state='purge_pending'",
+                    [key,attempt]);
+                if (settled.rowCount === 1 && job.kind === 'standard') {
+                    await client.query(
+                        `UPDATE upload_records SET status='deleted',deleted_at=COALESCE(deleted_at,NOW()),purge_confirmed_at=NOW()
+                          WHERE id=$1 AND storage_key=$2 AND status='deletion_pending'`,
+                        [job.upload_id,key]);
+                }
+                return settled.rowCount ?? 0;
+            });
+            purged += completed;
         } catch (error) {
             logger.warn('Unused final object purge remains pending; will retry', { finalKey: job.final_key, error });
         }

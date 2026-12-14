@@ -219,69 +219,55 @@ export async function saveUpload(input: UploadInput): Promise<UploadResult> {
   const storageKey = `${crypto.randomUUID()}${UPLOAD_TYPES[mimeType]}`;
   const sha256 = crypto.createHash('sha256').update(input.buffer).digest('hex');
 
-  // Persist to unified object storage (Cloudflare R2, S3, B2, or Local Disk)
-  const stored = await objectStorage.putObject({
-    key: storageKey,
-    buffer: input.buffer,
-    contentType: mimeType,
-    createOnly: true,
-    metadata: {
-      ownerUserId: input.ownerUserId,
-      farmerId: input.farmerId || '',
-      originalName: safeOriginalName(input.originalName),
-    },
-  });
-
-  // Before COMMIT is attempted the record cannot be durable; afterward
-  // a lost acknowledgement makes deleting the stored object unsafe.
-  let commitAttempted = false;
-  try {
-    const row = await withUploadQuota(input.ownerUserId, input.buffer.length, Boolean(input.quotaExempt), async client => {
-      const result = await client.query<{ id: string; tenant_id: string | null }>(
+  // Reserve quota, identity and the independent write intent before any bytes
+  // can reach storage. The non-readable row lets erasure discover this upload.
+  const row = await withUploadQuota(input.ownerUserId, input.buffer.length, Boolean(input.quotaExempt), async client => {
+    const result = await client.query<{ id: string }>(
       `INSERT INTO upload_records
-        (tenant_id, owner_user_id, farmer_id, storage_key, original_name, mime_type, size_bytes, sha256, scan_status)
-       SELECT u.tenant_id, $1, $2, $3, $4, $5, $6, $7, $8
-       FROM users u WHERE u.id = $1
-       RETURNING id, tenant_id`,
-      [
-        input.ownerUserId,
-        input.farmerId ?? null,
-        storageKey,
-        safeOriginalName(input.originalName),
-        mimeType,
-        input.buffer.length,
-        sha256,
-        scanStatus,
-      ]
+        (tenant_id, owner_user_id, farmer_id, storage_key, original_name, mime_type, size_bytes, sha256, scan_status, status)
+       SELECT u.tenant_id, $1, $2, $3, $4, $5, $6, $7, $8, 'server_pending'
+       FROM users u WHERE u.id = $1 AND u.is_active IS TRUE
+       RETURNING id`,
+      [input.ownerUserId, input.farmerId ?? null, storageKey, safeOriginalName(input.originalName),
+        mimeType, input.buffer.length, sha256, scanStatus]
     );
-
-      const inserted = result.rows[0];
-      if (!inserted) {
-        throw new Error('Upload owner was not found');
-      }
-      return inserted;
-    }, input.farmerId, () => { commitAttempted = true; });
-
-    return {
-      id: row.id,
-      storageKey,
-      originalName: safeOriginalName(input.originalName),
-      mimeType,
-      size: input.buffer.length,
-      sha256,
-      // Production media must traverse the authenticated read/scan gate.
-      url: process.env.NODE_ENV === 'production' ? `/api/v1/upload/file/${storageKey}` : stored.url,
-    };
-  } catch (error) {
-    if (!commitAttempted) {
-      try { await objectStorage.deleteObject(storageKey, { strict: true }); }
-      catch (cleanupError) { logger.error('Rejected upload cleanup requires reconciliation', { storageKey, cleanupError }); }
-    } else {
-      logger.error('Upload record outcome uncertain; reconcile stored object', { storageKey });
-    }
-    logger.error('Upload record creation failed:', error);
-    throw error;
-  }
+    const inserted = result.rows[0];
+    if (!inserted) throw new Error('Upload owner was not found');
+    const intent = await client.query(
+      `INSERT INTO upload_promotion_intents(final_key,upload_id,sha256,kind)
+       VALUES ($1,$2,$3,'standard')`, [storageKey, inserted.id, sha256]);
+    if (intent.rowCount !== 1) throw new Error('Standard upload intent was not recorded');
+    return inserted;
+  }, input.farmerId);
+  // A failure or lost acknowledgement leaves a durable writing intent. A
+  // conditional refusal is not permission to delete a possibly foreign object.
+  const stored = await objectStorage.putObject({
+    key: storageKey, buffer: input.buffer, contentType: mimeType, createOnly: true,
+  });
+  const marked = await query(
+    `UPDATE upload_promotion_intents SET state='written',written_at=NOW()
+      WHERE final_key=$1 AND upload_id=$2 AND kind='standard' AND state='writing'`,
+    [storageKey, row.id]);
+  if (marked.rowCount !== 1) throw new Error('Standard upload write intent ownership lost');
+  const activated = await withTransaction(async client => {
+    const result = await client.query(
+      `UPDATE upload_records ur SET status='active'
+        WHERE ur.id=$1 AND ur.storage_key=$2 AND ur.status='server_pending'
+          AND EXISTS (SELECT 1 FROM users u WHERE u.id=ur.owner_user_id AND u.is_active IS TRUE)
+          AND (ur.farmer_id IS NULL OR EXISTS (SELECT 1 FROM farmers f WHERE f.id=ur.farmer_id AND f.is_active IS TRUE))`,
+      [row.id, storageKey]);
+    const settled = result.rowCount === 1
+      ? await client.query("DELETE FROM upload_promotion_intents WHERE final_key=$1 AND upload_id=$2 AND kind='standard' AND state='written'", [storageKey, row.id])
+      : await client.query("UPDATE upload_promotion_intents SET state='purge_pending' WHERE final_key=$1 AND upload_id=$2 AND kind='standard' AND state='written'", [storageKey, row.id]);
+    if (settled.rowCount !== 1) throw new Error('Standard upload intent ownership lost');
+    return result.rowCount === 1;
+  });
+  if (!activated) throw new Error('Upload no longer authorized for activation');
+  return {
+    id: row.id, storageKey, originalName: safeOriginalName(input.originalName), mimeType,
+    size: input.buffer.length, sha256,
+    url: process.env.NODE_ENV === 'production' ? `/api/v1/upload/file/${storageKey}` : stored.url,
+  };
 }
 
 export async function readStoredUpload(storageKey: string): Promise<Buffer> {
