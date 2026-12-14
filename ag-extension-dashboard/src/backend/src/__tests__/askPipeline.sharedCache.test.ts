@@ -1,5 +1,6 @@
 import { runAskQuestion } from '@/services/knowledge/askPipeline';
 import { query } from '@/services/databaseService';
+import { cacheSet } from '@/services/cacheService';
 import { checkExactCachesOnly } from '@/services/knowledge/cacheLookup';
 import { callReasoningAgentic } from '@/services/knowledge/reasoning';
 import { logSearch } from '@/services/knowledge/searchLog';
@@ -207,6 +208,28 @@ describe('answers shared between users', () => {
         }));
         expect(result.answer).not.toContain('Apply a fungicide at 2 ml per litre of water.');
         expect(JSON.stringify(result)).not.toContain('candidateHash');
+    });
+
+    it.each(['pending', 'unavailable'] as const)('does not cache review-bound generated answers (%s)', async (status) => {
+        jest.mocked(enqueueKnowledgeReview).mockResolvedValueOnce(status === 'pending' ? 'review-id' : null);
+        jest.mocked(callReasoningAgentic).mockResolvedValueOnce({
+            answer: 'Apply a fungicide at 2 ml per litre of water. '.repeat(8),
+            reasoning: 'Treatment suggestion.',
+        });
+        const result = await runAskQuestion('user-1', 'How should I treat maize leaf rust?', undefined, { language: 'en' });
+        expect(result.reviewStatus).toBe(status);
+        expect(cacheSet).not.toHaveBeenCalled();
+        expect(saveSharedAnswer).not.toHaveBeenCalled();
+        expect(result.answer).not.toContain('Apply a fungicide at 2 ml per litre');
+    });
+
+    it.each(['pending', 'unavailable'] as const)('regenerates instead of reusing a review-bound cache entry (%s)', async (reviewStatus) => {
+        const cached: FinalAnswer = { answer: ANSWER, reasoning: '', contextUsed: [], cached: true, reviewStatus };
+        jest.mocked(checkExactCachesOnly).mockResolvedValueOnce(cached);
+        jest.mocked(findSharedAnswer).mockResolvedValueOnce(cached);
+        const result = await runAskQuestion('user-1', QUESTION, undefined, { language: 'en' });
+        expect(callReasoningAgentic).toHaveBeenCalledTimes(1);
+        expect(result.cached).toBe(false);
     });
 
     it("prefers the user's own cached answer over a shared one", async () => {

@@ -33,6 +33,7 @@ import { selectEvidence } from './relevanceGate';
 import { getCurrentContentOrigins } from './contentOrigin';
 import {
     ADVISORY_CACHE_VERSION,
+    isReviewBoundAnswer,
     findSharedAnswer,
     knowledgeSourcesRevision,
     mayBeShared,
@@ -218,7 +219,7 @@ async function cacheAndLogResponse(userId: string, queryText: string, attachment
         !response.answer.includes('AI assistant is currently unavailable') &&
         !response.answer.includes('No context found in knowledge base');
 
-    if (!attachments || attachments.length === 0) {
+    if ((!attachments || attachments.length === 0) && !isReviewBoundAnswer(response)) {
         if (isAnswerValid) {
             const ttl = queryCategories.some(category => ['market_prices', 'climate_and_weather'].includes(category)) ? 60 : 3600;
             cacheSet(redisKey, JSON.stringify(response), ttl).catch(e => logger.error('Failed to set Redis exact cache:', e));
@@ -398,7 +399,8 @@ async function lookupCachedAnswer(
 ): Promise<FinalAnswer | null> {
     if (options?.bypassCache || attachments?.length) return null;
     try {
-        return await withAdvisoryTimeout(lookup, 2000, label);
+        const cached = await withAdvisoryTimeout(lookup, 2000, label);
+        return cached && !isReviewBoundAnswer(cached) ? cached : null;
     } catch (error) {
         logger.warn(`${label} unavailable; generating a fresh answer:`, error);
         return null;

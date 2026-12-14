@@ -26,7 +26,14 @@ import type { SearchResult } from '@/services/vectorService';
  */
 
 /** Bump to drop every cached answer (per-user and shared) when the answer policy changes. */
-export const ADVISORY_CACHE_VERSION = 'advisory-v7';
+export const ADVISORY_CACHE_VERSION = 'advisory-v8';
+
+/** Never cache advice whose original candidate is needed for human review. */
+export function isReviewBoundAnswer(response: FinalAnswer): boolean {
+    return response.reviewStatus === 'pending' || response.reviewStatus === 'unavailable' ||
+        response.deliveryDecision?.requiresHumanReview === true ||
+        response.deliveryDecision?.status === 'withhold_prescription' || response.deliveryDecision?.status === 'escalate';
+}
 
 export const KNOWLEDGE_BASE_DAYS = 30;
 export const WEB_SOURCE_DAYS = 7;
@@ -95,7 +102,7 @@ export function mayBeShared(categories: string[], attachments?: KnowledgeAttachm
 
 /** How many days this answer may be shared, or null when it must not be. */
 export function sharedAnswerDays({ response, categories, attachments, toolsUsed }: SharedAnswerCandidate): number | null {
-    if (toolsUsed?.length || !mayBeShared(categories, attachments)) return null;
+    if (isReviewBoundAnswer(response) || toolsUsed?.length || !mayBeShared(categories, attachments)) return null;
     if (response.answerMode !== 'generated') return null;
     if (typeof response.answer !== 'string' || response.answer.length < MIN_ANSWER_LENGTH) return null;
 
@@ -157,6 +164,7 @@ function isStoredAnswer(value: unknown): value is Omit<FinalAnswer, 'cached'> {
  * with the new article's fingerprint and an answer written from the old one.
  */
 export async function saveSharedAnswer(key: string, response: FinalAnswer, days: number, revision: SourcesRevision): Promise<void> {
+    if (isReviewBoundAnswer(response)) return;
     try {
         const saved = await query(
             `INSERT INTO shared_answer_cache (scope_key, answer, source_ids, sources_fingerprint, expires_at)
@@ -196,7 +204,7 @@ export async function findSharedAnswer(key: string): Promise<FinalAnswer | null>
         );
         const row = result.rows[0];
         if (!row) return null;
-        if (!row.sources_unchanged || !isStoredAnswer(row.answer)) {
+        if (!row.sources_unchanged || !isStoredAnswer(row.answer) || isReviewBoundAnswer({ ...row.answer, cached: true })) {
             logger.info('Dropping a shared answer: its knowledge-base sources changed since it was saved.');
             await query('DELETE FROM shared_answer_cache WHERE scope_key = $1', [key]);
             return null;

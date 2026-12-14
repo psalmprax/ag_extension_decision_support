@@ -204,3 +204,8 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 ### AG-017 keyed manual-review persistence candidate
 
 - [ ] Verify 43562381 or successor on all exact-head CI, including concurrent HTTP retries, changed payload, revoked scope, rollback and post-deletion resurrection refusal. Validate populated identity backfill and account-erasure behavior, bound and approve retention, coordinate old writers, exercise connection loss during commit, add stable client identities and migrate remaining domain writes. Manual keyless requests are not protected. Do not mark the full AG-017 finding accepted.
+
+
+### AG-006/007 continuation — cache containment
+
+- [ ] Verify review-bound answer cache exclusion and namespace rotation on exact-head CI; verify legacy cache expiry and retention policy in deployment. Stable standalone review identity and ambiguous-write recovery remain separate acceptance requirements.
