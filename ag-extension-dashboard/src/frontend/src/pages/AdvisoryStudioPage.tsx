@@ -216,8 +216,9 @@ export function AdvisoryStudioPage() {
         </div>
       )}
 
-      {(pendingAction || reviewRequired) && (
+      {!isSaving && (pendingAction || reviewRequired) && (
         <WorkflowRecoveryNotice reviewing={reviewRequired} conflict={conflict} onReview={() => {
+          if (writing.current) return;
           retry.current.confirm();
           setPendingAction(undefined);
           setConflict(false);
