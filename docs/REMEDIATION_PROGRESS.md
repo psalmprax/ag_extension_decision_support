@@ -259,3 +259,7 @@ The original Data Foundry's NASA POWER and SoilGrids ingestion paths are recover
 ## Latest CI correction
 
 PR #286 at af0b1784 passed migration replay and 2,869 ordinary backend tests (77 skipped); three AIHubMix test fixtures omitted the response model while asserting the requested model. Corrected the fixtures to state a reported identity and added independent missing/different identity regression cases. No production attribution fallback was restored. Added mocked provider retrieval tests and actual PostgreSQL coverage for preflight/persistence identity and manual/fetched provenance separation. Fresh CI required.
+
+## Training candidate manifest and evaluation reporting
+
+Recovered the older branch's report and training manifest capability with safer semantics. System administrators can read historical governed run identity plus current validity and only currently qualified aggregate class counts. The training candidate endpoint is default-off and metadata-only; it uses live independently reviewed train-split rights and content deduplication, includes a deterministic manifest digest, and never returns raw storage keys, image URLs, farmer identifiers, credentials or authorization to train. It refuses to silently truncate a set over 400 items. No actual model training, bulk photo export, external processor transfer or claim of held-out test performance was made. External training/retention agreements remain independent gates.

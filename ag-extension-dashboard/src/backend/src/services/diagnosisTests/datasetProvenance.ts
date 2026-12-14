@@ -205,3 +205,24 @@ export async function datasetAssetSummary() {
           GROUP BY a.review_status,a.source_type,a.split ORDER BY a.source_type,a.split,a.review_status`);
     return rows;
 }
+
+interface TrainingCandidate { asset_id:string; content_hash:string; crop:string; label:string; dataset_key:string }
+/** A bounded, current metadata-only selection, never an export of media or an authorization to train. */
+export async function trainingCandidateManifest(principal:string) {
+    if(process.env.DIAGNOSIS_TRAINING_MANIFEST_VERIFIED!=='true') {
+        throw new DatasetAssetError('Training manifest is disabled pending training and retention review',503);
+    }
+    return withTransaction(async client=>{
+        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        await currentAdmin(client,principal);
+        const {rows}=await client.query<TrainingCandidate>(
+            `SELECT DISTINCT ON (content_hash) asset_id,content_hash,crop,label,dataset_key
+               FROM diagnosis_eligible_training_assets
+              ORDER BY content_hash,asset_id LIMIT 401`);
+        if(rows.length>400) throw new DatasetAssetError('Training candidate set exceeds the bounded manifest size; no partial manifest returned',409);
+        const manifestHash=createHash('sha256').update(JSON.stringify(rows.map(row=>
+            [row.asset_id,row.content_hash,row.crop,row.label,row.dataset_key]))).digest('hex');
+        return {manifestHash,generatedAt:new Date().toISOString(),count:rows.length,
+            metadataOnly:true,trainingExecutionAuthorized:false,assets:rows};
+    });
+}

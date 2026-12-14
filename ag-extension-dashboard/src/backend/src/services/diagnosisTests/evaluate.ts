@@ -1,5 +1,6 @@
 /** Governed photo evaluation. Legacy labels and metrics are not admission evidence. */
 import { createHash } from 'crypto';
+import { z } from 'zod';
 import { query, withTransaction } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
 import { readStoredUpload } from '@/services/uploadService';
@@ -191,4 +192,22 @@ export async function runMistakes(runId: string, limit = 100) {
         imageId: row.image_id, crop: row.crop, label: row.label, predicted: row.predicted,
         url: `/api/v1/upload/file/${encodeURIComponent(row.storage_key)}`,
     }));
+}
+
+/** Historical run identity with current validity; no image URLs or private farm identifiers. */
+export async function governedRunReport(runId:string) {
+    if(!z.string().uuid().safeParse(runId).success) throw new TestSetError('Evaluation run not found',404);
+    return withTransaction(async client=>{
+        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        const run=await client.query(
+            `SELECT r.id,r.status,r.total,r.done,r.correct,r.model,r.manifest_hash,r.started_at,r.finished_at,
+                EXISTS (SELECT 1 FROM diagnosis_valid_governed_runs v WHERE v.id=r.id) AS currently_valid
+               FROM diagnosis_eval_runs r WHERE r.id=$1`,[runId]);
+        if(!run.rows[0]) throw new TestSetError('Evaluation run not found',404);
+        const classes=await client.query(
+            `SELECT crop,label,samples,correct,distinct_farmers,correct_farms
+               FROM diagnosis_governed_class_status WHERE run_id=$1 ORDER BY crop,label`,[runId]);
+        return {run:run.rows[0],classes:classes.rows,
+            evidenceScope:'Frozen reviewed dataset only; not a field-impact or deployment-wide accuracy claim'};
+    });
 }

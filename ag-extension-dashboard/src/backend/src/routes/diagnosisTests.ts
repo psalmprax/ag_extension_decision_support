@@ -10,12 +10,12 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { authorize } from '@/middleware/authorize';
 import { requireSystemAdmin } from '@/middleware/requireSystemAdmin';
-import { datasetAssetSchema, datasetReviewSchema, submitDatasetAsset, reviewDatasetAsset, datasetAssetSummary, datasetRevocationSchema, revokeDatasetAsset, DatasetAssetError } from '@/services/diagnosisTests/datasetProvenance';
+import { datasetAssetSchema, datasetReviewSchema, submitDatasetAsset, reviewDatasetAsset, datasetAssetSummary, datasetRevocationSchema, revokeDatasetAsset, trainingCandidateManifest, DatasetAssetError } from '@/services/diagnosisTests/datasetProvenance';
 import { validate } from '@/middleware/validate';
 import { safeError } from '@/utils/safeResponse';
 import { logger } from '@/utils/logger';
 import { addTestImage, listClasses, removeTestImage, TestSetError } from '@/services/diagnosisTests/testSet';
-import { latestRuns, runMistakes, startEvaluation, MAX_PHOTOS_PER_RUN } from '@/services/diagnosisTests/evaluate';
+import { latestRuns, runMistakes, startEvaluation, governedRunReport, MAX_PHOTOS_PER_RUN } from '@/services/diagnosisTests/evaluate';
 import { MIN_ACCURACY, MIN_SAMPLES } from '@/services/diagnosisTests/gate';
 
 const router = Router();
@@ -87,6 +87,16 @@ router.post('/dataset/:id/revoke', datasetAdministrators, requireSystemAdmin, va
     try {
         return res.json({ success: true, data: await revokeDatasetAsset(principalOf(req).userId, req.params.id, req.body) });
     } catch (error) { return fail(res, error, 'revoke dataset provenance'); }
+});
+router.get('/datasets/training-manifest', datasetAdministrators, requireSystemAdmin, async (req:Request,res:Response) => {
+    try {
+        return res.json({success:true,data:await trainingCandidateManifest(principalOf(req).userId)});
+    } catch(error) { return fail(res,error,'load training candidate manifest'); }
+});
+router.get('/runs/:id/report', datasetAdministrators, requireSystemAdmin, async (req:Request,res:Response) => {
+    try {
+        return res.json({success:true,data:await governedRunReport(req.params.id)});
+    } catch(error) { return fail(res,error,'load governed evaluation report'); }
 });
 router.get('/dataset', datasetAdministrators, requireSystemAdmin, async (_req: Request, res: Response) => {
     try {

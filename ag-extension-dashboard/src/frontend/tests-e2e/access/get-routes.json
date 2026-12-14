@@ -76,6 +76,7 @@
   "/api/v1/demo-visits",
   "/api/v1/diagnosis-tests",
   "/api/v1/diagnosis-tests/dataset",
+  "/api/v1/diagnosis-tests/datasets/training-manifest",
   "/api/v1/efficacy/followups",
   "/api/v1/efficacy/summary",
   "/api/v1/email/approvals/pending",
