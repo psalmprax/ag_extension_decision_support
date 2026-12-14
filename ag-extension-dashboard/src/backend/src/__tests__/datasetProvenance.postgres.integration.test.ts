@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Client, Pool, type PoolClient } from 'pg';
 import { query, withTransaction } from '@/services/databaseService';
-import { submitDatasetAsset, reviewDatasetAsset, revokeDatasetAsset, datasetAssetSchema } from '@/services/diagnosisTests/datasetProvenance';
+import { submitDatasetAsset, reviewDatasetAsset, revokeDatasetAsset, datasetAssetSchema, trainingCandidateManifest } from '@/services/diagnosisTests/datasetProvenance';
 
 jest.mock('@/services/databaseService', () => ({ query:jest.fn(),withTransaction:jest.fn() }));
 
@@ -41,6 +41,7 @@ const schema=`dataset_admission_test_${process.pid}`;
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261212120000_data_source_policy_registry/migration.sql'),'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261226100000_diagnosis_dataset_provenance/migration.sql'),'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261227100000_governed_diagnosis_evaluation/migration.sql'),'utf8'));
+        await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261229100000_training_candidate_metadata/migration.sql'),'utf8'));
         await pool.query("INSERT INTO users VALUES ($1,'admin',true,true,false),($2,'admin',true,true,false),($3,'farmer',false,true,false),($4,'extension_officer',false,true,false),($5,'admin',false,true,false)",
             [submitter,reviewer,farmerUser,labeller,tenantAdmin]);
         await pool.query('INSERT INTO farmers VALUES ($1,$2,$3,true,false)',[farmer,tenant,farmerUser]);
@@ -162,5 +163,34 @@ const schema=`dataset_admission_test_${process.pid}`;
         ]);
         expect(outcomes.filter(result=>result.status==='fulfilled')).toHaveLength(1);
         expect(outcomes.find(result=>result.status==='rejected')).toMatchObject({reason:{status:409}});
+    });
+    it('never includes test-split or withdrawn training photos in a metadata-only manifest',async()=>{
+        const otherUser=id(61),otherFarmer=id(62),otherConsent=id(63),upload=id(64),image=id(65);
+        await pool.query("INSERT INTO users VALUES ($1,'farmer',false,true,false)",[otherUser]);
+        await pool.query("INSERT INTO farmers VALUES ($1,$2,$3,true,false)",[otherFarmer,tenant,otherUser]);
+        await pool.query("INSERT INTO data_consents VALUES ($1,$2,$3,$4,'agricultural_ai_dataset_use','granted',$5::jsonb)",
+            [otherConsent,otherFarmer,tenant,otherUser,JSON.stringify({commercialUseAllowed:true,trainingAllowed:true,evaluationAllowed:true,externalProcessingAllowed:true})]);
+        await pool.query("INSERT INTO upload_records VALUES ($1,$2,$3,$4,'private.png','image/png',$5,'active','clean')",
+            [upload,labeller,otherFarmer,tenant,'f'.repeat(64)]);
+        await pool.query("INSERT INTO diagnosis_test_images VALUES ($1,$2,'maize','rust',$3)",[image,upload,labeller]);
+        const asset=await submitDatasetAsset(submitter,image,{...input,consentId:otherConsent,datasetKey:'train-study',split:'train'});
+        await reviewDatasetAsset(reviewer,asset.id,approval);
+        const previous=process.env.DIAGNOSIS_TRAINING_MANIFEST_VERIFIED;
+        try{
+            delete process.env.DIAGNOSIS_TRAINING_MANIFEST_VERIFIED;
+            await expect(trainingCandidateManifest(submitter)).rejects.toMatchObject({status:503});
+            process.env.DIAGNOSIS_TRAINING_MANIFEST_VERIFIED='true';
+            await expect(trainingCandidateManifest(tenantAdmin)).rejects.toMatchObject({status:403});
+            const manifest=await trainingCandidateManifest(submitter);
+            expect(manifest).toMatchObject({count:1,metadataOnly:true,trainingExecutionAuthorized:false,
+                assets:[{asset_id:asset.id,content_hash:'f'.repeat(64),crop:'maize',label:'rust',dataset_key:'train-study'}]});
+            expect(JSON.stringify(manifest)).not.toContain('private.png');
+            expect(JSON.stringify(manifest)).not.toContain(otherFarmer);
+            await pool.query("UPDATE data_consents SET status='withdrawn' WHERE id=$1",[otherConsent]);
+            await expect(trainingCandidateManifest(submitter)).resolves.toMatchObject({count:0,assets:[]});
+        }finally{
+            if(previous===undefined)delete process.env.DIAGNOSIS_TRAINING_MANIFEST_VERIFIED;
+            else process.env.DIAGNOSIS_TRAINING_MANIFEST_VERIFIED=previous;
+        }
     });
 });

@@ -14,7 +14,7 @@ import { plantDiseaseService, type DiagnosticProvenance, type PlantImageAnalysis
 import { canSeeFarmer } from '@/services/access/farmerScope';
 import { matchesLabel, normaliseLabel, topPrediction } from '@/services/diagnosisTests/matching';
 import { modelIdentity, validationFor, wilsonLowerBound, withValidation, MIN_SAMPLES, MIN_ACCURACY, MIN_DISTINCT_FARMS, MIN_WILSON_LOWER_BOUND } from '@/services/diagnosisTests/gate';
-import { manifestDigest, measuredModel, runEvaluation, startEvaluation } from '@/services/diagnosisTests/evaluate';
+import { manifestDigest, measuredModel, runEvaluation, startEvaluation, governedRunReport } from '@/services/diagnosisTests/evaluate';
 import { addTestImage, listClasses, TestSetError } from '@/services/diagnosisTests/testSet';
 
 const mockQuery = query as jest.Mock;
@@ -299,5 +299,21 @@ describe('the test set as the administrator sees it', () => {
         expect(sql).toContain('JOIN diagnosis_governed_class_status s');
         expect(sql).toContain('r.manifest_hash IS NOT NULL');
         expect(rows).toEqual([{ crop: 'maize', label: 'common rust', photos: 24, fieldConfirmed: 3, tested: 24, correct: 22, independentFarms: 6 }]);
+    });
+});
+
+describe('governed evaluation report',()=>{
+    const runId='11111111-1111-4111-8111-111111111111';
+    it('distinguishes historical results from current evidence and returns no invalid class metrics',async()=>{
+        mockQuery.mockResolvedValueOnce({rows:[]})
+            .mockResolvedValueOnce({rows:[{id:runId,currently_valid:false,model:'fixture/model',total:10,done:10,correct:10}]})
+            .mockResolvedValueOnce({rows:[]});
+        await expect(governedRunReport(runId)).resolves.toMatchObject({run:{currently_valid:false,total:10},classes:[]});
+        expect(mockQuery.mock.calls[1][0]).toContain('diagnosis_valid_governed_runs');
+        expect(mockQuery.mock.calls[2][0]).toContain('diagnosis_governed_class_status');
+    });
+    it('rejects invalid run identities before querying',async()=>{
+        await expect(governedRunReport('not-an-id')).rejects.toMatchObject({status:404});
+        expect(mockQuery).not.toHaveBeenCalled();
     });
 });
