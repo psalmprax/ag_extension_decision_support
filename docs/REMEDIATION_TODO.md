@@ -247,3 +247,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify legacy cosine migration and 16 routine tests on exact head; confirm boot no longer overwrites routine. Audit remaining runtime DDL ownership and high-risk trigger behavior, then return to maintainability debt. Avoid using legacy cosine for indexed retrieval.
 
 - [ ] Verify runtime bootstrap removal on fresh CI and dev boot, including no tenant/demo reassignment and migration failure propagation. Audit dev seed isolation, bound boot-time migration subprocess and advisory lock, and review remaining trigger contracts before wider feature development.
+
+- [ ] Verify removal of implicit startup seeding and bounded migration lifecycle; validate actual process timeout and lock contention on real PostgreSQL, explicit dev fixture command isolation, and remaining trigger contracts. No automatic fixture data on boot.

@@ -53,6 +53,12 @@ describe('runtime DDL', () => {
     expect(boot).not.toMatch(/\b(?:UPDATE\s+(?:users|farmers)|INSERT\s+INTO\s+(?:tenants|tenant_memberships)|DELETE\s+FROM)\b/i);
   });
 
+  it('database pool startup never seeds synthetic records', () => {
+    const source = fs.readFileSync(path.join(SRC, 'services', 'db', 'pool.ts'), 'utf8');
+    expect(source).not.toMatch(/\bINSERT\s+INTO\b/i);
+    expect(source).not.toMatch(/\bseedInitialData\b/);
+  });
+
   it('recognises the statements it forbids', () => {
     const sample = path.join(require('os').tmpdir(), `ddl-sample-${process.pid}.ts`);
     fs.writeFileSync(sample, [
