@@ -185,7 +185,7 @@ async function withUploadQuota<T>(
 ): Promise<T> {
   return withTransaction(async client => {
     await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-    const owner = await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [ownerUserId]);
+    const owner = await client.query('SELECT id FROM users WHERE id = $1 AND is_active IS TRUE FOR UPDATE', [ownerUserId]);
     if (owner.rowCount !== 1) throw new Error('Upload owner was not found');
     if (!quotaExempt) await checkStorageQuota(ownerUserId, incomingBytes, client);
     // Farmer erasure locks this same row. The insert must occur while the

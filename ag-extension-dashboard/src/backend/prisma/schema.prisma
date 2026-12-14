@@ -1167,6 +1167,20 @@ model UploadRecord {
   @@map("upload_records")
 }
 
+/// Deliberately independent of users, farmers and upload_records: the job
+/// must survive a hard deletion or FK cascade. Only opaque object identities.
+model UploadDeletionJob {
+  uploadId       String    @id @map("upload_id") @db.Uuid
+  storageKey     String    @map("storage_key") @db.VarChar(255)
+  stagingKey     String?   @map("staging_key") @db.VarChar(255)
+  notBefore      DateTime  @map("not_before") @db.Timestamp(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+  attemptedAt    DateTime? @map("attempted_at") @db.Timestamp(6)
+  attempts       Int       @default(0)
+  @@index([notBefore, attemptedAt])
+  @@map("upload_deletion_jobs")
+}
+
 model VisitAttachment {
   visitId   String   @map("visit_id") @db.Uuid
   uploadId  String   @map("upload_id") @db.Uuid
