@@ -9,18 +9,18 @@ Baseline stage 79c72643, identical tracked tree to master 59571cbf. This registe
 | AG-003 | Open | Versioned claim registry with expert, provenance, scope, validity and contradiction records. |
 | AG-004 | Safety gate retained | Bind every extracted claim to approved evidence; never infer approval from citation score. |
 | AG-005 | Open | Multilingual adversarial corpus, structured extraction, abstention and independent agronomist validation. |
-| AG-006 | Partial | Preserve withheld candidate in staff review queue; add structured evidence/model metadata, retention and access tests. |
-| AG-007 | Partial | Await durable review insert before claiming queued; implement transactional outbox/retry, monitoring and recovery. |
+| AG-006 | Partial: private structured provenance and scoped review access candidate | Retention, remaining access audit and independent privacy acceptance remain open. |
+| AG-007 | Partial: automatic and officer-edit outbox, administrative recovery API, keyed manual review candidate | Standalone knowledge durability, recovery frontend, complete integration and operational acceptance remain open. |
 | AG-008 | Proposed code fix | No production pool denies source use; test in CI and outage simulation. |
 | AG-009 | External blocker | Farm/region/time-separated labelled diagnosis dataset, independent expert adjudication and calibrated abstention. |
 | AG-010 | External blocker | Preregistered consented controlled trial and independent evaluation. |
-| AG-011 | Open | Distinguish platform admin and tenant admin; migrate permissions, test every sensitive route and row policies. |
+| AG-011 | Partial: current database role/tenant/farmer predicates on review paths | Validate PostgreSQL cross-tenant negatives and extend protection across sensitive routes, jobs, exports and uploads. |
 | AG-012 | Partial: scan/integrity gates, isolated staging, current scope and safer retry implemented (default off) | Verify current CI including PostgreSQL scope/CAS tests; real cloud/scanner integration; private bucket/CDN and lifecycle; historical objects/URLs; orphan reconciliation; quota/resource limits and controlled rollout. |
 | AG-013 | Open | Case-specific outcome identity, field/crop/time match, independent verifier and closure versus efficacy metrics. |
 | AG-014 | External model gate | Legally usable training data, offline model release and low-end device benchmarks. |
 | AG-015 | External validation | Native agronomist language checks and consented field recordings. |
 | AG-016 | Proposed code fix | Canonical payload/query hash; changed-payload replay conflicts; run regression and integration tests. |
-| AG-017 | Partial | Atomic Redis reserve/complete with owner tokens, fail closed on unavailable production Redis, and durable operation/entity identity checks proposed. Validate real Redis concurrency and migrate critical routes to PostgreSQL transaction service; finite lease, crash-before-publication, legacy rollout and non-JSON responses remain limitations. |
+| AG-017 | Partial: PostgreSQL keyed manual review identity, replay and deletion tombstone candidate | Validate exact-head CI, populated migration, account-erasure/retention and commit-loss behavior; stable client keys, keyless submissions, real Redis concurrency, legacy rollout and remaining critical routes remain open. |
 | AG-018 | Operator gate | Load and failure testing, managed DB and independent replicas when justified. |
 | AG-019 | Operator gate | Confirm encrypted remote copies, test restore, record RPO/RTO. |
 | AG-020 | External data | Contract licensed local market feeds and validate freshness, coverage and units. |

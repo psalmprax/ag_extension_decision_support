@@ -199,3 +199,8 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 ### AG-006/007 candidate acceptance
 
 - [ ] Verify exact current head for automatic advisory message + outbox atomicity, private provenance, durable review identity, retry/dead-letter, erasure and tenant access; run actual PostgreSQL tests. Finish manual/officer-edit/knowledge paths, bounded admission and recovery monitoring/requeue, retention and independent operational review. Do not mark the entire finding complete on candidate CI alone.
+
+
+### AG-017 keyed manual-review persistence candidate
+
+- [ ] Verify 43562381 or successor on all exact-head CI, including concurrent HTTP retries, changed payload, revoked scope, rollback and post-deletion resurrection refusal. Validate populated identity backfill and account-erasure behavior, bound and approve retention, coordinate old writers, exercise connection loss during commit, add stable client identities and migrate remaining domain writes. Manual keyless requests are not protected. Do not mark the full AG-017 finding accepted.
