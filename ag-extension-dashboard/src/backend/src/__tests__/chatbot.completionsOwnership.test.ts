@@ -196,7 +196,7 @@ describe('chat completions conversation ownership (IDOR)', () => {
             pending.push(() => resolve({ rows: [{ id: 'review' }], rowCount: 1 }));
         }));
         const advisory = { conversationId: CONVERSATION_ID, createdBy: FARMER_USER_ID, recommendation: 'candidate', trigger: 'no_sources' as const };
-        const knowledge = { userId: FARMER_USER_ID, expectedTenantId: '00000000-0000-4000-8000-000000000008', question: 'question', recommendation: 'answer', trigger: 'no_sources' as const };
+        const knowledge = { userId: FARMER_USER_ID, expectedTenantId: '00000000-0000-4000-8000-000000000008', history: { answer:'Safe guidance' }, question: 'question', recommendation: 'answer', trigger: 'no_sources' as const };
         const first = enqueueAdvisoryReview(advisory);
         const second = enqueueKnowledgeReview(knowledge);
         try {

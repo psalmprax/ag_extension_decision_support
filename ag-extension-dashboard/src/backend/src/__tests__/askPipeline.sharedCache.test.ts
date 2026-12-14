@@ -4,7 +4,7 @@ import { cacheSet } from '@/services/cacheService';
 import { checkExactCachesOnly } from '@/services/knowledge/cacheLookup';
 import { callReasoningAgentic } from '@/services/knowledge/reasoning';
 import { logSearch } from '@/services/knowledge/searchLog';
-import { enqueueKnowledgeReview } from '@/services/knowledge/reviewQueue';
+import { persistKnowledgeReview } from '@/services/knowledge/reviewQueue';
 import { VectorService } from '@/services/vectorService';
 import { findSharedAnswer, knowledgeSourcesRevision, saveSharedAnswer, KNOWLEDGE_BASE_DAYS } from '@/services/knowledge/sharedAnswerCache';
 import type { SearchResult } from '@/services/vectorService';
@@ -44,7 +44,7 @@ jest.mock('@/services/knowledge/visuals', () => ({
 }));
 jest.mock('@/services/knowledge/searchLog', () => ({ logSearch: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('@/services/knowledge/reviewQueue', () => ({
-    enqueueKnowledgeReview: jest.fn().mockResolvedValue('review-1'),
+    persistKnowledgeReview: jest.fn().mockResolvedValue({id:'review-1',reviewStatus:'pending'}),
     reviewTriggerFor: jest.requireActual('@/services/knowledge/reviewQueue').reviewTriggerFor,
 }));
 jest.mock('@/utils/logger', () => ({
@@ -178,7 +178,7 @@ describe('answers shared between users', () => {
         const result = await runAskQuestion('user-2', 'How should I treat maize leaf rust?', undefined, { language: 'en' });
 
         expect(result.reviewStatus).toBe('pending');
-        expect(enqueueKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({
+        expect(persistKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({
             userId: 'user-2',
             expectedTenantId: TENANT,
             question: 'How should I treat maize leaf rust?',
@@ -186,7 +186,8 @@ describe('answers shared between users', () => {
             recommendation: 'Apply a fungicide at 2 ml per litre of water.',
             provenance: expect.objectContaining({origin:'cached',candidateHash:expect.stringMatching(/^[0-9a-f]{64}$/),deliveredHash:expect.stringMatching(/^[0-9a-f]{64}$/)}),
         }));
-        expect(logSearch).toHaveBeenCalledTimes(1);
+        expect(logSearch).not.toHaveBeenCalled();
+        expect(persistKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({history:expect.objectContaining({answer:result.answer})}));
         expect(result.answer).not.toContain('Apply a fungicide at 2 ml per litre of water.');
         expect(logSearch).not.toHaveBeenCalledWith(expect.anything(),expect.anything(),expect.anything(),expect.anything(),'Apply a fungicide at 2 ml per litre of water.',expect.anything(),expect.anything());
     });
@@ -200,7 +201,7 @@ describe('answers shared between users', () => {
         const result = await runAskQuestion('user-1', 'How should I treat maize leaf rust?', undefined, { language: 'en' });
 
         expect(result.reviewStatus).toBe('pending');
-        expect(enqueueKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({
+        expect(persistKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({
             userId: 'user-1',
             expectedTenantId: TENANT,
             question: 'How should I treat maize leaf rust?',
@@ -210,16 +211,19 @@ describe('answers shared between users', () => {
         }));
         expect(result.answer).not.toContain('Apply a fungicide at 2 ml per litre of water.');
         expect(JSON.stringify(result)).not.toContain('candidateHash');
+        expect(logSearch).not.toHaveBeenCalled();
+        expect(persistKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({history:expect.objectContaining({answer:result.answer})}));
     });
 
     it.each(['pending', 'unavailable'] as const)('does not cache review-bound generated answers (%s)', async (status) => {
-        jest.mocked(enqueueKnowledgeReview).mockResolvedValueOnce(status === 'pending' ? 'review-id' : null);
+        jest.mocked(persistKnowledgeReview).mockResolvedValueOnce(status === 'pending' ? {id:'review-id',reviewStatus:'pending'} : null);
         jest.mocked(callReasoningAgentic).mockResolvedValueOnce({
             answer: 'Apply a fungicide at 2 ml per litre of water. '.repeat(8),
             reasoning: 'Treatment suggestion.',
         });
         const result = await runAskQuestion('user-1', 'How should I treat maize leaf rust?', undefined, { language: 'en' });
         expect(result.reviewStatus).toBe(status);
+        expect(logSearch).not.toHaveBeenCalled();
         expect(cacheSet).not.toHaveBeenCalled();
         expect(saveSharedAnswer).not.toHaveBeenCalled();
         expect(result.answer).not.toContain('Apply a fungicide at 2 ml per litre');

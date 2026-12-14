@@ -40,6 +40,7 @@ const input={conversationId:conversation,createdBy:owner,tenantId:tenant,deliver
             CREATE TABLE recommendation_reviews(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),tenant_id uuid,farmer_id uuid,
                 created_by uuid,recommendation text,evidence_status text,trigger text,disposition text,
                 report_id uuid,confidence numeric,status text DEFAULT 'pending',created_at timestamp DEFAULT NOW());
+            CREATE TABLE knowledge_searches (id uuid PRIMARY KEY,user_id uuid NOT NULL,query text NOT NULL,answer text,reasoning text,visuals jsonb,category text,created_at timestamp DEFAULT NOW());
             CREATE TABLE reports(id uuid PRIMARY KEY,tenant_id uuid,generated_by uuid);
         `);
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261230100000_advisory_review_outbox/migration.sql'),'utf8'));
@@ -51,7 +52,7 @@ const input={conversationId:conversation,createdBy:owner,tenantId:tenant,deliver
         await pool.query("INSERT INTO chat_conversations VALUES ($1,$2,$3,'farmer_thread'),($4,NULL,$3,'officer_ai')",[conversation,farmer,officer,privateConversation]);
     });
     beforeEach(async()=>{
-        await pool.query('TRUNCATE recommendation_reviews,advisory_review_intents,chat_messages,analytics_events,manual_review_request_identities');
+        await pool.query('TRUNCATE recommendation_reviews,advisory_review_intents,chat_messages,analytics_events,manual_review_request_identities,knowledge_searches');
         await pool.query("UPDATE farmers SET is_active=true,is_demo=false,tenant_id=$1,assigned_officer_id=$2 WHERE id=$3",[tenant,officer,farmer]);
         await pool.query("UPDATE users SET is_active=true,is_demo=false,role='farmer',tenant_id=$2 WHERE id=$1",[owner,tenant]);
     });
@@ -108,7 +109,7 @@ const input={conversationId:conversation,createdBy:owner,tenantId:tenant,deliver
         expect(await count('recommendation_reviews')).toBe(1);
     });
     it('persists standalone knowledge evidence only for a currently authorized farmer',async()=>{
-        const request={userId:owner,expectedTenantId:tenant,question:'Private question',recommendation:'Private answer',trigger:'no_sources' as const};
+        const request={userId:owner,expectedTenantId:tenant,history:{answer:'Safe guidance'},question:'Private question',recommendation:'Private answer',trigger:'no_sources' as const};
         await pool.query('UPDATE users SET tenant_id=$1 WHERE id=$2',[otherTenant,owner]);
         await expect(enqueueKnowledgeReview(request)).resolves.toBeNull();
         await pool.query('UPDATE users SET tenant_id=$1,is_active=false WHERE id=$2',[tenant,owner]);

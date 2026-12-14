@@ -396,6 +396,10 @@ router.post('/ask', requirePaidPlan('knowledge_ai'), async (req: Request, res: R
             });
         }
 
+        if (result.reviewStatus === 'unavailable') {
+            return res.status(503).json({ success: false, error: 'Knowledge review persistence is unavailable. Please retry.' });
+        }
+
         // The pipeline records one history row, which also counts toward the daily quota.
         const citations = await resolveAnswerCitations(question, result.contextUsed);
 

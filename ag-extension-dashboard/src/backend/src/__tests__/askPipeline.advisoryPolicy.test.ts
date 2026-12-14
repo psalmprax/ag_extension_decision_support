@@ -5,6 +5,7 @@ import { resolveUserContext } from '@/services/knowledge/userContext';
 import { fetchLiveAgriContext } from '@/services/knowledge/liveAgriContext';
 import { callReasoningAgentic } from '@/services/knowledge/reasoning';
 import { logSearch } from '@/services/knowledge/searchLog';
+import { persistKnowledgeReview } from '@/services/knowledge/reviewQueue';
 import { VectorService } from '@/services/vectorService';
 import { enrichContextWithWebFallbacks } from '@/services/knowledge/webEnrichment';
 import { cacheSet } from '@/services/cacheService';
@@ -48,6 +49,10 @@ jest.mock('@/services/knowledge/liveAgriContext', () => ({
 jest.mock('@/services/knowledge/visuals', () => ({
     postProcessResponse: jest.fn(async (result: ReasoningResult) => ({ visuals: result.visuals })),
 }));
+jest.mock('@/services/knowledge/reviewQueue', () => ({
+    ...jest.requireActual('@/services/knowledge/reviewQueue'),
+    persistKnowledgeReview: jest.fn().mockResolvedValue(null),
+}));
 jest.mock('@/services/knowledge/searchLog', () => ({
     logSearch: jest.fn().mockResolvedValue(undefined),
 }));
@@ -69,11 +74,9 @@ describe('Knowledge advisory policy integration', () => {
         expect(result.visuals).toBeUndefined();
         expect(result.safety?.safe).toBe(false);
         expect(result.advisoryQuality?.regulatoryAuthorization).toBe('not_established');
-        expect(logSearch).toHaveBeenCalledWith(
-            'user-1', expect.any(String), expect.any(String), undefined,
-            result.answer, result.reasoning, undefined
-        );
-        expect(logSearch).toHaveBeenCalledTimes(1);
+        expect(persistKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({history:expect.objectContaining({answer:result.answer,reasoning:result.reasoning,visuals:undefined})}));
+        expect(logSearch).not.toHaveBeenCalled();
+        expect(result.reviewStatus).toBe('unavailable');
     });
 
     it('preserves sourced infestation thresholds without treating them as insecticide doses', async () => {
@@ -257,7 +260,7 @@ describe('Knowledge advisory policy integration', () => {
         expect(logSearch).not.toHaveBeenCalled();
     });
 
-    it('records a cached answer once for history and daily quota accounting', async () => {
+    it('passes a review-required cached answer to atomic history persistence only once', async () => {
         jest.mocked(checkExactCachesOnly).mockResolvedValueOnce({
             answer: 'Cached guidance.', reasoning: '', contextUsed: [], cached: true, answerMode: 'generated',
         });
@@ -266,27 +269,27 @@ describe('Knowledge advisory policy integration', () => {
 
         expect(result.cached).toBe(true);
         expect(callReasoningAgentic).not.toHaveBeenCalled();
-        expect(logSearch).toHaveBeenCalledTimes(1);
-        // Recorded as delivered: a cached answer with no eligible source carries the evidence note.
-        expect(logSearch).toHaveBeenCalledWith(
-            'user-1', 'Maize advice', undefined, undefined,
-            `Cached guidance.\n\n${getAdvisoryMessages('en').noEvidence}`, '', undefined
-        );
+        expect(logSearch).not.toHaveBeenCalled();
+        expect(persistKnowledgeReview).toHaveBeenCalledTimes(1);
+        expect(persistKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({history:expect.objectContaining({answer:`Cached guidance.\n\n${getAdvisoryMessages('en').noEvidence}`})}));
     });
 
     it.each(['generated', 'cached', 'extractive'] as const)(
-        'returns the %s answer when history persistence stalls',
+        'returns the %s answer when ordinary history persistence stalls',
         async path => {
             jest.useFakeTimers();
             try {
+                const safeSource: SearchResult = {id:'source-1',content:'Scout before selecting a treatment.',metadata:{contentOrigin:'organisation',retrieval:{vectorSimilarity:0.8},title:'Extension guidance'},score:0.9};
                 if (path === 'cached') {
                     jest.mocked(checkExactCachesOnly).mockResolvedValueOnce({
-                        answer: 'Cached guidance.', reasoning: '', contextUsed: [], cached: true, answerMode: 'generated',
+                        answer: 'Scout the maize field regularly [1].', reasoning: '', contextUsed: [safeSource], cached: true, answerMode: 'generated',
                     });
                 } else if (path === 'extractive') {
+                    jest.mocked(VectorService.hybridSearch).mockResolvedValueOnce([{...safeSource,content:'Scout the maize field regularly and record leaf damage [1].'}]);
                     jest.mocked(callReasoningAgentic).mockRejectedValueOnce(new Error('Provider unavailable'));
                 } else {
                     jest.mocked(resolveUserContext).mockReturnValueOnce(new Promise(() => {}));
+                    jest.mocked(callReasoningAgentic).mockResolvedValueOnce({answer:'Scout maize fields regularly [1].',reasoning:'Field observation.'});
                 }
                 let rejectWrite: (error: Error) => void = () => { throw new Error('Write not started'); };
                 jest.mocked(logSearch).mockReturnValueOnce(new Promise((_resolve, reject) => {
@@ -326,6 +329,7 @@ describe('Knowledge advisory policy integration', () => {
 
     it('returns the answer and reports a history persistence failure', async () => {
         jest.mocked(logSearch).mockRejectedValueOnce(new Error('Database failure'));
+        jest.mocked(callReasoningAgentic).mockResolvedValueOnce({answer:'Scout maize fields regularly [1].',reasoning:'Field observation.'});
 
         const result = await runAskQuestion('user-1', 'Maize advice');
 

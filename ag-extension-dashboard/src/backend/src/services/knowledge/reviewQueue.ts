@@ -85,77 +85,121 @@ export async function enqueueAdvisoryReview(params: {
     }
 }
 
-// A failed COMMIT acknowledgement does not prove rollback. Confirm only the
-// server-generated operation ID, under current authorization; never reinsert
-// an uncertain write (which could recreate evidence erased in the meantime).
-async function confirmKnowledgeReview(id: string, userId: string, expectedTenantId: string): Promise<string | null> {
+export interface KnowledgeReviewHistory {
+    answer: string;
+    reasoning?: string;
+    visuals?: unknown;
+    category?: string;
+}
+
+interface KnowledgeReviewInput {
+    userId: string;
+    expectedTenantId: string | null;
+    question: string;
+    recommendation: string;
+    trigger: ReviewTrigger;
+    history: KnowledgeReviewHistory;
+    provenance?: { version: 1; origin: 'generated' | 'cached' | 'extractive'; candidateHash: string; deliveredHash: string; decisionHash: string; evidenceStatus: string };
+}
+
+interface PersistedKnowledgeReview {
+    id: string;
+    reviewStatus: 'pending' | 'not_required';
+}
+
+interface KnowledgeCommitRow {
+    id: string;
+    review_required: boolean;
+}
+
+// The same generated UUID identifies both rows. An uncertain commit is never
+// retried blindly, and confirmation requires both records plus current scope.
+async function confirmKnowledgeReview(id: string, userId: string, expectedTenantId: string | null): Promise<KnowledgeCommitRow | null> {
     try {
-        const result = await query<{ id: string }>(
-            `SELECT r.id FROM recommendation_reviews r
+        const result = await query<KnowledgeCommitRow>(
+            `SELECT r.id, TRUE AS review_required FROM recommendation_reviews r
+              JOIN knowledge_searches h ON h.id=r.id AND h.user_id=r.created_by
               JOIN users u ON u.id = r.created_by
               JOIN farmers f ON f.id = r.farmer_id
               WHERE r.id = $1 AND r.created_by = $2 AND u.role = 'farmer'
                 AND r.tenant_id = $3 AND r.tenant_id IS NOT DISTINCT FROM f.tenant_id
+                AND r.recommendation <> '[deleted]'
                 AND ${reviewFarmerAccessSql('f','u',true)}
-              FOR SHARE OF r,u,f`,
+              FOR SHARE OF r,u,f,h`,
             [id, userId, expectedTenantId], { statementTimeoutMs: 500 },
         );
-        return result.rows[0]?.id ?? null;
+        return result.rows[0] ?? null;
     } catch {
         logger.warn('Knowledge review commit could not be confirmed');
         return null;
     }
 }
 
-/** Queue a knowledge answer for a user-scoped human review, including cached answers. */
-export async function enqueueKnowledgeReview(params: {
-    userId: string;
-    expectedTenantId: string | null;
-    question: string;
-    recommendation: string;
-    trigger: ReviewTrigger;
-    provenance?: { version: 1; origin: 'generated' | 'cached' | 'extractive'; candidateHash: string; deliveredHash: string; decisionHash: string; evidenceStatus: string };
-}): Promise<string | null> {
-    const expectedTenantId = params.expectedTenantId;
-    if (!expectedTenantId) return null;
-    const reviewId = randomUUID();
+async function writeKnowledgeReview(params: KnowledgeReviewInput, reviewId: string): Promise<KnowledgeCommitRow | null> {
     try {
-        const result = await withReviewWriteSlot(async () => {
-            try {
-                return await query<{ id: string }>(
-            `INSERT INTO recommendation_reviews
-               (tenant_id, farmer_id, created_by, recommendation, evidence_status, trigger, review_provenance, id)
-             SELECT f.tenant_id, f.id, u.id, $2, 'no_verified_source', $3, $4::jsonb, $5
-               FROM users u
-               JOIN LATERAL (
-                 SELECT profile.id, profile.tenant_id FROM farmers profile
-                  WHERE profile.user_id = u.id AND ${reviewFarmerAccessSql('profile','u',true)}
-                  ORDER BY profile.created_at DESC, profile.id
-                  LIMIT 1 FOR SHARE OF profile
-               ) f ON true
-              WHERE u.id = $1 AND u.role = 'farmer' AND f.tenant_id = $6
-              FOR SHARE OF u
-             RETURNING id`,
+        const result = await query<KnowledgeCommitRow>(
+            `WITH eligible_user AS MATERIALIZED (
+                 SELECT u.* FROM users u WHERE u.id=$1 AND u.is_active IS TRUE AND u.is_demo IS NOT TRUE
+                   AND u.tenant_id IS NOT DISTINCT FROM $6
+                 FOR SHARE OF u
+             ), eligible_farmer AS MATERIALIZED (
+                 SELECT f.id,f.tenant_id,u.id AS created_by FROM eligible_user u
+                 JOIN LATERAL (
+                    SELECT profile.id,profile.tenant_id FROM farmers profile
+                     WHERE profile.user_id=u.id AND ${reviewFarmerAccessSql('profile','u',true)}
+                     ORDER BY profile.created_at DESC,profile.id LIMIT 1 FOR SHARE OF profile
+                 ) f ON true
+                 WHERE u.role = 'farmer' AND f.tenant_id = $6
+             ), review AS (
+                 INSERT INTO recommendation_reviews
+                    (tenant_id,farmer_id,created_by,recommendation,evidence_status,trigger,review_provenance,id)
+                 SELECT tenant_id,id,created_by,$2,'no_verified_source',$3,$4::jsonb,$5 FROM eligible_farmer
+                 RETURNING id,created_by
+             ), history AS (
+                 INSERT INTO knowledge_searches (id,user_id,query,answer,reasoning,visuals,category,created_at)
+                 SELECT id,created_by,$7,$8,$9,$10::jsonb,$11,NOW() FROM review
+                 UNION ALL
+                 SELECT $5,id,$7,$8,$9,$10::jsonb,$11,NOW() FROM eligible_user
+                   WHERE role IN ('admin','regional_manager','extension_officer','agent')
+                 RETURNING id
+             )
+             SELECT h.id,EXISTS(SELECT 1 FROM review r WHERE r.id=h.id) AS review_required FROM history h`,
             [
                 params.userId,
                 `Question:\n${params.question}\n\nAnswer:\n${params.recommendation}`,
                 params.trigger,
                 params.provenance ? JSON.stringify(params.provenance) : null,
                 reviewId,
-                expectedTenantId,
+                params.expectedTenantId,
+                params.question,
+                params.history.answer,
+                params.history.reasoning ?? null,
+                params.history.visuals == null ? null : JSON.stringify(params.history.visuals),
+                params.history.category ?? null,
             ],
             { statementTimeoutMs: REVIEW_STATEMENT_TIMEOUT_MS },
-                );
-            } catch {
-                const confirmed = await confirmKnowledgeReview(reviewId, params.userId, expectedTenantId);
-                return { rows: confirmed ? [{ id: confirmed }] : [], rowCount: confirmed ? 1 : 0 };
-            }
-        });
-        const id = result?.rows[0]?.id ?? null;
-        if (id) logger.info(`Queued knowledge answer ${id} for agronomic review (${params.trigger})`);
-        return id;
+        );
+        return result.rows[0] ?? null;
     } catch {
-        logger.warn('Could not queue knowledge answer for review');
+        return confirmKnowledgeReview(reviewId, params.userId, params.expectedTenantId);
+    }
+}
+
+/** Atomically persist safe history and a private review where current farmer scope requires one. */
+export async function persistKnowledgeReview(params: KnowledgeReviewInput): Promise<PersistedKnowledgeReview | null> {
+    try {
+        const row = await withReviewWriteSlot(() => writeKnowledgeReview(params, randomUUID()));
+        if (!row) return null;
+        return { id: row.id, reviewStatus: row.review_required ? 'pending' : 'not_required' };
+    } catch {
+        logger.warn('Could not persist knowledge review and safe history');
         return null;
     }
+}
+
+/** Compatibility adapter for callers specifically checking whether a farmer review was queued. */
+export async function enqueueKnowledgeReview(params: KnowledgeReviewInput): Promise<string | null> {
+    if (!params.expectedTenantId) return null;
+    const result = await persistKnowledgeReview(params);
+    return result?.reviewStatus === 'pending' ? result.id : null;
 }

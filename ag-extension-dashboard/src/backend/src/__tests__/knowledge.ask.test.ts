@@ -62,6 +62,14 @@ describe('Knowledge answer availability', () => {
         expect(usageService.recordKnowledgeSearch).not.toHaveBeenCalled();
     });
 
+    it('does not return a successful review-bound answer or a share token when persistence is unconfirmed', async () => {
+        jest.mocked(KnowledgeService.askQuestion).mockResolvedValueOnce({answer:'Safe guidance.',reasoning:'',contextUsed:[],cached:false,answerMode:'generated',reviewStatus:'unavailable'});
+        const res = await request(app).post('/knowledge/ask').send({question:'Maize advice'});
+        expect(res.status).toBe(503);
+        expect(res.body.data).toBeUndefined();
+        expect(usageService.recordKnowledgeSearch).not.toHaveBeenCalled();
+    });
+
     it.each(['generated', 'extractive'] as const)('preserves %s answer mode and quota accounting', async answerMode => {
         jest.mocked(KnowledgeService.askQuestion).mockResolvedValueOnce({
             answer: 'Scout maize fields.', reasoning: '', contextUsed: [], cached: false, answerMode,

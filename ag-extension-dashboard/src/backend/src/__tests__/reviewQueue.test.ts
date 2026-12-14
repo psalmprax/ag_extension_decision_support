@@ -49,7 +49,7 @@ describe('enqueueAdvisoryReview', () => {
         it('only queues answers for users with an active, linked farmer profile', async () => {
             mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
             await expect(enqueueKnowledgeReview({
-                userId: 'u1', expectedTenantId: 'tenant', question: 'Private question', recommendation: 'Answer', trigger: 'no_sources',
+                userId: 'u1', expectedTenantId: 'tenant', history: { answer: 'Safe guidance' }, question: 'Private question', recommendation: 'Answer', trigger: 'no_sources',
             })).resolves.toBeNull();
             expect(mockQuery.mock.calls[0]?.[0]).toContain('JOIN LATERAL');
             expect(mockQuery.mock.calls[0]?.[0]).not.toContain('LEFT JOIN LATERAL');
@@ -63,23 +63,24 @@ describe('enqueueAdvisoryReview', () => {
             expect(sql).toContain('f.tenant_id = $6');
             expect(mockQuery.mock.calls[0][1][5]).toBe('tenant');
             expect(sql).toContain('FOR SHARE OF u');
+            expect(sql).toContain('INSERT INTO knowledge_searches');
             expect(sql).not.toContain('COALESCE(f.tenant_id');
         });
         it('fails closed without a resolved retrieval tenant', async () => {
-            await expect(enqueueKnowledgeReview({ userId: 'u1', expectedTenantId: null, question: 'q', recommendation: 'candidate', trigger: 'no_sources' })).resolves.toBeNull();
+            await expect(enqueueKnowledgeReview({ userId: 'u1', expectedTenantId: null, history: { answer: 'Safe guidance' }, question: 'q', recommendation: 'candidate', trigger: 'no_sources' })).resolves.toBeNull();
             expect(mockQuery).not.toHaveBeenCalled();
         });
         it('stores structured provenance only in the private review row', async () => {
-            mockQuery.mockResolvedValueOnce({rows:[{id:'review-id'}]});
+            mockQuery.mockResolvedValueOnce({rows:[{id:'review-id',review_required:true}]});
             const provenance={version:1 as const,origin:'generated' as const,candidateHash:'a'.repeat(64),deliveredHash:'b'.repeat(64),decisionHash:'decision',evidenceStatus:'general_guidance_only'};
-            await expect(enqueueKnowledgeReview({userId: 'u1', expectedTenantId: 'tenant',question:'question',recommendation:'private candidate',trigger:'safety_boundary',provenance})).resolves.toBe('review-id');
+            await expect(enqueueKnowledgeReview({userId: 'u1', expectedTenantId: 'tenant', history: { answer: 'Safe guidance' },question:'question',recommendation:'private candidate',trigger:'safety_boundary',provenance})).resolves.toBe('review-id');
             expect(mockQuery.mock.calls[0][0]).toContain('review_provenance');
             expect(JSON.parse(mockQuery.mock.calls[0][1][3])).toEqual(provenance);
         });
         it('confirms an ambiguous commit using the same server-generated identity', async () => {
             mockQuery.mockRejectedValueOnce(new Error('connection lost during commit'));
-            mockQuery.mockImplementationOnce(async (_sql: string, params: string[]) => ({ rows: [{ id: params[0] }], rowCount: 1 }));
-            const id = await enqueueKnowledgeReview({ userId: 'u1', expectedTenantId: 'tenant', question: 'question', recommendation: 'candidate', trigger: 'no_sources' });
+            mockQuery.mockImplementationOnce(async (_sql: string, params: string[]) => ({ rows: [{ id: params[0], review_required:true }], rowCount: 1 }));
+            const id = await enqueueKnowledgeReview({ userId: 'u1', expectedTenantId: 'tenant', history: { answer: 'Safe guidance' }, question: 'question', recommendation: 'candidate', trigger: 'no_sources' });
             const operationId = mockQuery.mock.calls[0][1][4];
             expect(operationId).toMatch(/^[0-9a-f-]{36}$/);
             expect(id).toBe(operationId);
@@ -95,17 +96,18 @@ describe('enqueueAdvisoryReview', () => {
             mockQuery.mockRejectedValueOnce(new Error('connection lost'));
             if (mode === 'absent') mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
             else mockQuery.mockRejectedValueOnce(new Error('database unavailable'));
-            await expect(enqueueKnowledgeReview({ userId: 'u1', expectedTenantId: 'tenant', question: 'q', recommendation: 'candidate', trigger: 'no_sources' })).resolves.toBeNull();
+            await expect(enqueueKnowledgeReview({ userId: 'u1', expectedTenantId: 'tenant', history: { answer: 'Safe guidance' }, question: 'q', recommendation: 'candidate', trigger: 'no_sources' })).resolves.toBeNull();
             expect(mockQuery).toHaveBeenCalledTimes(2);
             expect(mockQuery.mock.calls[1][0]).not.toContain('INSERT');
         });
 
         it('retains the entire knowledge review and uses the database deadline', async () => {
-            mockQuery.mockResolvedValueOnce({ rows: [{ id: 'r' }] });
+            mockQuery.mockResolvedValueOnce({ rows: [{ id: 'r', review_required: true }] });
             const recommendation = 'a'.repeat(12000) + ' final evidence';
-            await expect(enqueueKnowledgeReview({ userId: 'u1', expectedTenantId: 'tenant', question: 'question', recommendation, trigger: 'safety_boundary' })).resolves.toBe('r');
+            await expect(enqueueKnowledgeReview({ userId: 'u1', expectedTenantId: 'tenant', history: { answer: 'Safe guidance' }, question: 'question', recommendation, trigger: 'safety_boundary' })).resolves.toBe('r');
             expect(mockQuery.mock.calls[0][1][1]).toBe(`Question:\nquestion\n\nAnswer:\n${recommendation}`);
             expect(mockQuery.mock.calls[0][2]).toEqual({ statementTimeoutMs: 1500 });
+            expect(mockQuery.mock.calls[0][1][7]).toBe('Safe guidance');
         });
     });
 

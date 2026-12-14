@@ -1,7 +1,7 @@
 import { Client, Pool } from 'pg';
 import { getPool } from '@/services/db/pool';
 import { query } from '@/services/db/query';
-import { enqueueAdvisoryReview, enqueueKnowledgeReview } from '@/services/knowledge/reviewQueue';
+import { enqueueAdvisoryReview, enqueueKnowledgeReview, persistKnowledgeReview } from '@/services/knowledge/reviewQueue';
 import { query as reviewQuery } from '@/services/databaseService';
 
 jest.mock('@/services/db/pool', () => ({ getPool: jest.fn() }));
@@ -24,6 +24,7 @@ const schema = `review_deadline_test_${process.pid}`;
                 is_demo boolean DEFAULT false, user_id text, assigned_officer_id text, region text, created_at timestamp DEFAULT NOW());
             CREATE TABLE users (id text PRIMARY KEY, tenant_id text, role text, is_active boolean,
                 is_demo boolean DEFAULT false, is_system_admin boolean DEFAULT false, region text);
+            CREATE TABLE knowledge_searches (id uuid PRIMARY KEY,user_id text NOT NULL,query text NOT NULL,answer text,reasoning text,visuals jsonb,category text,created_at timestamp DEFAULT NOW());
             CREATE TABLE chat_conversations (id text PRIMARY KEY, farmer_id text, kind text);
             CREATE TABLE recommendation_reviews (
                 id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id text, farmer_id text,
@@ -65,17 +66,35 @@ const schema = `review_deadline_test_${process.pid}`;
             await query(sql, params, options);
             throw new Error('simulated lost COMMIT acknowledgement');
         });
-        const id = await enqueueKnowledgeReview({ userId: 'farmer-user', expectedTenantId: 'tenant', question: 'q', recommendation: 'ambiguous private candidate', trigger: 'no_sources' });
+        const id = await enqueueKnowledgeReview({ userId: 'farmer-user', expectedTenantId: 'tenant', history: { answer: 'Safe guidance' }, question: 'q', recommendation: 'ambiguous private candidate', trigger: 'no_sources' });
         expect(id).toEqual(expect.any(String));
         const rows = await pool.query("SELECT id FROM recommendation_reviews WHERE recommendation LIKE '%ambiguous private candidate'");
         expect(rows.rows).toEqual([{ id }]);
+        expect((await pool.query('SELECT id,answer FROM knowledge_searches WHERE id=$1',[id])).rows).toEqual([{id,answer:'Safe guidance'}]);
+    });
+
+    it('rolls back both records when safe history cannot be inserted', async () => {
+        await pool.query("ALTER TABLE knowledge_searches ADD CONSTRAINT fixture_history_refusal CHECK (answer <> 'Refused history') NOT VALID");
+        try {
+            await expect(enqueueKnowledgeReview({ userId:'farmer-user',expectedTenantId:'tenant',question:'rollback question',recommendation:'rollback private candidate',trigger:'no_sources',history:{answer:'Refused history'} })).resolves.toBeNull();
+            expect((await pool.query("SELECT COUNT(*)::int AS n FROM recommendation_reviews WHERE recommendation LIKE '%rollback private candidate'")).rows[0].n).toBe(0);
+            expect((await pool.query("SELECT COUNT(*)::int AS n FROM knowledge_searches WHERE query='rollback question'")).rows[0].n).toBe(0);
+        } finally { await pool.query('ALTER TABLE knowledge_searches DROP CONSTRAINT fixture_history_refusal'); }
+    });
+
+    it('rolls back safe history when the private review insert fails', async () => {
+        await pool.query("ALTER TABLE recommendation_reviews ADD CONSTRAINT fixture_review_refusal CHECK (recommendation NOT LIKE '%refused candidate') NOT VALID");
+        try {
+            await expect(enqueueKnowledgeReview({ userId:'farmer-user',expectedTenantId:'tenant',question:'review rollback question',recommendation:'refused candidate',trigger:'no_sources',history:{answer:'Safe guidance'} })).resolves.toBeNull();
+            expect((await pool.query("SELECT COUNT(*)::int AS n FROM knowledge_searches WHERE query='review rollback question'")).rows[0].n).toBe(0);
+        } finally { await pool.query('ALTER TABLE recommendation_reviews DROP CONSTRAINT fixture_review_refusal'); }
     });
 
     it('rejects review persistence after a transfer since retrieval', async () => {
         await pool.query("UPDATE farmers SET tenant_id='new-tenant' WHERE id='farmer'");
         await pool.query("UPDATE users SET tenant_id='new-tenant' WHERE id='farmer-user'");
         try {
-            await expect(enqueueKnowledgeReview({ userId: 'farmer-user', expectedTenantId: 'tenant', question: 'q', recommendation: 'stale tenant candidate', trigger: 'no_sources' })).resolves.toBeNull();
+            await expect(enqueueKnowledgeReview({ userId: 'farmer-user', expectedTenantId: 'tenant', history: { answer: 'Safe guidance' }, question: 'q', recommendation: 'stale tenant candidate', trigger: 'no_sources' })).resolves.toBeNull();
             const count = await pool.query("SELECT COUNT(*)::int AS n FROM recommendation_reviews WHERE recommendation LIKE '%stale tenant candidate'");
             expect(count.rows[0]?.n).toBe(0);
         } finally {
@@ -91,7 +110,7 @@ const schema = `review_deadline_test_${process.pid}`;
             throw new Error('simulated lost COMMIT acknowledgement after transfer');
         });
         try {
-            await expect(enqueueKnowledgeReview({ userId: 'farmer-user', expectedTenantId: 'tenant', question: 'q', recommendation: 'transfer candidate', trigger: 'no_sources' })).resolves.toBeNull();
+            await expect(enqueueKnowledgeReview({ userId: 'farmer-user', expectedTenantId: 'tenant', history: { answer: 'Safe guidance' }, question: 'q', recommendation: 'transfer candidate', trigger: 'no_sources' })).resolves.toBeNull();
         } finally {
             await pool.query("UPDATE farmers SET tenant_id='tenant' WHERE id='farmer'");
         }
@@ -103,9 +122,17 @@ const schema = `review_deadline_test_${process.pid}`;
             await pool.query('DELETE FROM recommendation_reviews WHERE id=$1', [params?.[4]]);
             throw new Error('simulated lost COMMIT acknowledgement after erasure');
         });
-        await expect(enqueueKnowledgeReview({ userId: 'farmer-user', expectedTenantId: 'tenant', question: 'q', recommendation: 'erased candidate', trigger: 'no_sources' })).resolves.toBeNull();
+        await expect(enqueueKnowledgeReview({ userId: 'farmer-user', expectedTenantId: 'tenant', history: { answer: 'Safe guidance' }, question: 'q', recommendation: 'erased candidate', trigger: 'no_sources' })).resolves.toBeNull();
         const count = await pool.query("SELECT COUNT(*)::int AS n FROM recommendation_reviews WHERE recommendation LIKE '%erased candidate'");
         expect(count.rows[0]?.n).toBe(0);
+    });
+
+    it('records history but no private review for an authorized staff account', async () => {
+        await pool.query("INSERT INTO users (id,tenant_id,role,is_active) VALUES ('staff-user','tenant','extension_officer',true)");
+        const result = await persistKnowledgeReview({userId:'staff-user',expectedTenantId:'tenant',question:'staff question',recommendation:'not for review',trigger:'no_sources',history:{answer:'Staff guidance'}});
+        expect(result).toMatchObject({reviewStatus:'not_required'});
+        expect((await pool.query("SELECT answer FROM knowledge_searches WHERE user_id='staff-user'")).rows).toEqual([{answer:'Staff guidance'}]);
+        expect((await pool.query("SELECT COUNT(*)::int AS n FROM recommendation_reviews WHERE created_by='staff-user'")).rows[0].n).toBe(0);
     });
 
     it('does not insert review evidence for an inactive farmer', async () => {
