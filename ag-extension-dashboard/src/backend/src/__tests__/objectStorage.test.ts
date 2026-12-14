@@ -356,6 +356,21 @@ describe('Object Storage & Media Pipeline', () => {
       expect(send).toHaveBeenCalledTimes(1);
       expect(send.mock.calls[0][0].input).toEqual({ Bucket: 'private-test', Key: staging });
     });
+    it('aborts a stalled body at the read deadline', async () => {
+      jest.useFakeTimers();
+      const body = new Readable({ read() { /* never produces bytes */ } });
+      send.mockResolvedValueOnce({ ContentLength: 4, Body: body });
+      try {
+        const reading = objectStorage.readDirectStagingObject(staging, 4);
+        const rejected = expect(reading).rejects.toThrow('timed out');
+        await jest.advanceTimersByTimeAsync(60_000);
+        await rejected;
+        expect(send.mock.calls[0][1].abortSignal.aborted).toBe(true);
+        expect(body.destroyed).toBe(true);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
     it.each([
       { declared: 9, chunks: ['abcd'] },
       { declared: 4, chunks: ['abcd', 'extra'] },

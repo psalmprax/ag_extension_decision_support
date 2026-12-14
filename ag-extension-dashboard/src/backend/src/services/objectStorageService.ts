@@ -458,7 +458,7 @@ class ObjectStorageService {
       if (controller.signal.aborted) throw new Error('Direct upload staging read timed out');
       if (response.ContentLength !== expectedBytes) throw new Error('File size does not match the declared size');
       // Allocate once rather than retain both all chunks and a second concatenated copy.
-      const buffer = Buffer.allocUnsafe(expectedBytes);
+      const buffer = Buffer.alloc(expectedBytes);
       let total = 0;
       for await (const chunk of body) {
         const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);

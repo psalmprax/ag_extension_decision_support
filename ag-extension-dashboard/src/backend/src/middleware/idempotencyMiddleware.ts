@@ -43,6 +43,10 @@ export async function idempotencyMiddleware(req: Request, res: Response, next: N
     return next();
   }
 
+  // Confirmation has its own durable identity and must recheck current
+  // account/farmer scope even on replay; do not serve a stale HTTP cache hit.
+  if (/\/upload\/confirm\/?$/i.test(req.path)) return next();
+
   const rawKey = (req.headers['x-idempotency-key'] || req.headers['idempotency-key']) as string | undefined;
 
   if (!rawKey) return next();
