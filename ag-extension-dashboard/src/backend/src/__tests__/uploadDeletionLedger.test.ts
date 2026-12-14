@@ -20,6 +20,8 @@ it('purges both detached keys and removes the job only after acknowledgement', a
     await expect(reconcileDeletedUploads()).resolves.toEqual({ purged: 1, pending: 0 });
     expect(purge.mock.calls).toEqual([['final.png'], ['direct-staging-source.png']]);
     expect(q.mock.calls[0][0]).toContain('not_before <= NOW()');
+    expect(q.mock.calls[0][0]).toContain('upload_client_write_barriers');
+    expect(q.mock.calls[1][0]).toContain('upload_client_write_barriers');
     expect(q.mock.calls[1][0]).toContain("INTERVAL '5 minutes'");
     expect(q.mock.invocationCallOrder[3]).toBeGreaterThan(purge.mock.invocationCallOrder[1]);
     expect(q.mock.calls[3][0]).toContain('AND attempts = $2');

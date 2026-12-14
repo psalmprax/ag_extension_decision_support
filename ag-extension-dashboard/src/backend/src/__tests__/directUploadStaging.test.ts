@@ -29,7 +29,7 @@ const sha = crypto.createHash('sha256').update(content).digest('hex');
 const owner = 'owner-1';
 const active = (key: string) => ({ ...pending, storage_key: key, sha256: sha, status: 'active', scan_status: 'clean' });
 const finalWinner = '00000000-0000-4000-8000-000000000099.png';
-const envKeys = ['NODE_ENV', 'DIRECT_UPLOAD_STAGING_ENABLED', 'DIRECT_UPLOAD_PRIVATE_BUCKET_VERIFIED'] as const;
+const envKeys = ['NODE_ENV', 'DIRECT_UPLOAD_STAGING_ENABLED', 'DIRECT_UPLOAD_PRIVATE_BUCKET_VERIFIED', 'DIRECT_UPLOAD_WRITE_BARRIER_WORKFLOW_VERIFIED'] as const;
 const saved = Object.fromEntries(envKeys.map(key => [key, process.env[key]]));
 
 beforeEach(() => {
@@ -79,6 +79,9 @@ it('requires both explicit production flags and a private URL configuration', as
     delete process.env.DIRECT_UPLOAD_PRIVATE_BUCKET_VERIFIED;
     await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('temporarily unavailable');
     process.env.DIRECT_UPLOAD_PRIVATE_BUCKET_VERIFIED = 'true';
+    delete process.env.DIRECT_UPLOAD_WRITE_BARRIER_WORKFLOW_VERIFIED;
+    await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('temporarily unavailable');
+    process.env.DIRECT_UPLOAD_WRITE_BARRIER_WORKFLOW_VERIFIED = 'true';
     storage.getConfig.mockReturnValue({ publicUrl: 'https://public.example' } as ReturnType<typeof objectStorage.getConfig>);
     await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('temporarily unavailable');
     expect(q).not.toHaveBeenCalled();
@@ -149,20 +152,24 @@ it('does not delete a potentially committed final object on an ambiguous databas
 });
 
 it('reclaims expired pending staging reservations only after strict deletion', async () => {
-    q.mockResolvedValueOnce(row({ id: 'expired', storage_key: staging })).mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    q.mockResolvedValueOnce(row({ id: 'expired', storage_key: staging }))
+        .mockResolvedValueOnce({ rows: [], rowCount: 1 }).mockResolvedValueOnce({ rows: [], rowCount: 1 });
     await expect(cleanupExpiredStagedUploads()).resolves.toBe(1);
-    expect(q.mock.calls[0][0]).toContain("storage_key = direct_staging_key");
-    expect(q.mock.calls[0][0]).toContain("created_at < NOW() - INTERVAL '1 hour'");
+    expect(q.mock.calls[0][0]).toContain("storage_key = client_write_key");
+    expect(q.mock.calls[0][0]).toContain('upload_client_write_barriers');
+    expect(q.mock.calls[0][0]).toContain('ORDER BY purge_attempted_at ASC NULLS FIRST');
     expect(storage.deleteObject).toHaveBeenCalledWith(staging, { strict: true });
-    expect(q.mock.calls[1][0]).toContain("status = 'pending'");
-    expect(q.mock.invocationCallOrder[1]).toBeGreaterThan(storage.deleteObject.mock.invocationCallOrder[0]);
+    expect(q.mock.calls[1][0]).toContain('purge_attempted_at = NOW()');
+    expect(q.mock.calls[2][0]).toContain('purge_confirmed_at = NOW()');
+    expect(q.mock.invocationCallOrder[2]).toBeGreaterThan(storage.deleteObject.mock.invocationCallOrder[0]);
 });
 it('does not release quota when cloud cleanup fails or cloud is not configured', async () => {
-    q.mockResolvedValueOnce(row({ id: 'expired', storage_key: staging }));
+    q.mockResolvedValueOnce(row({ id: 'expired', storage_key: staging })).mockResolvedValueOnce({ rows: [], rowCount: 1 });
     storage.deleteObject.mockRejectedValueOnce(new Error('storage unavailable'));
     await expect(cleanupExpiredStagedUploads()).resolves.toBe(0);
-    expect(q).toHaveBeenCalledTimes(1);
+    expect(q).toHaveBeenCalledTimes(2);
+    expect(q.mock.calls[1][0]).toContain('purge_attempted_at = NOW()');
     storage.isCloudConfigured.mockReturnValue(false);
     await expect(cleanupExpiredStagedUploads()).resolves.toBe(0);
-    expect(q).toHaveBeenCalledTimes(1);
+    expect(q).toHaveBeenCalledTimes(2);
 });

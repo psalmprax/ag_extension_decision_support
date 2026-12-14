@@ -18,7 +18,8 @@ it('retains the pending record until both final and staging object deletions suc
         .mockResolvedValueOnce({ rows: [], rowCount: 1 })
         .mockResolvedValueOnce({ rows: [{ pending: '0' }], rowCount: 1 });
     await expect(reconcileUploadErasure()).resolves.toEqual({ purged: 1, pending: 0 });
-    expect(q.mock.calls[0][0]).toContain("created_at < NOW() - INTERVAL '1 hour'");
+    expect(q.mock.calls[0][0]).toContain('upload_client_write_barriers');
+    expect(q.mock.calls[0][0]).toContain("b.verified_at >= upload_records.created_at + INTERVAL '1 hour'");
     expect(purge.mock.calls).toEqual([['final.png'], ['direct-staging-source.png']]);
     expect(q.mock.calls[2][0]).toContain("status = 'deleted'");
     expect(q.mock.invocationCallOrder[2]).toBeGreaterThan(purge.mock.invocationCallOrder[1]);
