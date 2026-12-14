@@ -67,3 +67,7 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify hard-deletion/cascade capture, transaction rollback, reference checks, claim fencing, recent-key deferral, retry and strict purge with current CI and real storage. Account anonymisation retention, pre-record orphan inventory, physical capacity, key non-reuse and provider-wide erasure remain open. See [progress evidence](REMEDIATION_PROGRESS.md).
 
 The independent deletion-ledger candidate now rejects duplicate capture identities rather than silently dropping deletion intents. The preceding quota/erasure backend suites passed on 78812183; ledger-specific tests remain pending. See the [progress log](REMEDIATION_PROGRESS.md).
+
+### AG-012 database key non-reuse candidate
+
+The candidate migration adds a permanent registry of opaque upload keys, including final and staging keys and pending deletion-job keys. The database rejects reuse across records or key roles; existing collisions abort the migration rather than being silently accepted. Only pending staged activation may change the storage key, and the original staging identity remains reserved. This is database identity protection, not storage-level immutability or pre-write allocation. Candidate CI pending.

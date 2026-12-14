@@ -185,3 +185,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify hard-deletion/cascade capture, transaction rollback, reference checks, claim fencing, recent-key deferral, retry and strict purge with current CI and real storage. Account anonymisation retention, pre-record orphan inventory, physical capacity, key non-reuse and provider-wide erasure remain open. See [progress evidence](REMEDIATION_PROGRESS.md).
 
 - [ ] AG-012: verify duplicate deletion-job identity fails closed with original intent and source record retained; separately enforce object-key non-reuse across concurrent/external writers.
+
+- [ ] AG-012: validate key registry migration against existing data, staged activation, cross-column collision, rollback and post-purge key reuse refusal. Review deployment lock duration, registry retention and legacy collisions. Implement durable pre-write intent and conditional object writes before claiming global non-reuse or orphan prevention.

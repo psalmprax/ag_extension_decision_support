@@ -90,3 +90,7 @@ Logical erasure uses deletion_pending until strict app-managed storage purge ret
 ### Hard-deleted upload ledger candidate
 
 An AFTER DELETE trigger captures upload keys transactionally before record/owner loss becomes irreversible; upload_deletion_jobs is independent of FK cascades. The scheduled worker defers recent keys, checks live references, claims attempts, retries failures and removes a job only after strict application-storage purge acknowledgement. DeleteObject has a 30-second abort deadline. This does not inventory pre-record or historical orphan objects, prove provider-wide erasure, or alter the account anonymisation and retention policy. Actual storage integration, queue monitoring, key non-reuse guarantees and all historical/physical cleanup controls remain acceptance gates.
+
+### Upload key registry candidate
+
+Application upload keys remain reserved after logical or hard deletion, and after the deletion job is acknowledged. A transactional migration backfills existing final/staging and queued deletion keys and installs a trigger preventing cross-record/cross-role reuse. Staged activation is the only supported storage-key change; arbitrary rewrites are rejected. Validate existing data and lock duration before rollout. This database guard does not protect pre-insert object writes, other storage writers, or historical keys no longer recorded; pre-write intents and conditional provider writes remain mandatory. No production activation is authorized by this change.
