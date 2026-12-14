@@ -223,6 +223,7 @@ export async function saveUpload(input: UploadInput): Promise<UploadResult> {
     key: storageKey,
     buffer: input.buffer,
     contentType: mimeType,
+    createOnly: true,
     metadata: {
       ownerUserId: input.ownerUserId,
       farmerId: input.farmerId || '',
@@ -458,7 +459,7 @@ async function confirmStagedUpload(stagingKey: string, ownerUserId: string): Pro
   // Persist the exact scanned bytes at a server-generated key.
   const finalKey = `${crypto.randomUUID()}${UPLOAD_TYPES[mimeType]}`;
   const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
-  await objectStorage.putObject({ key: finalKey, buffer, contentType: mimeType });
+  await objectStorage.putObject({ key: finalKey, buffer, contentType: mimeType, createOnly: true });
   let activated;
   try {
     activated = await query<StagedUploadRow>(

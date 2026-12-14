@@ -40,6 +40,8 @@ interface PutObjectOptions {
   contentType: string;
   metadata?: Record<string, string>;
   isPublic?: boolean;
+  /** New media objects must not overwrite an existing authoritative key. */
+  createOnly?: boolean;
 }
 
 interface StoredObjectMetadata {
@@ -259,8 +261,13 @@ class ObjectStorageService {
           Body: options.buffer,
           ContentType: options.contentType,
           Metadata: options.metadata,
+          ...(options.createOnly ? { IfNoneMatch: '*' } : {}),
         });
-        const res = await this.s3Client.send(command);
+        // Do not retry unconditionally on a provider precondition refusal.
+        // Unsupported conditional writes are a failure, not a reason to downgrade.
+        const res = options.createOnly
+          ? await this.s3Client.send(command, { abortSignal: AbortSignal.timeout(60_000) })
+          : await this.s3Client.send(command);
         etag = res.ETag?.replace(/"/g, '');
       } catch (err) {
         logger.error(`[ObjectStorage] Cloud upload failed for key ${key}:`, err);
@@ -273,7 +280,13 @@ class ObjectStorageService {
       try {
         const localPath = this.getLocalPath(key);
         await this.ensureParentDir(localPath);
-        await fs.writeFile(localPath, options.buffer, { mode: 0o600 });
+        // In local-only mode the filesystem is authoritative. Exclusive
+        // creation avoids the race inherent in a separate existence check.
+        // With cloud storage the local file is merely a cache of the successful PUT.
+        await fs.writeFile(localPath, options.buffer, {
+          mode: 0o600,
+          flag: options.createOnly && !this.s3Client ? 'wx' : 'w',
+        });
       } catch (err) {
         if (!this.s3Client) {
           logger.error(`[ObjectStorage] Local write failed for ${key}:`, err);

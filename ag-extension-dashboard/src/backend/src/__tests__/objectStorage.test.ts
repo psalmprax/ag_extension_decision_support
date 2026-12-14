@@ -1,5 +1,6 @@
 import fsPromises from 'fs/promises';
 import { Readable } from 'stream';
+import { randomUUID } from 'crypto';
 import { objectStorage, resolveBackendType, ObjectNotFoundError } from '@/services/objectStorageService';
 import {
   saveUpload,
@@ -118,6 +119,19 @@ describe('Object Storage & Media Pipeline', () => {
       await objectStorage.deleteObject(testKey);
       const existsAfterDelete = await objectStorage.hasObject(testKey);
       expect(existsAfterDelete).toBe(false);
+    });
+
+    it('creates local media exclusively and preserves existing bytes on collision', async () => {
+      const key = `test/${randomUUID()}.png`;
+      const original = Buffer.from('original content');
+      try {
+        await objectStorage.putObject({ key, buffer: original, contentType: 'image/png', createOnly: true });
+        await expect(objectStorage.putObject({ key, buffer: Buffer.from('replacement'), contentType: 'image/png', createOnly: true }))
+          .rejects.toThrow('Local storage write failed');
+        expect(await objectStorage.getObject(key)).toEqual(original);
+      } finally {
+        await objectStorage.deleteObject(key, { strict: true });
+      }
     });
 
     it('streams stored binary files via getObjectStream', async () => {
@@ -372,6 +386,19 @@ describe('Object Storage & Media Pipeline', () => {
     afterEach(() => {
       internals.s3Client = previousClient;
       internals.config.bucket = previousBucket;
+    });
+    it('sends a conditional create and never downgrades or removes an existing object on refusal', async () => {
+      const key = `${randomUUID()}.png`;
+      send.mockRejectedValueOnce(Object.assign(new Error('PreconditionFailed'), { name: 'PreconditionFailed' }));
+      const write = jest.spyOn(fsPromises, 'writeFile');
+      try {
+        await expect(objectStorage.putObject({ key, buffer: Buffer.from('new media'), contentType: 'image/png', createOnly: true }))
+          .rejects.toThrow('PreconditionFailed');
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(send.mock.calls[0][0].input).toMatchObject({ Bucket: 'private-test', Key: key, IfNoneMatch: '*' });
+        expect(send.mock.calls[0][1].abortSignal).toBeDefined();
+        expect(write).not.toHaveBeenCalled();
+      } finally { write.mockRestore(); }
     });
     it('returns the exact bytes from a fresh bounded GET', async () => {
       send.mockResolvedValueOnce({ ContentLength: 4, Body: Readable.from([Buffer.from('ab'), Buffer.from('cd')]) });

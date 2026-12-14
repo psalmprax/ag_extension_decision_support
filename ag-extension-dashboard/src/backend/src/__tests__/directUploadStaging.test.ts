@@ -93,7 +93,7 @@ it('promotes only the exact scanned bytes to a fresh server key and records its 
     expect(result.url).toBe('/api/v1/upload/file/' + result.storageKey);
     expect(storage.readDirectStagingObject).toHaveBeenCalledWith(staging, content.length);
     expect(scan).toHaveBeenCalledWith(content);
-    expect(storage.putObject).toHaveBeenCalledWith({ key: result.storageKey, buffer: content, contentType: 'image/png' });
+    expect(storage.putObject).toHaveBeenCalledWith({ key: result.storageKey, buffer: content, contentType: 'image/png', createOnly: true });
     expect(q.mock.calls[1][0]).toContain("status = 'pending'");
     expect(q.mock.calls[1][1]).toEqual([staging, owner, result.storageKey, sha]);
     expect(storage.deleteObject).toHaveBeenCalledWith(staging, { strict: true });
@@ -133,6 +133,13 @@ it('a losing confirmation deletes only its unused final key and returns the winn
     expect(attempted).not.toBe(finalWinner);
     expect(storage.deleteObject).toHaveBeenCalledWith(attempted, { strict: true });
     expect(storage.deleteObject).not.toHaveBeenCalledWith(finalWinner, expect.anything());
+});
+it('does not activate or delete an object after a conditional write refusal', async () => {
+    q.mockResolvedValueOnce(row(pending));
+    storage.putObject.mockRejectedValueOnce(new Error('Object storage upload failed: PreconditionFailed'));
+    await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('PreconditionFailed');
+    expect(q).toHaveBeenCalledTimes(1);
+    expect(storage.deleteObject).not.toHaveBeenCalled();
 });
 it('does not delete a potentially committed final object on an ambiguous database failure', async () => {
     q.mockResolvedValueOnce(row(pending)).mockRejectedValueOnce(new Error('connection lost'));
