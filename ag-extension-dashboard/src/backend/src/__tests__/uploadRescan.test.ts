@@ -74,9 +74,9 @@ describe('scanning uploads that were not scanned yet', () => {
             await clamd.close();
         }
         expect(updates()).toEqual([
-            ['UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3, scan_detail = $4 WHERE id = $1', ['too-big', 1, 'pending', 'INSTREAM size limit exceeded. ERROR']],
-            ["UPDATE upload_records SET scan_status = 'clean', scan_attempted_at = NOW() WHERE id = $1", ['clean-photo']],
-            ["UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_detail = $2, scan_attempted_at = NOW() WHERE id = $1", ['infected-doc', 'Eicar-Test-Signature']],
+            ['UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3, scan_detail = $4 WHERE id = $1 AND status = \'active\'', ['too-big', 1, 'pending', 'INSTREAM size limit exceeded. ERROR']],
+            ["UPDATE upload_records SET scan_status = 'clean', scan_attempted_at = NOW() WHERE id = $1 AND status = 'active'", ['clean-photo']],
+            ["UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_detail = $2, scan_attempted_at = NOW() WHERE id = $1 AND status = 'active'", ['infected-doc', 'Eicar-Test-Signature']],
         ]);
         // Removed from storage too: a public storage address would otherwise still serve it.
         expect(purgeStoredUpload).toHaveBeenCalledWith('b.pdf');
@@ -93,7 +93,7 @@ describe('scanning uploads that were not scanned yet', () => {
             await clamd.close();
         }
         expect(updates()).toEqual([
-            ['UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3, scan_detail = $4 WHERE id = $1', ['too-big', MAX_SCAN_ATTEMPTS, 'scan_failed', 'INSTREAM size limit exceeded. ERROR']],
+            ['UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3, scan_detail = $4 WHERE id = $1 AND status = \'active\'', ['too-big', MAX_SCAN_ATTEMPTS, 'scan_failed', 'INSTREAM size limit exceeded. ERROR']],
         ]);
     });
 
@@ -109,9 +109,9 @@ describe('scanning uploads that were not scanned yet', () => {
         }
         const marked = jest.mocked(query).mock.invocationCallOrder.at(-2)!;
         expect(updates()).toEqual([
-            ["UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_detail = $2, scan_attempted_at = NOW() WHERE id = $1", ['infected-doc', 'Eicar-Test-Signature']],
+            ["UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_detail = $2, scan_attempted_at = NOW() WHERE id = $1 AND status = 'active'", ['infected-doc', 'Eicar-Test-Signature']],
             // The file is still in storage: System health says to remove it by hand.
-            ["UPDATE upload_records SET scan_status = 'infected_unremoved' WHERE id = $1", ['infected-doc']],
+            ["UPDATE upload_records SET scan_status = 'infected_unremoved' WHERE id = $1 AND status = 'quarantined'", ['infected-doc']],
         ]);
         expect(marked).toBeLessThan(jest.mocked(purgeStoredUpload).mock.invocationCallOrder[0]!);
     });

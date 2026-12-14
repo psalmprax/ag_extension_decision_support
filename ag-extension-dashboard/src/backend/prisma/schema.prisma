@@ -1146,6 +1146,9 @@ model UploadRecord {
   scanDetail   String?   @map("scan_detail") @db.VarChar(200)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(6)
+  /// Storage purge attempts and acknowledgement are separate from logical erasure.
+  purgeAttemptedAt DateTime? @map("purge_attempted_at") @db.Timestamp(6)
+  purgeConfirmedAt DateTime? @map("purge_confirmed_at") @db.Timestamp(6)
   owner        User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
   farmer       Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull)
 
@@ -1160,6 +1163,7 @@ model UploadRecord {
 
   @@index([tenantId])
   @@index([scanStatus])
+  @@index([status, purgeAttemptedAt])
   @@map("upload_records")
 }
 
