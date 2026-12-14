@@ -297,6 +297,26 @@ const SMS_BREVITY =
   '\nThis answer is sent by SMS: reply in plain text (no markdown, no lists), in at most 300 characters. ' +
   'If more detail is needed, say the officer will follow up.';
 
+async function persistAdvisoryAnswer(
+  req: AdvisoryAnswerRequest,
+  input: Omit<Parameters<typeof persistAdvisoryReviewIntent>[0], 'conversationId' | 'createdBy' | 'trigger'>,
+  trigger: ReviewTrigger | null,
+): Promise<{stored:ChatMessageRow|null;reviewTrigger:ReviewTrigger|null}> {
+  if (!req.storeIn || !trigger || req.requester.isDemo) {
+    return {stored:await persistTurnMessage(req.storeIn,'assistant',input.deliveredText,req.language,{metadata:input.metadata}),reviewTrigger:null};
+  }
+  // Do not retry an ambiguous transaction or put private evidence in message metadata.
+  try {
+    const result=await persistAdvisoryReviewIntent({...input,conversationId:req.storeIn,createdBy:req.requester.userId,trigger});
+    if(!result)return {stored:null,reviewTrigger:null};
+    fanoutMessage(req.storeIn,result.message);
+    return {stored:result.message,reviewTrigger:result.queued?trigger:null};
+  } catch {
+    logger.warn('Advisory message/review transaction was not confirmed; safe response remains in force');
+    return {stored:null,reviewTrigger:null};
+  }
+}
+
 export async function generateAdvisoryAnswer(req: AdvisoryAnswerRequest): Promise<AdvisoryAnswer> {
   const { requester } = req;
   const advisoryContext = await loadAdvisoryContext(
@@ -361,36 +381,16 @@ export async function generateAdvisoryAnswer(req: AdvisoryAnswerRequest): Promis
       nextObservations: deliveryDecision.nextObservations,
     },
   };
-  let reviewTrigger: ReviewTrigger | null = null;
-  let stored: ChatMessageRow | null = null;
-  if (req.storeIn && trigger && !requester.isDemo) {
-    // Candidate evidence is only a private SQL parameter, never message metadata.
-    // Atomic commit: a farmer-thread message and its durable review intent either
-    // both exist or neither does. If storage is unavailable return safe text,
-    // without claiming it was stored or queued; never retry an ambiguous commit.
-    try {
-      const result = await persistAdvisoryReviewIntent({
-        conversationId: req.storeIn, createdBy: requester.userId, tenantId: advisoryContext.tenantId,
-        deliveredText: text, language: req.language, metadata, recommendation: reviewText, trigger,
-        provenance: {
-          version: 1, reportedModel, reportedProvider, usedToolNames,
-          decisionHash: deliveryDecision.decisionHash, evidenceStatus: validated.evidence.status,
-          candidateHash: createHash('sha256').update(assistantText).digest('hex'),
-          sources: ragResult.citations.map(c => ({ sourceId: c.sourceId, category: c.category,
-            excerptHash: createHash('sha256').update(c.excerpt).digest('hex') })),
-        },
-      });
-      if (result) {
-        stored = result.message;
-        reviewTrigger = result.queued ? trigger : null;
-        fanoutMessage(req.storeIn, stored);
-      }
-    } catch {
-      logger.warn('Advisory message/review transaction was not confirmed; safe response remains in force');
-    }
-  } else {
-    stored = await persistTurnMessage(req.storeIn, 'assistant', text, req.language, { metadata });
-  }
+  const {stored,reviewTrigger}=await persistAdvisoryAnswer(req,{
+    tenantId:advisoryContext.tenantId,deliveredText:text,language:req.language,metadata,recommendation:reviewText,
+    provenance:{
+      version:1,reportedModel,reportedProvider,usedToolNames,
+      decisionHash:deliveryDecision.decisionHash,evidenceStatus:validated.evidence.status,
+      candidateHash:createHash('sha256').update(assistantText).digest('hex'),
+      sources:ragResult.citations.map(c=>({sourceId:c.sourceId,category:c.category,
+        excerptHash:createHash('sha256').update(c.excerpt).digest('hex')})),
+    },
+  },trigger);
   // No vetted guide behind the answer: note the question for the content team's gap report.
   if (validated.evidence.status === 'general_guidance_only' && !requester.isDemo) {
     void recordContentGap({
