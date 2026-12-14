@@ -64,7 +64,10 @@ it('hashes the actual response bytes and binds persistence to the preflight poli
   jest.mocked(ingestRegionalArtifact).mockResolvedValueOnce({runId:'run',recordsReceived:2,recordsStored:2,replayed:false});
   await expect(retrieveRegionalArtifact('admin',request)).resolves.toMatchObject({recordsStored:2});
   const [url,options]=jest.mocked(axios.get).mock.calls[0];
-  expect(new URL(url).hostname).toBe('power.larc.nasa.gov');
+  const requestedUrl=new URL(url);
+  expect(requestedUrl.hostname).toBe('power.larc.nasa.gov');
+  expect(requestedUrl.searchParams.get('start')).toBe('20250101');
+  expect(requestedUrl.searchParams.get('end')).toBe('20250102');
   expect(options).toMatchObject({maxRedirects:0,maxContentLength:1048576,responseType:'arraybuffer'});
   expect(ingestRegionalArtifact).toHaveBeenCalledWith('admin',expect.objectContaining({
     upstreamArtifactHash:createHash('sha256').update(bytes).digest('hex'),

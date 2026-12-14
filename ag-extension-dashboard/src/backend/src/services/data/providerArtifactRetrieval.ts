@@ -5,6 +5,8 @@ import { rateLimitedUncachedFetch } from '@/services/externalApiGuard';
 import { ArtifactIngestionError, preflightRegionalRetrieval, ingestRegionalArtifact } from './regionalArtifactIngestion';
 
 const DAY=86_400_000;
+// Inputs are validated ISO calendar dates. Slicing keeps the ES2020 target.
+const compactDate=(iso:string)=>iso.slice(0,4)+iso.slice(5,7)+iso.slice(8,10);
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{
   const d=new Date(v+'T00:00:00.000Z');
   return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v&&d.getTime()<Date.now()-DAY;
@@ -53,7 +55,7 @@ export function normalizeWeatherResponse(raw:unknown,input:WeatherRequest){
   }
   for(let day=Date.parse(input.startDate);day<=Date.parse(input.endDate);day+=DAY){
     const observedOn=new Date(day).toISOString().slice(0,10);
-    const key=observedOn.replaceAll('-','');
+    const key=compactDate(observedOn);
     const row:Record<string,string|number>={observedOn};
     for(const [param,field] of Object.entries(weatherFields)){
       const observation=value.properties.parameter[param][key];
@@ -86,7 +88,7 @@ function weatherUrl(input:WeatherRequest){
   const url=new URL(NASA);
   url.search=new URLSearchParams({parameters:Object.keys(weatherFields).join(','),community:'AG',
     longitude:String(input.gridLongitude),latitude:String(input.gridLatitude),
-    start:input.startDate.replaceAll('-',''),end:input.endDate.replaceAll('-',''),format:'JSON',
+    start:compactDate(input.startDate),end:compactDate(input.endDate),format:'JSON',
     'time-standard':'LST'}).toString();
   return url;
 }

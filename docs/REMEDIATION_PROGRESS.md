@@ -269,3 +269,7 @@ Added PostgreSQL coverage for metadata-only train split selection, disabled flag
 ## Consolidation acceptance register
 
 Added docs/INTEGRATION_ACCEPTANCE_AND_RETIREMENT.md and scripts/upload-reconciliation-inventory.sql. The inventory is strictly read-only against the proposed migrated schema, emits aggregate counts and cannot certify remote write quiescence or physical erasure. The register maps the original feature families to their safer replacements and lists operator-required external evidence, deployment sequencing and retirement criteria. Do not merge on a green baseline alone: stage push triggers deployment. No production evidence was obtained and no operator attestation, deletion, or deployment was performed.
+
+## CI correction for provider retrieval
+
+Exact head 47379079 failed the backend build in Quality Gates, CI/CD and the production container CVE build because String.replaceAll is not part of the backend's ES2020 library configuration. Migration replay and all other applicable CI/CD jobs passed. Replaced the three date conversions with a single ISO-date slicing helper and asserted exact request date parameters in the existing retrieval test. No global compiler target, provider guard, or validation requirement was weakened. Fresh CI is required.
