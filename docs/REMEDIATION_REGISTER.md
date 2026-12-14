@@ -45,3 +45,7 @@ Run existing CI plus new regression cases; inspect failures and fix before merge
 ## AG-R1 continuation
 
 Production scan rejection and atomic Redis reservation are intentionally conservative. Existing pending/skipped objects are not automatically deleted. Verify scanner health and use a coordinated deployment (old HTTP replay writers must be drained); verify with a real Redis instance. HTTP middleware is a retry convenience, not exactly-once transactional execution; a process crash after a domain commit, a lease expiry during an active handler, Redis eviction/loss or a non-JSON response still needs route-specific durable idempotency. The existing PostgreSQL mutation hash format is unchanged to avoid invalidating old successful requests; operation and entity type are checked separately. Review persistence still lacks a durable retry/outbox, and field validation remains open. No stage promotion until CI and these remaining gates are addressed.
+
+## Detailed tracking
+
+The [implementation TODO checklist](REMEDIATION_TODO.md) maps all 31 findings to concrete work, acceptance evidence and dependencies. The [progress and evidence log](REMEDIATION_PROGRESS.md) records implemented subtasks, exact revision validation and remaining blockers. Update all three together after each remediation batch. The checklist is authoritative for full acceptance; an implemented subtask is not a closed finding.

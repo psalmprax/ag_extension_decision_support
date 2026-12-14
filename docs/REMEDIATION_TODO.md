@@ -1,0 +1,167 @@
+# AG-Extension — Implementation TODO and acceptance checklist
+
+Updated 2026-12-14. Source findings: [remediation register](REMEDIATION_REGISTER.md). Evidence ledger: [progress log](REMEDIATION_PROGRESS.md). Scope: PR [#283](https://github.com/psalmprax/ag_extension_decision_support/pull/283), target stage. This is a working checklist, not a completion claim.
+
+## Mandatory development policy
+
+Address outstanding limitations before advancing. Fix regressions on the same PR; verify the exact current code revision. Mark a task checked only after its acceptance evidence is recorded. An implementation commit, mock test, green CI, staging activation and field effectiveness are separate maturity levels. No unsupported high-impact advice or unvalidated automatic learning is enabled. External blockers remain explicitly open; never fabricate evidence or credentials. R1 is the active stage; R2–R7 remain gated. P0 review durability (AG-007) is cross-cutting and belongs in the R1 remediation work even though its final acceptance also belongs to R3.
+
+## Checklist
+
+### AG-R1 — Production foundations
+
+- [ ] **AG-001 — Production monitoring authentication**
+  - Work: Inspect issue #264 and approved deployment secret injection; reconcile token without logging it; verify minimum length and Compose escaping; execute authenticated smoke check.
+  - Acceptance: Authenticated 200 on production failure-summary endpoint; secret never appears in logs or repo; scheduled check succeeds.
+  - Dependency: Operator: production credentials.
+- [ ] **AG-002 — Monitoring incident lifecycle**
+  - Work: Keep explicit failures for unavailable summaries; validate issue creation, deduplication, recovery close and notification; distinguish intentional failure from API failure.
+  - Acceptance: Controlled 403/404/timeout/200 and outage/recovery drill with recorded issue/run links.
+  - Dependency: Code + operator.
+- [ ] **AG-011 — Tenant isolation**
+  - Work: Inventory routes and background jobs; specify platform vs tenant admin; migrate role grants with least privilege; enforce tenant scoping, add DB defense in depth and revocation tests.
+  - Acceptance: Cross-tenant negative tests for all sensitive reads/writes, exports, jobs and uploads; migration/rollback verified.
+  - Dependency: Code + deployment.
+- [ ] **AG-012 — Upload safety**
+  - Work: Reject new unscanned production files; inventory historical pending/skipped/failed files; block access until clean; check signed/direct URLs and public storage; rescan/quarantine and audit.
+  - Acceptance: Clean/infected/unavailable/oversized cases; no unscanned object accessible through API, direct storage or attachments; scanner health drill.
+  - Dependency: Code + operator.
+- [ ] **AG-016 — Request identity**
+  - Work: Bind HTTP keys to canonical body/query, principal, method/path; validate input limits; verify authorization scope and rollout compatibility.
+  - Acceptance: Identical retries replay; changed payload/query/identity conflicts or is isolated; legacy records handled without duplicate writes.
+  - Dependency: Code + integration.
+- [ ] **AG-017 — Durable replay**
+  - Work: Use atomic owner-scoped Redis leases; eliminate production local fallback; migrate critical domain writes into PostgreSQL idempotent transactions; reconcile ambiguous outcomes; define retention and external-provider idempotency.
+  - Acceptance: Real Redis contention/failure; Postgres concurrent/restart/commit-loss tests; expiry, eviction, stale writer, disconnected client, non-JSON and retry tests; exactly-once claims scoped to atomic DB operations.
+  - Dependency: Code + integration.
+- [ ] **AG-018 — Operational resilience**
+  - Work: Measure load/latency/queue backlog and resource budgets; run dependency failure drills; design replica and DB failover when measured load justifies it.
+  - Acceptance: Recorded p95/p99, error rates, recovery times and capacity; no unverified HA claim.
+  - Dependency: Operator + infrastructure.
+- [ ] **AG-019 — Disaster recovery**
+  - Work: Verify encrypted off-site backup, access policy, retention and restore procedure; run isolated restoration and compare data/attachments.
+  - Acceptance: Timestamped restoration evidence, integrity checks and measured RPO/RTO accepted by operator.
+  - Dependency: Operator: backup access.
+- [ ] **AG-022 — Organisation onboarding**
+  - Work: Build tenant approval, role provisioning, grants, revocation, export/deletion and lifecycle workflows; prevent privilege escalation.
+  - Acceptance: End-to-end tenancy onboarding/offboarding and authorization tests; audit trail.
+  - Dependency: Code + operator.
+- [ ] **AG-023 — Commercial readiness**
+  - Work: Measure provider and infrastructure cost per interaction/tenant; test billing in sandbox, refunds and reconciliation; confirm pricing and legal business terms.
+  - Acceptance: Actual cost data and agreed pricing; verified billing and operational support controls.
+  - Dependency: Business + operator.
+- [ ] **AG-031 — Documentation consistency**
+  - Work: Maintain this register and checklist; reconcile stale README/design/deployment/feature status; add capability and link checks.
+  - Acceptance: Current revision, status, test/run links, risks and next gate recorded; no unverified feature claims.
+  - Dependency: Code + documentation.
+
+### AG-R2 — Scientific evidence and governance
+
+- [ ] **AG-003 — Scientific claim catalogue**
+  - Work: Implement versioned claim/evidence records with source IDs, licensing, independent publisher, direct support/contradiction, crop, country, scope, validity and reviewer identity; enforce review/revocation.
+  - Acceptance: Migration, permissions, revision/revocation tests; genuine independently reviewed sources and contradiction examples.
+  - Dependency: Code + agronomists.
+- [ ] **AG-004 — Live claim binding**
+  - Work: Extract each actionable proposition; bind to exact evidence versions; abstain for unknown scope, contradictory, expired or unreviewed claims; preserve high-impact gate.
+  - Acceptance: No high-impact claim reaches farmer unless each required claim passes policy and evidence; adversarial negative tests.
+  - Dependency: Code + verified catalogue.
+- [ ] **AG-008 — Source rights enforcement**
+  - Work: Require registry availability in production; verify revocation, expiry, version, permitted use and scale across every ingestion/retrieval/export path.
+  - Acceptance: Outage and revoke tests; reviewed product-level permissions; audit logs and no stale permission bypass.
+  - Dependency: Code + licensing.
+- [ ] **AG-021 — Regulatory registry**
+  - Work: Model country/crop/formulation/product, permitted application, effective dates, source and verifier; use official records; deny unknown/expired treatment authorization.
+  - Acceptance: Independently verified country entries; expiry/revocation/mismatch tests; no invented approvals.
+  - Dependency: Code + authorities.
+- [ ] **AG-025 — Evidence vocabulary**
+  - Work: Replace legacy verified_sources terminology with explicit retrieved/context-only/claim-supported status; migrate API, cache, UI, reports and translations compatibly.
+  - Acceptance: No retrieval score or source count presented as proof; contract and UI tests; compatibility documented.
+  - Dependency: Code.
+- [ ] **AG-029 — Data foundry**
+  - Work: Define raw, validated and decision-grade data layers with provenance, licensing, quality contracts, freshness, quarantine and lineage; reuse existing storage/queues.
+  - Acceptance: Reproducible ingest and transformations, reject invalid/unauthorized input, source-to-decision lineage and replay tests.
+  - Dependency: Code + licensed sources.
+
+### AG-R3 — Decision safety and review
+
+- [ ] **AG-005 — Multilingual decision safety**
+  - Work: Structured extraction plus deterministic rules and conservative abstention; expand multilingual/adversarial tests; evaluate false negatives and false positives by language.
+  - Acceptance: Predeclared safety thresholds evaluated by independent agronomists; unsupported or uncertain prescriptions withheld.
+  - Dependency: Code + independent language experts.
+- [ ] **AG-006 — Staff-only candidate provenance**
+  - Work: Store withheld candidate and delivered response separately; add stable turn/case identity, model/evidence versions, decision rationale, restricted access and retention/deletion policy.
+  - Acceptance: No candidate in farmer-facing API/chat/notification or unrelated tenant; authorized review and erasure tests.
+  - Dependency: Code + privacy review.
+- [ ] **AG-007 — Review durability (P0 cross-cutting; address during R1)**
+  - Work: Persist message and review intent atomically or durably record outbox; idempotent worker, backoff, dead-letter, reconciliation, queue health and escalation.
+  - Acceptance: Crash, stalled insert, duplicate worker, retry, transaction rollback and restart tests; truthful queued/pending/failed status.
+  - Dependency: Code + Postgres integration.
+
+### AG-R4 — Field intelligence
+
+- [ ] **AG-009 — Diagnosis validation**
+  - Work: Collect consented independently labelled local images; separate farms/regions/time between train/test; calibrate abstention and evaluate confounders.
+  - Acceptance: Frozen test results by crop, location, condition, device and uncertainty; independent expert sign-off.
+  - Dependency: Field evidence.
+- [ ] **AG-014 — Offline model**
+  - Work: Package signed/versioned model with supported crop labels, calibrated abstention and safe fallback; benchmark low-end devices, memory, latency and offline behavior.
+  - Acceptance: Real installed model, accuracy/calibration and device benchmarks; rollback/version checks.
+  - Dependency: Model + field data.
+- [ ] **AG-015 — Language/voice validation**
+  - Work: Review translations with native agronomists; collect consented transcripts; measure speech errors and agricultural intent accuracy; test fallback.
+  - Acceptance: Per-language frozen evaluation and expert acceptance; no unsupported language accuracy claim.
+  - Dependency: Native speakers + field data.
+- [ ] **AG-020 — Market data coverage**
+  - Work: Obtain licensed country-level feeds; normalize units/currency/grade/time/market; validate coverage, staleness and gaps.
+  - Acceptance: Provenance and freshness tests; independently reconciled market sample; explicit unsupported locations.
+  - Dependency: Licensed feeds.
+- [ ] **AG-024 — Accessibility and usability**
+  - Work: Screen-reader, keyboard, contrast, low-literacy, offline and low-end device tests; conduct representative user sessions.
+  - Acceptance: Documented remediation of accessibility defects and independent field usability results.
+  - Dependency: Code + users.
+
+### AG-R5 — Outcome verification
+
+- [ ] **AG-010 — Field-impact evaluation**
+  - Work: Preregister controlled pilot, comparison group, outcomes, analysis and consent; collect independent observations and attrition information.
+  - Acceptance: Independent evaluation with uncertainty, missingness and limitations; no synthetic efficacy claims.
+  - Dependency: Field pilot + independent reviewers.
+- [ ] **AG-013 — Case-specific outcomes**
+  - Work: Require case/field/crop/visit/measurement association; prevent outcome reuse across cases; distinguish administrative closure, observed outcome and verified efficacy; preserve audit trail.
+  - Acceptance: Wrong-field/crop/date/visit and reused-record tests; independent verifier and outcome evidence; no causal claim from closure alone.
+  - Dependency: Code + field data.
+
+### AG-R6 — Learning and inference
+
+- [ ] **AG-026 — Observation calibration**
+  - Work: Collect prospective observation outcomes; estimate value of information and effort/delay; compare existing heuristic with simple baseline on frozen data.
+  - Acceptance: Calibration and uncertainty metrics, prospective comparison, negative controls and subgroup analysis.
+  - Dependency: Research + observations.
+- [ ] **AG-027 — Causal inference**
+  - Work: Define estimand, comparison, confounders, missingness and assumptions; test sensitivity and identification; abstain when unsupported.
+  - Acceptance: Preregistered analysis, reproducible code and independent methodological review; distinguish association from causal effect.
+  - Dependency: Research + comparison data.
+- [ ] **AG-028 — Outcome-driven knowledge refinement**
+  - Work: Propose updates from verified evidence; maintain review/version lineage; prevent self-confirmation and leakage; use frozen holdouts and rollback.
+  - Acceptance: Human-approved updates, independent holdout comparisons, no regression or automatic unvalidated publication.
+  - Dependency: Code + research.
+
+### AG-R7 — Scientific discovery
+
+- [ ] **AG-030 — Scientific discovery**
+  - Work: Generate competing hypotheses, feasible ethical experiments and falsification criteria; preregister; evaluate against baselines and independently replicate.
+  - Acceptance: Reproducible novel findings with negative controls and independent replication; no claims from generated hypotheses alone.
+  - Dependency: Research + independent verification.
+
+## Release gates (all unchecked until verified)
+
+- [ ] Current head CI and security checks pass; document skipped checks and why.
+- [ ] All code-level regressions repaired; real dependency integration tests run for critical controls.
+- [ ] Review remaining P0 risks, operational blockers, migration compatibility and rollback.
+- [ ] Independent human approval, staging smoke, backup restore and production readiness evidence as applicable.
+- [ ] Update the register and append a revision-specific evidence entry in the progress log.
+- [ ] Proceed to the next stage only after prerequisites are accepted; no automatic stage promotion.
+
+## Progress recording rule
+
+For every completed implementation record date, finding ID, exact commit SHA, changed files, validation/run links, results and remaining limitations in REMEDIATION_PROGRESS.md. Update the matching register row and checklist item in the same PR. Do not mark the entire finding complete when only a subtask is implemented. If CI has not completed, use pending; if a regression is found, record and reopen the affected item. Production/field acceptance requires evidence beyond CI.
