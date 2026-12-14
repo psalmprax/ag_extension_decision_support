@@ -12,11 +12,17 @@ import { StepCard } from './advisoryStudio/StepCard';
 import { PhonePreviewPanel } from './advisoryStudio/PhonePreviewPanel';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { downloadJson } from '@/lib/downloadJson';
+import { useAppStore } from '@/store/useAppStore';
+import { workflowJournal, workflowActorArgs } from './advisoryStudio/workflowRecoveryJournal';
 import { confirmedVersion, recoverCommittedWorkflow } from './advisoryStudio/workflowWriteReceipt';
 import { WorkflowRecoveryNotice } from './advisoryStudio/WorkflowRecoveryNotice';
 import { createWorkflowRetry, isWorkflowConflict, type WriteAction } from './advisoryStudio/workflowRetry';
 
 export function AdvisoryStudioPage() {
+  const actorId = useAppStore(state => state.user?.id);
+  return <AdvisoryEditor key={actorId ?? 'anonymous'} actorId={actorId} />;
+}
+function AdvisoryEditor({ actorId }: { actorId?: string }) {
   const { t } = useLanguage();
   const [workflowId, setWorkflowId] = useState<string | null>(null);
   const [title, setTitle] = useState(DEFAULT_TEMPLATES.maize_armyworm.title);
@@ -27,8 +33,9 @@ export function AdvisoryStudioPage() {
   const [steps, setSteps] = useState<WorkflowStep[]>(DEFAULT_TEMPLATES.maize_armyworm.steps);
   const [isSaving, setIsSaving] = useState(false);
   const writing = useRef(false);
-  const retry = useRef(createWorkflowRetry());
-  const [pendingAction, setPendingAction] = useState<WriteAction>();
+  const [request] = useState(() => createWorkflowRetry(undefined, actorId ? workflowJournal(actorId) : undefined));
+  const retry = useRef(request);
+  const [pendingAction, setPendingAction] = useState<WriteAction>(request.action);
   const [conflict, setConflict] = useState(false);
   const [reviewRequired, setReviewRequired] = useState(false);
   const editorLocked = () => writing.current || retry.current.action !== undefined;
@@ -42,10 +49,11 @@ export function AdvisoryStudioPage() {
       writing.current = true;
       setIsSaving(true);
       try {
-        const { data } = await apiClient.get<{ data: SavedProtocol }>(`/workflows/${encodeURIComponent(protocol.id)}`);
+        const { data } = await apiClient.get<{ data: SavedProtocol }>(`/workflows/${encodeURIComponent(protocol.id)}`, ...workflowActorArgs(actorId));
         if (data.data?.id !== protocol.id || !Number.isSafeInteger(data.data.version) || data.data.version < protocol.version
             || !Array.isArray(data.data.stepsJson) || !['draft', 'published'].includes(data.data.status)) throw new Error('Invalid saved protocol');
         protocol = data.data;
+        retry.current.confirm();
       } catch {
         setErrorMsg(t('advisory_saved_error', { defaultValue: 'Saved protocols could not be loaded.' }));
         return;
@@ -113,21 +121,20 @@ export function AdvisoryStudioPage() {
     });
   };
   const handleSaveDraft = async () => {
-    if (writing.current || conflict || reviewRequired || (retry.current.action && retry.current.action !== 'save')) return;
+    if (writing.current || retry.current.restored || conflict || reviewRequired || (retry.current.action && retry.current.action !== 'save')) return;
     writing.current = true;
     setIsSaving(true);
     setErrorMsg('');
     setSaveSuccess(false);
-
     try {
       if (workflowId) {
         const endpoint = `/workflows/${workflowId}`;
         const payload = retry.current.prepare('save', endpoint, { title, description, category, status, stepsJson: steps, expectedVersion: version });
-        const res = await apiClient.put(endpoint, payload);
+        const res = await apiClient.put(endpoint, payload, ...workflowActorArgs(actorId));
         setVersion(confirmedVersion(res.data?.data, workflowId, version + 1));
       } else {
         const payload = retry.current.prepare('save', '/workflows', { title, description, category, status: 'draft', stepsJson: steps });
-        const res = await apiClient.post('/workflows', payload);
+        const res = await apiClient.post('/workflows', payload, ...workflowActorArgs(actorId));
         const created = res.data?.data;
         const createdVersion = confirmedVersion(created, undefined, 1);
         setWorkflowId(created.id);
@@ -148,19 +155,18 @@ export function AdvisoryStudioPage() {
     }
   };
   const handlePublish = async () => {
-    if (writing.current || conflict || reviewRequired || (retry.current.action && retry.current.action !== 'publish')) return;
+    if (writing.current || retry.current.restored || conflict || reviewRequired || (retry.current.action && retry.current.action !== 'publish')) return;
     writing.current = true;
     setIsSaving(true);
     setErrorMsg('');
     setSaveSuccess(false);
-
     try {
       const snapshot = { title, description, category, stepsJson: steps };
       let activeId = workflowId;
       let expectedVersion = version;
       if (!activeId) {
         const createPayload = retry.current.prepare('publish', '/workflows', { ...snapshot, status: 'draft' });
-        const createRes = await apiClient.post('/workflows', createPayload);
+        const createRes = await apiClient.post('/workflows', createPayload, ...workflowActorArgs(actorId));
         const created = createRes.data?.data;
         expectedVersion = confirmedVersion(created, undefined, 1);
         activeId = created.id as string;
@@ -168,10 +174,9 @@ export function AdvisoryStudioPage() {
         setVersion(expectedVersion);
         retry.current.confirm();
       }
-
       const endpoint = `/workflows/${activeId}/publish`;
       const payload = retry.current.prepare('publish', endpoint, { ...snapshot, expectedVersion });
-      const publishRes = await apiClient.post(endpoint, payload);
+      const publishRes = await apiClient.post(endpoint, payload, ...workflowActorArgs(actorId));
       const published = publishRes.data?.data;
       if (published?.status !== 'published') throw new Error('Workflow publication was not confirmed');
       setVersion(confirmedVersion(published, activeId, expectedVersion + 1));
@@ -192,14 +197,13 @@ export function AdvisoryStudioPage() {
   };
   const handleExportJson = () =>
     downloadJson(`workflow-${title.toLowerCase().replace(/\s+/g, '-')}-v${version}.json`, { title, description, category, version, status, steps });
-
   return (
     <div className="space-y-6">
     <PageHeader photo="farmerInspecting" title={t('nav_advisory_studio')}
       description={t('advisory_studio_desc', { defaultValue: 'Build step-by-step advice for a crop and preview what officers see on their phones.' })} />
     <div className="min-h-screen bg-white dark:bg-theme-bg-primary text-slate-800 dark:text-theme-text-primary flex flex-col rounded-lg border border-slate-900/[0.08] dark:border-white/[0.08] overflow-hidden">
       <StudioHeader title={title} setTitle={value => { if (!editorLocked() && !reviewRequired) setTitle(value); }} status={status} version={version}
-        isSaving={isSaving} pendingAction={pendingAction} conflict={conflict || reviewRequired} handleSelectTemplate={handleSelectTemplate}
+        isSaving={isSaving} pendingAction={pendingAction} conflict={conflict || reviewRequired || request.restored || request.storageUnavailable} handleSelectTemplate={handleSelectTemplate}
         handleExportJson={handleExportJson} handleSaveDraft={handleSaveDraft} handlePublish={handlePublish} />
       <AdvisoryRatesNotice />
       {saveSuccess && (
@@ -228,14 +232,14 @@ export function AdvisoryStudioPage() {
           let recovered: SavedProtocol | undefined;
           if (!conflict && retry.current.requestKey) {
             writing.current = true; setIsSaving(true);
-            try { recovered = await recoverCommittedWorkflow(retry.current.requestKey); }
+            try { recovered = await recoverCommittedWorkflow(retry.current.requestKey, actorId); }
             catch { /* Unavailable is not proof of failure; require manual review. */ }
             finally { writing.current = false; setIsSaving(false); }
           }
-          retry.current.confirm(); setPendingAction(undefined); setConflict(false); setErrorMsg('');
-          void refreshSaved();
-          if (recovered) await handleOpenSaved(recovered);
-          else setReviewRequired(true);
+          try { if (recovered) retry.current.confirm(); else retry.current.review(); }
+          catch { setErrorMsg(t('advisory_saved_error', { defaultValue: 'Saved protocols could not be loaded.' })); return; }
+          setPendingAction(undefined); setConflict(false); setErrorMsg(''); void refreshSaved();
+          if (recovered) await handleOpenSaved(recovered); else setReviewRequired(true);
         }} />
       )}
       <div className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden">

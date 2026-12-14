@@ -284,3 +284,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify Advisory Studio keyed UI retries and conflict recovery in CI; complete reload/session/cross-tab recovery, locale translations, receipt retention, and legacy writer policy before closing the workflow gate.
 
 - [ ] COST-03 candidate: verify external API coalescing, quota preservation, cache publication, full weather/market key identity and counters on exact head. Audit remaining rounded-coordinate and direct fetch paths; do not broaden to personalized advice or bypass ingestion/source permissions.
+
+- [ ] Validate account-bound tab-local workflow recovery candidate on exact head: remount and account switch, storage failure, manual review and PostgreSQL actor mismatch. Complete same-account tenant/role lifecycle, cross-tab coordination, receipt retention, legacy writer policy and uncommitted draft handling before acceptance.

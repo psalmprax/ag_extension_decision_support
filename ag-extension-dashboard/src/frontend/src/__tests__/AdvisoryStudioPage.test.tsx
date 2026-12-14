@@ -3,6 +3,11 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdvisoryStudioPage as Page } from '../pages/AdvisoryStudioPage';
+const auth = vi.hoisted(() => ({ actorId: undefined as string | undefined }));
+vi.mock('@/store/useAppStore', () => ({
+  useAppStore: (selector: (state: { user: { id: string } | null }) => unknown) =>
+    selector({ user: auth.actorId ? { id: auth.actorId } : null }),
+}));
 
 /** The page with a fresh query cache (it lists saved protocols). */
 function AdvisoryStudioPage() {
@@ -29,6 +34,8 @@ const mockedPut = apiClient.put as unknown as ReturnType<typeof vi.fn>;
 describe('AdvisoryStudioPage Component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    auth.actorId = undefined;
+    sessionStorage.clear();
     (apiClient.get as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { success: true, data: [] } });
     mockedPost.mockResolvedValue({
       data: {
@@ -326,6 +333,44 @@ describe('AdvisoryStudioPage Component', () => {
     expect(screen.getByText('Save draft').closest('button')).toBeDisabled();
     expect(screen.getByDisplayValue('Maize and fall armyworm protocol')).toBeInTheDocument();
     expect(mockedPost).toHaveBeenCalledTimes(2);
+  });
+
+  it('restores an opaque pending key after remount and never repeats the create', async () => {
+    auth.actorId = 'actor-one';
+    const saved = { id: 'wf-test-123', title: 'Recovered protocol', description: '', category: 'general',
+      status: 'draft', version: 1, stepsJson: [], updatedAt: '2026-01-01' };
+    vi.mocked(apiClient.get).mockImplementation(async url => ({ data: { data: url === '/workflows' ? [saved] : saved } }));
+    mockedPost.mockRejectedValueOnce(new Error('acknowledgement lost'));
+    const first = render(<AdvisoryStudioPage />);
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/could not be saved/i);
+    const originalKey = mockedPost.mock.calls[0]?.[1].requestKey;
+    expect(JSON.parse(sessionStorage.getItem('ag-workflow-recovery-v1:actor-one')!)).toEqual({ action: 'save', requestKey: originalKey });
+    first.unmount();
+    mockedPost.mockResolvedValueOnce({ data: { data: { id: saved.id, version: 1, status: 'draft' } } });
+    render(<AdvisoryStudioPage />);
+    expect(screen.getByText('Save draft').closest('button')).toBeDisabled();
+    fireEvent.click(screen.getByText('Review saved protocols'));
+    await screen.findByDisplayValue('Recovered protocol');
+    expect(mockedPost).toHaveBeenLastCalledWith('/workflows/write-receipt', { requestKey: originalKey },
+      { headers: { 'X-Workflow-Actor': 'actor-one' } });
+    expect(mockedPost).toHaveBeenCalledTimes(2);
+    expect(sessionStorage.getItem('ag-workflow-recovery-v1:actor-one')).toBeNull();
+  });
+
+  it('does not restore another account’s pending key or editor contents', async () => {
+    auth.actorId = 'actor-one';
+    mockedPost.mockRejectedValueOnce(new Error('acknowledgement lost'));
+    const view = render(<AdvisoryStudioPage />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Protocol name' }), { target: { value: 'Private edit' } });
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/could not be saved/i);
+    auth.actorId = 'actor-two';
+    view.rerender(<AdvisoryStudioPage />);
+    expect(screen.getByDisplayValue('Maize and fall armyworm protocol')).toBeInTheDocument();
+    expect(screen.queryByText('Review saved protocols')).not.toBeInTheDocument();
+    expect(mockedPost).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem('ag-workflow-recovery-v1:actor-one')).not.toBeNull();
   });
 
   it('allows clearing canvas steps', () => {

@@ -173,6 +173,14 @@ app.use('/workflows', workflows);
     await lookup().expect(404);
   });
 
+  it('rejects a browser retry bound to a different authenticated actor before creating or reading', async () => {
+    await request(app).post('/workflows').set('x-test-actor', other).set('X-Workflow-Actor', actor)
+      .send({ title: 'Wrong account', requestKey: randomUUID() }).expect(409);
+    await request(app).get('/workflows').set('x-test-actor', other).set('X-Workflow-Actor', actor).expect(409);
+    expect((await pool.query("SELECT count(*)::int AS n FROM advisory_workflows WHERE title='Wrong account'")).rows[0].n).toBe(0);
+    await request(app).get('/workflows').set('x-test-actor', actor).set('X-Workflow-Actor', actor).expect(200);
+  });
+
   it.each(['inactive', 'changed-role', 'demo', 'foreign-tenant'] as const)('rejects unauthorized writes: %s', async mode => {
     if (mode === 'inactive') await pool.query('UPDATE users SET is_active=false WHERE id=$1', [actor]);
     if (mode === 'changed-role') await pool.query("UPDATE users SET role='farmer' WHERE id=$1", [actor]);
