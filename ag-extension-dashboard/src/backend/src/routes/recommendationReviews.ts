@@ -98,14 +98,21 @@ router.post('/', async (req: Request, res: Response) => {
       recommendation.trim(), confidence ?? null, evidenceStatus, user.role === 'farmer' ? 'farmer_request' : null];
     const payloadHash = keyHash ? createHash('sha256').update(JSON.stringify(values)).digest('hex') : null;
     const result = await query(
-      `INSERT INTO recommendation_reviews
+      `WITH eligible AS MATERIALIZED (
+         SELECT f.id FROM farmers f JOIN users u ON u.id=$4
+          WHERE f.id=$2 AND f.tenant_id IS NOT DISTINCT FROM $1::uuid
+            AND ${reviewFarmerAccessSql('f','u',true)}
+            AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM reports rp WHERE rp.id=$3 AND rp.tenant_id IS NOT DISTINCT FROM f.tenant_id AND rp.generated_by=u.id))
+          FOR SHARE OF f,u
+       ), reserved AS (
+         INSERT INTO manual_review_request_identities(created_by,request_key_hash)
+         SELECT $4,$9 FROM eligible WHERE $9::varchar IS NOT NULL
+         ON CONFLICT(created_by,request_key_hash) DO NOTHING RETURNING created_by
+       )
+       INSERT INTO recommendation_reviews
         (tenant_id, farmer_id, report_id, created_by, recommendation, confidence, evidence_status, trigger, request_key_hash, request_payload_hash)
-       SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10 FROM farmers f JOIN users u ON u.id=$4
-        WHERE f.id=$2 AND f.tenant_id IS NOT DISTINCT FROM $1::uuid
-          AND ${reviewFarmerAccessSql('f','u',true)}
-          AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM reports rp WHERE rp.id=$3 AND rp.tenant_id IS NOT DISTINCT FROM f.tenant_id AND rp.generated_by=u.id))
-        FOR SHARE OF f,u
-       ON CONFLICT(created_by,request_key_hash) DO NOTHING
+       SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10 FROM eligible
+        WHERE $9::varchar IS NULL OR EXISTS (SELECT 1 FROM reserved)
        RETURNING id, farmer_id, report_id, recommendation, confidence, evidence_status, trigger, status, created_at`,
       [...values,keyHash,payloadHash]
     );

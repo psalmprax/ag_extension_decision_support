@@ -45,12 +45,13 @@ const input={conversationId:conversation,createdBy:owner,tenantId:tenant,deliver
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261230100000_advisory_review_outbox/migration.sql'),'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261231100000_advisory_review_recovery/migration.sql'),'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20270101090000_manual_review_request_identity/migration.sql'),'utf8'));
+        await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20270102100000_manual_review_request_tombstones/migration.sql'),'utf8'));
         await pool.query("INSERT INTO users VALUES ($1,'farmer',$6,true,false,false,'A'),($2,'extension_officer',$6,true,false,false,'A'),($3,'admin',$6,true,false,false,'A'),($4,'admin',$7,true,false,false,'A'),($5,'admin',NULL,true,false,true,NULL)",[owner,officer,tenantAdmin,foreignAdmin,systemAdmin,tenant,otherTenant]);
         await pool.query("INSERT INTO farmers(id,user_id,tenant_id,assigned_officer_id,is_active,is_demo,region) VALUES ($1,$2,$3,$4,true,false,'A')",[farmer,owner,tenant,officer]);
         await pool.query("INSERT INTO chat_conversations VALUES ($1,$2,$3,'farmer_thread'),($4,NULL,$3,'officer_ai')",[conversation,farmer,officer,privateConversation]);
     });
     beforeEach(async()=>{
-        await pool.query('TRUNCATE recommendation_reviews,advisory_review_intents,chat_messages,analytics_events');
+        await pool.query('TRUNCATE recommendation_reviews,advisory_review_intents,chat_messages,analytics_events,manual_review_request_identities');
         await pool.query("UPDATE farmers SET is_active=true,is_demo=false,tenant_id=$1,assigned_officer_id=$2 WHERE id=$3",[tenant,officer,farmer]);
         await pool.query("UPDATE users SET is_active=true,is_demo=false,role='farmer',tenant_id=$2 WHERE id=$1",[owner,tenant]);
     });
@@ -84,11 +85,23 @@ const input={conversationId:conversation,createdBy:owner,tenantId:tenant,deliver
         expect(JSON.stringify(response.body)).not.toContain('Inspect the maize leaves');
         expect(await count('recommendation_reviews')).toBe(1);
     });
+    it('retains a minimal request tombstone after review deletion and refuses resurrection',async()=>{
+        await submitReview('deleted-key').expect(201);
+        await pool.query('DELETE FROM recommendation_reviews');
+        const rows=(await pool.query('SELECT * FROM manual_review_request_identities')).rows;
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toEqual({created_by:owner,request_key_hash:expect.stringMatching(/^[0-9a-f]{64}$/),created_at:expect.any(Date)});
+        await submitReview('deleted-key').expect(409);
+        await submitReview('deleted-key','Different advice').expect(409);
+        expect(await count('recommendation_reviews')).toBe(0);
+        await submitReview('new-key').expect(201);
+    });
     it('does not consume a request identity when its database insert is rolled back',async()=>{
         await pool.query('ALTER TABLE recommendation_reviews ADD CONSTRAINT fixture_manual_refusal CHECK (false) NOT VALID');
         try{
             await submitReview('rolled-back').expect(500);
             expect(await count('recommendation_reviews')).toBe(0);
+            expect((await pool.query('SELECT * FROM manual_review_request_identities')).rows).toHaveLength(0);
         }finally{await pool.query('ALTER TABLE recommendation_reviews DROP CONSTRAINT fixture_manual_refusal');}
         await submitReview('rolled-back').expect(201);
         await submitReview('rolled-back').expect(200);
