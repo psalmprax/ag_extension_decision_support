@@ -1,5 +1,7 @@
 # Ag-Extension Decision Support Dashboard
 
+**Documentation navigation:** [Authoritative documents and historical plans](docs/DOCUMENTATION_MAP.md).
+
 An AI-powered agricultural extension platform that gives field officers and farmers real-time insights: disease monitoring, weather forecasting, market intelligence, personalized recommendations, and visit coordination.
 
 ## Repository layout

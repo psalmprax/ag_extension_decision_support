@@ -22,6 +22,12 @@ export const REVIEW_TRIGGERS: readonly ReviewTrigger[] = ['safety_boundary', 'in
 const MAX_CONCURRENT_REVIEW_WRITES = 2;
 const REVIEW_STATEMENT_TIMEOUT_MS = 1_500;
 let activeReviewWrites = 0;
+
+// SQLSTATE alone is safe to retain: SQL, parameters and driver detail may contain private advice.
+function databaseFailureCode(error: unknown): string {
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    return typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? code : 'unknown';
+}
 async function withReviewWriteSlot<T>(write: () => Promise<T>): Promise<T | null> {
     if (activeReviewWrites >= MAX_CONCURRENT_REVIEW_WRITES) {
         logger.warn('Review write capacity exhausted; review not confirmed');
@@ -81,7 +87,7 @@ export async function enqueueAdvisoryReview(params: {
         if (id) logger.info(`Queued AI recommendation ${id} for agronomic review (${params.trigger})`);
         return id;
     } catch (error) {
-        logger.warn('Could not queue AI recommendation for review:', error);
+        logger.warn('Could not queue AI recommendation for review', { sqlstate: databaseFailureCode(error) });
         return null;
     }
 }
@@ -152,8 +158,8 @@ async function confirmKnowledgeReview(id: string, userId: string, expectedTenant
             [id, userId, expectedTenantId], { statementTimeoutMs: 500 },
         );
         return result.rows[0] ?? null;
-    } catch {
-        logger.warn('Knowledge review commit could not be confirmed');
+    } catch (error) {
+        logger.warn('Knowledge review commit could not be confirmed', { sqlstate: databaseFailureCode(error) });
         return null;
     }
 }
@@ -226,10 +232,7 @@ async function writeKnowledgeReview(params: KnowledgeReviewInput, reviewId: stri
         return result.rows[0] ?? null;
     } catch (error) {
         // Do not log SQL text, parameter values, or database detail fields: they may contain private evidence.
-        const code = error instanceof Error && 'code' in error ? error.code : undefined;
-        logger.warn('Knowledge review write failed; checking commit outcome', {
-            sqlstate: typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? code : 'unknown',
-        });
+        logger.warn('Knowledge review write failed; checking commit outcome', { sqlstate: databaseFailureCode(error) });
         return confirmKnowledgeReview(reviewId, params.userId, params.expectedTenantId);
     }
 }
@@ -248,8 +251,8 @@ export async function persistKnowledgeReview(params: KnowledgeReviewInput): Prom
         if (row.request_conflict) return { id: null, reviewStatus: 'conflict' };
         if (!row.id) return null;
         return { id: row.id, reviewStatus: row.review_required ? 'pending' : 'not_required' };
-    } catch {
-        logger.warn('Could not persist knowledge review and safe history');
+    } catch (error) {
+        logger.warn('Could not persist knowledge review and safe history', { sqlstate: databaseFailureCode(error) });
         return null;
     }
 }

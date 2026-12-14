@@ -40,14 +40,15 @@ const input={conversationId:conversation,createdBy:owner,tenantId:tenant,deliver
             CREATE TABLE recommendation_reviews(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),tenant_id uuid,farmer_id uuid,
                 created_by uuid,recommendation text,evidence_status text,trigger text,disposition text,
                 report_id uuid,confidence numeric,status text DEFAULT 'pending',created_at timestamp DEFAULT NOW());
-            CREATE TABLE knowledge_request_identities (created_by uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,request_key_hash varchar(64) NOT NULL,created_at timestamp DEFAULT NOW(),PRIMARY KEY(created_by,request_key_hash));
-            CREATE TABLE knowledge_searches (id uuid PRIMARY KEY,user_id uuid NOT NULL,query text NOT NULL,answer text,reasoning text,visuals jsonb,category text,created_at timestamp DEFAULT NOW(),operation_scope jsonb);
+            CREATE TABLE knowledge_searches (id uuid PRIMARY KEY,user_id uuid NOT NULL,query text NOT NULL,answer text,reasoning text,visuals jsonb,category text,created_at timestamp DEFAULT NOW());
             CREATE TABLE reports(id uuid PRIMARY KEY,tenant_id uuid,generated_by uuid);
         `);
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261230100000_advisory_review_outbox/migration.sql'),'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261231100000_advisory_review_recovery/migration.sql'),'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20270101090000_manual_review_request_identity/migration.sql'),'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20270102100000_manual_review_request_tombstones/migration.sql'),'utf8'));
+        await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20270103100000_knowledge_request_identity/migration.sql'),'utf8'));
+        await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20270104100000_knowledge_operation_scope/migration.sql'),'utf8'));
         await pool.query("INSERT INTO users VALUES ($1,'farmer',$6,true,false,false,'A'),($2,'extension_officer',$6,true,false,false,'A'),($3,'admin',$6,true,false,false,'A'),($4,'admin',$7,true,false,false,'A'),($5,'admin',NULL,true,false,true,NULL)",[owner,officer,tenantAdmin,foreignAdmin,systemAdmin,tenant,otherTenant]);
         await pool.query("INSERT INTO farmers(id,user_id,tenant_id,assigned_officer_id,is_active,is_demo,region) VALUES ($1,$2,$3,$4,true,false,'A')",[farmer,owner,tenant,officer]);
         await pool.query("INSERT INTO chat_conversations VALUES ($1,$2,$3,'farmer_thread'),($4,NULL,$3,'officer_ai')",[conversation,farmer,officer,privateConversation]);

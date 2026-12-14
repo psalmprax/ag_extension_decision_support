@@ -219,3 +219,11 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] AG-007: validate internal history operation-scope marker and history-only acknowledgement reconciliation, including changed role/profile and erased-review controls; complete retrieval-time profile binding and scoped retention.
 
 - [ ] AG-007: validate retrieval snapshot, role and original farmer binding on exact head; complete profile ambiguity/lifecycle and ordinary history retention controls.
+
+### Maintainability review follow-up
+- [ ] Validate migration-backed backend CI and review fixtures on exact head; migrate remaining hand-written fixtures where practical.
+- [ ] Confirm FarmerServices extraction and two type-debt reductions; continue reducing remaining grandfathered components and explicit-any baseline, then address oversized backend modules.
+- [ ] Simplify knowledge SQL via typed query boundaries and smaller testable operations without weakening atomicity or authorization.
+- [ ] Audit root-document references before archiving historical plans; preserve compatibility aliases until callers migrate.
+- [ ] Refresh locale fallback inventory, prioritize farmer-facing Luganda and pilot languages, commission native safety terminology review before marking translations approved.
+- [ ] Independent human review of maintainability/security changes and exact-head CI acceptance before feature expansion.

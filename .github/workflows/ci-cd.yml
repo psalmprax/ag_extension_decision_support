@@ -163,10 +163,10 @@ jobs:
           cd ag-extension-dashboard/src/backend
           npx --no-install prisma generate
 
-      - name: Push database schema
+      - name: Apply production migrations to backend test database
         run: |
           cd ag-extension-dashboard/src/backend
-          npx --no-install prisma db push --skip-generate
+          npx --no-install prisma migrate deploy
         env:
           DATABASE_URL: postgres://psalmprax:password@localhost:5432/ag_extension
 

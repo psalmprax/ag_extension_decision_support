@@ -1,4 +1,6 @@
 import { Client, Pool } from 'pg';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { getPool } from '@/services/db/pool';
 import { query } from '@/services/db/query';
 import { enqueueAdvisoryReview, enqueueKnowledgeReview, persistKnowledgeReview } from '@/services/knowledge/reviewQueue';
@@ -25,7 +27,7 @@ const schema = `review_deadline_test_${process.pid}`;
             CREATE TABLE users (id text PRIMARY KEY, tenant_id text, role text, is_active boolean,
                 is_demo boolean DEFAULT false, is_system_admin boolean DEFAULT false, region text);
             CREATE TABLE knowledge_request_identities (created_by text NOT NULL REFERENCES users(id) ON DELETE CASCADE,request_key_hash varchar(64) NOT NULL,created_at timestamp DEFAULT NOW(),PRIMARY KEY(created_by,request_key_hash));
-            CREATE TABLE knowledge_searches (id uuid PRIMARY KEY,user_id text NOT NULL,query text NOT NULL,answer text,reasoning text,visuals jsonb,category text,created_at timestamp DEFAULT NOW(),operation_scope jsonb);
+            CREATE TABLE knowledge_searches (id uuid PRIMARY KEY,user_id text NOT NULL,query text NOT NULL,answer text,reasoning text,visuals jsonb,category text,created_at timestamp DEFAULT NOW());
             CREATE TABLE chat_conversations (id text PRIMARY KEY, farmer_id text, kind text);
             CREATE TABLE recommendation_reviews (
                 id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id text, farmer_id text,
@@ -35,6 +37,7 @@ const schema = `review_deadline_test_${process.pid}`;
             INSERT INTO users (id,tenant_id,role,is_active) VALUES ('farmer-user','tenant','farmer',true);
             INSERT INTO chat_conversations VALUES ('conversation','farmer','farmer_thread');
         `);
+        await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20270104100000_knowledge_operation_scope/migration.sql'),'utf8'));
     });
     afterAll(async () => {
         if (pool) await pool.end();
