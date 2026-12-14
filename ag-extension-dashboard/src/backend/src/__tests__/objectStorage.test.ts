@@ -1,4 +1,5 @@
 import fsPromises from 'fs/promises';
+import { Readable } from 'stream';
 import { objectStorage, resolveBackendType, ObjectNotFoundError } from '@/services/objectStorageService';
 import {
   saveUpload,
@@ -327,6 +328,43 @@ describe('Object Storage & Media Pipeline', () => {
     it('refuses legacy direct-upload keys without reading their content', async () => {
       await expect(confirmDirectUpload('legacy.mp4', 'officer-1')).rejects.toThrow('Legacy or invalid direct upload key');
       expect(queryMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Fresh bounded staging object reads', () => {
+    const staging = 'direct-staging-00000000-0000-4000-8000-000000000001.png';
+    // Substitute the S3 transport without network access; the real method
+    // must read the actual GET stream, not the local cache or a prior HEAD.
+    const internals = objectStorage as unknown as {
+      s3Client: { send: jest.Mock } | null; config: { bucket: string };
+    };
+    const previousClient = internals.s3Client;
+    const previousBucket = internals.config.bucket;
+    const send = jest.fn();
+    beforeEach(() => {
+      send.mockReset();
+      internals.s3Client = { send };
+      internals.config.bucket = 'private-test';
+    });
+    afterEach(() => {
+      internals.s3Client = previousClient;
+      internals.config.bucket = previousBucket;
+    });
+    it('returns the exact bytes from a fresh bounded GET', async () => {
+      send.mockResolvedValueOnce({ ContentLength: 4, Body: Readable.from([Buffer.from('ab'), Buffer.from('cd')]) });
+      await expect(objectStorage.readDirectStagingObject(staging, 4)).resolves.toEqual(Buffer.from('abcd'));
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0].input).toEqual({ Bucket: 'private-test', Key: staging });
+    });
+    it.each([
+      { declared: 9, chunks: ['abcd'] },
+      { declared: 4, chunks: ['abcd', 'extra'] },
+      { declared: 4, chunks: ['ab'] },
+    ])('rejects a mismatched declared or streamed length: %j', async ({ declared, chunks }) => {
+      const body = Readable.from(chunks.map(chunk => Buffer.from(chunk)));
+      send.mockResolvedValueOnce({ ContentLength: declared, Body: body });
+      await expect(objectStorage.readDirectStagingObject(staging, 4)).rejects.toThrow('declared size');
+      expect(body.destroyed).toBe(true);
     });
   });
 

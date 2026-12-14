@@ -198,10 +198,13 @@ async function startScheduledSms() {
         partnerTranscribeTimer.unref?.();
         // Uploads accepted while the virus scanner was down are scanned once it answers again.
         const { rescanPendingUploads } = await import('./services/uploadRescan');
+        const { cleanupExpiredStagedUploads } = await import('./services/uploadService');
         uploadRescanTimer = setInterval(() => {
             // Bounded under the interval, so an administrator's "scan now" never waits on an endless run.
             runIfLeader('upload-rescan', () => rescanPendingUploads({ budgetMs: 8 * 60_000 }))
                 .catch(e => logger.warn('Upload rescan tick failed:', e));
+            runIfLeader('direct-upload-cleanup', () => cleanupExpiredStagedUploads())
+                .catch(e => logger.warn('Expired direct upload cleanup tick failed:', e));
         }, 10 * 60_000);
         uploadRescanTimer.unref?.();
     } catch (error) {

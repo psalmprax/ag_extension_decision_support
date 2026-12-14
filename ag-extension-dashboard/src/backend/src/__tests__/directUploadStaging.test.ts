@@ -2,14 +2,14 @@ import crypto from 'crypto';
 import { query } from '@/services/databaseService';
 import { objectStorage } from '@/services/objectStorageService';
 import { scanForStorage } from '@/services/malwareScanService';
-import { createDirectUploadPresign, confirmDirectUpload, MAX_UPLOAD_BYTES } from '@/services/uploadService';
+import { createDirectUploadPresign, confirmDirectUpload, cleanupExpiredStagedUploads, MAX_UPLOAD_BYTES } from '@/services/uploadService';
 
 jest.mock('@/services/databaseService', () => ({ query: jest.fn() }));
 jest.mock('@/services/malwareScanService', () => ({ scanForStorage: jest.fn() }));
 jest.mock('@/services/objectStorageService', () => ({
     objectStorage: {
         getConfig: jest.fn(), getPresignedUploadUrl: jest.fn(), readDirectStagingObject: jest.fn(),
-        putObject: jest.fn(), deleteObject: jest.fn(),
+        putObject: jest.fn(), deleteObject: jest.fn(), isCloudConfigured: jest.fn(),
     },
 }));
 
@@ -37,6 +37,7 @@ beforeEach(() => {
     storage.readDirectStagingObject.mockResolvedValue(content);
     storage.putObject.mockResolvedValue({} as Awaited<ReturnType<typeof objectStorage.putObject>>);
     storage.deleteObject.mockResolvedValue(undefined);
+    storage.isCloudConfigured.mockReturnValue(true);
     scan.mockResolvedValue('clean');
 });
 afterEach(() => {
@@ -132,4 +133,23 @@ it('does not delete a potentially committed final object on an ambiguous databas
     await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('connection lost');
     expect(storage.putObject).toHaveBeenCalledTimes(1);
     expect(storage.deleteObject).not.toHaveBeenCalled();
+});
+
+it('reclaims expired pending staging reservations only after strict deletion', async () => {
+    q.mockResolvedValueOnce(row({ id: 'expired', storage_key: staging })).mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    await expect(cleanupExpiredStagedUploads()).resolves.toBe(1);
+    expect(q.mock.calls[0][0]).toContain("storage_key = direct_staging_key");
+    expect(q.mock.calls[0][0]).toContain("created_at < NOW() - INTERVAL '1 hour'");
+    expect(storage.deleteObject).toHaveBeenCalledWith(staging, { strict: true });
+    expect(q.mock.calls[1][0]).toContain("status = 'pending'");
+    expect(q.mock.invocationCallOrder[1]).toBeGreaterThan(storage.deleteObject.mock.invocationCallOrder[0]);
+});
+it('does not release quota when cloud cleanup fails or cloud is not configured', async () => {
+    q.mockResolvedValueOnce(row({ id: 'expired', storage_key: staging }));
+    storage.deleteObject.mockRejectedValueOnce(new Error('storage unavailable'));
+    await expect(cleanupExpiredStagedUploads()).resolves.toBe(0);
+    expect(q).toHaveBeenCalledTimes(1);
+    storage.isCloudConfigured.mockReturnValue(false);
+    await expect(cleanupExpiredStagedUploads()).resolves.toBe(0);
+    expect(q).toHaveBeenCalledTimes(1);
 });

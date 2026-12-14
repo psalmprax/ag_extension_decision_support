@@ -430,25 +430,6 @@ class ObjectStorageService {
     return false;
   }
 
-  /** The stored object's size in bytes, without downloading it; null when it does not exist. */
-  public async objectSize(key: string): Promise<number | null> {
-    const cleanKey = this.sanitizeKey(key);
-    try {
-      return (await fs.stat(this.getLocalPath(cleanKey))).size;
-    } catch {
-      // Not on local disk: check cloud storage.
-    }
-    if (this.s3Client && this.config.bucket) {
-      try {
-        const head = await this.s3Client.send(new HeadObjectCommand({ Bucket: this.config.bucket, Key: cleanKey }));
-        return typeof head.ContentLength === 'number' ? head.ContentLength : null;
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  }
-
   /**
    * Read client-writable staging bytes directly from cloud, never the local cache.
    * Check the actual GET response length and bound the stream independently of HEAD.

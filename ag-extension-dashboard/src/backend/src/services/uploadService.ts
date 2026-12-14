@@ -422,3 +422,33 @@ export async function confirmDirectUpload(storageKey: string, ownerUserId: strin
   if (objectStorage.getConfig().publicUrl) throw new Error('Direct upload staging requires private object storage');
   return confirmStagedUpload(storageKey, ownerUserId);
 }
+
+/** Reclaim only expired, unactivated staging reservations, never final media. */
+export async function cleanupExpiredStagedUploads(limit = 50): Promise<number> {
+  if (!objectStorage.isCloudConfigured()) return 0;
+  const { rows } = await query<{ id: string; storage_key: string }>(
+    `SELECT id, storage_key FROM upload_records
+     WHERE status = 'pending' AND storage_key = direct_staging_key
+       AND direct_staging_key LIKE 'direct-staging-%'
+       AND created_at < NOW() - INTERVAL '1 hour'
+     ORDER BY created_at ASC LIMIT $1`,
+    [limit]
+  );
+  let cleaned = 0;
+  for (const row of rows) {
+    try {
+      await objectStorage.deleteObject(row.storage_key, { strict: true });
+      const result = await query(
+        `UPDATE upload_records SET status = 'deleted', deleted_at = NOW()
+         WHERE id = $1 AND storage_key = $2 AND direct_staging_key = $2
+           AND status = 'pending' AND created_at < NOW() - INTERVAL '1 hour'`,
+        [row.id, row.storage_key]
+      );
+      cleaned += result.rowCount;
+    } catch (error) {
+      // Do not free quota/claim deletion until storage removal is confirmed.
+      logger.warn('Expired direct upload cleanup failed; will retry', { uploadId: row.id, error });
+    }
+  }
+  return cleaned;
+}
