@@ -169,3 +169,7 @@ For every completed implementation record date, finding ID, exact commit SHA, ch
 ### Active CI hold (AG-R1)
 
 - [ ] Verify the corrected direct-upload recovery error against modern web guidance and the complete current-head CI; regression test must confirm no raw request configuration/cause is exposed. Then resume AG-012 transactional quota and orphan reconciliation. No later-stage promotion.
+
+### AG-012 logical quota candidate (validation pending)
+
+Shared per-owner transaction lock and fresh quota check for standard upload record insertion and direct reservation are prepared. Real PostgreSQL boundary tests and strict cleanup regression added. Do not mark accepted until candidate CI passes; logical quota does not bound temporary physical bytes or exempt imports. Durable orphan reconciliation and production resource budgets remain required. See the [progress log](REMEDIATION_PROGRESS.md).

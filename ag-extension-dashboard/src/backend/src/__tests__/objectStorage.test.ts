@@ -294,6 +294,21 @@ describe('Object Storage & Media Pipeline', () => {
       await purgeStoredUpload(result.storageKey);
     });
 
+    it('removes a newly stored object when the authoritative quota check rejects it', async () => {
+      queryMock
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
+        .mockResolvedValueOnce(mockQueryResult([]))
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'officer-1' }]))
+        .mockResolvedValueOnce(mockQueryResult([{ used: Number(process.env.UPLOAD_QUOTA_MB || 500) * 1024 * 1024 }]));
+      const remove = jest.spyOn(objectStorage, 'deleteObject');
+      try {
+        await expect(saveUpload({ buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), originalName: 'field.png', mimeType: 'image/png', ownerUserId: 'officer-1' }))
+          .rejects.toThrow('Storage quota exceeded');
+        expect(remove).toHaveBeenCalledWith(expect.stringMatching(/\.png$/), { strict: true });
+        expect(queryMock.mock.calls.some(([sql]) => sql.includes('INSERT INTO upload_records'))).toBe(false);
+      } finally { remove.mockRestore(); }
+    });
+
     it('enforces maximum file size limit', async () => {
       const hugeBuffer = { length: MAX_UPLOAD_BYTES + 1 } as unknown as Buffer;
       await expect(saveUpload({

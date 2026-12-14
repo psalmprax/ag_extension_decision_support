@@ -53,3 +53,7 @@ The [implementation TODO checklist](REMEDIATION_TODO.md) maps all 31 findings to
 ### CI regression hold — 2026-12-14
 
 AG-012 frontend recovery error triggered the modern-web-guidance js/error-cause rule on 6471fc69. Repair at the API/UI boundary deliberately removes the raw transport error (potential request details), preserving only the staging key and safe recovery message. Regression test added. Current-head CI required before further quota/object-reconciliation implementation. No scanner rule, CI check or security gate disabled.
+
+### AG-012 logical quota candidate (validation pending)
+
+Shared per-owner transaction lock and fresh quota check for standard upload record insertion and direct reservation are prepared. Real PostgreSQL boundary tests and strict cleanup regression added. Do not mark accepted until candidate CI passes; logical quota does not bound temporary physical bytes or exempt imports. Durable orphan reconciliation and production resource budgets remain required. See the [progress log](REMEDIATION_PROGRESS.md).

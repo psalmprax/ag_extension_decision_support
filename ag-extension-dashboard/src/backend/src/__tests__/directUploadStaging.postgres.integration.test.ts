@@ -152,6 +152,15 @@ const scan = jest.mocked(scanForStorage);
     }
     it('serializes competing direct reservations at the account quota boundary', async () => {
         await seedAlmostFull();
+        let entrants = 0;
+        let release!: () => void;
+        const barrier = new Promise<void>(resolve => { release = resolve; });
+        const sign = async () => {
+            if (++entrants === 2) release();
+            await barrier;
+            return 'https://private-storage.example/signed-put';
+        };
+        storage.getPresignedUploadUrl.mockImplementationOnce(sign).mockImplementationOnce(sign);
         const results = await Promise.allSettled([reserve(), reserve()]);
         expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
         const rejected = results.find(result => result.status === 'rejected');
