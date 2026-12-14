@@ -61,6 +61,13 @@ const createWorkflowSchema = z.object({
   stepsJson: z.union([z.array(z.record(z.string(), z.any())), z.record(z.string(), z.any())]).default([]),
 });
 
+const publishSnapshotSchema = z.object({
+  title: z.string().min(3).max(255).optional(),
+  description: z.string().optional(),
+  category: z.string().optional(),
+  stepsJson: z.union([z.array(z.record(z.string(), z.unknown())), z.record(z.string(), z.unknown())]).optional(),
+}).strict().optional();
+
 const updateWorkflowSchema = z.object({
   title: z.string().min(3).max(255).optional(),
   description: z.string().optional(),
@@ -239,16 +246,33 @@ router.put(
 router.post(
   '/:id/publish',
   authorize(['admin', 'regional_manager', 'extension_officer']),
+  validate({ body: publishSnapshotSchema }),
   async (req: AuthedRequest, res: Response) => {
     try {
       const { id } = req.params;
-      const tenant = await tenantCondition(req, 2);
+      const snapshot = req.body as z.infer<typeof publishSnapshotSchema>;
+      // Existing bodyless clients publish stored content. A snapshot is complete
+      // or rejected; edited content and its version are written in one statement.
+      const hasSnapshot = snapshot !== undefined && Object.keys(snapshot).length > 0;
+      if (snapshot && hasSnapshot && (snapshot.title === undefined || snapshot.description === undefined
+          || snapshot.category === undefined || snapshot.stepsJson === undefined)) {
+        return safeError(res, 400, 'Complete workflow snapshot required');
+      }
+      const tenant = await tenantCondition(req, hasSnapshot ? 6 : 2);
       const { rows } = await query<AdvisoryWorkflowRow>(
-        `UPDATE advisory_workflows
-         SET status = 'published', version = version + 1, updated_at = NOW()
-         WHERE id = $1 AND ${tenant.sql}
-         RETURNING *`,
-        [id, ...tenant.params]
+        hasSnapshot
+          ? `UPDATE advisory_workflows
+             SET title = $2, description = $3, category = $4, steps_json = $5,
+                 status = 'published', version = version + 1, updated_at = NOW()
+             WHERE id = $1 AND ${tenant.sql}
+             RETURNING *`
+          : `UPDATE advisory_workflows
+             SET status = 'published', version = version + 1, updated_at = NOW()
+             WHERE id = $1 AND ${tenant.sql}
+             RETURNING *`,
+        snapshot && hasSnapshot
+          ? [id, snapshot.title, snapshot.description || null, snapshot.category, JSON.stringify(snapshot.stepsJson), ...tenant.params]
+          : [id, ...tenant.params]
       );
 
       const published = rows[0];

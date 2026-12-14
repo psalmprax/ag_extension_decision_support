@@ -127,6 +127,8 @@ describe('AdvisoryStudioPage Component', () => {
   it('publishes workflow to field officers', async () => {
     render(<AdvisoryStudioPage />);
 
+    mockedPost.mockResolvedValueOnce({ data: { success: true, data: { id: 'wf-test-123', version: 1 } } })
+      .mockResolvedValueOnce({ data: { success: true, data: { id: 'wf-test-123', version: 2, status: 'published' } } });
     const publishBtn = screen.getByText('Publish');
     fireEvent.click(publishBtn);
 
@@ -136,9 +138,43 @@ describe('AdvisoryStudioPage Component', () => {
         expect.any(Object)
       );
       expect(mockedPost).toHaveBeenCalledWith(
-        '/workflows/wf-test-123/publish'
+        '/workflows/wf-test-123/publish',
+        expect.objectContaining({ title: 'Maize and fall armyworm protocol', stepsJson: expect.any(Array) })
       );
     });
+  });
+
+  it('publishes the current edits of an existing saved draft', async () => {
+    render(<AdvisoryStudioPage />);
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/Draft saved/i);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Protocol name' }), { target: { value: 'Edited field protocol' } });
+    fireEvent.click(screen.getByText('Clear canvas'));
+    mockedPost.mockResolvedValueOnce({ data: { success: true, data: { id: 'wf-test-123', version: 2, status: 'published' } } });
+    fireEvent.click(screen.getByText('Publish'));
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenLastCalledWith('/workflows/wf-test-123/publish',
+        expect.objectContaining({ title: 'Edited field protocol', stepsJson: [] }));
+    });
+    expect(await screen.findByText('Published.')).toBeInTheDocument();
+  });
+
+  it('does not report publication when creation returns no workflow identity', async () => {
+    mockedPost.mockResolvedValueOnce({ data: { success: true, data: {} } });
+    render(<AdvisoryStudioPage />);
+    fireEvent.click(screen.getByText('Publish'));
+    expect(await screen.findByText(/could not be published/i)).toBeInTheDocument();
+    expect(mockedPost).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Published.')).not.toBeInTheDocument();
+  });
+
+  it('does not report publication when the acknowledgement is incomplete', async () => {
+    mockedPost.mockResolvedValueOnce({ data: { success: true, data: { id: 'wf-test-123' } } })
+      .mockResolvedValueOnce({ data: { success: true, data: { id: 'wf-test-123', version: 2 } } });
+    render(<AdvisoryStudioPage />);
+    fireEvent.click(screen.getByText('Publish'));
+    expect(await screen.findByText(/could not be published/i)).toBeInTheDocument();
+    expect(screen.queryByText('Published.')).not.toBeInTheDocument();
   });
 
   it('allows clearing canvas steps', () => {

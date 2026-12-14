@@ -194,6 +194,41 @@ describe('Advisory Workflows API (/api/v1/workflows)', () => {
     expect(res.body.data.version).toBe(2);
   });
 
+  it('atomically publishes the edited snapshot with a tenant predicate', async () => {
+    const snapshot = { title: 'Edited field protocol', description: 'Updated', category: 'general',
+      stepsJson: [{ id: 'step-1', type: 'dosage' }] };
+    mockQuery.mockResolvedValueOnce({ rows: [{ tenant_id: 'tenant-1' }] });
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 'wf-1', title: snapshot.title, description: snapshot.description,
+      category: snapshot.category, status: 'published', version: 3, steps_json: snapshot.stepsJson }] });
+
+    const res = await request(app).post('/api/v1/workflows/wf-1/publish')
+      .set('Authorization', `Bearer ${officerToken}`).send(snapshot).expect(200);
+
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+    const [sql, params] = mockQuery.mock.calls[1]!;
+    expect(sql).toContain('SET title = $2');
+    expect(sql).toContain("status = 'published', version = version + 1");
+    expect(sql).toContain('tenant_id IS NOT DISTINCT FROM $6');
+    expect(params).toEqual(['wf-1', snapshot.title, snapshot.description, snapshot.category,
+      JSON.stringify(snapshot.stepsJson), 'tenant-1']);
+    expect(res.body.data).toMatchObject({ title: snapshot.title, stepsJson: snapshot.stepsJson, version: 3 });
+  });
+
+  it('rejects a partial publication snapshot without writing', async () => {
+    await request(app).post('/api/v1/workflows/wf-1/publish')
+      .set('Authorization', `Bearer ${officerToken}`).send({ title: 'Partial edit' }).expect(400);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('does not publish an edited snapshot outside the caller tenant', async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [{ tenant_id: 'tenant-1' }] });
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+    await request(app).post('/api/v1/workflows/wf-1/publish')
+      .set('Authorization', `Bearer ${officerToken}`)
+      .send({ title: 'Edited protocol', description: '', category: 'general', stepsJson: [] }).expect(404);
+    expect(mockQuery.mock.calls[1]?.[1]).toContain('tenant-1');
+  });
+
   it('refuses to list protocols without a signed-in staff member', async () => {
     await request(app).get('/api/v1/workflows').expect(401);
   });
