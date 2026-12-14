@@ -15,7 +15,7 @@ Baseline stage 79c72643, identical tracked tree to master 59571cbf. This registe
 | AG-009 | External blocker | Farm/region/time-separated labelled diagnosis dataset, independent expert adjudication and calibrated abstention. |
 | AG-010 | External blocker | Preregistered consented controlled trial and independent evaluation. |
 | AG-011 | Open | Distinguish platform admin and tenant admin; migrate permissions, test every sensitive route and row policies. |
-| AG-012 | Partial: production scan required | Confirm scanner health and staging upload checks; audit previously stored pending/skipped files and direct object-store access. |
+| AG-012 | Partial: production write/read scan gates implemented | Verify private bucket/CDN policy, inventory historical objects and outstanding signed URLs, confirm scan/strict purge in staging; implement immutable private direct-upload staging before re-enabling. |
 | AG-013 | Open | Case-specific outcome identity, field/crop/time match, independent verifier and closure versus efficacy metrics. |
 | AG-014 | External model gate | Legally usable training data, offline model release and low-end device benchmarks. |
 | AG-015 | External validation | Native agronomist language checks and consented field recordings. |

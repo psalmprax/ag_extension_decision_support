@@ -23,7 +23,7 @@ Address outstanding limitations before advancing. Fix regressions on the same PR
   - Acceptance: Cross-tenant negative tests for all sensitive reads/writes, exports, jobs and uploads; migration/rollback verified.
   - Dependency: Code + deployment.
 - [ ] **AG-012 — Upload safety**
-  - Work: Reject new unscanned production files; inventory historical pending/skipped/failed files; block access until clean; check signed/direct URLs and public storage; rescan/quarantine and audit.
+  - Work: Implemented production new-upload rejection, authenticated read and attachment scan gates, strict quarantine deletion reporting, and temporary direct-upload disablement. Remaining: inventory historical objects and outstanding signed URLs, verify private bucket/CDN configuration, audit other readers, implement private staging and immutable final object promotion, run real storage/scanner tests.
   - Acceptance: Clean/infected/unavailable/oversized cases; no unscanned object accessible through API, direct storage or attachments; scanner health drill.
   - Dependency: Code + operator.
 - [ ] **AG-016 — Request identity**

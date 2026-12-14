@@ -55,3 +55,12 @@ Zero reported failures at this snapshot; not a current-head guarantee. This docu
 - Actual results (passed, failed, skipped, pending):
 - Remaining risks / blockers:
 - Next acceptance gate and decision (continue within stage / hold / accepted):
+
+## 2026-12-14 — AG-012 follow-up
+
+- Code commit: [c626a11b](https://github.com/psalmprax/ag_extension_decision_support/commit/c626a11b507a374eed8aba2f0ee1b890cb2f5b7b). Same PR #283; no deployment.
+- Implemented: active file reads and attachment selection/listing require clean scan in production; media API responses are private/no-store; production upload results return the authenticated URL rather than configured public URL. Disable production direct-upload presign and confirmation until private staging and immutable promotion are implemented (existing signed PUTs could otherwise modify already-scanned bytes). Strict purge surfaces disk/cloud deletion errors to quarantine monitoring; skipped scanner replies no longer become clean.
+- Changed paths under backend src: routes/upload.ts, services/{uploadAttachments,uploadService,objectStorageService,uploadRescan}.ts, tests objectStorage.test.ts, upload.spooling.test.ts, uploadAttachments.scan.test.ts.
+- Regression cases added for non-clean and null scan state, clean access/cache headers, production presign/confirm rejection, attachment predicates, and strict deletion failure. Tests not executed locally; current-head CI pending.
+- Prior documentation head 22d706bc: web guidance, cybersecurity and backend jobs passed, CI/CD frontend and Quality Gates still running at last check; no reported failure. This does not certify the new commit.
+- Operational limitations: bucket/CDN exposure and old signed URLs cannot be revoked by this code alone; audit public access, purge CDN caches, inventory legacy direct uploads (including previously confirmed records), revoke/expire old write URLs and rescan before deployment. Review other media readers and static routes. Direct uploads temporarily unavailable in production; verify standard upload fallback and size limits. No object deletion, external credential change or production configuration change performed here. AG-012 remains open; AG-R1 remains active. All other finding counts unchanged.

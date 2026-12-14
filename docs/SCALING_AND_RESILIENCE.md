@@ -68,3 +68,7 @@ below are in the repository; the items marked **server setting** need values onl
   fail-open setting is present. Non-production can explicitly opt into pending scans. Confirm scanner
   health before deployment; previously stored pending/skipped files and direct object-storage access
   still require a separate inventory and quarantine/access-control audit.
+
+### Production upload access hardening
+
+New production uploads require a clean scan. Historical non-clean records cannot be read through the authenticated file route or selected/listed as chat, visit or progress attachments. Production upload responses use authenticated media URLs, and file reads request no-store caching. This does not make an externally public bucket private: verify bucket policy, CDN/cache invalidation, old signed URLs and other object readers before rollout. Production direct-upload issuance/confirmation is disabled until a private staging key can be scanned and promoted to an immutable final key not writable by the client. Existing issued URLs and historical direct uploads require an operator inventory, expiry/revocation and rescan. Standard scanned server uploads remain available, subject to existing limits. Quarantine deletion now reports storage failures rather than silently claiming removal.
