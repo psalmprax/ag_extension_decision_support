@@ -93,7 +93,7 @@ export class WeatherService {
   private static async fetchWeatherApiForecast(location: string, days: number = 3): Promise<WeatherData> {
     const apiKey = this.getWeatherApiKey();
     const baseUrl = this.getWeatherApiUrl();
-    const cacheKey = `weatherapi:v2:${location}:${days}`;
+    const cacheKey = JSON.stringify(['weatherapi', baseUrl, location, days]);
 
     return rateLimitedFetch<WeatherData>('weatherApi', cacheKey, async () => {
       logger.info(`Fetching weather from WeatherAPI.com for ${location} (${days} days)`);
@@ -147,7 +147,7 @@ export class WeatherService {
    * Geocode a city name to coordinates for Open-Meteo fallback
    */
   private static async geocode(cityName: string, locationHint: string): Promise<{ latitude: number; longitude: number }> {
-    const cacheKey = `geo:${cityName}`;
+    const cacheKey = JSON.stringify(['geo', cityName, locationHint]);
     const locationLower = locationHint;
     return rateLimitedFetch<{ latitude: number; longitude: number }>('openMeteo', cacheKey, async () => {
       const response = await axios.get<{ results?: GeocodingResult[] }>('https://geocoding-api.open-meteo.com/v1/search', {
@@ -187,7 +187,7 @@ export class WeatherService {
    * Fetch forecast data from Open-Meteo fallback
    */
   private static async fetchOpenMeteoForecast(lat: number, lng: number, days: number = 3) {
-    const cacheKey = `forecast:${lat.toFixed(2)}:${lng.toFixed(2)}:${days}`;
+    const cacheKey = JSON.stringify(['forecast', lat, lng, days]);
     return rateLimitedFetch<{
       current: { temperature_2m: number; relative_humidity_2m: number; weather_code: number; wind_speed_10m: number };
       daily: {

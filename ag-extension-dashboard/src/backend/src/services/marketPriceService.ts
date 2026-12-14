@@ -234,7 +234,7 @@ async function fetchFaostatProducerPrices(
     logger.warn(`FAOSTAT producer prices withheld: ${rights.reason}`);
     return [];
   }
-  const cacheKey = `pp:${areaCode}:${itemCodes.slice(0, 3).join(',')}:${year}`;
+  const cacheKey = JSON.stringify(['pp', faostatDataUrl('PP'), areaCode, itemCodes, year]);
   try {
     return await rateLimitedFetch<FaostatPriceRow[]>('faostat', cacheKey, async () => {
       const response = await axios.get<{ data: FaostatPriceRow[] }>(faostatDataUrl('PP'), {
@@ -276,7 +276,7 @@ async function fetchGiewsPrices(country: string, cropFilter: string[]): Promise<
     return [];
   }
   const areaCd = faostatAreaCode(country);
-  const cacheKey = `fp:${areaCd}:${cropFilter.slice(0, 3).join(',')}`;
+  const cacheKey = JSON.stringify(['fp', faostatDataUrl('FP'), areaCd, cropFilter]);
   try {
     return await rateLimitedFetch<GiewsPricePoint[]>('giews', cacheKey, async () => {
       const response = await axios.get(faostatDataUrl('FP'), {

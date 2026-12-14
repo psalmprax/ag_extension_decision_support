@@ -5,6 +5,7 @@ import { selfHealingService } from '@/services/selfHealing';
 import { logger } from '@/utils/logger';
 import { getPoolStats } from '@/services/databaseService';
 import { getEmbeddingCacheStats } from '@/services/embeddingCache';
+import { getExternalApiEfficiencyStats } from '@/services/externalApiGuard';
 import { credentialVault } from '@/services/security/credentialVault';
 import { safeError } from '@/utils/safeResponse';
 import { requeueFailedUploads, rescanPendingUploads, uploadScanSummary } from '@/services/uploadRescan';
@@ -32,6 +33,7 @@ router.get('/metrics', authorize(['admin']), async (req: Request, res: Response)
                             : 0
                     }
                 },
+                externalApiEfficiency: getExternalApiEfficiencyStats(),
                 embeddingCache: {
                     ...embeddingCache,
                     utilization: Math.round((embeddingCache.size / embeddingCache.maxSize) * 100)

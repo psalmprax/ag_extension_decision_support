@@ -1,0 +1,78 @@
+import { rateLimitedFetch, rateLimitedUncachedFetch, getExternalApiEfficiencyStats } from '@/services/externalApiGuard';
+import { cacheGet, cacheSet } from '@/services/cacheService';
+import { incrWindow } from '@/services/sharedState';
+
+jest.mock('@/services/cacheService', () => ({ cacheGet: jest.fn(), cacheSet: jest.fn(), getCache: jest.fn() }));
+jest.mock('@/services/sharedState', () => ({ incrWindow: jest.fn() }));
+jest.mock('@/utils/logger', () => ({ logger: { warn: jest.fn(), debug: jest.fn() } }));
+
+const get = jest.mocked(cacheGet);
+const set = jest.mocked(cacheSet);
+const quota = jest.mocked(incrWindow);
+
+describe('public external API request efficiency', () => {
+  beforeEach(() => {
+    jest.resetAllMocks();
+    get.mockResolvedValue(null);
+    set.mockResolvedValue(true);
+    quota.mockResolvedValue({ count: 1 } as Awaited<ReturnType<typeof incrWindow>>);
+  });
+
+  it('coalesces overlapping requests before consuming quota and returns independent copies', async () => {
+    const before = getExternalApiEfficiencyStats();
+    const fetch = jest.fn(async () => ({ values: [1, 2] }));
+    const [a, b] = await Promise.all([
+      rateLimitedFetch('openMeteo', 'private-location-marker', fetch),
+      rateLimitedFetch('openMeteo', 'private-location-marker', fetch),
+    ]);
+    a.values[0] = 9;
+    expect(b.values).toEqual([1, 2]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(quota).toHaveBeenCalledTimes(1);
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(set.mock.calls[0]![0]).not.toContain('private-location-marker');
+    const after = getExternalApiEfficiencyStats();
+    expect(after.coalesced - before.coalesced).toBe(1);
+    expect(after.upstreamStarts - before.upstreamStarts).toBe(1);
+  });
+
+  it('does not coalesce different keys or providers', async () => {
+    const fetch = jest.fn(async () => 1);
+    await Promise.all([
+      rateLimitedFetch('openMeteo', 'a', fetch),
+      rateLimitedFetch('openMeteo', 'b', fetch),
+      rateLimitedFetch('weatherApi', 'a', fetch),
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('serves cache without acquiring upstream quota', async () => {
+    get.mockResolvedValueOnce('{"value":7}');
+    const fetch = jest.fn(async () => ({ value: 9 }));
+    await expect(rateLimitedFetch('openMeteo', 'cached', fetch)).resolves.toEqual({ value: 7 });
+    expect(quota).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('shares failures and permits a fresh retry without caching errors', async () => {
+    const fetch = jest.fn<Promise<number>, []>().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(7);
+    const results = await Promise.allSettled([
+      rateLimitedFetch('openMeteo', 'failure', fetch),
+      rateLimitedFetch('openMeteo', 'failure', fetch),
+    ]);
+    expect(results.map(x => x.status)).toEqual(['rejected', 'rejected']);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(set).not.toHaveBeenCalled();
+    await expect(rateLimitedFetch('openMeteo', 'failure', fetch)).resolves.toBe(7);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('never joins or caches explicitly uncached ingestion', async () => {
+    const fetch = jest.fn(async () => 1);
+    await Promise.all([rateLimitedUncachedFetch('nasaPower', fetch), rateLimitedUncachedFetch('nasaPower', fetch)]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(quota).toHaveBeenCalledTimes(2);
+    expect(get).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+  });
+});
