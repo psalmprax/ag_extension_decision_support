@@ -36,7 +36,7 @@ This maps the original feature families but is not yet a signed acceptance of ev
 
 ## Final merge and retirement sequence
 
-Only after acceptance of the two PR #283 operational findings and all current tests/reviews: merge #283 into stage using the exact reviewed SHA; verify stage push workflows and deployment health. Reconcile #286 against the new stage head without rewriting shipped migrations; validate exact resulting head and all source/dataset/retention gates. Merge the reviewed #286, verify stage CI and deployment health, then retire only the reconciled branches with current-head checks and preservation of commit/PR references. Never delete master or stage, or unmerged useful work. This register does not authorize or execute deployment or deletion.
+PR #283 is closed, unmerged, and superseded by consolidated draft PR #286; its exact head is retained in the candidate ancestry at 2295f99c. All former #283 operational gates remain applicable to #286. Accept only the exact current #286 head after fresh CI, independent review, actual operator pre-merge backup/restore and migration preflight evidence, and all applicable source/dataset/retention gates. Do not merge #283 separately. After authorized #286 integration, verify stage push CI and deployment health, then retire only reconciled branches with current-head checks and preserved commit/PR references. Never delete master or stage, or unmerged useful work. This register does not authorize or execute deployment or deletion.
 
 ## Sources used for provider adapter decisions
 

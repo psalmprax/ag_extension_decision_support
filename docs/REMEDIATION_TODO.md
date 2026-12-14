@@ -257,3 +257,6 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Finish branch disposition and retire old feature branch only after unique work is reconciled; do not raw merge.
 
 - [ ] Verify real-process and real PostgreSQL boot migration tests on exact head; add POSIX descendant termination control and audit Windows development process behavior if supported. Keep explicit fixture seed safety and trigger coverage open; do not promote stage without the consolidated backup/review gates.
+
+- [ ] Verify PortfolioPage drawer extraction (size exemption removed) with frontend lint, typecheck, regression suite and behavior review; continue remaining grandfathered components.
+- [ ] Verify German advisory recovery candidate and obtain native Luganda review using ADVISORY_RECOVERY_LOCALE_REVIEW.md before activating Luganda translations; complete other pilot locales.
