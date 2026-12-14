@@ -180,6 +180,23 @@ export async function reviewDatasetAsset(principal:string,assetId:string,raw:unk
     });
 }
 
+export const datasetRevocationSchema=z.object({reason:reference}).strict();
+
+export async function revokeDatasetAsset(principal:string,assetId:string,raw:unknown):Promise<{id:string;reviewStatus:string}> {
+    if(!uuid.safeParse(assetId).success) throw new DatasetAssetError('Dataset asset not found',404);
+    const input=datasetRevocationSchema.parse(raw);
+    return withTransaction(async client=>{
+        await currentAdmin(client,principal);
+        const changed=await client.query<{id:string;review_status:string}>(
+            `UPDATE diagnosis_dataset_assets SET review_status='revoked',revoked_by=$2,
+               revoked_at=NOW(),revocation_reason=$3
+               WHERE id=$1 AND review_status IN ('pending','approved') RETURNING id,review_status`,
+            [assetId,principal,input.reason]);
+        if(!changed.rows[0]) throw new DatasetAssetError('Current dataset asset not found',404);
+        return {id:changed.rows[0].id,reviewStatus:changed.rows[0].review_status};
+    });
+}
+
 export async function datasetAssetSummary() {
     const {rows}=await query(
         `SELECT a.review_status,a.source_type,a.split,COUNT(*)::int AS assets,

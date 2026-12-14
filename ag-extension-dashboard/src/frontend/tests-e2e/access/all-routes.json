@@ -323,6 +323,7 @@
   "POST /api/v1/decision-cases/cases/:caseId/outcome",
   "POST /api/v1/decision-cases/farmers/:farmerId",
   "POST /api/v1/diagnosis-tests/dataset/:id/review",
+  "POST /api/v1/diagnosis-tests/dataset/:id/revoke",
   "POST /api/v1/diagnosis-tests/images",
   "POST /api/v1/diagnosis-tests/images/:id/dataset",
   "POST /api/v1/diagnosis-tests/runs",

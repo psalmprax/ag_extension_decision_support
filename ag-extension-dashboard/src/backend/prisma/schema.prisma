@@ -101,6 +101,7 @@ model User {
   diagnosisLabels   DiagnosisTestImage[] @relation("DiagnosisLabeller")
   submittedDiagnosisAssets DiagnosisDatasetAsset[] @relation("DiagnosisAssetSubmitter")
   reviewedDiagnosisAssets DiagnosisDatasetAsset[] @relation("DiagnosisAssetReviewer")
+  revokedDiagnosisAssets DiagnosisDatasetAsset[] @relation("DiagnosisAssetRevoker")
   diagnosisEvalRuns DiagnosisEvalRun[] @relation("DiagnosisEvalStarter")
   pilotsCreated     Pilot[] @relation("PilotCreator")
   voiceClips        VoiceClip[] @relation("VoiceClipRecorder")
@@ -2128,11 +2129,15 @@ model DiagnosisDatasetAsset {
   reviewMethod String? @map("review_method") @db.VarChar(30)
   reviewEvidence String? @map("review_evidence")
   reviewerQualification String? @map("reviewer_qualification")
+  revokedBy String? @map("revoked_by") @db.Uuid
+  revokedAt DateTime? @map("revoked_at") @db.Timestamp(6)
+  revocationReason String? @map("revocation_reason")
   image DiagnosisTestImage @relation(fields: [imageId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   policy DataSourcePolicy? @relation(fields: [sourcePolicyId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   consent DataConsent? @relation(fields: [consentId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   submitter User? @relation("DiagnosisAssetSubmitter", fields: [submittedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
   reviewer User? @relation("DiagnosisAssetReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  revoker User? @relation("DiagnosisAssetRevoker", fields: [revokedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
   manifests DiagnosisEvalManifest[]
   @@index([imageId, reviewStatus])
   @@index([split, reviewStatus])

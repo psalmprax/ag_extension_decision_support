@@ -10,7 +10,7 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { authorize } from '@/middleware/authorize';
 import { requireSystemAdmin } from '@/middleware/requireSystemAdmin';
-import { datasetAssetSchema, datasetReviewSchema, submitDatasetAsset, reviewDatasetAsset, datasetAssetSummary, DatasetAssetError } from '@/services/diagnosisTests/datasetProvenance';
+import { datasetAssetSchema, datasetReviewSchema, submitDatasetAsset, reviewDatasetAsset, datasetAssetSummary, datasetRevocationSchema, revokeDatasetAsset, DatasetAssetError } from '@/services/diagnosisTests/datasetProvenance';
 import { validate } from '@/middleware/validate';
 import { safeError } from '@/utils/safeResponse';
 import { logger } from '@/utils/logger';
@@ -82,6 +82,11 @@ router.post('/dataset/:id/review', datasetAdministrators, requireSystemAdmin, va
     try {
         return res.json({ success: true, data: await reviewDatasetAsset(principalOf(req).userId, req.params.id, req.body) });
     } catch (error) { return fail(res, error, 'review dataset provenance'); }
+});
+router.post('/dataset/:id/revoke', datasetAdministrators, requireSystemAdmin, validate({ body: datasetRevocationSchema }), async (req: Request, res: Response) => {
+    try {
+        return res.json({ success: true, data: await revokeDatasetAsset(principalOf(req).userId, req.params.id, req.body) });
+    } catch (error) { return fail(res, error, 'revoke dataset provenance'); }
 });
 router.get('/dataset', datasetAdministrators, requireSystemAdmin, async (_req: Request, res: Response) => {
     try {
