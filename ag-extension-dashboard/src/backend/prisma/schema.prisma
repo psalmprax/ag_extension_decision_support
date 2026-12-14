@@ -27,7 +27,7 @@ model User {
   officerSmsRefs        OfficerSmsRef[]
   isDemo        Boolean            @default(false) @map("is_demo")
   managerId     String?            @map("manager_id") @db.Uuid
-  manager       User?              @relation("ManagerOfficers", fields: [managerId], references: [id], onDelete: SetNull)
+  manager       User?              @relation("ManagerOfficers", fields: [managerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   managedOfficers User[]           @relation("ManagerOfficers")
   /// Profile personalisation on the account: handle, avatarId, display units.
   profileSettings Json?            @map("profile_settings")
@@ -118,6 +118,7 @@ model User {
   serviceAccessRevoked ServiceAccessGrant[] @relation("ServiceAccessRevokedBy")
 
   @@index([tenantId])
+  @@index([managerId], map: "users_manager_id_idx")
   @@map("users")
 }
 
@@ -898,6 +899,8 @@ model ApiKey {
   client       ApiClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
   usageEvents  ApiUsageEvent[]
 
+  // Existing non-unique lookup index is retained until a separate redundancy audit.
+  @@index([keyHash], map: "idx_api_keys_hash")
   @@map("api_keys")
 }
 
@@ -912,6 +915,7 @@ model ApiUsageEvent {
   client    ApiClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
   apiKey    ApiKey?   @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
 
+  @@index([clientId, createdAt], map: "idx_api_usage_client_period")
   @@map("api_usage_events")
 }
 
@@ -1356,8 +1360,8 @@ model FarmerAssignmentHistory {
   reason       String?
   assignedAt   DateTime  @default(now()) @map("assigned_at") @db.Timestamp(6)
 
-  farmer       Farmer    @relation(fields: [farmerId], references: [id], onDelete: Cascade)
-  officer      User?     @relation("AssignmentOfficer", fields: [officerId], references: [id])
+  farmer       Farmer    @relation(fields: [farmerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  officer      User?     @relation("AssignmentOfficer", fields: [officerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   reassignedByUser User  @relation("AssignmentReassigner", fields: [reassignedBy], references: [id])
 
   @@index([farmerId], map: "farmer_assignment_history_farmer_idx")
