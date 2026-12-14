@@ -1,12 +1,20 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Client,Pool } from 'pg';
+import express from 'express';
+import request from 'supertest';
+import reviewsRouter from '@/routes/recommendationReviews';
 import { getPool } from '@/services/db/pool';
 import { query } from '@/services/db/query';
 import { persistAdvisoryReviewIntent,deliverAdvisoryReviewIntents,advisoryReviewHealth,requeueAdvisoryReviewDeadLetters } from '@/services/knowledge/advisoryReviewOutbox';
 import { enqueueKnowledgeReview } from '@/services/knowledge/reviewQueue';
 import { reviewAccessSql } from '@/services/knowledge/reviewAccess';
 
+jest.mock('@/middleware/authorize',()=>({authorize:()=> (req:express.Request,_res:express.Response,next:express.NextFunction)=>{
+    req.user={userId:String(req.headers['x-test-user']),role:'farmer'} as express.Request['user'];next();
+}}));
+jest.mock('@/services/dataGovernanceService',()=>({getFarmerForPrincipal:jest.fn(async()=>({tenant_id:'00000000-0000-4000-8000-000000000008'}))}));
+jest.mock('@/services/knowledge/reviewedAnswers',()=>({addReviewedAnswerToKnowledge:jest.fn(),validateReviewedAnswer:jest.fn()}));
 jest.mock('@/services/db/pool',()=>({getPool:jest.fn()}));
 jest.mock('@/services/databaseService',()=>({query:jest.requireActual('@/services/db/query').query}));
 const url=process.env.DIRECT_UPLOAD_TEST_DATABASE_URL;
@@ -30,10 +38,13 @@ const input={conversationId:conversation,createdBy:owner,tenantId:tenant,deliver
                 role varchar(20),content text,language varchar(20),metadata jsonb);
             CREATE TABLE analytics_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),event_type text,user_id uuid,metadata jsonb,created_at timestamp);
             CREATE TABLE recommendation_reviews(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),tenant_id uuid,farmer_id uuid,
-                created_by uuid,recommendation text,evidence_status text,trigger text,disposition text);
+                created_by uuid,recommendation text,evidence_status text,trigger text,disposition text,
+                report_id uuid,confidence numeric,status text DEFAULT 'pending',created_at timestamp DEFAULT NOW());
+            CREATE TABLE reports(id uuid PRIMARY KEY,tenant_id uuid,generated_by uuid);
         `);
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261230100000_advisory_review_outbox/migration.sql'),'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261231100000_advisory_review_recovery/migration.sql'),'utf8'));
+        await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20270101090000_manual_review_request_identity/migration.sql'),'utf8'));
         await pool.query("INSERT INTO users VALUES ($1,'farmer',$6,true,false,false,'A'),($2,'extension_officer',$6,true,false,false,'A'),($3,'admin',$6,true,false,false,'A'),($4,'admin',$7,true,false,false,'A'),($5,'admin',NULL,true,false,true,NULL)",[owner,officer,tenantAdmin,foreignAdmin,systemAdmin,tenant,otherTenant]);
         await pool.query("INSERT INTO farmers(id,user_id,tenant_id,assigned_officer_id,is_active,is_demo,region) VALUES ($1,$2,$3,$4,true,false,'A')",[farmer,owner,tenant,officer]);
         await pool.query("INSERT INTO chat_conversations VALUES ($1,$2,$3,'farmer_thread'),($4,NULL,$3,'officer_ai')",[conversation,farmer,officer,privateConversation]);
@@ -50,6 +61,39 @@ const input={conversationId:conversation,createdBy:owner,tenantId:tenant,deliver
     async function count(table:'chat_messages'|'advisory_review_intents'|'recommendation_reviews'){
         return (await pool.query(`SELECT COUNT(*)::int AS n FROM ${table}`)).rows[0].n;
     }
+    function submitReview(key:string,recommendation='Inspect the maize leaves',userId=owner){
+        const app=express();app.use(express.json());app.use('/ai/reviews',reviewsRouter);
+        return request(app).post('/ai/reviews').set('x-test-user',userId).set('Idempotency-Key',key)
+            .send({farmerId:farmer,recommendation});
+    }
+    it('commits one keyed manual review under concurrent HTTP retries and rejects conflicting payloads',async()=>{
+        const responses=await Promise.all([submitReview('concurrent'),submitReview('concurrent'),submitReview('concurrent')]);
+        expect(responses.map(r=>r.status).sort()).toEqual([200,200,201]);
+        expect(new Set(responses.map(r=>r.body.data.id)).size).toBe(1);
+        expect(await count('recommendation_reviews')).toBe(1);
+        const replay=await submitReview('concurrent');
+        expect(replay.status).toBe(200);
+        expect(replay.body.data.id).toBe(responses[0].body.data.id);
+        await submitReview('concurrent','Different advice').expect(409);
+        expect(await count('recommendation_reviews')).toBe(1);
+    });
+    it('rejects replay after current account authorization is revoked even with stale upstream scope',async()=>{
+        await submitReview('revoked').expect(201);
+        await pool.query('UPDATE users SET is_active=false WHERE id=$1',[owner]);
+        const response=await submitReview('revoked').expect(409);
+        expect(JSON.stringify(response.body)).not.toContain('Inspect the maize leaves');
+        expect(await count('recommendation_reviews')).toBe(1);
+    });
+    it('does not consume a request identity when its database insert is rolled back',async()=>{
+        await pool.query('ALTER TABLE recommendation_reviews ADD CONSTRAINT fixture_manual_refusal CHECK (false) NOT VALID');
+        try{
+            await submitReview('rolled-back').expect(500);
+            expect(await count('recommendation_reviews')).toBe(0);
+        }finally{await pool.query('ALTER TABLE recommendation_reviews DROP CONSTRAINT fixture_manual_refusal');}
+        await submitReview('rolled-back').expect(201);
+        await submitReview('rolled-back').expect(200);
+        expect(await count('recommendation_reviews')).toBe(1);
+    });
     it('persists standalone knowledge evidence only for a currently authorized farmer',async()=>{
         const request={userId:owner,question:'Private question',recommendation:'Private answer',trigger:'no_sources' as const};
         await pool.query('UPDATE users SET tenant_id=$1 WHERE id=$2',[otherTenant,owner]);
