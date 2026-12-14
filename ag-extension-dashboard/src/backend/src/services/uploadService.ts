@@ -443,6 +443,67 @@ async function cleanStagingObject(key: string): Promise<void> {
   catch (error) { logger.warn('Direct upload staging cleanup requires reconciliation:', error); }
 }
 
+/** Allocate a permanent key and durable intent while the scoped reservation is locked. */
+async function reservePromotion(recordId: string, stagingKey: string, ownerUserId: string, finalKey: string, sha256: string): Promise<boolean> {
+  return withTransaction(async client => {
+    const locked = await client.query(
+      `SELECT id FROM upload_records ur
+        WHERE id = $1 AND direct_staging_key = $2 AND owner_user_id = $3
+          AND status = 'pending' AND storage_key = $2
+          AND created_at >= NOW() - INTERVAL '1 hour' AND ${CURRENT_RESERVATION_SCOPE}
+        FOR UPDATE`,
+      [recordId, stagingKey, ownerUserId]
+    );
+    if (locked.rowCount !== 1) return false;
+    await client.query('INSERT INTO upload_object_keys(storage_key) VALUES ($1)', [finalKey]);
+    await client.query(
+      `INSERT INTO upload_promotion_intents(final_key, upload_id, sha256) VALUES ($1,$2,$3)`,
+      [finalKey, recordId, sha256]
+    );
+    return true;
+  });
+}
+
+/** Activation and retirement of the intent are atomic. A losing promotion remains durable. */
+async function activatePromotion(recordId: string, stagingKey: string, ownerUserId: string, finalKey: string, sha256: string): Promise<StagedUploadRow | undefined> {
+  return withTransaction(async client => {
+    const activated = await client.query<StagedUploadRow>(
+      `UPDATE upload_records ur SET storage_key = $3, sha256 = $4, scan_status = 'clean', status = 'active',
+             scan_attempted_at = NOW()
+       WHERE direct_staging_key = $1 AND owner_user_id = $2 AND storage_key = $1
+         AND status = 'pending' AND created_at >= NOW() - INTERVAL '1 hour'
+         AND ${CURRENT_RESERVATION_SCOPE}
+       RETURNING id, storage_key, original_name, mime_type, size_bytes, sha256, status, scan_status`,
+      [stagingKey, ownerUserId, finalKey, sha256]
+    );
+    const settled = activated.rows[0]
+      ? await client.query("DELETE FROM upload_promotion_intents WHERE final_key=$1 AND upload_id=$2 AND state='written'", [finalKey, recordId])
+      : await client.query("UPDATE upload_promotion_intents SET state='purge_pending' WHERE final_key=$1 AND upload_id=$2 AND state='written'", [finalKey, recordId]);
+    if (settled.rowCount !== 1) throw new Error('Promotion intent ownership lost');
+    return activated.rows[0];
+  });
+}
+
+async function promoteScannedBytes(record: StagedUploadRow, stagingKey: string, ownerUserId: string, buffer: Buffer, mimeType: SupportedMimeType): Promise<StagedUploadRow | undefined> {
+  const finalKey = `${crypto.randomUUID()}${UPLOAD_TYPES[mimeType]}`;
+  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+  if (!(await reservePromotion(record.id, stagingKey, ownerUserId, finalKey, sha256))) return undefined;
+  // A crash or uncertain transport acknowledgement leaves the precommitted
+  // writing intent intact. No untracked key may reach the storage provider.
+  await objectStorage.putObject({ key: finalKey, buffer, contentType: mimeType, createOnly: true });
+  const marked = await query(
+    `UPDATE upload_promotion_intents SET state='written', written_at=NOW()
+      WHERE final_key=$1 AND upload_id=$2 AND state='writing'`, [finalKey, record.id]);
+  if (marked.rowCount !== 1) throw new Error('Promotion write intent ownership lost');
+  try {
+    return await activatePromotion(record.id, stagingKey, ownerUserId, finalKey, sha256);
+  } catch (error) {
+    // The transaction may have committed; never remove a potentially live key.
+    logger.error('Direct upload activation outcome uncertain; durable promotion intent will reconcile', { finalKey, error });
+    throw error;
+  }
+}
+
 async function confirmStagedUpload(stagingKey: string, ownerUserId: string): Promise<UploadResult> {
   const record = await findStagedUpload(stagingKey, ownerUserId);
   if (!record) throw new Error('Upload record not found, expired or not owned by user');
@@ -454,38 +515,15 @@ async function confirmStagedUpload(stagingKey: string, ownerUserId: string): Pro
   if (buffer.length !== bytes) throw new Error('File size does not match the declared size');
   if (!signatureMatches(buffer, mimeType)) throw new Error('File content does not match the declared type');
   if (await scanForStorage(buffer) !== 'clean') throw new Error('Direct upload requires a clean malware scan');
-
-  // Never COPY the staging key after scanning: a still-valid PUT could change it.
-  // Persist the exact scanned bytes at a server-generated key.
-  const finalKey = `${crypto.randomUUID()}${UPLOAD_TYPES[mimeType]}`;
-  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
-  await objectStorage.putObject({ key: finalKey, buffer, contentType: mimeType, createOnly: true });
-  let activated;
-  try {
-    activated = await query<StagedUploadRow>(
-      `UPDATE upload_records ur SET storage_key = $3, sha256 = $4, scan_status = 'clean', status = 'active',
-             scan_attempted_at = NOW()
-       WHERE direct_staging_key = $1 AND owner_user_id = $2 AND storage_key = $1
-         AND status = 'pending' AND created_at >= NOW() - INTERVAL '1 hour'
-         AND ${CURRENT_RESERVATION_SCOPE}
-       RETURNING id, storage_key, original_name, mime_type, size_bytes, sha256, status, scan_status`,
-      [stagingKey, ownerUserId, finalKey, sha256]
-    );
-  } catch (error) {
-    // The commit outcome may be ambiguous. Never delete an object that could
-    // have been activated. Reconcile unreferenced final keys separately.
-    logger.error('Direct upload activation outcome uncertain; reconcile final object', { finalKey, error });
-    throw error;
-  }
-  if (!activated.rows[0]) {
-    // Lost the compare-and-set race. Our random key was never activated.
-    await cleanStagingObject(finalKey);
+  // Never COPY the staging key after scanning. Promote exactly the scanned bytes.
+  const activated = await promoteScannedBytes(record, stagingKey, ownerUserId, buffer, mimeType);
+  if (!activated) {
     const winner = await findStagedUpload(stagingKey, ownerUserId);
     if (!winner) throw new Error('Direct upload no longer pending');
     return stagedResult(winner);
   }
   await cleanStagingObject(stagingKey);
-  return stagedResult(activated.rows[0]);
+  return stagedResult(activated);
 }
 
 /** Confirm only staged direct uploads; legacy keys may still be client-writable. */
@@ -506,6 +544,7 @@ export async function cleanupExpiredStagedUploads(limit = 50): Promise<number> {
      WHERE status = 'pending' AND storage_key = client_write_key
        AND (direct_staging_key = storage_key OR direct_staging_key IS NULL)
        AND created_at < NOW() - INTERVAL '1 hour'
+       AND NOT EXISTS (SELECT 1 FROM upload_promotion_intents p WHERE p.upload_id = upload_records.id)
        AND EXISTS (SELECT 1 FROM upload_client_write_barriers b
          WHERE b.storage_key = upload_records.client_write_key
            AND b.verified_at >= upload_records.created_at + INTERVAL '1 hour'
@@ -519,7 +558,8 @@ export async function cleanupExpiredStagedUploads(limit = 50): Promise<number> {
       const attempt = await query(
         `UPDATE upload_records SET purge_attempted_at = NOW()
          WHERE id = $1 AND storage_key = $2 AND client_write_key = $2
-           AND status = 'pending' AND created_at < NOW() - INTERVAL '1 hour'`,
+           AND status = 'pending' AND created_at < NOW() - INTERVAL '1 hour'
+           AND NOT EXISTS (SELECT 1 FROM upload_promotion_intents p WHERE p.upload_id = upload_records.id)`,
         [row.id, row.storage_key]
       );
       if (!attempt.rowCount) continue;
@@ -527,7 +567,8 @@ export async function cleanupExpiredStagedUploads(limit = 50): Promise<number> {
       const result = await query(
         `UPDATE upload_records SET status = 'deleted', deleted_at = NOW(), purge_confirmed_at = NOW()
          WHERE id = $1 AND storage_key = $2 AND client_write_key = $2
-           AND status = 'pending' AND created_at < NOW() - INTERVAL '1 hour'`,
+           AND status = 'pending' AND created_at < NOW() - INTERVAL '1 hour'
+           AND NOT EXISTS (SELECT 1 FROM upload_promotion_intents p WHERE p.upload_id = upload_records.id)`,
         [row.id, row.storage_key]
       );
       cleaned += result.rowCount;

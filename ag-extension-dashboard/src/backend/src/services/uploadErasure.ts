@@ -21,6 +21,7 @@ export async function reconcileUploadErasure(options: { farmerId?: string; limit
         `SELECT id, storage_key, direct_staging_key FROM upload_records
           WHERE status = 'deletion_pending'
             AND ($1::uuid IS NULL OR farmer_id = $1)
+            AND NOT EXISTS (SELECT 1 FROM upload_promotion_intents p WHERE p.upload_id = upload_records.id)
             AND (client_write_key IS NULL OR EXISTS (
                 SELECT 1 FROM upload_client_write_barriers b
                  WHERE b.storage_key = upload_records.client_write_key

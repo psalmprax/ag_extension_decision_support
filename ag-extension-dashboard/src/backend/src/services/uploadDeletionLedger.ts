@@ -20,6 +20,7 @@ export async function reconcileDeletedUploads(options: { limit?: number; budgetM
     const { rows } = await query<DeletionJob>(
         `SELECT upload_id, storage_key, staging_key FROM upload_deletion_jobs
           WHERE not_before <= NOW()
+            AND NOT EXISTS (SELECT 1 FROM upload_promotion_intents p WHERE p.upload_id = upload_deletion_jobs.upload_id)
             AND (client_write_key IS NULL OR EXISTS (
                 SELECT 1 FROM upload_client_write_barriers b
                  WHERE b.storage_key = upload_deletion_jobs.client_write_key
@@ -37,6 +38,7 @@ export async function reconcileDeletedUploads(options: { limit?: number; budgetM
         const claim = await query<{ attempts: number }>(
             `UPDATE upload_deletion_jobs SET attempted_at = NOW(), attempts = attempts + 1
               WHERE upload_id = $1 AND not_before <= NOW()
+                AND NOT EXISTS (SELECT 1 FROM upload_promotion_intents p WHERE p.upload_id = upload_deletion_jobs.upload_id)
                 AND (client_write_key IS NULL OR EXISTS (
                 SELECT 1 FROM upload_client_write_barriers b
                  WHERE b.storage_key = upload_deletion_jobs.client_write_key

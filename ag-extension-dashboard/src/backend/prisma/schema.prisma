@@ -1173,6 +1173,20 @@ model UploadRecord {
 /// must survive a hard deletion or FK cascade. Only opaque object identities.
 /// Retired media keys remain reserved, even after their record and deletion job disappear.
 /// Durable operator-supplied evidence of irreversible client-write quiescence.
+model UploadPromotionIntent {
+  finalKey String @id @map("final_key") @db.VarChar(255)
+  uploadId String @map("upload_id") @db.Uuid
+  sha256 String @db.Char(64)
+  state String @default("writing") @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  writtenAt DateTime? @map("written_at") @db.Timestamp(6)
+  attemptedAt DateTime? @map("attempted_at") @db.Timestamp(6)
+  attempts Int @default(0)
+  @@index([uploadId])
+  @@index([state, attemptedAt])
+  @@map("upload_promotion_intents")
+}
+
 model UploadClientWriteBarrier {
   storageKey String @id @map("storage_key") @db.VarChar(255)
   verifiedAt DateTime @default(now()) @map("verified_at") @db.Timestamp(6)
