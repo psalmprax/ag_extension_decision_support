@@ -1133,6 +1133,8 @@ model UploadRecord {
   storageKey   String    @unique @map("storage_key") @db.VarChar(255)
   /// Client-writable staging key, retained for idempotent confirmation; never the final key.
   directStagingKey String? @unique @map("direct_staging_key") @db.VarChar(255)
+  /// Key with current or historically unknown client-write provenance.
+  clientWriteKey String? @map("client_write_key") @db.VarChar(255)
   originalName String    @map("original_name") @db.VarChar(255)
   mimeType     String    @map("mime_type") @db.VarChar(120)
   sizeBytes    Int       @map("size_bytes")
@@ -1170,6 +1172,14 @@ model UploadRecord {
 /// Deliberately independent of users, farmers and upload_records: the job
 /// must survive a hard deletion or FK cascade. Only opaque object identities.
 /// Retired media keys remain reserved, even after their record and deletion job disappear.
+/// Durable operator-supplied evidence of irreversible client-write quiescence.
+model UploadClientWriteBarrier {
+  storageKey String @id @map("storage_key") @db.VarChar(255)
+  verifiedAt DateTime @default(now()) @map("verified_at") @db.Timestamp(6)
+  evidenceReference String @map("evidence_reference")
+  @@map("upload_client_write_barriers")
+}
+
 model UploadObjectKey {
   storageKey   String   @id @map("storage_key") @db.VarChar(255)
   registeredAt DateTime @default(now()) @map("registered_at") @db.Timestamp(6)
@@ -1180,6 +1190,8 @@ model UploadDeletionJob {
   uploadId       String    @id @map("upload_id") @db.Uuid
   storageKey     String    @map("storage_key") @db.VarChar(255)
   stagingKey     String?   @map("staging_key") @db.VarChar(255)
+  clientWriteKey String?   @map("client_write_key") @db.VarChar(255)
+  clientWriteNotBefore DateTime? @map("client_write_not_before") @db.Timestamp(6)
   notBefore      DateTime  @map("not_before") @db.Timestamp(6)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
   attemptedAt    DateTime? @map("attempted_at") @db.Timestamp(6)

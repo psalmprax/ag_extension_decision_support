@@ -21,7 +21,12 @@ export async function reconcileUploadErasure(options: { farmerId?: string; limit
         `SELECT id, storage_key, direct_staging_key FROM upload_records
           WHERE status = 'deletion_pending'
             AND ($1::uuid IS NULL OR farmer_id = $1)
-            AND (direct_staging_key IS NULL OR created_at < NOW() - INTERVAL '1 hour')
+            AND (client_write_key IS NULL OR EXISTS (
+                SELECT 1 FROM upload_client_write_barriers b
+                 WHERE b.storage_key = upload_records.client_write_key
+                   AND b.verified_at >= upload_records.created_at + INTERVAL '1 hour'
+                   AND b.verified_at <= NOW()
+            ))
           ORDER BY purge_attempted_at ASC NULLS FIRST, created_at ASC, id LIMIT $2`,
         [farmerId, limit]
     );

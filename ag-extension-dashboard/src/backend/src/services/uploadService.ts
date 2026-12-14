@@ -350,6 +350,7 @@ function assertDirectUploadAllowed(): void {
   if (process.env.NODE_ENV === 'production' &&
       (process.env.DIRECT_UPLOAD_STAGING_ENABLED !== 'true' ||
        process.env.DIRECT_UPLOAD_PRIVATE_BUCKET_VERIFIED !== 'true' ||
+       process.env.DIRECT_UPLOAD_WRITE_BARRIER_WORKFLOW_VERIFIED !== 'true' ||
        objectStorage.getConfig().publicUrl)) {
     throw new Error('Direct uploads are temporarily unavailable in production; use the standard upload endpoint.');
   }
@@ -497,24 +498,35 @@ export async function confirmDirectUpload(storageKey: string, ownerUserId: strin
   return confirmStagedUpload(storageKey, ownerUserId);
 }
 
-/** Reclaim only expired, unactivated staging reservations, never final media. */
+/** Reclaim expired unactivated reservations only after independent write-quiescence evidence. */
 export async function cleanupExpiredStagedUploads(limit = 50): Promise<number> {
   if (!objectStorage.isCloudConfigured()) return 0;
   const { rows } = await query<{ id: string; storage_key: string }>(
     `SELECT id, storage_key FROM upload_records
-     WHERE status = 'pending' AND storage_key = direct_staging_key
-       AND direct_staging_key LIKE 'direct-staging-%'
+     WHERE status = 'pending' AND storage_key = client_write_key
+       AND (direct_staging_key = storage_key OR direct_staging_key IS NULL)
        AND created_at < NOW() - INTERVAL '1 hour'
-     ORDER BY created_at ASC LIMIT $1`,
+       AND EXISTS (SELECT 1 FROM upload_client_write_barriers b
+         WHERE b.storage_key = upload_records.client_write_key
+           AND b.verified_at >= upload_records.created_at + INTERVAL '1 hour'
+           AND b.verified_at <= NOW())
+     ORDER BY purge_attempted_at ASC NULLS FIRST, created_at ASC, id LIMIT $1`,
     [limit]
   );
   let cleaned = 0;
   for (const row of rows) {
     try {
+      const attempt = await query(
+        `UPDATE upload_records SET purge_attempted_at = NOW()
+         WHERE id = $1 AND storage_key = $2 AND client_write_key = $2
+           AND status = 'pending' AND created_at < NOW() - INTERVAL '1 hour'`,
+        [row.id, row.storage_key]
+      );
+      if (!attempt.rowCount) continue;
       await objectStorage.deleteObject(row.storage_key, { strict: true });
       const result = await query(
-        `UPDATE upload_records SET status = 'deleted', deleted_at = NOW()
-         WHERE id = $1 AND storage_key = $2 AND direct_staging_key = $2
+        `UPDATE upload_records SET status = 'deleted', deleted_at = NOW(), purge_confirmed_at = NOW()
+         WHERE id = $1 AND storage_key = $2 AND client_write_key = $2
            AND status = 'pending' AND created_at < NOW() - INTERVAL '1 hour'`,
         [row.id, row.storage_key]
       );
