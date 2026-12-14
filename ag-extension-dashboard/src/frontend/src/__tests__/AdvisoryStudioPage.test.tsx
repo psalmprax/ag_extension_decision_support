@@ -373,6 +373,31 @@ describe('AdvisoryStudioPage Component', () => {
     expect(sessionStorage.getItem('ag-workflow-recovery-v1:actor-one')).not.toBeNull();
   });
 
+  it('retains the publication receipt through remount after a successful create and lost publish response', async () => {
+    auth.actorId = 'actor-one';
+    mockedPost.mockResolvedValueOnce({ data: { data: { id: 'wf-test-123', version: 1 } } })
+      .mockRejectedValueOnce(new Error('publish acknowledgement lost'));
+    const first = render(<AdvisoryStudioPage />);
+    fireEvent.click(screen.getByText('Publish'));
+    await screen.findByText(/could not be published/i);
+    const createKey = mockedPost.mock.calls[0]?.[1].requestKey;
+    const publishKey = mockedPost.mock.calls[1]?.[1].requestKey;
+    expect(createKey).not.toBe(publishKey);
+    expect(JSON.parse(sessionStorage.getItem('ag-workflow-recovery-v1:actor-one')!)).toEqual({ action: 'publish', requestKey: publishKey });
+    first.unmount();
+    const saved = { id: 'wf-test-123', title: 'Recovered publication', description: '', category: 'general',
+      status: 'published', version: 2, stepsJson: [], updatedAt: '2026-01-01' };
+    vi.mocked(apiClient.get).mockImplementation(async url => ({ data: { data: url === '/workflows' ? [saved] : saved } }));
+    mockedPost.mockResolvedValueOnce({ data: { data: { id: saved.id, version: 2, status: 'published' } } });
+    render(<AdvisoryStudioPage />);
+    expect(screen.getByText('Publish').closest('button')).toBeDisabled();
+    fireEvent.click(screen.getByText('Review saved protocols'));
+    await screen.findByDisplayValue('Recovered publication');
+    expect(mockedPost).toHaveBeenLastCalledWith('/workflows/write-receipt', { requestKey: publishKey },
+      { headers: { 'X-Workflow-Actor': 'actor-one' } });
+    expect(mockedPost).toHaveBeenCalledTimes(3);
+  });
+
   it('allows clearing canvas steps', () => {
     render(<AdvisoryStudioPage />);
 

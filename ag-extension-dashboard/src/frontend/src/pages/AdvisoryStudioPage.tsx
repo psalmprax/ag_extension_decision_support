@@ -40,7 +40,8 @@ function AdvisoryEditor({ actorId }: { actorId?: string }) {
   const [reviewRequired, setReviewRequired] = useState(false);
   const editorLocked = () => writing.current || retry.current.action !== undefined;
   const [saveSuccess, setSaveSuccess] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState(() => request.storageUnavailable
+    ? t('advisory_save_failed', { defaultValue: 'The draft could not be saved. Check your connection and try again.' }) : '');
   const queryClient = useQueryClient();
   const refreshSaved = () => queryClient.invalidateQueries({ queryKey: SAVED_PROTOCOLS_KEY });
   const handleOpenSaved = async (protocol: SavedProtocol) => {
@@ -131,16 +132,15 @@ function AdvisoryEditor({ actorId }: { actorId?: string }) {
         const endpoint = `/workflows/${workflowId}`;
         const payload = retry.current.prepare('save', endpoint, { title, description, category, status, stepsJson: steps, expectedVersion: version });
         const res = await apiClient.put(endpoint, payload, ...workflowActorArgs(actorId));
-        setVersion(confirmedVersion(res.data?.data, workflowId, version + 1));
+        const nextVersion = confirmedVersion(res.data?.data, workflowId, version + 1);
+        retry.current.confirm(); setVersion(nextVersion);
       } else {
         const payload = retry.current.prepare('save', '/workflows', { title, description, category, status: 'draft', stepsJson: steps });
         const res = await apiClient.post('/workflows', payload, ...workflowActorArgs(actorId));
         const created = res.data?.data;
         const createdVersion = confirmedVersion(created, undefined, 1);
-        setWorkflowId(created.id);
-        setVersion(createdVersion);
+        retry.current.confirm(); setWorkflowId(created.id); setVersion(createdVersion);
       }
-      retry.current.confirm();
       setSaveSuccess(true);
       void refreshSaved();
       setTimeout(() => setSaveSuccess(false), 3000);
@@ -164,24 +164,24 @@ function AdvisoryEditor({ actorId }: { actorId?: string }) {
       const snapshot = { title, description, category, stepsJson: steps };
       let activeId = workflowId;
       let expectedVersion = version;
+      const creating = !activeId;
       if (!activeId) {
         const createPayload = retry.current.prepare('publish', '/workflows', { ...snapshot, status: 'draft' });
         const createRes = await apiClient.post('/workflows', createPayload, ...workflowActorArgs(actorId));
         const created = createRes.data?.data;
         expectedVersion = confirmedVersion(created, undefined, 1);
         activeId = created.id as string;
-        setWorkflowId(activeId);
-        setVersion(expectedVersion);
-        retry.current.confirm();
+        setWorkflowId(activeId); setVersion(expectedVersion);
       }
       const endpoint = `/workflows/${activeId}/publish`;
-      const payload = retry.current.prepare('publish', endpoint, { ...snapshot, expectedVersion });
+      const payload = creating
+        ? retry.current.advancePublication(endpoint, { ...snapshot, expectedVersion })
+        : retry.current.prepare('publish', endpoint, { ...snapshot, expectedVersion });
       const publishRes = await apiClient.post(endpoint, payload, ...workflowActorArgs(actorId));
       const published = publishRes.data?.data;
       if (published?.status !== 'published') throw new Error('Workflow publication was not confirmed');
-      setVersion(confirmedVersion(published, activeId, expectedVersion + 1));
-      setStatus('published');
-      retry.current.confirm();
+      const nextVersion = confirmedVersion(published, activeId, expectedVersion + 1);
+      retry.current.confirm(); setVersion(nextVersion); setStatus('published');
       setSaveSuccess(true);
       void refreshSaved();
       setTimeout(() => setSaveSuccess(false), 3000);
@@ -227,7 +227,7 @@ function AdvisoryEditor({ actorId }: { actorId?: string }) {
       )}
 
       {!isSaving && (pendingAction || reviewRequired) && (
-        <WorkflowRecoveryNotice reviewing={reviewRequired} conflict={conflict} onReview={async () => {
+        <WorkflowRecoveryNotice reviewing={reviewRequired} conflict={conflict || request.restored} onReview={async () => {
           if (writing.current) return;
           let recovered: SavedProtocol | undefined;
           if (!conflict && retry.current.requestKey) {

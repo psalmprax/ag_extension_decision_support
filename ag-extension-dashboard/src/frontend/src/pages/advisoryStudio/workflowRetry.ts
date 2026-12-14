@@ -37,6 +37,26 @@ export function createWorkflowRetry(newKey: () => string = () => globalThis.cryp
     return { ...payload, requestKey: pending.requestKey };
   },
 
+  /** Atomically replace an acknowledged create identity with its publication identity. */
+  advancePublication(endpoint: string, payload: Record<string, unknown>) {
+    if (!pending || pending.action !== 'publish' || pending.endpoint !== '/workflows' || restored || reviewKey) {
+      throw new Error('No acknowledged create to advance');
+    }
+    const previousKey = pending.requestKey;
+    const requestKey = newKey();
+    const serialized = JSON.stringify(payload);
+    try {
+      journal?.replace(previousKey, { action: 'publish', requestKey });
+    } catch {
+      // The create may already exist; do not allow another create or a blind publication.
+      restored = { action: 'publish', requestKey: previousKey };
+      pending = undefined;
+      throw new Error('Review the created workflow before publishing');
+    }
+    pending = { action: 'publish', endpoint, payload: serialized, requestKey };
+    return { ...payload, requestKey };
+  },
+
   /** Keep the persisted key until a current saved protocol is explicitly opened. */
   review(): void {
     reviewKey = pending?.requestKey ?? restored?.requestKey ?? reviewKey;

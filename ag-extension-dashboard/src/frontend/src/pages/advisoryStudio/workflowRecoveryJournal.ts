@@ -4,6 +4,7 @@ export interface RecoveryIdentity { action: WriteAction; requestKey: string }
 export interface RecoveryJournal {
   read(): RecoveryIdentity | undefined;
   reserve(identity: RecoveryIdentity): void;
+  replace(previousKey: string, identity: RecoveryIdentity): void;
   clear(key: string): void;
 }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,8 +27,14 @@ export function workflowJournal(actorId: string, storage: () => Storage = () => 
       if (current && current.requestKey !== identity.requestKey) throw new Error('Previous workflow request unresolved');
       storage().setItem(name, JSON.stringify(identity));
     },
+    replace(previousKey, identity) {
+      if (read()?.requestKey !== previousKey) throw new Error('Workflow recovery identity changed');
+      storage().setItem(name, JSON.stringify(identity));
+    },
     clear(key) {
-      if (read()?.requestKey === key) storage().removeItem(name);
+      const current = read();
+      if (current && current.requestKey !== key) throw new Error('Workflow recovery identity changed');
+      if (current) storage().removeItem(name);
     },
   };
 }

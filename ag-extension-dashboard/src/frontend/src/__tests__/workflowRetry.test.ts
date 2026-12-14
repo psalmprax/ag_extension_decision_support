@@ -40,6 +40,45 @@ describe('workflow request retry identity', () => {
     expect(retry.requestKey).toBeUndefined();
   });
 
+  it('atomically advances the create receipt to a new publication key', () => {
+    const keys = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
+    const journal = workflowJournal('advance-test');
+    sessionStorage.removeItem('ag-workflow-recovery-v1:advance-test');
+    const retry = createWorkflowRetry(() => keys.shift()!, journal);
+    const first = retry.prepare('publish', '/workflows', { title: 'Private draft' });
+    const next = retry.advancePublication('/workflows/id/publish', { expectedVersion: 1 });
+    expect(next.requestKey).not.toBe(first.requestKey);
+    expect(journal.read()).toEqual({ action: 'publish', requestKey: next.requestKey });
+    expect(createWorkflowRetry(undefined, journal).requestKey).toBe(next.requestKey);
+    retry.confirm();
+    expect(journal.read()).toBeUndefined();
+  });
+
+  it('preserves the create identity and blocks replay when publication handoff fails', () => {
+    const key = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const journal = workflowJournal('handoff-test');
+    sessionStorage.removeItem('ag-workflow-recovery-v1:handoff-test');
+    const retry = createWorkflowRetry(() => key, {
+      ...journal, replace: () => { throw new Error('Storage write refused'); },
+    });
+    retry.prepare('publish', '/workflows', { title: 'Draft' });
+    expect(() => retry.advancePublication('/workflows/id/publish', { expectedVersion: 1 })).toThrow();
+    expect(retry.restored).toBe(true);
+    expect(retry.requestKey).toBe(key);
+    expect(journal.read()?.requestKey).toBe(key);
+    expect(() => retry.prepare('publish', '/workflows', {})).toThrow();
+  });
+
+  it('does not clear a different unresolved journal identity', () => {
+    const journal = workflowJournal('clear-test');
+    const key = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    sessionStorage.removeItem('ag-workflow-recovery-v1:clear-test');
+    journal.reserve({ action: 'save', requestKey: key });
+    expect(() => journal.clear('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')).toThrow();
+    expect(journal.read()?.requestKey).toBe(key);
+    journal.clear(key);
+  });
+
   it('identifies HTTP conflicts without assuming network errors are definitive', () => {
     expect(isWorkflowConflict({ response: { status: 409 } })).toBe(true);
     expect(isWorkflowConflict(new Error('network'))).toBe(false);

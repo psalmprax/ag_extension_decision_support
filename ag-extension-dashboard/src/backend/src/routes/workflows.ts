@@ -17,6 +17,7 @@ router.use(authorize(['admin', 'regional_manager', 'extension_officer']));
 // A browser retry may outlive its login cookie. Never execute it for a different actor.
 // Legacy clients without the binding keep the existing authenticated API contract.
 router.use((req: Request, res: Response, next) => {
+  res.setHeader('Cache-Control', 'no-store');
   const expectedActor = req.get('X-Workflow-Actor');
   if (expectedActor !== undefined && expectedActor !== req.user?.userId) {
     return safeError(res, 409, 'Workflow account changed; reopen the editor');

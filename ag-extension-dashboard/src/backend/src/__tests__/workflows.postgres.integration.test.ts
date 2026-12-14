@@ -79,9 +79,11 @@ app.use('/workflows', workflows);
 
   it('executes actual list, get, create and delete SQL with current scope', async () => {
     const list = await request(app).get('/workflows?status=draft&category=general').set('x-test-actor', actor).expect(200);
+    expect(list.headers['cache-control']).toBe('no-store');
     expect(list.body.data.map((row: { id: string }) => row.id)).toEqual([workflow]);
     await request(app).get('/workflows/' + foreign).set('x-test-actor', actor).expect(404);
-    await request(app).get('/workflows/' + workflow).set('x-test-actor', actor).expect(200);
+    const detail = await request(app).get('/workflows/' + workflow).set('x-test-actor', actor).expect(200);
+    expect(detail.headers['cache-control']).toBe('no-store');
     const created = await request(app).post('/workflows').set('x-test-actor', actor)
       .send({ title: 'Created protocol' }).expect(201);
     expect(created.body.data.tenantId).toBe(tenant);
