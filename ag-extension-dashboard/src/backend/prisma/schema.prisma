@@ -98,7 +98,7 @@ model User {
   sessions      UserSession[]
   cancellationFeedback CancellationFeedback[]
   tenantId       String?            @map("tenant_id") @db.Uuid
-  tenant         Tenant?            @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  tenant         Tenant?            @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   tenantMemberships TenantMembership[]
   progressEntries   FarmerProgressEntry[] @relation("OfficerProgressEntries")
   diagnosisLabels   DiagnosisTestImage[] @relation("DiagnosisLabeller")
@@ -152,8 +152,8 @@ model PendingPaypalPayment {
   status     String   @default("pending") @db.VarChar(20)
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamp(6)
   expiresAt  DateTime @map("expires_at") @db.Timestamp(6)
-  user       User              @relation("PendingPaypalUser", fields: [userId], references: [id], onDelete: Cascade)
-  plan       SubscriptionPlan  @relation(fields: [planId], references: [id], onDelete: Cascade)
+  user       User              @relation("PendingPaypalUser", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  plan       SubscriptionPlan  @relation(fields: [planId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([userId])
   @@index([expiresAt])
@@ -178,7 +178,7 @@ model OfflineQueueItem {
   originalRetries Int?      @map("original_retries")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
-  user            User      @relation("OfflineQueueUser", fields: [userId], references: [id], onDelete: Cascade)
+  user            User      @relation("OfflineQueueUser", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([userId, clientRequestId])
   @@index([userId, state])
@@ -192,7 +192,7 @@ model ActivityClaim {
   userId     String   @map("user_id") @db.Uuid
   claimedBy  String   @map("claimed_by") @db.VarChar(120)
   claimedAt  DateTime @default(now()) @map("claimed_at") @db.Timestamptz(6)
-  user       User     @relation("ActivityClaimUser", fields: [userId], references: [id], onDelete: Cascade)
+  user       User     @relation("ActivityClaimUser", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([activityId])
   @@index([userId])
@@ -212,7 +212,7 @@ model OutreachMessage {
   sentAt    DateTime? @map("sent_at") @db.Timestamptz(6)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
-  farmer    Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull)
+  farmer    Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([farmerId])
   @@index([status, createdAt], map: "idx_outreach_messages_status")
@@ -269,7 +269,7 @@ model Farmer {
    user                     User?              @relation(fields: [userId], references: [id])
    assignedOfficer          User?              @relation("FarmerOfficer", fields: [assignedOfficerId], references: [id])
    tenantId                 String?            @map("tenant_id") @db.Uuid
-   tenant                   Tenant?            @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+   tenant                   Tenant?            @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
    visits                   Visit[]
    conversations            ChatConversation[]
    analytics                AnalyticsEvent[]
@@ -490,7 +490,7 @@ model AuditLog {
   chainSeq     BigInt?   @unique @map("chain_seq")
   prevHash     String?   @map("prev_hash") @db.Char(64)
   entryHash    String?   @map("entry_hash") @db.Char(64)
-  actor        User?     @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actor        User?     @relation(fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([actorId, createdAt])
   @@index([action, createdAt])
@@ -782,8 +782,8 @@ model Share {
   createdAt   DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt   DateTime? @default(now()) @map("updated_at") @db.Timestamp(6)
   accesses    ShareAccess[]
-  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
-  creator     User?     @relation("ShareCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  creator     User?     @relation("ShareCreator", fields: [createdBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([entityType, entityId])
   @@index([createdBy])
@@ -833,7 +833,7 @@ model TransactionSubmission {
 
   user           User     @relation(fields: [userId], references: [id])
   plan           SubscriptionPlan @relation(fields: [planId], references: [id])
-  verifier       User?    @relation("TransactionVerifier", fields: [verifiedBy], references: [id], onDelete: SetNull)
+  verifier       User?    @relation("TransactionVerifier", fields: [verifiedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([verifiedBy])
   @@map("transaction_submissions")
@@ -928,8 +928,8 @@ model SmsHistory {
   status         String?   @default("pending") @db.VarChar(50)
   provider       String?   @db.VarChar(50)
   createdAt      DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
-  sender         User?     @relation("SmsSender", fields: [senderId], references: [id], onDelete: SetNull)
-  farmer         Farmer?   @relation("SmsFarmer", fields: [farmerId], references: [id], onDelete: SetNull)
+  sender         User?     @relation("SmsSender", fields: [senderId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  farmer         Farmer?   @relation("SmsFarmer", fields: [farmerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([senderId])
   @@index([farmerId])
@@ -1093,8 +1093,8 @@ model TenantMembership {
   userId   String   @map("user_id") @db.Uuid
   role     String   @db.VarChar(50)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
-  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([tenantId, userId])
   @@index([userId])
@@ -1112,9 +1112,9 @@ model DataConsent {
   metadata    Json      @default("{}")
   consentedAt DateTime  @default(now()) @map("consented_at") @db.Timestamp(6)
   withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamp(6)
-  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
-  farmer      Farmer    @relation(fields: [farmerId], references: [id], onDelete: Cascade)
-  recorder    User      @relation("ConsentRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  farmer      Farmer    @relation(fields: [farmerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  recorder    User      @relation("ConsentRecorder", fields: [recordedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   diagnosisDatasetAssets DiagnosisDatasetAsset[]
 
   @@index([farmerId, purpose, status], map: "data_consents_farmer_purpose_idx")
@@ -1131,9 +1131,9 @@ model DataExportRequest {
   status      String    @default("completed") @db.VarChar(20)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
   completedAt DateTime? @map("completed_at") @db.Timestamp(6)
-  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
-  farmer      Farmer    @relation(fields: [farmerId], references: [id], onDelete: Cascade)
-  requester   User      @relation(fields: [requestedBy], references: [id], onDelete: Restrict)
+  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  farmer      Farmer    @relation(fields: [farmerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  requester   User      @relation(fields: [requestedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([farmerId])
   @@index([requestedBy])
@@ -1167,8 +1167,8 @@ model UploadRecord {
   /// Storage purge attempts and acknowledgement are separate from logical erasure.
   purgeAttemptedAt DateTime? @map("purge_attempted_at") @db.Timestamp(6)
   purgeConfirmedAt DateTime? @map("purge_confirmed_at") @db.Timestamp(6)
-  owner        User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
-  farmer       Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull)
+  owner        User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  farmer       Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([ownerUserId])
   @@index([farmerId])
@@ -1239,8 +1239,8 @@ model VisitAttachment {
   visitId   String   @map("visit_id") @db.Uuid
   uploadId  String   @map("upload_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
-  visit     Visit    @relation(fields: [visitId], references: [id], onDelete: Cascade)
-  upload    UploadRecord @relation(fields: [uploadId], references: [id], onDelete: Restrict)
+  visit     Visit    @relation(fields: [visitId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  upload    UploadRecord @relation(fields: [uploadId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@id([visitId, uploadId])
   @@index([uploadId])
@@ -1291,10 +1291,10 @@ model RecommendationReview {
   reviewedAt     DateTime? @map("reviewed_at") @db.Timestamp(6)
   /// The knowledge-base document made from this advice after it was approved.
   knowledgeArticleId String? @map("knowledge_article_id") @db.Uuid
-  tenant         Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull)
-  farmer         Farmer?  @relation(fields: [farmerId], references: [id], onDelete: SetNull)
-  report         Report?  @relation(fields: [reportId], references: [id], onDelete: SetNull)
-  creator        User     @relation("ReviewCreator", fields: [createdBy], references: [id])
+  tenant         Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  farmer         Farmer?  @relation(fields: [farmerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  report         Report?  @relation(fields: [reportId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  creator        User     @relation("ReviewCreator", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   reviewer       User?    @relation("ReviewAssignee", fields: [reviewedBy], references: [id])
   knowledgeArticle KnowledgeArticle? @relation(fields: [knowledgeArticleId], references: [id], onDelete: SetNull)
 
@@ -1329,7 +1329,7 @@ model WebRTCRoom {
   isActive     Boolean   @default(true) @map("is_active")
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
   consult      VideoConsultation?
-  host         User      @relation("RoomHost", fields: [hostId], references: [id], onDelete: Restrict)
+  host         User      @relation("RoomHost", fields: [hostId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@index([hostId])
   @@map("webrtc_rooms")
@@ -1344,9 +1344,9 @@ model VideoConsultation {
   roomId             String    @unique @map("room_id") @db.Uuid
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
 
-  farmer             Farmer    @relation(fields: [farmerId], references: [id])
-  extensionOfficer   User      @relation(fields: [extensionOfficerId], references: [id])
-  room               WebRTCRoom?   @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  farmer             Farmer    @relation(fields: [farmerId], references: [id], onUpdate: NoAction)
+  extensionOfficer   User      @relation(fields: [extensionOfficerId], references: [id], onUpdate: NoAction)
+  room               WebRTCRoom?   @relation(fields: [roomId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@index([roomId])
   @@map("video_consultations")
@@ -1463,7 +1463,7 @@ model CropCycleMilestone {
   sortOrder   Int       @default(0) @map("sort_order")
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
 
-  cropCycle CropCycle @relation(fields: [cropCycleId], references: [id], onDelete: Cascade)
+  cropCycle CropCycle @relation(fields: [cropCycleId], references: [id], onDelete: Cascade, map: "crop_cycle_milestones_cycle_fkey", onUpdate: NoAction)
 
   @@index([cropCycleId, dueDate], map: "crop_cycle_milestones_cycle_idx")
   @@map("crop_cycle_milestones")
@@ -1505,7 +1505,7 @@ model LoginHistory {
   location      String?   @db.VarChar(150)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
 
-  user          User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User?     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([userId, createdAt])
   @@index([email, createdAt])
@@ -1541,7 +1541,7 @@ model UserSession {
   isRevoked    Boolean   @default(false) @map("is_revoked")
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
 
-  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([userId, isRevoked])
   @@index([tokenHash])
@@ -1559,12 +1559,12 @@ model SupportTicket {
   status      String    @default("open") @db.VarChar(20)
   assignedTo  String?   @map("assigned_to") @db.Uuid
   resolvedAt  DateTime? @map("resolved_at") @db.Timestamp(6)
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
-  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  creator     User      @relation("SupportTicketCreator", fields: [createdBy], references: [id], onDelete: Cascade)
-  assignee    User?     @relation("SupportTicketAssignee", fields: [assignedTo], references: [id], onDelete: SetNull)
-  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  creator     User      @relation("SupportTicketCreator", fields: [createdBy], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  assignee    User?     @relation("SupportTicketAssignee", fields: [assignedTo], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([createdBy])
   @@index([tenantId])
@@ -1585,8 +1585,8 @@ model WhatsappMessage {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
 
-  farmer         Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull)
-  tenant         Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  farmer         Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  tenant         Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([toPhone])
   @@index([farmerId])
@@ -1604,8 +1604,8 @@ model SmsFeedback {
   comment     String?
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
 
-  farmer      Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull)
-  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  farmer      Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([farmerId])
   @@index([tenantId])

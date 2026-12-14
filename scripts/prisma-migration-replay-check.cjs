@@ -54,7 +54,6 @@ const ALLOW_TABLES = new Set([
   'agent_telemetry',
   'email_templates',
   'email_approvals',
-  'support_tickets',
   'scheduled_notifications',
   // Which farmers 20261210100000_farmer_tenant_from_officer gave an organisation, and why.
   'farmer_tenant_backfill',
