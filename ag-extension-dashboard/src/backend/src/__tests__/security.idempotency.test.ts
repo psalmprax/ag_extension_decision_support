@@ -39,6 +39,28 @@ describe('Deep-Tier Network Reliability — Idempotency Key Middleware', () => {
     nextFunction = jest.fn();
   });
 
+  afterEach(() => {
+    clearIdempotencyStore();
+    jest.useRealTimers();
+  });
+
+  it('keeps a long-running request reserved beyond the initial lease', async () => {
+    jest.useFakeTimers();
+    await idempotencyMiddleware(mockRequest as Request, mockResponse as Response, nextFunction);
+    await jest.advanceTimersByTimeAsync(180_000);
+    const retry: MockResponse = { statusCode: 200, status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
+    const retryNext = jest.fn();
+    await idempotencyMiddleware(mockRequest as Request, retry as Response, retryNext);
+    expect(retryNext).not.toHaveBeenCalled();
+    expect(retry.status).toHaveBeenCalledWith(409);
+    mockResponse.json({ success: true });
+    const replay: MockResponse = { statusCode: 200, status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis(), setHeader: jest.fn() };
+    await idempotencyMiddleware(mockRequest as Request, replay as Response, retryNext);
+    expect(retryNext).not.toHaveBeenCalled();
+    expect(replay.status).toHaveBeenCalledWith(201);
+    expect(replay.json).toHaveBeenCalledWith({ success: true });
+  });
+
   it('should process first request and cache the 201 response', async () => {
     await idempotencyMiddleware(mockRequest as Request, mockResponse as Response, nextFunction);
 

@@ -21,11 +21,17 @@ import type { ReportListRow } from '@/types/rowTypes';
 // Mock databaseService query
 jest.mock('@/services/databaseService', () => {
   const query = jest.fn();
-  return { query, withTransaction: (run: (client: { query: typeof query }) => Promise<unknown>) => run({ query }) };
+  return { query, withTransaction: async (run: (client: { query: typeof query }) => Promise<unknown>, onCommitAttempt?: () => void) => {
+    const result = await run({ query });
+    onCommitAttempt?.();
+    if (mockCommitFailure) throw mockCommitFailure;
+    return result;
+  } };
 });
 
 import { query } from '@/services/databaseService';
 const queryMock = query as jest.MockedFunction<typeof query>;
+let mockCommitFailure: Error | undefined;
 
 function mockQueryResult<T>(rows: T[], rowCount = rows.length) {
   return { rows, rowCount, command: 'SELECT', oid: 0, fields: [] };
@@ -34,6 +40,7 @@ function mockQueryResult<T>(rows: T[], rowCount = rows.length) {
 describe('Object Storage & Media Pipeline', () => {
   beforeEach(() => {
     queryMock.mockReset();
+    mockCommitFailure = undefined;
   });
 
   describe('Files missing from storage', () => {
@@ -337,6 +344,43 @@ describe('Object Storage & Media Pipeline', () => {
         expect(remove).toHaveBeenCalledWith(expect.stringMatching(/\.png$/), { strict: true });
         expect(queryMock.mock.calls.some(([sql]) => sql.includes('INSERT INTO upload_records'))).toBe(false);
       } finally { remove.mockRestore(); }
+    });
+
+    it('strictly removes newly stored bytes after an INSERT failure before COMMIT', async () => {
+      queryMock
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
+        .mockResolvedValueOnce(mockQueryResult([]))
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'officer-1' }]))
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
+        .mockRejectedValueOnce(new Error('INSERT failed'));
+      const remove = jest.spyOn(objectStorage, 'deleteObject');
+      try {
+        await expect(saveUpload({ buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), originalName: 'field.png', mimeType: 'image/png', ownerUserId: 'officer-1' }))
+          .rejects.toThrow('INSERT failed');
+        expect(remove).toHaveBeenCalledWith(expect.stringMatching(/\.png$/), { strict: true });
+      } finally { remove.mockRestore(); }
+    });
+
+    it('retains the object for reconciliation when COMMIT acknowledgement is uncertain', async () => {
+      queryMock
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
+        .mockResolvedValueOnce(mockQueryResult([]))
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'officer-1' }]))
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'media', tenant_id: null }]));
+      mockCommitFailure = new Error('COMMIT acknowledgement lost');
+      const put = jest.spyOn(objectStorage, 'putObject');
+      const remove = jest.spyOn(objectStorage, 'deleteObject');
+      try {
+        await expect(saveUpload({ buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), originalName: 'field.png', mimeType: 'image/png', ownerUserId: 'officer-1' }))
+          .rejects.toThrow('COMMIT acknowledgement lost');
+        expect(remove).not.toHaveBeenCalled();
+      } finally {
+        const key = put.mock.calls[0]?.[0].key;
+        put.mockRestore();
+        remove.mockRestore();
+        if (key) await purgeStoredUpload(key);
+      }
     });
 
     it('does not insert or remove media when the standard conditional write is refused', async () => {

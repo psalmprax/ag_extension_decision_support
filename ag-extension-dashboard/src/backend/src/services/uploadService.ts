@@ -182,6 +182,7 @@ async function withUploadQuota<T>(
   ownerUserId: string, incomingBytes: number, quotaExempt: boolean,
   write: (client: PoolClient) => Promise<T>,
   farmerId?: string,
+  onCommitAttempt?: () => void,
 ): Promise<T> {
   return withTransaction(async client => {
     await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
@@ -196,7 +197,7 @@ async function withUploadQuota<T>(
       if (farmer.rowCount !== 1) throw new Error('Upload farmer is no longer active');
     }
     return write(client);
-  });
+  }, onCommitAttempt);
 }
 
 export async function saveUpload(input: UploadInput): Promise<UploadResult> {
@@ -231,12 +232,11 @@ export async function saveUpload(input: UploadInput): Promise<UploadResult> {
     },
   });
 
-  // A commit acknowledgement may be lost. Once insertion has started,
-  // keep uncertain objects for reconciliation rather than deleting live media.
-  let insertStarted = false;
+  // Before COMMIT is attempted the record cannot be durable; afterward
+  // a lost acknowledgement makes deleting the stored object unsafe.
+  let commitAttempted = false;
   try {
     const row = await withUploadQuota(input.ownerUserId, input.buffer.length, Boolean(input.quotaExempt), async client => {
-      insertStarted = true;
       const result = await client.query<{ id: string; tenant_id: string | null }>(
       `INSERT INTO upload_records
         (tenant_id, owner_user_id, farmer_id, storage_key, original_name, mime_type, size_bytes, sha256, scan_status)
@@ -257,11 +257,10 @@ export async function saveUpload(input: UploadInput): Promise<UploadResult> {
 
       const inserted = result.rows[0];
       if (!inserted) {
-        insertStarted = false;
         throw new Error('Upload owner was not found');
       }
       return inserted;
-    }, input.farmerId);
+    }, input.farmerId, () => { commitAttempted = true; });
 
     return {
       id: row.id,
@@ -274,7 +273,7 @@ export async function saveUpload(input: UploadInput): Promise<UploadResult> {
       url: process.env.NODE_ENV === 'production' ? `/api/v1/upload/file/${storageKey}` : stored.url,
     };
   } catch (error) {
-    if (!insertStarted) {
+    if (!commitAttempted) {
       try { await objectStorage.deleteObject(storageKey, { strict: true }); }
       catch (cleanupError) { logger.error('Rejected upload cleanup requires reconciliation', { storageKey, cleanupError }); }
     } else {

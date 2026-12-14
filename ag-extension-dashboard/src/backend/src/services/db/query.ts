@@ -61,7 +61,10 @@ export async function query<T = DefaultSqlRow>(
   return res as unknown as TypedQueryResult<T>;
 }
 
-export async function withTransaction<T>(callback: (client: PoolClient) => Promise<T>): Promise<T> {
+export async function withTransaction<T>(
+  callback: (client: PoolClient) => Promise<T>,
+  onCommitAttempt?: () => void,
+): Promise<T> {
   const pool = getPool();
   if (!pool) {
     throw new Error('Database not initialized');
@@ -71,6 +74,7 @@ export async function withTransaction<T>(callback: (client: PoolClient) => Promi
   try {
     await client.query('BEGIN');
     const result = await callback(client);
+    onCommitAttempt?.();
     await client.query('COMMIT');
     return result;
   } catch (error) {

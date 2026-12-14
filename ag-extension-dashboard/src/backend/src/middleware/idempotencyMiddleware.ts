@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import { logger } from '@/utils/logger';
-import { reserveHttpReplay, completeHttpReplay, resetHttpReplayForTests } from '@/services/httpReplayStore';
+import { reserveHttpReplay, completeHttpReplay, renewHttpReplay, resetHttpReplayForTests } from '@/services/httpReplayStore';
 
 interface CachedResponse {
   statusCode: number;
@@ -15,7 +15,37 @@ interface CachedResponse {
 // Keys are scoped to the caller (user id, or client IP for anonymous requests) +
 // method + path so a key can never replay another principal's response.
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
-const INFLIGHT_TTL_MS = 60 * 1000; // a single request should not take longer than this
+const INFLIGHT_TTL_MS = 60 * 1000;
+const MAX_HEARTBEAT_MS = 30 * 60 * 1000;
+
+// Keep supported long-running handlers reserved. A disconnect alone does not
+// prove that the mutation stopped. Bound the timer even for a broken handler.
+const activeHeartbeats = new Set<() => void>();
+function startReplayHeartbeat(inflightKey: string, owner: string): () => void {
+  const started = Date.now();
+  let renewing = false;
+  const stop = (): void => {
+    clearInterval(timer);
+    activeHeartbeats.delete(stop);
+  };
+  const timer = setInterval(() => {
+    if (Date.now() - started >= MAX_HEARTBEAT_MS) { stop(); return; }
+    if (renewing) return;
+    renewing = true;
+    void renewHttpReplay(inflightKey, owner, INFLIGHT_TTL_MS)
+      .then(renewed => {
+        if (!renewed) {
+          stop();
+          logger.warn('Idempotency lease ownership lost during request');
+        }
+      })
+      .catch(error => logger.error('Idempotency lease renewal failed:', error))
+      .finally(() => { renewing = false; });
+  }, INFLIGHT_TTL_MS / 3);
+  timer.unref();
+  activeHeartbeats.add(stop);
+  return stop;
+}
 
 // Canonicalize JSON objects without changing the order of array elements.
 function canonicalJson(value: unknown): string {
@@ -100,11 +130,14 @@ export async function idempotencyMiddleware(req: Request, res: Response, next: N
     return;
   }
 
+  const stopHeartbeat = startReplayHeartbeat(inflightKey, owner);
+  res.once?.('finish', stopHeartbeat);
   const originalJson = res.json.bind(res);
   let completed = false;
   res.json = (body: unknown): Response => {
     if (!completed) {
       completed = true;
+      stopHeartbeat();
       const record: CachedResponse | null = res.statusCode >= 200 && res.statusCode < 300
         ? { statusCode: res.statusCode, body, cachedAt: Date.now(), requestHash }
         : null;
@@ -115,11 +148,12 @@ export async function idempotencyMiddleware(req: Request, res: Response, next: N
     return originalJson(body);
   };
   // A disconnected client does not imply the server-side mutation stopped.
-  // Leave the reservation until completion or expiry.
+  // Keep renewing until response completion or the bounded heartbeat deadline.
 
   next();
 }
 
 export function clearIdempotencyStore(): void {
+  for (const stop of activeHeartbeats) stop();
   resetHttpReplayForTests();
 }

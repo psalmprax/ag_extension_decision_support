@@ -20,6 +20,12 @@ redis.call('DEL', KEYS[2])
 return 1
 `;
 
+// Renewal can extend only the current owner's unexpired lease.
+const RENEW = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+return redis.call('PEXPIRE', KEYS[1], ARGV[2])
+`;
+
 const local = new Map<string, { value: string; expiresAt: number }>();
 function readLocal(key: string): string | null {
     const item = local.get(key);
@@ -69,6 +75,21 @@ export async function completeHttpReplay(cacheKey: string, inflightKey: string, 
     if (readLocal(inflightKey) !== owner) return false;
     if (value !== null) writeLocal(cacheKey, value, ttl);
     local.delete(inflightKey);
+    return true;
+}
+
+export async function renewHttpReplay(inflightKey: string, owner: string, ttl: number): Promise<boolean> {
+    const client = getCache();
+    if (client?.isOpen) {
+        const result = await client.eval(RENEW, { keys: [inflightKey], arguments: [owner, String(ttl)] });
+        if (result !== 0 && result !== 1) throw new Error('Unexpected HTTP replay renewal result');
+        return result === 1;
+    }
+    if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') {
+        throw new Error('Shared HTTP replay state unavailable');
+    }
+    if (readLocal(inflightKey) !== owner) return false;
+    writeLocal(inflightKey, owner, ttl);
     return true;
 }
 

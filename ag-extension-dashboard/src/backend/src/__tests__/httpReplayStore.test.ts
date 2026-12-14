@@ -1,4 +1,4 @@
-import { reserveHttpReplay, completeHttpReplay, resetHttpReplayForTests } from '@/services/httpReplayStore';
+import { reserveHttpReplay, completeHttpReplay, renewHttpReplay, resetHttpReplayForTests } from '@/services/httpReplayStore';
 import { getCache } from '@/services/cacheService';
 import { createClient } from 'redis';
 
@@ -37,6 +37,20 @@ describe('HTTP replay reservations', () => {
         await expect(reserveHttpReplay('cache', 'lock', 'c', 1000)).resolves.toEqual({ kind: 'inflight' });
         await expect(completeHttpReplay('cache', 'lock', 'b', 'fresh', 1000)).resolves.toBe(true);
         await expect(reserveHttpReplay('cache', 'lock', 'c', 1000)).resolves.toEqual({ kind: 'cached', value: 'fresh' });
+    });
+
+    it('renews only the live owner and prevents a retry during an extended lease', async () => {
+        const now = jest.spyOn(Date, 'now').mockReturnValue(1000);
+        await reserveHttpReplay('cache', 'lock', 'a', 100);
+        now.mockReturnValue(1080);
+        await expect(renewHttpReplay('lock', 'b', 100)).resolves.toBe(false);
+        await expect(renewHttpReplay('lock', 'a', 100)).resolves.toBe(true);
+        now.mockReturnValue(1120);
+        await expect(reserveHttpReplay('cache', 'lock', 'b', 100)).resolves.toEqual({ kind: 'inflight' });
+        now.mockReturnValue(1200);
+        await expect(reserveHttpReplay('cache', 'lock', 'b', 100)).resolves.toEqual({ kind: 'acquired' });
+        await expect(renewHttpReplay('lock', 'a', 100)).resolves.toBe(false);
+        await expect(completeHttpReplay('cache', 'lock', 'b', 'response', 100)).resolves.toBe(true);
     });
 
     it('fails closed without Redis in production', async () => {
