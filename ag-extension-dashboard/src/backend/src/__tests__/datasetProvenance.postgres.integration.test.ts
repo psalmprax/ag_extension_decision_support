@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Client, Pool, type PoolClient } from 'pg';
 import { query, withTransaction } from '@/services/databaseService';
-import { submitDatasetAsset, reviewDatasetAsset, datasetAssetSchema } from '@/services/diagnosisTests/datasetProvenance';
+import { submitDatasetAsset, reviewDatasetAsset, revokeDatasetAsset, datasetAssetSchema } from '@/services/diagnosisTests/datasetProvenance';
 
 jest.mock('@/services/databaseService', () => ({ query:jest.fn(),withTransaction:jest.fn() }));
 
@@ -37,8 +37,10 @@ const schema=`dataset_admission_test_${process.pid}`;
             CREATE FUNCTION prevent_decision_event_truncate() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN RAISE EXCEPTION 'fixture append-only'; END; $$;
         `);
+        await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261125090000_diagnosis_testing/migration.sql'),'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261212120000_data_source_policy_registry/migration.sql'),'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261226100000_diagnosis_dataset_provenance/migration.sql'),'utf8'));
+        await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261227100000_governed_diagnosis_evaluation/migration.sql'),'utf8'));
         await pool.query("INSERT INTO users VALUES ($1,'admin',true,true,false),($2,'admin',true,true,false),($3,'farmer',false,true,false),($4,'extension_officer',false,true,false),($5,'admin',false,true,false)",
             [submitter,reviewer,farmerUser,labeller,tenantAdmin]);
         await pool.query('INSERT INTO farmers VALUES ($1,$2,$3,true,false)',[farmer,tenant,farmerUser]);
@@ -73,18 +75,92 @@ const schema=`dataset_admission_test_${process.pid}`;
         await pool.query("UPDATE data_consents SET status='withdrawn' WHERE id=$1",[consent]);
         expect((await pool.query('SELECT COUNT(*)::int AS n FROM diagnosis_eligible_evaluation_assets')).rows[0].n).toBe(0);
         await expect(submitDatasetAsset(submitter,id(31),input)).rejects.toMatchObject({status:409});
-        // Fixture restores consent solely to test independent split binding.
+        expect((await pool.query("SELECT review_status FROM diagnosis_dataset_assets WHERE id=$1",[asset.id])).rows[0].review_status).toBe('revoked');
+        // Fixture restores consent only for subsequent tests. Old evidence must stay revoked.
         await pool.query("UPDATE data_consents SET status='granted' WHERE id=$1",[consent]);
+        expect((await pool.query('SELECT COUNT(*)::int AS n FROM diagnosis_eligible_evaluation_assets')).rows[0].n).toBe(0);
     });
     it('refuses another split for the same farmer even if dataset and bytes differ',async()=>{
         await expect(submitDatasetAsset(submitter,id(31),{...input,datasetKey:'different',split:'train'})).rejects.toMatchObject({status:409});
         await expect(submitDatasetAsset(submitter,id(32),{...input,datasetKey:'different',split:'test'})).resolves.toMatchObject({reviewStatus:'pending'});
     });
-    it('invalidates an approved asset if the current label or scan status changes',async()=>{
+    it('seals complete per-model evidence, counts a farm once and invalidates on consent withdrawal',async()=>{
+        const first=await submitDatasetAsset(submitter,id(30),input);
+        await reviewDatasetAsset(reviewer,first.id,approval);
+        const pending=await pool.query("SELECT id FROM diagnosis_dataset_assets WHERE image_id=$1 AND review_status='pending'",[id(32)]);
+        await reviewDatasetAsset(reviewer,pending.rows[0].id,approval);
+        const run=id(90);
+        const model='fixture/model-v1';
+        await pool.query("INSERT INTO diagnosis_eval_runs(id,started_by,total) VALUES ($1,$2,2)",[run,submitter]);
+        const assets=await pool.query("SELECT asset_id,image_id,content_hash,crop,label FROM diagnosis_eligible_evaluation_assets ORDER BY image_id");
+        expect(assets.rows).toHaveLength(2);
+        for(let i=0;i<assets.rows.length;i++){
+            const item=assets.rows[i];
+            await pool.query("INSERT INTO diagnosis_eval_manifest(run_id,asset_id,ordinal,content_hash,crop,label) VALUES ($1,$2,$3,$4,$5,$6)",
+                [run,item.asset_id,i,item.content_hash,item.crop,item.label]);
+        }
+        await pool.query("UPDATE diagnosis_eval_runs SET manifest_hash=$2 WHERE id=$1",[run,'a'.repeat(64)]);
+        await expect(pool.query("UPDATE diagnosis_eval_manifest SET label='changed' WHERE run_id=$1",[run])).rejects.toMatchObject({code:'55000'});
+        for(let i=0;i<assets.rows.length;i++){
+            await pool.query("INSERT INTO diagnosis_eval_results(run_id,image_id,predicted,correct,actual_model) VALUES ($1,$2,'rust',$3,$4)",
+                [run,assets.rows[i].image_id,i===0,model]);
+        }
+        await pool.query("UPDATE diagnosis_eval_runs SET status='finished',done=2,correct=1,model=$2,finished_at=NOW() WHERE id=$1",[run,model]);
+        expect((await pool.query('SELECT model,samples,correct,distinct_farmers,correct_farms FROM diagnosis_governed_class_status WHERE run_id=$1',[run])).rows)
+            .toEqual([{model,samples:2,correct:1,distinct_farmers:1,correct_farms:0}]);
+        await expect(pool.query("UPDATE diagnosis_eval_results SET correct=true WHERE run_id=$1",[run])).rejects.toMatchObject({code:'55000'});
+        // A mixed-model run is retained but never certifies either model.
+        const mixed=id(91);
+        await pool.query("INSERT INTO diagnosis_eval_runs(id,started_by,total) VALUES ($1,$2,2)",[mixed,submitter]);
+        await pool.query("INSERT INTO diagnosis_eval_manifest SELECT $1,asset_id,ordinal,content_hash,crop,label FROM diagnosis_eval_manifest WHERE run_id=$2",[mixed,run]);
+        await pool.query("UPDATE diagnosis_eval_runs SET manifest_hash=$2 WHERE id=$1",[mixed,'b'.repeat(64)]);
+        for(let i=0;i<assets.rows.length;i++){
+            await pool.query("INSERT INTO diagnosis_eval_results(run_id,image_id,predicted,correct,actual_model) VALUES ($1,$2,'rust',true,$3)",
+                [mixed,assets.rows[i].image_id,i===0?model:'fixture/other-model']);
+        }
+        // Even a misleading aggregate model cannot override actual identities.
+        await pool.query("UPDATE diagnosis_eval_runs SET status='finished',done=2,correct=2,model=$2,finished_at=NOW() WHERE id=$1",[mixed,model]);
+        expect((await pool.query('SELECT id FROM diagnosis_valid_governed_runs WHERE id=$1',[mixed])).rows).toEqual([]);
+        await pool.query("UPDATE data_consents SET status='withdrawn' WHERE id=$1",[consent]);
+        expect((await pool.query('SELECT id FROM diagnosis_valid_governed_runs WHERE id=$1',[run])).rows).toEqual([]);
+        await pool.query("UPDATE data_consents SET status='granted' WHERE id=$1",[consent]);
+        expect((await pool.query('SELECT id FROM diagnosis_valid_governed_runs WHERE id=$1',[run])).rows).toEqual([]);
+    });
+    it('requires fresh review after source changes and permits explicit irreversible revocation',async()=>{
+        const first=await submitDatasetAsset(submitter,id(30),input);
+        await reviewDatasetAsset(reviewer,first.id,approval);
         await pool.query("UPDATE diagnosis_test_images SET label='other' WHERE id=$1",[id(30)]);
-        expect((await pool.query('SELECT COUNT(*)::int AS n FROM diagnosis_eligible_evaluation_assets')).rows[0].n).toBe(0);
         await pool.query("UPDATE diagnosis_test_images SET label='rust' WHERE id=$1",[id(30)]);
-        await pool.query("UPDATE upload_records SET scan_status='scan_failed' WHERE id=$1",[id(10)]);
         expect((await pool.query('SELECT COUNT(*)::int AS n FROM diagnosis_eligible_evaluation_assets')).rows[0].n).toBe(0);
+        const second=await submitDatasetAsset(submitter,id(30),input);
+        await reviewDatasetAsset(reviewer,second.id,approval);
+        await pool.query("UPDATE upload_records SET scan_status='scan_failed' WHERE id=$1",[id(10)]);
+        await pool.query("UPDATE upload_records SET scan_status='clean' WHERE id=$1",[id(10)]);
+        expect((await pool.query('SELECT COUNT(*)::int AS n FROM diagnosis_eligible_evaluation_assets')).rows[0].n).toBe(0);
+        const third=await submitDatasetAsset(submitter,id(30),input);
+        await reviewDatasetAsset(reviewer,third.id,approval);
+        await expect(revokeDatasetAsset(tenantAdmin,third.id,{reason:'fixture: reviewer withdrew permission'})).rejects.toMatchObject({status:403});
+        await expect(revokeDatasetAsset(reviewer,third.id,{reason:'fixture: reviewer withdrew permission'})).resolves.toMatchObject({reviewStatus:'revoked'});
+        expect((await pool.query('SELECT review_evidence,revocation_reason FROM diagnosis_dataset_assets WHERE id=$1',[third.id])).rows[0])
+            .toEqual({review_evidence:approval.evidenceReference,revocation_reason:'fixture: reviewer withdrew permission'});
+        await expect(pool.query("UPDATE diagnosis_dataset_assets SET review_status='approved' WHERE id=$1",[third.id])).rejects.toMatchObject({code:'55000'});
+    });
+    it('serializes competing cross-split claims for the same farmer',async()=>{
+        const otherUser=id(51),otherFarmer=id(52),otherConsent=id(53);
+        await pool.query("INSERT INTO users VALUES ($1,'farmer',false,true,false)",[otherUser]);
+        await pool.query("INSERT INTO farmers VALUES ($1,$2,$3,true,false)",[otherFarmer,tenant,otherUser]);
+        await pool.query("INSERT INTO data_consents VALUES ($1,$2,$3,$4,'agricultural_ai_dataset_use','granted',$5::jsonb)",
+            [otherConsent,otherFarmer,tenant,otherUser,JSON.stringify({commercialUseAllowed:true,evaluationAllowed:true,trainingAllowed:true,externalProcessingAllowed:true})]);
+        for(let n=54;n<56;n++){
+            await pool.query("INSERT INTO upload_records VALUES ($1,$2,$3,$4,$5,'image/png',$6,'active','clean')",
+                [id(n),labeller,otherFarmer,tenant,`photo-${n}.png`,String(n).padStart(64,'a')]);
+            await pool.query("INSERT INTO diagnosis_test_images VALUES ($1,$2,'maize','rust',$3)",[id(n+20),id(n),labeller]);
+        }
+        const outcomes=await Promise.allSettled([
+            submitDatasetAsset(submitter,id(74),{...input,consentId:otherConsent,datasetKey:'parallel-a',split:'test'}),
+            submitDatasetAsset(submitter,id(75),{...input,consentId:otherConsent,datasetKey:'parallel-b',split:'train'}),
+        ]);
+        expect(outcomes.filter(result=>result.status==='fulfilled')).toHaveLength(1);
+        expect(outcomes.find(result=>result.status==='rejected')).toMatchObject({reason:{status:409}});
     });
 });

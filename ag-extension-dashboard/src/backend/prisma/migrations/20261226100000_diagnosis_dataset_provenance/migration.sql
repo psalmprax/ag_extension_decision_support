@@ -26,7 +26,7 @@ CREATE TABLE diagnosis_dataset_assets (
     revoked_by UUID REFERENCES users(id) ON DELETE SET NULL ON UPDATE NO ACTION,
     revoked_at TIMESTAMP(6),
     revocation_reason TEXT,
-    CHECK (review_status<>'revoked' OR (revoked_at IS NOT NULL AND length(trim(revocation_reason))>=10)),
+    CHECK (review_status<>'revoked' OR (revoked_at IS NOT NULL AND revocation_reason IS NOT NULL AND length(trim(revocation_reason))>=10)),
     CHECK (source_type='field_collected' OR source_policy_id IS NOT NULL),
     CHECK (split<>'train' OR training_allowed),
     CHECK (split='train' OR evaluation_allowed),
@@ -69,7 +69,7 @@ BEGIN
         RAISE EXCEPTION 'Dataset submitter and consent cannot be reassigned' USING ERRCODE='55000';
     END IF;
     IF OLD.review_status IN ('pending','approved') AND NEW.review_status='revoked' THEN
-        IF NEW.revoked_at IS NULL OR length(trim(NEW.revocation_reason))<10
+        IF NEW.revoked_at IS NULL OR NEW.revocation_reason IS NULL OR length(trim(NEW.revocation_reason))<10
            OR NEW.reviewed_by IS DISTINCT FROM OLD.reviewed_by
            OR NEW.reviewed_at IS DISTINCT FROM OLD.reviewed_at
            OR NEW.review_method IS DISTINCT FROM OLD.review_method
