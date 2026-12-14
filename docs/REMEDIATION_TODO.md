@@ -266,3 +266,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify two POSIX descendant controls and process-group cleanup on exact head. Native Windows automatic boot migration intentionally unsupported; document explicit migration plus DB_SYNC_ON_BOOT=false. Audit manual fixture isolation and database trigger contracts next. Do not promote stage without full exact-head checks and backup/review gates.
 
 - [ ] Verify revision-guarded advisory workflow mutations against actual PostgreSQL concurrent writers, actor role/tenant/inactive/demo negatives, omitted field preservation and exact UI acknowledgements; complete durable request identity and versionless-client retirement policy.
+
+- [ ] Verify actual migrated PostgreSQL advisory workflow route tests, including parameter binding, simultaneous writers and current account scope. Complete durable request identity and legacy version policy before accepting the finding.

@@ -391,7 +391,7 @@ jobs:
 
       - name: Validate raw SQL table contracts on the migrated database
         working-directory: ag-extension-dashboard/src/backend
-        run: npx --no-install jest --runInBand src/__tests__/rawSchemaContracts.postgres.integration.test.ts
+        run: npx --no-install jest --runInBand src/__tests__/rawSchemaContracts.postgres.integration.test.ts src/__tests__/workflows.postgres.integration.test.ts
         env:
           DIRECT_UPLOAD_TEST_DATABASE_URL: postgres://migration_gate:gate@localhost:5432/migration_gate
           NODE_ENV: test

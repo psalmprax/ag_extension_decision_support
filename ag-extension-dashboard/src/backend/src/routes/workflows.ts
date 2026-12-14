@@ -13,28 +13,21 @@ const router = Router();
 // (administrators see every organisation). Reads were open to anyone before.
 router.use(authorize(['admin', 'regional_manager', 'extension_officer']));
 
-/** SQL condition limiting rows to the caller's organisation (none for administrators). */
-async function tenantCondition(req: Request, nextIndex: number): Promise<{ sql: string; params: unknown[] }> {
-  const user = (req as AuthedRequest).user;
-  if (!user) return { sql: 'FALSE', params: [] };
-  if (user.role === 'admin') return { sql: 'TRUE', params: [] };
-  const { rows } = await query<{ tenant_id: string | null }>('SELECT tenant_id FROM users WHERE id = $1', [user.userId]);
-  if (!rows[0]) return { sql: 'FALSE', params: [] };
-  return { sql: `tenant_id IS NOT DISTINCT FROM ${nextIndex}`, params: [rows[0].tenant_id] };
-}
-
 type AuthedRequest = Request & { user?: AuthenticatedRequestUser };
 
-/** Check the current account and organization in the actual mutation statement. */
-function writeScope(req: AuthedRequest, index: number) {
+/** Check the current account and organization in the actual statement. */
+function accountScope(req: AuthedRequest, index: number, mutation: boolean) {
   const user = req.user;
+  const actorId = '$' + index;
+  const actorRole = '$' + (index + 1);
+  const writable = mutation ? 'AND actor.is_demo IS FALSE' : '';
   return {
     sql: `EXISTS (SELECT 1 FROM users AS actor
-      WHERE actor.id = ${index} AND actor.is_active IS TRUE AND actor.is_demo IS FALSE
-        AND (CASE WHEN actor.role = 'agent' THEN 'extension_officer' ELSE actor.role END) = ${index + 1}
+      WHERE actor.id = ${actorId} AND actor.is_active IS TRUE ${writable}
+        AND (CASE WHEN actor.role = 'agent' THEN 'extension_officer' ELSE actor.role END) = ${actorRole}
         AND actor.role IN ('admin', 'regional_manager', 'extension_officer', 'agent')
         AND (actor.role = 'admin' OR (actor.tenant_id IS NOT NULL AND actor.tenant_id = advisory_workflows.tenant_id)))`,
-    params: [user?.userId ?? null, user?.isDemo ? null : user?.role ?? null],
+    params: [user?.userId ?? null, mutation && user?.isDemo ? null : user?.role ?? null],
   };
 }
 
@@ -124,7 +117,7 @@ router.get('/', async (req: Request, res: Response) => {
       conditions.push(`category = $${params.length}`);
     }
 
-    const tenant = await tenantCondition(req, params.length + 1);
+    const tenant = accountScope(req, params.length + 1, false);
     params.push(...tenant.params);
     conditions.push(tenant.sql);
     const whereClause = `WHERE ${conditions.join(' AND ')}`;
@@ -201,7 +194,7 @@ router.post(
 router.get('/:id', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const tenant = await tenantCondition(req, 2);
+    const tenant = accountScope(req, 2, false);
     const { rows } = await query<AdvisoryWorkflowRow>(
       `SELECT * FROM advisory_workflows WHERE id = $1 AND ${tenant.sql} LIMIT 1`,
       [id, ...tenant.params]
@@ -234,7 +227,7 @@ router.put(
       const { id } = req.params;
       const { title, description, category, status, stepsJson, expectedVersion } =
         req.body as z.infer<typeof updateWorkflowSchema>;
-      const scope = writeScope(req, 8);
+      const scope = accountScope(req, 8, true);
       // One row-level update: omitted fields stay unchanged, even after another
       // writer commits; a versioned caller cannot overwrite a newer revision.
       const { rows } = await query<AdvisoryWorkflowRow>(
@@ -279,7 +272,7 @@ router.post(
           || snapshot.category === undefined || snapshot.stepsJson === undefined)) {
         return safeError(res, 400, 'Complete workflow snapshot required');
       }
-      const scope = writeScope(req, hasSnapshot ? 7 : 3);
+      const scope = accountScope(req, hasSnapshot ? 7 : 3, true);
       const { rows } = await query<AdvisoryWorkflowRow>(
         hasSnapshot
           ? `UPDATE advisory_workflows
@@ -321,7 +314,7 @@ router.delete(
   async (req: AuthedRequest, res: Response) => {
     try {
       const { id } = req.params;
-      const scope = writeScope(req, 2);
+      const scope = accountScope(req, 2, true);
       const { rowCount } = await query(
         `DELETE FROM advisory_workflows WHERE id = $1 AND ${scope.sql}`,
         [id, ...scope.params]

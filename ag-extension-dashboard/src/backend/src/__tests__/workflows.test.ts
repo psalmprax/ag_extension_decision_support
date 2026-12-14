@@ -68,7 +68,6 @@ describe('Advisory Workflows API (/api/v1/workflows)', () => {
       updated_at: new Date().toISOString(),
     };
 
-    mockQuery.mockResolvedValueOnce({ rows: [{ tenant_id: 'tenant-1' }] }); // caller's organisation
     mockQuery.mockResolvedValueOnce({ rows: [mockWorkflowRow] });
 
     const res = await request(app)
@@ -77,8 +76,11 @@ describe('Advisory Workflows API (/api/v1/workflows)', () => {
       .expect(200);
     // An officer only lists their own organisation's protocols.
     const listCall = mockQuery.mock.calls.find(c => String(c[0]).includes('FROM advisory_workflows'));
-    expect(String(listCall?.[0])).toMatch(/tenant_id IS NOT DISTINCT FROM \$\d+/);
-    expect(listCall?.[1]).toContain('tenant-1');
+    expect(String(listCall?.[0])).toContain('actor.id = $3');
+    expect(String(listCall?.[0])).toContain('= $4');
+    expect(String(listCall?.[0])).toContain('actor.tenant_id = advisory_workflows.tenant_id');
+    expect(listCall?.[1]).toEqual(['published', 'crop_protection', 'off-1', 'extension_officer', 50, 0]);
+    expect(mockQuery).toHaveBeenCalledTimes(1);
 
     expect(res.body.success).toBe(true);
     expect(res.body.data).toHaveLength(1);
@@ -124,7 +126,6 @@ describe('Advisory Workflows API (/api/v1/workflows)', () => {
   });
 
   it('GET /api/v1/workflows/:id returns 404 when workflow does not exist', async () => {
-    mockQuery.mockResolvedValueOnce({ rows: [{ tenant_id: 'tenant-1' }] }); // caller's organisation
     mockQuery.mockResolvedValueOnce({ rows: [] });
 
     const res = await request(app)
@@ -171,6 +172,8 @@ describe('Advisory Workflows API (/api/v1/workflows)', () => {
     expect(mockQuery).toHaveBeenCalledTimes(1);
     expect(mockQuery.mock.calls[0]?.[0]).toContain('actor.tenant_id = advisory_workflows.tenant_id');
     expect(mockQuery.mock.calls[0]?.[0]).toContain('version = $7');
+    expect(mockQuery.mock.calls[0]?.[0]).toContain('actor.id = $8');
+    expect(mockQuery.mock.calls[0]?.[0]).toContain('= $9');
     expect(mockQuery.mock.calls[0]?.[1]).toEqual(['wf-1', 'Updated Title', null, null, null,
       JSON.stringify([{ id: 's1', type: 'dosage' }]), 1, 'off-1', 'extension_officer']);
   });
@@ -213,6 +216,8 @@ describe('Advisory Workflows API (/api/v1/workflows)', () => {
     expect(sql).toContain("status = 'published', version = version + 1");
     expect(sql).toContain('actor.tenant_id = advisory_workflows.tenant_id');
     expect(sql).toContain('version = $6');
+    expect(sql).toContain('actor.id = $7');
+    expect(sql).toContain('= $8');
     expect(params).toEqual(['wf-1', snapshot.title, snapshot.description, snapshot.category,
       JSON.stringify(snapshot.stepsJson), null, 'off-1', 'extension_officer']);
     expect(res.body.data).toMatchObject({ title: snapshot.title, stepsJson: snapshot.stepsJson, version: 3 });
