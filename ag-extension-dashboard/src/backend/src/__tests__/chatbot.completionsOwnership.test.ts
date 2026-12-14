@@ -171,6 +171,19 @@ describe('chat completions conversation ownership (IDOR)', () => {
         expect(insert![1]).toEqual([CONVERSATION_ID, FARMER_USER_ID, expect.any(String), 'no_sources']);
     });
 
+    it('persists the complete advisory review candidate beyond the former preview limit', async () => {
+        const { enqueueAdvisoryReview } = await import('../services/knowledge/reviewQueue');
+        const candidate = 'Long staff-only review. '.repeat(600) + 'TAIL_EVIDENCE_MARKER';
+        mockQuery.mockResolvedValueOnce({ rows: [{ id: 'review-long' }], rowCount: 1 });
+        await expect(enqueueAdvisoryReview({
+            conversationId: CONVERSATION_ID, createdBy: FARMER_USER_ID,
+            recommendation: candidate, trigger: 'claim_not_adjudicated',
+        })).resolves.toBe('review-long');
+        const insert = mockQuery.mock.calls.find(c => typeof c[0] === 'string' && c[0].includes('INSERT INTO recommendation_reviews'));
+        expect(insert?.[1]).toEqual([CONVERSATION_ID, FARMER_USER_ID, candidate, 'claim_not_adjudicated']);
+        expect(candidate.length).toBeGreaterThan(10000);
+    });
+
     it.each(['rejected', 'stalled'] as const)('returns safe guidance without claiming review persistence when the insert is %s', async (failure) => {
         const token = tokenFor(FARMER_USER_ID, 'farmer');
         mockFarmerCompletionsDb({ ownershipParam: FARMER_RECORD_ID });
