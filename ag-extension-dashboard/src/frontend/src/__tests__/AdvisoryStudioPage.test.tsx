@@ -252,6 +252,49 @@ describe('AdvisoryStudioPage Component', () => {
     expect(screen.getByText('Publish').closest('button')).toBeDisabled();
   });
 
+  it('requires a current server revision before leaving conflict recovery', async () => {
+    const listed = { id: 'wf-test-123', title: 'Cached protocol', description: '', category: 'general',
+      status: 'draft', version: 1, stepsJson: [], updatedAt: '2026-01-01' };
+    const current = { ...listed, title: 'Current protocol', version: 3 };
+    const get = vi.mocked(apiClient.get);
+    get.mockImplementation(async url => ({ data: { data: url === '/workflows' ? [listed] : current } }));
+    mockedPost.mockRejectedValueOnce({ response: { status: 409 } });
+    render(<AdvisoryStudioPage />);
+    await screen.findByText('Cached protocol');
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/could not be saved/i);
+    fireEvent.click(screen.getByText('Review saved protocols'));
+    fireEvent.click(screen.getByText('Cached protocol'));
+    await screen.findByDisplayValue('Current protocol');
+    expect(get).toHaveBeenCalledWith('/workflows/wf-test-123');
+    expect(screen.getByText('Save draft').closest('button')).not.toBeDisabled();
+    mockedPut.mockResolvedValueOnce({ data: { data: { id: listed.id, version: 4 } } });
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/Draft saved/i);
+    expect(mockedPut).toHaveBeenCalledWith('/workflows/wf-test-123', expect.objectContaining({ expectedVersion: 3 }));
+  });
+
+  it('stays locked when conflict recovery cannot verify the selected revision', async () => {
+    const listed = { id: 'wf-test-123', title: 'Cached protocol', description: '', category: 'general',
+      status: 'draft', version: 2, stepsJson: [], updatedAt: '2026-01-01' };
+    vi.mocked(apiClient.get).mockImplementation(async url => {
+      if (url === '/workflows') return { data: { data: [listed] } };
+      return { data: { data: { ...listed, version: 1 } } };
+    });
+    mockedPost.mockRejectedValueOnce({ response: { status: 409 } });
+    render(<AdvisoryStudioPage />);
+    await screen.findByText('Cached protocol');
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/could not be saved/i);
+    fireEvent.click(screen.getByText('Review saved protocols'));
+    fireEvent.click(screen.getByText('Cached protocol'));
+    await screen.findByText('Saved protocols could not be loaded.');
+    expect(screen.getByText('Save draft').closest('button')).toBeDisabled();
+    expect(screen.getByText('Publish').closest('button')).toBeDisabled();
+    expect(screen.getByDisplayValue('Maize and fall armyworm protocol')).toBeInTheDocument();
+    expect(mockedPost).toHaveBeenCalledTimes(1);
+  });
+
   it('allows clearing canvas steps', () => {
     render(<AdvisoryStudioPage />);
 
