@@ -228,8 +228,8 @@ router.get('/file/:storageKey', async (req: Request, res: Response) => {
     const storageKey = req.params.storageKey;
     if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
 
-    const result = await query<{ id: string; owner_user_id: string; farmer_id: string | null; mime_type: string; status: string; scan_status: string | null }>(
-      `SELECT id, owner_user_id, farmer_id, mime_type, status, scan_status
+    const result = await query<{ id: string; owner_user_id: string; farmer_id: string | null; mime_type: string; status: string; scan_status: string | null; sha256: string }>(
+      `SELECT id, owner_user_id, farmer_id, mime_type, status, scan_status, sha256
        FROM upload_records WHERE storage_key = $1`,
       [storageKey]
     );
@@ -247,6 +247,11 @@ router.get('/file/:storageKey', async (req: Request, res: Response) => {
     // Do not allow authenticated media responses to bypass later quarantine via a shared cache.
     res.setHeader('Cache-Control', 'private, no-store');
     const buffer = await readStoredUpload(storageKey);
+    if (process.env.NODE_ENV === 'production' &&
+        crypto.createHash('sha256').update(buffer).digest('hex') !== record.sha256) {
+      logger.error('Upload content integrity mismatch; refusing retrieval', { uploadId: record.id });
+      return res.status(404).json({ success: false, error: 'File not found' });
+    }
     return sendFileBuffer(res, buffer, record.mime_type, req.headers.range);
   } catch (error) {
     if (error instanceof ObjectNotFoundError) {

@@ -449,6 +449,36 @@ class ObjectStorageService {
     return null;
   }
 
+  /**
+   * Read client-writable staging bytes directly from cloud, never the local cache.
+   * Check the actual GET response length and bound the stream independently of HEAD.
+   */
+  public async readDirectStagingObject(key: string, expectedBytes: number): Promise<Buffer> {
+    const cleanKey = this.sanitizeKey(key);
+    if (!cleanKey.startsWith('direct-staging-') || !Number.isSafeInteger(expectedBytes) || expectedBytes <= 0) {
+      throw new Error('Invalid direct upload staging request');
+    }
+    if (!this.s3Client || !this.config.bucket) throw new Error('Direct upload requires cloud object storage');
+    const response = await this.s3Client.send(new GetObjectCommand({ Bucket: this.config.bucket, Key: cleanKey }));
+    if (!(response.Body instanceof Readable)) throw new Error('Invalid staging object stream');
+    const body = response.Body;
+    try {
+      if (response.ContentLength !== expectedBytes) throw new Error('File size does not match the declared size');
+      const chunks: Buffer[] = [];
+      let total = 0;
+      for await (const chunk of body) {
+        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        total += bytes.length;
+        if (total > expectedBytes) throw new Error('File size does not match the declared size');
+        chunks.push(bytes);
+      }
+      if (total !== expectedBytes) throw new Error('File size does not match the declared size');
+      return Buffer.concat(chunks, total);
+    } finally {
+      body.destroy();
+    }
+  }
+
   public async getPresignedUploadUrl(options: PresignedUrlOptions): Promise<string> {
     const cleanKey = this.sanitizeKey(options.key);
     if (!this.s3Client || !this.config.bucket) {

@@ -1131,6 +1131,8 @@ model UploadRecord {
   ownerUserId  String    @map("owner_user_id") @db.Uuid
   farmerId     String?   @map("farmer_id") @db.Uuid
   storageKey   String    @unique @map("storage_key") @db.VarChar(255)
+  /// Client-writable staging key, retained for idempotent confirmation; never the final key.
+  directStagingKey String? @unique @map("direct_staging_key") @db.VarChar(255)
   originalName String    @map("original_name") @db.VarChar(255)
   mimeType     String    @map("mime_type") @db.VarChar(120)
   sizeBytes    Int       @map("size_bytes")

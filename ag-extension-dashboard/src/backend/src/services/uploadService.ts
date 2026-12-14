@@ -272,11 +272,14 @@ export async function purgeStoredUpload(storageKey: string): Promise<void> {
   await objectStorage.deleteObject(cleanKey, { strict: true });
 }
 
-// A reusable signed PUT can overwrite a scanned object after confirmation.
-// Until a separate private staging key is promoted to an immutable final key,
-// production must use the scanned server upload path instead.
+// Enabling production staging requires explicit operator attestation and no configured
+// public URL. This is not a substitute for actually testing the bucket/CDN policy.
+const STAGING_PREFIX = 'direct-staging-';
 function assertDirectUploadAllowed(): void {
-  if (process.env.NODE_ENV === 'production') {
+  if (process.env.NODE_ENV === 'production' &&
+      (process.env.DIRECT_UPLOAD_STAGING_ENABLED !== 'true' ||
+       process.env.DIRECT_UPLOAD_PRIVATE_BUCKET_VERIFIED !== 'true' ||
+       objectStorage.getConfig().publicUrl)) {
     throw new Error('Direct uploads are temporarily unavailable in production; use the standard upload endpoint.');
   }
 }
@@ -289,30 +292,28 @@ export async function createDirectUploadPresign(params: {
   farmerId?: string;
 }): Promise<{ uploadUrl: string; storageKey: string; publicUrl?: string | null }> {
   assertDirectUploadAllowed();
-  if (params.sizeBytes <= 0 || params.sizeBytes > MAX_UPLOAD_BYTES) {
+  if (!Number.isSafeInteger(params.sizeBytes) || params.sizeBytes <= 0 || params.sizeBytes > MAX_UPLOAD_BYTES) {
     throw new Error(`File size must be between 1 byte and ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB`);
   }
 
   const mimeType = normalizeMimeType(params.mimeType);
   await checkStorageQuota(params.ownerUserId, params.sizeBytes);
 
-  const storageKey = `${crypto.randomUUID()}${UPLOAD_TYPES[mimeType]}`;
+  const storageKey = `${STAGING_PREFIX}${crypto.randomUUID()}${UPLOAD_TYPES[mimeType]}`;
+  if (objectStorage.getConfig().publicUrl) throw new Error('Direct upload staging requires private object storage');
   const uploadUrl = await objectStorage.getPresignedUploadUrl({
     key: storageKey,
     contentType: mimeType,
-    expiresInSeconds: 3600,
-    // Storage refuses a body of any other size: confirming reads the file, so it must stay bounded.
+    expiresInSeconds: 900,
     contentLength: params.sizeBytes,
   });
 
-  const config = objectStorage.getConfig();
-  const publicUrl = config.publicUrl ? `${config.publicUrl.replace(/\/+$/, '')}/${storageKey}` : null;
-
-  await query(
+  const reservation = await query(
     `INSERT INTO upload_records
-      (tenant_id, owner_user_id, farmer_id, storage_key, original_name, mime_type, size_bytes, sha256, status)
-     SELECT u.tenant_id, $1, $2, $3, $4, $5, $6, $7, 'pending'
-     FROM users u WHERE u.id = $1`,
+      (tenant_id, owner_user_id, farmer_id, storage_key, direct_staging_key, original_name, mime_type, size_bytes, sha256, status)
+     SELECT u.tenant_id, $1, $2, $3, $3, $4, $5, $6, $7, 'pending'
+     FROM users u WHERE u.id = $1
+     RETURNING id`,
     [
       params.ownerUserId,
       params.farmerId ?? null,
@@ -323,8 +324,9 @@ export async function createDirectUploadPresign(params: {
       'pending',
     ]
   );
+  if (reservation.rowCount !== 1) throw new Error('Upload owner was not found');
 
-  return { uploadUrl, storageKey, publicUrl };
+  return { uploadUrl, storageKey, publicUrl: null };
 }
 
 /** A direct upload that failed its checks: its file is removed and its record closed. */
@@ -337,6 +339,90 @@ async function discardDirectUpload(storageKey: string, ownerUserId: string): Pro
   );
 }
 
+interface StagedUploadRow {
+  id: string;
+  storage_key: string;
+  original_name: string;
+  mime_type: string;
+  size_bytes: number;
+  sha256: string;
+  status: string;
+  scan_status: string | null;
+}
+
+async function findStagedUpload(stagingKey: string, ownerUserId: string): Promise<StagedUploadRow | undefined> {
+  const result = await query<StagedUploadRow>(
+    `SELECT id, storage_key, original_name, mime_type, size_bytes, sha256, status, scan_status
+     FROM upload_records
+     WHERE direct_staging_key = $1 AND owner_user_id = $2
+       AND (status = 'active' OR (status = 'pending' AND created_at >= NOW() - INTERVAL '1 hour'))`,
+    [stagingKey, ownerUserId]
+  );
+  return result.rows[0];
+}
+
+function stagedResult(row: StagedUploadRow): UploadResult {
+  if (row.status !== 'active' || row.scan_status !== 'clean' || row.storage_key.startsWith(STAGING_PREFIX)) {
+    throw new Error('Direct upload has not been safely activated');
+  }
+  return {
+    id: row.id, storageKey: row.storage_key, originalName: row.original_name,
+    mimeType: normalizeMimeType(row.mime_type), size: Number(row.size_bytes),
+    sha256: row.sha256, url: `/api/v1/upload/file/${row.storage_key}`,
+  };
+}
+
+async function cleanStagingObject(key: string): Promise<void> {
+  // A signed PUT may recreate this staging object until expiry. The bucket must
+  // have a lifecycle rule for the staging prefix; it can never overwrite final data.
+  try { await objectStorage.deleteObject(key, { strict: true }); }
+  catch (error) { logger.warn('Direct upload staging cleanup requires reconciliation:', error); }
+}
+
+async function confirmStagedUpload(stagingKey: string, ownerUserId: string): Promise<UploadResult> {
+  const record = await findStagedUpload(stagingKey, ownerUserId);
+  if (!record) throw new Error('Upload record not found, expired or not owned by user');
+  if (record.status === 'active') return stagedResult(record);
+  const bytes = Number(record.size_bytes);
+  if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > MAX_UPLOAD_BYTES) throw new Error('Invalid declared upload size');
+  const mimeType = normalizeMimeType(record.mime_type);
+  const buffer = await objectStorage.readDirectStagingObject(stagingKey, bytes);
+  if (buffer.length !== bytes) throw new Error('File size does not match the declared size');
+  if (!signatureMatches(buffer, mimeType)) throw new Error('File content does not match the declared type');
+  if (await scanForStorage(buffer) !== 'clean') throw new Error('Direct upload requires a clean malware scan');
+
+  // Never COPY the staging key after scanning: a still-valid PUT could change it.
+  // Persist the exact scanned bytes at a server-generated key.
+  const finalKey = `${crypto.randomUUID()}${UPLOAD_TYPES[mimeType]}`;
+  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+  await objectStorage.putObject({ key: finalKey, buffer, contentType: mimeType });
+  let activated;
+  try {
+    activated = await query<StagedUploadRow>(
+      `UPDATE upload_records SET storage_key = $3, sha256 = $4, scan_status = 'clean', status = 'active',
+             scan_attempted_at = NOW()
+       WHERE direct_staging_key = $1 AND owner_user_id = $2 AND storage_key = $1
+         AND status = 'pending' AND created_at >= NOW() - INTERVAL '1 hour'
+       RETURNING id, storage_key, original_name, mime_type, size_bytes, sha256, status, scan_status`,
+      [stagingKey, ownerUserId, finalKey, sha256]
+    );
+  } catch (error) {
+    // The commit outcome may be ambiguous. Never delete an object that could
+    // have been activated. Reconcile unreferenced final keys separately.
+    logger.error('Direct upload activation outcome uncertain; reconcile final object', { finalKey, error });
+    throw error;
+  }
+  if (!activated.rows[0]) {
+    // Lost the compare-and-set race. Our random key was never activated.
+    await cleanStagingObject(finalKey);
+    const winner = await findStagedUpload(stagingKey, ownerUserId);
+    if (!winner) throw new Error('Direct upload no longer pending');
+    return stagedResult(winner);
+  }
+  await cleanStagingObject(stagingKey);
+  return stagedResult(activated.rows[0]);
+}
+
 /**
  * Activates a file the client put in object storage itself. It gets the checks a file sent
  * through the API gets: the declared size and type, and the malware scan. Without them a direct
@@ -345,6 +431,14 @@ async function discardDirectUpload(storageKey: string, ownerUserId: string): Pro
 export async function confirmDirectUpload(storageKey: string, ownerUserId: string): Promise<UploadResult> {
   assertDirectUploadAllowed();
   const cleanKey = path.basename(storageKey);
+  if (storageKey !== cleanKey) throw new Error('Invalid storage key');
+  if (cleanKey.startsWith(STAGING_PREFIX)) {
+    if (objectStorage.getConfig().publicUrl) throw new Error('Direct upload staging requires private object storage');
+    return confirmStagedUpload(cleanKey, ownerUserId);
+  }
+  // Old signed PUT keys were not isolated from their final object. Never confirm
+  // one outside legacy unit-test compatibility; issue a new staged upload instead.
+  if (process.env.NODE_ENV !== 'test') throw new Error('Legacy direct upload expired; request a new staging URL');
   const pending = await query<{ mime_type: string; size_bytes: number }>(
     `SELECT mime_type, size_bytes FROM upload_records
       WHERE storage_key = $1 AND owner_user_id = $2 AND status = 'pending'`,

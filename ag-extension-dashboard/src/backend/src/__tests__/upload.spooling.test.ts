@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import express, { NextFunction, Request, Response } from 'express';
 import request from 'supertest';
 import fsp from 'fs/promises';
@@ -130,11 +131,17 @@ describe('production upload access requires a clean scan', () => {
     expect(readStoredUpload).not.toHaveBeenCalled();
   });
   it('serves clean records through the authenticated route without shared caching', async () => {
-    jest.mocked(query).mockResolvedValueOnce({ rows: [{ id: 'upload-1', owner_user_id: 'user-1', farmer_id: null, mime_type: 'image/png', status: 'active', scan_status: 'clean' }], rowCount: 1 });
+    jest.mocked(query).mockResolvedValueOnce({ rows: [{ id: 'upload-1', owner_user_id: 'user-1', farmer_id: null, mime_type: 'image/png', status: 'active', scan_status: 'clean', sha256: createHash('sha256').update('clean image').digest('hex') }], rowCount: 1 });
     jest.mocked(readStoredUpload).mockResolvedValueOnce(Buffer.from('clean image'));
     const response = await request(app).get('/file/test.png');
     expect(response.status).toBe(200);
     expect(response.headers['cache-control']).toBe('private, no-store');
     expect(readStoredUpload).toHaveBeenCalledWith('test.png');
+  });
+  it('refuses changed bytes even if an old record claims a clean scan', async () => {
+    jest.mocked(query).mockResolvedValueOnce({ rows: [{ id: 'upload-1', owner_user_id: 'user-1', farmer_id: null, mime_type: 'image/png', status: 'active', scan_status: 'clean', sha256: createHash('sha256').update('original bytes').digest('hex') }], rowCount: 1 });
+    jest.mocked(readStoredUpload).mockResolvedValueOnce(Buffer.from('changed bytes'));
+    const response = await request(app).get('/file/test.png');
+    expect(response.status).toBe(404);
   });
 });
