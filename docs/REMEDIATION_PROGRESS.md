@@ -153,3 +153,7 @@ All four workflows passed on 11f8edc48bade8f37f2aeceb793dda88da18d3c7: [web](htt
 ## 2026-12-14 — stage branch audit and baseline CI acceptance
 
 All four workflows passed on exact head 7881218313b7531926574514dbc9550889079ec1 (runs 49213122417, 49213122409, 49213122433, 49213122424). The full branch audit is recorded in [STAGE_INTEGRATION_REGISTER.md](STAGE_INTEGRATION_REGISTER.md): PR #283 and selective data-foundry reconciliation are the outstanding integration work; voice kit is already integrated in equivalent commits, 15 other feature branches are ancestors, master is content-identical. Prepared candidate 7d49af40bf047ae94bc9e0b654ccb6054ca3ae38 is not validated by the preceding CI; its new head requires independent checks. No stage/master merge or branch deletion authorized or performed.
+
+## 2026-12-14 — conditional-write lint regression
+
+On c6767129, Quality Gates job 151408806297 and CI/CD backend job 151408806689 failed lint. The observed SonarJS finding was cognitive complexity 18 (limit 15) in objectStorageService.putObject. Refactored cloud and local writes into separate private helpers while retaining conditional create, deadlines, refusal propagation, authoritative local exclusive mode and cache error handling. No rule suppression. Existing regression tests retained; verify all workflows on the new head. Migration replay and modern web guidance passed on c6767129, but that head is not accepted. No stage merge.

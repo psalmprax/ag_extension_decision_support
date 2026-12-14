@@ -248,54 +248,53 @@ class ObjectStorageService {
     await fs.mkdir(path.dirname(filePath), { recursive: true });
   }
 
+  private async putCloudObject(client: S3Client, key: string, options: PutObjectOptions): Promise<string | undefined> {
+    try {
+      const command = new PutObjectCommand({
+        Bucket: this.config.bucket,
+        Key: key,
+        Body: options.buffer,
+        ContentType: options.contentType,
+        Metadata: options.metadata,
+        ...(options.createOnly ? { IfNoneMatch: '*' } : {}),
+      });
+      // Conditional refusal must never downgrade to an unconditional write.
+      const res = options.createOnly
+        ? await client.send(command, { abortSignal: AbortSignal.timeout(60_000) })
+        : await client.send(command);
+      return res.ETag?.replace(/"/g, '');
+    } catch (err) {
+      logger.error(`[ObjectStorage] Cloud upload failed for key ${key}:`, err);
+      throw new Error(`Object storage upload failed: ${(err as Error).message}`, { cause: err });
+    }
+  }
+
+  private async putLocalObject(key: string, options: PutObjectOptions): Promise<void> {
+    if (!this.config.localCacheEnabled && this.s3Client) return;
+    try {
+      const localPath = this.getLocalPath(key);
+      await this.ensureParentDir(localPath);
+      // Local-only storage is authoritative. Cloud storage keeps a derived cache.
+      await fs.writeFile(localPath, options.buffer, {
+        mode: 0o600,
+        flag: options.createOnly && !this.s3Client ? 'wx' : 'w',
+      });
+    } catch (err) {
+      if (!this.s3Client) {
+        logger.error(`[ObjectStorage] Local write failed for ${key}:`, err);
+        throw new Error(`Local storage write failed: ${(err as Error).message}`, { cause: err });
+      }
+      logger.warn(`[ObjectStorage] Local cache write failed for ${key} (non-fatal):`, err);
+    }
+  }
+
   public async putObject(options: PutObjectOptions): Promise<StoredObjectMetadata> {
     const key = this.sanitizeKey(options.key);
     const sha256 = crypto.createHash('sha256').update(options.buffer).digest('hex');
-    let etag: string | undefined;
-
-    if (this.s3Client && this.config.bucket) {
-      try {
-        const command = new PutObjectCommand({
-          Bucket: this.config.bucket,
-          Key: key,
-          Body: options.buffer,
-          ContentType: options.contentType,
-          Metadata: options.metadata,
-          ...(options.createOnly ? { IfNoneMatch: '*' } : {}),
-        });
-        // Do not retry unconditionally on a provider precondition refusal.
-        // Unsupported conditional writes are a failure, not a reason to downgrade.
-        const res = options.createOnly
-          ? await this.s3Client.send(command, { abortSignal: AbortSignal.timeout(60_000) })
-          : await this.s3Client.send(command);
-        etag = res.ETag?.replace(/"/g, '');
-      } catch (err) {
-        logger.error(`[ObjectStorage] Cloud upload failed for key ${key}:`, err);
-        throw new Error(`Object storage upload failed: ${(err as Error).message}`, { cause: err });
-      }
-    }
-
-    // Write to local cache / local storage
-    if (this.config.localCacheEnabled || !this.s3Client) {
-      try {
-        const localPath = this.getLocalPath(key);
-        await this.ensureParentDir(localPath);
-        // In local-only mode the filesystem is authoritative. Exclusive
-        // creation avoids the race inherent in a separate existence check.
-        // With cloud storage the local file is merely a cache of the successful PUT.
-        await fs.writeFile(localPath, options.buffer, {
-          mode: 0o600,
-          flag: options.createOnly && !this.s3Client ? 'wx' : 'w',
-        });
-      } catch (err) {
-        if (!this.s3Client) {
-          logger.error(`[ObjectStorage] Local write failed for ${key}:`, err);
-          throw new Error(`Local storage write failed: ${(err as Error).message}`, { cause: err });
-        }
-        logger.warn(`[ObjectStorage] Local cache write failed for ${key} (non-fatal):`, err);
-      }
-    }
-
+    const etag = this.s3Client && this.config.bucket
+      ? await this.putCloudObject(this.s3Client, key, options)
+      : undefined;
+    await this.putLocalObject(key, options);
     const publicUrl = this.config.publicUrl ? `${this.config.publicUrl.replace(/\/+$/, '')}/${key}` : null;
     const internalUrl = `/api/v1/upload/file/${key}`;
 
