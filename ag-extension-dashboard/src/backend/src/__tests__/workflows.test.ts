@@ -149,25 +149,30 @@ describe('Advisory Workflows API (/api/v1/workflows)', () => {
     const updated = {
       ...existing,
       title: 'Updated Title',
+      version: 2,
       steps_json: [{ id: 's1', type: 'dosage' }],
     };
 
     mockQuery
-      .mockResolvedValueOnce({ rows: [{ tenant_id: 'tenant-1' }] }) // caller's organisation
-      .mockResolvedValueOnce({ rows: [existing] }) // SELECT
-      .mockResolvedValueOnce({ rows: [updated] }); // UPDATE
+      .mockResolvedValueOnce({ rows: [updated] }); // atomic UPDATE
 
     const res = await request(app)
       .put('/api/v1/workflows/wf-1')
       .set('Authorization', `Bearer ${officerToken}`)
       .send({
         title: 'Updated Title',
+        expectedVersion: 1,
         stepsJson: [{ id: 's1', type: 'dosage' }],
       })
       .expect(200);
 
     expect(res.body.success).toBe(true);
     expect(res.body.data.title).toBe('Updated Title');
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    expect(mockQuery.mock.calls[0]?.[0]).toContain('actor.tenant_id = advisory_workflows.tenant_id');
+    expect(mockQuery.mock.calls[0]?.[0]).toContain('version = $7');
+    expect(mockQuery.mock.calls[0]?.[1]).toEqual(['wf-1', 'Updated Title', null, null, null,
+      JSON.stringify([{ id: 's1', type: 'dosage' }]), 1, 'off-1', 'extension_officer']);
   });
 
   it('POST /api/v1/workflows/:id/publish bumps version and marks published', async () => {
@@ -181,7 +186,6 @@ describe('Advisory Workflows API (/api/v1/workflows)', () => {
       updated_at: new Date().toISOString(),
     };
 
-    mockQuery.mockResolvedValueOnce({ rows: [{ tenant_id: 'tenant-1' }] }); // caller's organisation
     mockQuery.mockResolvedValueOnce({ rows: [published] });
 
     const res = await request(app)
@@ -197,20 +201,20 @@ describe('Advisory Workflows API (/api/v1/workflows)', () => {
   it('atomically publishes the edited snapshot with a tenant predicate', async () => {
     const snapshot = { title: 'Edited field protocol', description: 'Updated', category: 'general',
       stepsJson: [{ id: 'step-1', type: 'dosage' }] };
-    mockQuery.mockResolvedValueOnce({ rows: [{ tenant_id: 'tenant-1' }] });
     mockQuery.mockResolvedValueOnce({ rows: [{ id: 'wf-1', title: snapshot.title, description: snapshot.description,
       category: snapshot.category, status: 'published', version: 3, steps_json: snapshot.stepsJson }] });
 
     const res = await request(app).post('/api/v1/workflows/wf-1/publish')
       .set('Authorization', `Bearer ${officerToken}`).send(snapshot).expect(200);
 
-    expect(mockQuery).toHaveBeenCalledTimes(2);
-    const [sql, params] = mockQuery.mock.calls[1]!;
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    const [sql, params] = mockQuery.mock.calls[0]!;
     expect(sql).toContain('SET title = $2');
     expect(sql).toContain("status = 'published', version = version + 1");
-    expect(sql).toContain('tenant_id IS NOT DISTINCT FROM $6');
+    expect(sql).toContain('actor.tenant_id = advisory_workflows.tenant_id');
+    expect(sql).toContain('version = $6');
     expect(params).toEqual(['wf-1', snapshot.title, snapshot.description, snapshot.category,
-      JSON.stringify(snapshot.stepsJson), 'tenant-1']);
+      JSON.stringify(snapshot.stepsJson), null, 'off-1', 'extension_officer']);
     expect(res.body.data).toMatchObject({ title: snapshot.title, stepsJson: snapshot.stepsJson, version: 3 });
   });
 
@@ -221,12 +225,38 @@ describe('Advisory Workflows API (/api/v1/workflows)', () => {
   });
 
   it('does not publish an edited snapshot outside the caller tenant', async () => {
-    mockQuery.mockResolvedValueOnce({ rows: [{ tenant_id: 'tenant-1' }] });
     mockQuery.mockResolvedValueOnce({ rows: [] });
     await request(app).post('/api/v1/workflows/wf-1/publish')
       .set('Authorization', `Bearer ${officerToken}`)
       .send({ title: 'Edited protocol', description: '', category: 'general', stepsJson: [] }).expect(404);
-    expect(mockQuery.mock.calls[1]?.[1]).toContain('tenant-1');
+    expect(mockQuery.mock.calls[0]?.[1]).toContain('off-1');
+    expect(mockQuery.mock.calls[0]?.[0]).toContain('actor.tenant_id = advisory_workflows.tenant_id');
+  });
+
+  it('refuses a stale or inaccessible versioned draft update without a second write', async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+    await request(app).put('/api/v1/workflows/wf-1')
+      .set('Authorization', `Bearer ${officerToken}`)
+      .send({ title: 'Stale edit', expectedVersion: 2 }).expect(409);
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    expect(mockQuery.mock.calls[0]?.[0]).toContain('version = $7');
+  });
+
+  it('refuses a repeated or stale versioned publication without incrementing again', async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+    await request(app).post('/api/v1/workflows/wf-1/publish')
+      .set('Authorization', `Bearer ${officerToken}`)
+      .send({ expectedVersion: 2 }).expect(409);
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    expect(mockQuery.mock.calls[0]?.[0]).toContain('version = $2');
+    expect(mockQuery.mock.calls[0]?.[1]).toEqual(['wf-1', 2, 'off-1', 'extension_officer']);
+  });
+
+  it('rejects invalid version tokens before a database mutation', async () => {
+    await request(app).put('/api/v1/workflows/wf-1')
+      .set('Authorization', `Bearer ${officerToken}`)
+      .send({ title: 'Invalid token', expectedVersion: 0 }).expect(400);
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 
   it('refuses to list protocols without a signed-in staff member', async () => {

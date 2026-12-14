@@ -1,17 +1,18 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { AdvisoryRatesNotice } from './advisoryStudio/AdvisoryRatesNotice';
-import { Plus, Layers, ShieldCheck, AlertCircle, X } from 'lucide-react';
+import { Plus, AlertCircle, X } from 'lucide-react';
 import apiClient from '@/api/client';
 import { useQueryClient } from '@tanstack/react-query';
-import { SavedProtocols } from './advisoryStudio/SavedProtocols';
+import { StudioSidebar } from './advisoryStudio/StudioSidebar';
 import { SAVED_PROTOCOLS_KEY, type SavedProtocol } from './advisoryStudio/savedProtocols';
 import { useLanguage } from '@/lib/LanguageContext';
-import { DEFAULT_TEMPLATES, PALETTE_ITEMS, renderStepIcon, type PaletteItem, type WorkflowStep } from './advisoryStudio/studioModel';
+import { DEFAULT_TEMPLATES, PALETTE_ITEMS, type PaletteItem, type WorkflowStep } from './advisoryStudio/studioModel';
 import { StudioHeader } from './advisoryStudio/StudioHeader';
 import { StepCard } from './advisoryStudio/StepCard';
 import { PhonePreviewPanel } from './advisoryStudio/PhonePreviewPanel';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { downloadJson } from '@/lib/downloadJson';
+import { confirmedVersion } from './advisoryStudio/workflowWriteReceipt';
 
 export function AdvisoryStudioPage() {
   const { t } = useLanguage();
@@ -23,12 +24,14 @@ export function AdvisoryStudioPage() {
   const [version, setVersion] = useState(1);
   const [steps, setSteps] = useState<WorkflowStep[]>(DEFAULT_TEMPLATES.maize_armyworm.steps);
   const [isSaving, setIsSaving] = useState(false);
+  const writing = useRef(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const queryClient = useQueryClient();
   const refreshSaved = () => queryClient.invalidateQueries({ queryKey: SAVED_PROTOCOLS_KEY });
 
   const handleOpenSaved = (protocol: SavedProtocol) => {
+    if (writing.current) return;
     setWorkflowId(protocol.id);
     setTitle(protocol.title);
     setDescription(protocol.description ?? '');
@@ -39,6 +42,7 @@ export function AdvisoryStudioPage() {
   };
 
   const handleSelectTemplate = (key: string) => {
+    if (writing.current) return;
     const tpl = DEFAULT_TEMPLATES[key];
     if (!tpl) return;
     setTitle(tpl.title);
@@ -51,6 +55,7 @@ export function AdvisoryStudioPage() {
   };
 
   const handleAddBlock = (item: PaletteItem) => {
+    if (writing.current) return;
     const newStep: WorkflowStep = {
       id: `step-${Date.now()}`,
       type: item.type,
@@ -62,6 +67,7 @@ export function AdvisoryStudioPage() {
   };
 
   const handleMoveStep = (index: number, direction: 'up' | 'down') => {
+    if (writing.current) return;
     const targetIdx = direction === 'up' ? index - 1 : index + 1;
     if (targetIdx < 0 || targetIdx >= steps.length) return;
 
@@ -75,10 +81,12 @@ export function AdvisoryStudioPage() {
   };
 
   const handleDeleteStep = (index: number) => {
+    if (writing.current) return;
     setSteps((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const handleUpdateCondition = (index: number, condition: string) => {
+    if (writing.current) return;
     setSteps((prev) => {
       const copy = [...prev];
       if (copy[index]) {
@@ -89,6 +97,8 @@ export function AdvisoryStudioPage() {
   };
 
   const handleSaveDraft = async () => {
+    if (writing.current) return;
+    writing.current = true;
     setIsSaving(true);
     setErrorMsg('');
     setSaveSuccess(false);
@@ -101,8 +111,9 @@ export function AdvisoryStudioPage() {
           category,
           status,
           stepsJson: steps,
+          expectedVersion: version,
         });
-        if (res.data?.data?.version) setVersion(res.data.data.version);
+        setVersion(confirmedVersion(res.data?.data, workflowId, version + 1));
       } else {
         const res = await apiClient.post('/workflows', {
           title,
@@ -111,23 +122,26 @@ export function AdvisoryStudioPage() {
           status: 'draft',
           stepsJson: steps,
         });
-        if (res.data?.data?.id) {
-          setWorkflowId(res.data.data.id);
-          setVersion(res.data.data.version || 1);
-        }
+        const created = res.data?.data;
+        const createdVersion = confirmedVersion(created, undefined, 1);
+        setWorkflowId(created.id);
+        setVersion(createdVersion);
       }
       setSaveSuccess(true);
       void refreshSaved();
       setTimeout(() => setSaveSuccess(false), 3000);
-    } catch (err: unknown) {
-      console.warn('Failed to save workflow:', err);
+    } catch {
+      console.warn('Failed to save workflow');
       setErrorMsg(t('advisory_save_failed', { defaultValue: 'The draft could not be saved. Check your connection and try again.' }));
     } finally {
+      writing.current = false;
       setIsSaving(false);
     }
   };
 
   const handlePublish = async () => {
+    if (writing.current) return;
+    writing.current = true;
     setIsSaving(true);
     setErrorMsg('');
     setSaveSuccess(false);
@@ -135,24 +149,21 @@ export function AdvisoryStudioPage() {
     try {
       const snapshot = { title, description, category, stepsJson: steps };
       let activeId = workflowId;
+      let expectedVersion = version;
       if (!activeId) {
         const createRes = await apiClient.post('/workflows', { ...snapshot, status: 'draft' });
-        const createdId: unknown = createRes.data?.data?.id;
-        if (typeof createdId !== 'string' || !createdId) {
-          throw new Error('Workflow creation was not confirmed');
-        }
-        activeId = createdId;
+        const created = createRes.data?.data;
+        expectedVersion = confirmedVersion(created, undefined, 1);
+        activeId = created.id as string;
         setWorkflowId(activeId);
+        setVersion(expectedVersion);
       }
 
-      const publishRes = await apiClient.post(`/workflows/${activeId}/publish`, snapshot);
+      const publishRes = await apiClient.post(`/workflows/${activeId}/publish`, { ...snapshot, expectedVersion });
       const published = publishRes.data?.data;
-      if (published?.id !== activeId || published?.status !== 'published'
-          || !Number.isSafeInteger(published.version) || published.version < 1) {
-        throw new Error('Workflow publication was not confirmed');
-      }
+      if (published?.status !== 'published') throw new Error('Workflow publication was not confirmed');
+      setVersion(confirmedVersion(published, activeId, expectedVersion + 1));
       setStatus('published');
-      setVersion(published.version);
       setSaveSuccess(true);
       void refreshSaved();
       setTimeout(() => setSaveSuccess(false), 3000);
@@ -160,6 +171,7 @@ export function AdvisoryStudioPage() {
       console.warn('Failed to publish workflow');
       setErrorMsg(t('advisory_publish_failed', { defaultValue: 'The protocol could not be published. Try again.' }));
     } finally {
+      writing.current = false;
       setIsSaving(false);
     }
   };
@@ -197,46 +209,7 @@ export function AdvisoryStudioPage() {
       )}
 
       <div className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden">
-        <aside className="w-full lg:w-72 border-b lg:border-b-0 lg:border-e border-slate-900/[0.08] dark:border-white/[0.08] bg-slate-50 dark:bg-white/[0.04] p-4 sm:p-5 flex flex-col gap-4 shrink-0 lg:overflow-y-auto">
-          <SavedProtocols activeId={workflowId} onOpen={handleOpenSaved} />
-          <div>
-            <h3 className="text-xs font-medium text-slate-400 mb-1 flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-slate-400" />
-              <span>{t('ui_advisory_studio_page_agronomic_blocks')}</span>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-theme-text-muted mb-3">{t('ui_advisory_studio_page_click_block_to_insert_into_workflow')}</p>
-
-            <div className="space-y-2">
-              {PALETTE_ITEMS.map((item) => (
-                <button
-                  key={item.type}
-                  type="button"
-                  onClick={() => handleAddBlock(item)}
-                  className="w-full text-start p-2.5 rounded-lg bg-slate-50 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.07] border border-slate-900/[0.08] dark:border-white/[0.08] hover:border-slate-900/[0.08] dark:hover:border-white/[0.08] transition-colors group"
-                >
-                  <div className="flex items-center gap-2.5 mb-1">
-                    <span className="w-6 h-6 rounded-md bg-slate-100 dark:bg-white/[0.07] border border-slate-900/[0.08] dark:border-white/[0.08] flex items-center justify-center shrink-0">
-                      {renderStepIcon(item.type)}
-                    </span>
-                    <span className="text-xs font-medium text-slate-800 dark:text-theme-text-primary group-hover:text-slate-900 dark:group-hover:text-white">
-                      {item.title}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-theme-text-muted leading-snug">{item.description}</p>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="mt-auto pt-4 border-t border-slate-900/[0.08] dark:border-white/[0.08]">
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-white/[0.04] border border-slate-900/[0.08] dark:border-white/[0.08] text-xs text-slate-500 dark:text-theme-text-muted flex items-start gap-2">
-              <ShieldCheck className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-              <span>
-                {t('ui_advisory_studio_page_zero_code_logic_conditional_branchin')}
-              </span>
-            </div>
-          </div>
-        </aside>
+        <StudioSidebar workflowId={workflowId} handleOpenSaved={handleOpenSaved} handleAddBlock={handleAddBlock} />
 
         <main className="flex-1 bg-white dark:bg-theme-bg-primary p-4 sm:p-6 lg:overflow-y-auto flex flex-col items-center">
           <div className="w-full max-w-2xl">
@@ -249,7 +222,8 @@ export function AdvisoryStudioPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setSteps([])}
+                disabled={isSaving}
+                onClick={() => { if (!writing.current) setSteps([]); }}
                 className="text-xs text-slate-400 hover:text-rose-400 transition-colors"
               >
                 {t('ui_advisory_studio_page_clear_canvas')}

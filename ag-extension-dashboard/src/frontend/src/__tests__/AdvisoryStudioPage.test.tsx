@@ -139,7 +139,7 @@ describe('AdvisoryStudioPage Component', () => {
       );
       expect(mockedPost).toHaveBeenCalledWith(
         '/workflows/wf-test-123/publish',
-        expect.objectContaining({ title: 'Maize and fall armyworm protocol', stepsJson: expect.any(Array) })
+        expect.objectContaining({ title: 'Maize and fall armyworm protocol', stepsJson: expect.any(Array), expectedVersion: 1 })
       );
     });
   });
@@ -154,7 +154,7 @@ describe('AdvisoryStudioPage Component', () => {
     fireEvent.click(screen.getByText('Publish'));
     await waitFor(() => {
       expect(mockedPost).toHaveBeenLastCalledWith('/workflows/wf-test-123/publish',
-        expect.objectContaining({ title: 'Edited field protocol', stepsJson: [] }));
+        expect.objectContaining({ title: 'Edited field protocol', stepsJson: [], expectedVersion: 1 }));
     });
     expect(await screen.findByText('Published.')).toBeInTheDocument();
   });
@@ -169,12 +169,24 @@ describe('AdvisoryStudioPage Component', () => {
   });
 
   it('does not report publication when the acknowledgement is incomplete', async () => {
-    mockedPost.mockResolvedValueOnce({ data: { success: true, data: { id: 'wf-test-123' } } })
+    mockedPost.mockResolvedValueOnce({ data: { success: true, data: { id: 'wf-test-123', version: 1 } } })
       .mockResolvedValueOnce({ data: { success: true, data: { id: 'wf-test-123', version: 2 } } });
     render(<AdvisoryStudioPage />);
     fireEvent.click(screen.getByText('Publish'));
     expect(await screen.findByText(/could not be published/i)).toBeInTheDocument();
     expect(screen.queryByText('Published.')).not.toBeInTheDocument();
+  });
+
+  it('sends the last confirmed draft revision and rejects an invalid save receipt', async () => {
+    render(<AdvisoryStudioPage />);
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/Draft saved/i);
+    mockedPut.mockResolvedValueOnce({ data: { success: true, data: { id: 'different-workflow', version: 2 } } });
+    fireEvent.click(screen.getByText('Save draft'));
+    expect(await screen.findByText(/could not be saved/i)).toBeInTheDocument();
+    expect(mockedPut).toHaveBeenCalledWith('/workflows/wf-test-123',
+      expect.objectContaining({ expectedVersion: 1 }));
+    expect(screen.queryByText(/Draft saved/i)).not.toBeInTheDocument();
   });
 
   it('allows clearing canvas steps', () => {

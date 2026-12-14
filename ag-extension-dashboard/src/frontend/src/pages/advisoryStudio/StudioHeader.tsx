@@ -25,6 +25,7 @@ export function StudioHeader({
           <div className="flex min-w-0 items-center gap-2">
             <input
               type="text"
+              disabled={isSaving}
               value={title} onChange={(e) => setTitle(e.target.value)}
               size={Math.max(12, Math.min(title.length + 1, 48))} aria-label={t('advisory_studio_protocol_name', { defaultValue: 'Protocol name' })}
               className="min-w-0 font-medium text-base bg-transparent border-b border-transparent hover:border-slate-900/[0.08] dark:hover:border-white/[0.08] focus:border-emerald-400 focus:outline-none text-slate-900 dark:text-white transition px-1"
@@ -40,7 +41,7 @@ export function StudioHeader({
       </div>
 
       <div className="flex flex-wrap items-center gap-2.5">
-        <select aria-label="Workflow template"
+        <select aria-label="Workflow template" disabled={isSaving}
           onChange={(e) => handleSelectTemplate(e.target.value)}
           className="px-2.5 py-1.5 text-xs rounded-md bg-slate-100 dark:bg-white/[0.07] border border-slate-900/[0.08] dark:border-white/[0.08] text-slate-700 dark:text-theme-text-secondary focus:outline-none focus:border-emerald-500"
         >

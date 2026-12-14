@@ -16,12 +16,35 @@ router.use(authorize(['admin', 'regional_manager', 'extension_officer']));
 /** SQL condition limiting rows to the caller's organisation (none for administrators). */
 async function tenantCondition(req: Request, nextIndex: number): Promise<{ sql: string; params: unknown[] }> {
   const user = (req as AuthedRequest).user;
-  if (!user || user.role === 'admin') return { sql: 'TRUE', params: [] };
+  if (!user) return { sql: 'FALSE', params: [] };
+  if (user.role === 'admin') return { sql: 'TRUE', params: [] };
   const { rows } = await query<{ tenant_id: string | null }>('SELECT tenant_id FROM users WHERE id = $1', [user.userId]);
-  return { sql: `tenant_id IS NOT DISTINCT FROM $${nextIndex}`, params: [rows[0]?.tenant_id ?? null] };
+  if (!rows[0]) return { sql: 'FALSE', params: [] };
+  return { sql: `tenant_id IS NOT DISTINCT FROM ${nextIndex}`, params: [rows[0].tenant_id] };
 }
 
 type AuthedRequest = Request & { user?: AuthenticatedRequestUser };
+
+/** Check the current account and organization in the actual mutation statement. */
+function writeScope(req: AuthedRequest, index: number) {
+  const user = req.user;
+  return {
+    sql: `EXISTS (SELECT 1 FROM users AS actor
+      WHERE actor.id = ${index} AND actor.is_active IS TRUE AND actor.is_demo IS FALSE
+        AND (CASE WHEN actor.role = 'agent' THEN 'extension_officer' ELSE actor.role END) = ${index + 1}
+        AND actor.role IN ('admin', 'regional_manager', 'extension_officer', 'agent')
+        AND (actor.role = 'admin' OR (actor.tenant_id IS NOT NULL AND actor.tenant_id = advisory_workflows.tenant_id)))`,
+    params: [user?.userId ?? null, user?.isDemo ? null : user?.role ?? null],
+  };
+}
+
+const expectedVersionSchema = z.number().int().min(1).max(2147483646).optional();
+
+function unavailable(res: Response, expectedVersion?: number) {
+  return expectedVersion === undefined
+    ? safeError(res, 404, 'Advisory workflow not found')
+    : safeError(res, 409, 'Advisory workflow changed or is unavailable; reload before retrying');
+}
 
 interface AdvisoryWorkflowRow {
   id: string;
@@ -62,6 +85,7 @@ const createWorkflowSchema = z.object({
 });
 
 const publishSnapshotSchema = z.object({
+  expectedVersion: expectedVersionSchema,
   title: z.string().min(3).max(255).optional(),
   description: z.string().optional(),
   category: z.string().optional(),
@@ -69,6 +93,7 @@ const publishSnapshotSchema = z.object({
 }).strict().optional();
 
 const updateWorkflowSchema = z.object({
+  expectedVersion: expectedVersionSchema,
   title: z.string().min(3).max(255).optional(),
   description: z.string().optional(),
   category: z.string().optional(),
@@ -142,23 +167,29 @@ router.post(
 
       const { rows } = await query<AdvisoryWorkflowRow>(
         `INSERT INTO advisory_workflows (title, description, category, status, version, steps_json, created_by, tenant_id, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, 1, $5, $6, (SELECT tenant_id FROM users WHERE id = $6), NOW(), NOW())
+         SELECT $1, $2, $3, $4, 1, $5, actor.id, actor.tenant_id, NOW(), NOW()
+         FROM users AS actor
+         WHERE actor.id = $6 AND actor.is_active IS TRUE AND actor.is_demo IS FALSE
+           AND (CASE WHEN actor.role = 'agent' THEN 'extension_officer' ELSE actor.role END) = $7
+           AND actor.role IN ('admin', 'regional_manager', 'extension_officer', 'agent')
+           AND (actor.role = 'admin' OR actor.tenant_id IS NOT NULL)
          RETURNING *`,
-        [title, description || null, category || 'general', status || 'draft', JSON.stringify(stepsJson), user?.userId || null]
+        [title, description || null, category || 'general', status || 'draft', JSON.stringify(stepsJson),
+          user?.userId ?? null, user?.isDemo ? null : user?.role ?? null]
       );
 
       const created = rows[0];
       if (!created) {
-        return safeError(res, 500, 'Failed to create advisory workflow');
+        return safeError(res, 403, 'Advisory workflow creation unavailable');
       }
 
-      logger.info('Created advisory workflow', { id: created.id, title: created.title, user: user?.userId });
+      logger.info('Created advisory workflow', { id: created.id, user: user?.userId });
       return res.status(201).json({
         success: true,
         data: mapAdvisoryWorkflow(created),
       });
-    } catch (error) {
-      logger.error('Failed to create advisory workflow:', error);
+    } catch {
+      logger.error('Failed to create advisory workflow');
       return safeError(res, 500, 'Failed to create advisory workflow');
     }
   }
@@ -201,40 +232,31 @@ router.put(
   async (req: AuthedRequest, res: Response) => {
     try {
       const { id } = req.params;
-      const { title, description, category, status, stepsJson } = req.body;
-
-      const tenant = await tenantCondition(req, 2);
-      const { rows: existingRows } = await query<AdvisoryWorkflowRow>(
-        `SELECT * FROM advisory_workflows WHERE id = $1 AND ${tenant.sql} LIMIT 1`,
-        [id, ...tenant.params]
-      );
-
-      const existing = existingRows[0];
-      if (!existing) {
-        return res.status(404).json({ success: false, error: 'Advisory workflow not found' });
-      }
-
-      const updatedTitle = title ?? existing.title;
-      const updatedDesc = description !== undefined ? description : existing.description;
-      const updatedCategory = category ?? existing.category;
-      const updatedStatus = status ?? existing.status;
-      const updatedSteps = stepsJson !== undefined ? JSON.stringify(stepsJson) : JSON.stringify(existing.steps_json);
-
+      const { title, description, category, status, stepsJson, expectedVersion } =
+        req.body as z.infer<typeof updateWorkflowSchema>;
+      const scope = writeScope(req, 8);
+      // One row-level update: omitted fields stay unchanged, even after another
+      // writer commits; a versioned caller cannot overwrite a newer revision.
       const { rows } = await query<AdvisoryWorkflowRow>(
         `UPDATE advisory_workflows
-         SET title = $1, description = $2, category = $3, status = $4, steps_json = $5, updated_at = NOW()
-         WHERE id = $6
+         SET title = COALESCE($2::varchar, title),
+             description = COALESCE($3::text, description),
+             category = COALESCE($4::varchar, category),
+             status = COALESCE($5::varchar, status),
+             steps_json = COALESCE($6::jsonb, steps_json),
+             version = version + 1, updated_at = NOW()
+         WHERE id = $1 AND ($7::integer IS NULL OR version = $7)
+           AND ${scope.sql}
          RETURNING *`,
-        [updatedTitle, updatedDesc, updatedCategory, updatedStatus, updatedSteps, id]
+        [id, title ?? null, description ?? null, category ?? null, status ?? null,
+          stepsJson === undefined ? null : JSON.stringify(stepsJson), expectedVersion ?? null, ...scope.params]
       );
 
       const updated = rows[0];
-      return res.json({
-        success: true,
-        data: updated ? mapAdvisoryWorkflow(updated) : null,
-      });
-    } catch (error) {
-      logger.error('Failed to update advisory workflow:', error);
+      if (!updated) return unavailable(res, expectedVersion);
+      return res.json({ success: true, data: mapAdvisoryWorkflow(updated) });
+    } catch {
+      logger.error('Failed to update advisory workflow');
       return safeError(res, 500, 'Failed to update advisory workflow');
     }
   }
@@ -251,42 +273,40 @@ router.post(
     try {
       const { id } = req.params;
       const snapshot = req.body as z.infer<typeof publishSnapshotSchema>;
-      // Existing bodyless clients publish stored content. A snapshot is complete
-      // or rejected; edited content and its version are written in one statement.
-      const hasSnapshot = snapshot !== undefined && Object.keys(snapshot).length > 0;
+      const expectedVersion = snapshot?.expectedVersion;
+      const hasSnapshot = snapshot !== undefined && Object.keys(snapshot).some(key => key !== 'expectedVersion');
       if (snapshot && hasSnapshot && (snapshot.title === undefined || snapshot.description === undefined
           || snapshot.category === undefined || snapshot.stepsJson === undefined)) {
         return safeError(res, 400, 'Complete workflow snapshot required');
       }
-      const tenant = await tenantCondition(req, hasSnapshot ? 6 : 2);
+      const scope = writeScope(req, hasSnapshot ? 7 : 3);
       const { rows } = await query<AdvisoryWorkflowRow>(
         hasSnapshot
           ? `UPDATE advisory_workflows
              SET title = $2, description = $3, category = $4, steps_json = $5,
                  status = 'published', version = version + 1, updated_at = NOW()
-             WHERE id = $1 AND ${tenant.sql}
+             WHERE id = $1 AND ($6::integer IS NULL OR version = $6) AND ${scope.sql}
              RETURNING *`
           : `UPDATE advisory_workflows
              SET status = 'published', version = version + 1, updated_at = NOW()
-             WHERE id = $1 AND ${tenant.sql}
+             WHERE id = $1 AND ($2::integer IS NULL OR version = $2) AND ${scope.sql}
              RETURNING *`,
         snapshot && hasSnapshot
-          ? [id, snapshot.title, snapshot.description || null, snapshot.category, JSON.stringify(snapshot.stepsJson), ...tenant.params]
-          : [id, ...tenant.params]
+          ? [id, snapshot.title, snapshot.description || null, snapshot.category, JSON.stringify(snapshot.stepsJson),
+            expectedVersion ?? null, ...scope.params]
+          : [id, expectedVersion ?? null, ...scope.params]
       );
 
       const published = rows[0];
-      if (!published) {
-        return res.status(404).json({ success: false, error: 'Advisory workflow not found' });
-      }
+      if (!published) return unavailable(res, expectedVersion);
 
       logger.info('Published advisory workflow', { id: published.id, version: published.version });
       return res.json({
         success: true,
         data: mapAdvisoryWorkflow(published),
       });
-    } catch (error) {
-      logger.error('Failed to publish advisory workflow:', error);
+    } catch {
+      logger.error('Failed to publish advisory workflow');
       return safeError(res, 500, 'Failed to publish advisory workflow');
     }
   }
@@ -301,10 +321,10 @@ router.delete(
   async (req: AuthedRequest, res: Response) => {
     try {
       const { id } = req.params;
-      const tenant = await tenantCondition(req, 2);
+      const scope = writeScope(req, 2);
       const { rowCount } = await query(
-        `DELETE FROM advisory_workflows WHERE id = $1 AND ${tenant.sql}`,
-        [id, ...tenant.params]
+        `DELETE FROM advisory_workflows WHERE id = $1 AND ${scope.sql}`,
+        [id, ...scope.params]
       );
 
       if (rowCount === 0) {
