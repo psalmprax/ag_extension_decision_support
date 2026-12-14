@@ -235,3 +235,7 @@ Added a database trigger preventing mutation of provenance/review facts and reas
 ## 2026-12-14 — Data Foundry migration correction
 
 PR #286 at bd6716bf passed three workflows but CI/CD migration replay failed with PostgreSQL 42601 and its PostgreSQL dataset suite failed at setup (2,890 other backend tests passed, 48 skipped). The unpublished provenance migration's second function contained single-dollar delimiters after a string replacement. Corrected both delimiters and verified the two function delimiter pairs in the file. No applied stage/master migration changed; require fresh migration replay and actual database tests. PR #283's e4d6ad3b passed quality, modern web, security and all completed pipeline jobs; Playwright remained active at inspection.
+
+### Governed evaluation manifest candidate
+
+New forward migration adds immutable sealed manifest membership and per-image declared model identity. Only complete single-model runs with every asset still eligible and every result present can enter the governed status view. No old class-status metric counts as governed evidence. Farm-level all-correct clusters are exposed alongside photo counts; repeated photos do not increase the independent farm count. Deletion of a member invalidates the whole run instead of silently shrinking the denominator. The migration is unmerged; evaluator and gate wiring and actual DB tests follow. Provider/model identity here is reported by the configured vision adapter, not an independent model-binary attestation.

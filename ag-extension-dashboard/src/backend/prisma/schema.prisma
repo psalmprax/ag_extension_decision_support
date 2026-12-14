@@ -1724,10 +1724,12 @@ model DiagnosisEvalRun {
   done       Int                   @default(0)
   correct    Int                   @default(0)
   model      String?               @db.VarChar(200)
+  manifestHash String? @map("manifest_hash") @db.Char(64)
   startedAt  DateTime              @default(now()) @map("started_at") @db.Timestamp(6)
   finishedAt DateTime?             @map("finished_at") @db.Timestamp(6)
   starter    User                  @relation("DiagnosisEvalStarter", fields: [startedBy], references: [id], onDelete: Cascade)
   results    DiagnosisEvalResult[]
+  manifest DiagnosisEvalManifest[]
 
   @@index([startedBy])
   @@map("diagnosis_eval_runs")
@@ -1739,6 +1741,7 @@ model DiagnosisEvalResult {
   predicted  String?            @db.VarChar(200)
   confidence Float?
   correct    Boolean
+  actualModel String? @map("actual_model") @db.VarChar(200)
   run        DiagnosisEvalRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
   image      DiagnosisTestImage @relation(fields: [imageId], references: [id], onDelete: Cascade)
 
@@ -2130,6 +2133,7 @@ model DiagnosisDatasetAsset {
   consent DataConsent? @relation(fields: [consentId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   submitter User? @relation("DiagnosisAssetSubmitter", fields: [submittedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
   reviewer User? @relation("DiagnosisAssetReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  manifests DiagnosisEvalManifest[]
   @@index([imageId, reviewStatus])
   @@index([split, reviewStatus])
   @@map("diagnosis_dataset_assets")
@@ -2141,4 +2145,21 @@ model DiagnosisDatasetSplitBinding {
   split String @db.VarChar(20)
   registeredAt DateTime @default(now()) @map("registered_at") @db.Timestamp(6)
   @@map("diagnosis_dataset_split_bindings")
+}
+
+/// Immutable membership of a governed evaluation. Deletion invalidates the run.
+model DiagnosisEvalManifest {
+  runId String @map("run_id") @db.Uuid
+  assetId String @map("asset_id") @db.Uuid
+  ordinal Int
+  contentHash String @map("content_hash") @db.Char(64)
+  crop String @db.VarChar(80)
+  label String @db.VarChar(160)
+  run DiagnosisEvalRun @relation(fields: [runId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  asset DiagnosisDatasetAsset @relation(fields: [assetId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([runId, assetId])
+  @@unique([runId, ordinal])
+  @@unique([runId, contentHash])
+  @@index([assetId])
+  @@map("diagnosis_eval_manifest")
 }
