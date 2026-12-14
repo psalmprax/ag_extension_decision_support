@@ -140,6 +140,25 @@ describe('Knowledge advisory policy integration', () => {
         expect(jest.mocked(checkExactCachesOnly).mock.calls.every(call => call[2] === true)).toBe(true);
     });
 
+    it('changes the exact answer cache key for effective farm location, coordinates and crop', async () => {
+        const profile = { crop: 'maize', country: 'Kenya', region: 'Nakuru', location: 'Farm A', lat: -0.3, lng: 36.1 };
+        for (const context of [
+            profile,
+            { ...profile, location: 'Farm B' },
+            { ...profile, lat: -0.4 },
+            { ...profile, lng: 36.2 },
+            { ...profile, crop: 'beans' },
+            profile,
+        ]) {
+            jest.mocked(resolveUserContext).mockResolvedValueOnce(context);
+            await runAskQuestion('user-1', 'What should I plant?');
+        }
+        const keys = jest.mocked(checkExactCachesOnly).mock.calls.map(call => call[1]);
+        expect(keys).toHaveLength(6);
+        expect(new Set(keys).size).toBe(5);
+        expect(keys[0]).toBe(keys[5]);
+    });
+
     it('passes explicit country and language to the reasoning policy', async () => {
         await runAskQuestion('user-1', 'Maize advice in India', undefined, {
             language: 'hi', preferredProvider: 'aihubmix', allowTools: false,

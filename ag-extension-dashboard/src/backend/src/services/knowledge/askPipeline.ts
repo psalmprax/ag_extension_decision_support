@@ -587,7 +587,8 @@ export async function runAskQuestion(
     const reasonOptions: ReasonOptions = { ...options, ...extractedQuery.context, ...locationContext, tenantId, retrievalScope };
     const scope = createHash('sha256').update(JSON.stringify({
         userId, tenantId, retrievalRole: retrievalScope?.role, farmerId: retrievalScope?.farmerId, query: cleanQueryText, country: userContext.country,
-        region: reasonOptions.region, language: options?.language,
+        region: reasonOptions.region, location: userContext.location, lat: userContext.lat, lng: userContext.lng,
+        crop: userContext.crop, language: options?.language,
         provider: options?.preferredProvider, day: new Date().toISOString().slice(0, 10),
         allowTools: options?.allowTools,
         locationZone: reasonOptions.locationZone, soil: reasonOptions.soil,
