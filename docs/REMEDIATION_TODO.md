@@ -191,3 +191,7 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] AG-012: verify conditional cloud media creation and local exclusive writes, no unsafe downgrade on refusal, and preserved existing bytes. Test actual provider support and failures, implement durable pre-write intent and allocation, and reconcile objects left by ambiguous or partial writes before claiming physical storage compliance.
 
 - [ ] AG-012: require successful populated legacy-schema backfill and collision rollback tests, competing local create-only writers, and both standard/direct conditional refusal regressions before accepting the prepared key-registry and conditional-write changes.
+
+### Branch integration gate
+
+- [ ] Follow [STAGE_INTEGRATION_REGISTER.md](STAGE_INTEGRATION_REGISTER.md): validate PR #283 and reconcile `feat/ag-data-foundry-decision-cases` without regressing current stage; re-audit all branches before merge. Voice training branch is superseded, not a pending merge.
