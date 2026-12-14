@@ -1,5 +1,6 @@
 import { CheckCircle, Save, Download } from 'lucide-react';
 import { useLanguage } from '@/lib/LanguageContext';
+import type { WriteAction } from './workflowRetry';
 
 interface StudioHeaderProps {
   title: string;
@@ -7,6 +8,8 @@ interface StudioHeaderProps {
   status: 'draft' | 'published';
   version: number;
   isSaving: boolean;
+  pendingAction?: WriteAction;
+  conflict: boolean;
   handleSelectTemplate: (key: string) => void;
   handleExportJson: () => void;
   handleSaveDraft: () => void;
@@ -14,7 +17,7 @@ interface StudioHeaderProps {
 }
 
 export function StudioHeader({
-  title, setTitle, status, version, isSaving,
+  title, setTitle, status, version, isSaving, pendingAction, conflict,
   handleSelectTemplate, handleExportJson, handleSaveDraft, handlePublish,
 }: StudioHeaderProps) {
   const { t } = useLanguage();
@@ -25,7 +28,7 @@ export function StudioHeader({
           <div className="flex min-w-0 items-center gap-2">
             <input
               type="text"
-              disabled={isSaving}
+              disabled={isSaving || !!pendingAction || conflict}
               value={title} onChange={(e) => setTitle(e.target.value)}
               size={Math.max(12, Math.min(title.length + 1, 48))} aria-label={t('advisory_studio_protocol_name', { defaultValue: 'Protocol name' })}
               className="min-w-0 font-medium text-base bg-transparent border-b border-transparent hover:border-slate-900/[0.08] dark:hover:border-white/[0.08] focus:border-emerald-400 focus:outline-none text-slate-900 dark:text-white transition px-1"
@@ -41,7 +44,7 @@ export function StudioHeader({
       </div>
 
       <div className="flex flex-wrap items-center gap-2.5">
-        <select aria-label="Workflow template" disabled={isSaving}
+        <select aria-label="Workflow template" disabled={isSaving || !!pendingAction || conflict}
           onChange={(e) => handleSelectTemplate(e.target.value)}
           className="px-2.5 py-1.5 text-xs rounded-md bg-slate-100 dark:bg-white/[0.07] border border-slate-900/[0.08] dark:border-white/[0.08] text-slate-700 dark:text-theme-text-secondary focus:outline-none focus:border-emerald-500"
         >
@@ -61,7 +64,7 @@ export function StudioHeader({
 
         <button
           type="button"
-          disabled={isSaving}
+          disabled={isSaving || conflict || pendingAction === 'publish'}
           onClick={handleSaveDraft}
           className="px-3 py-1.5 text-xs font-medium rounded-md bg-slate-100 dark:bg-white/[0.07] hover:bg-slate-200 dark:hover:bg-white/[0.1] text-slate-800 dark:text-theme-text-primary border border-slate-900/[0.08] dark:border-white/[0.08] transition flex items-center gap-1.5 disabled:opacity-50"
         >
@@ -71,7 +74,7 @@ export function StudioHeader({
 
         <button
           type="button"
-          disabled={isSaving}
+          disabled={isSaving || conflict || pendingAction === 'save'}
           onClick={handlePublish}
           className="px-3.5 py-1.5 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-sm flex items-center gap-1.5 disabled:opacity-50"
         >

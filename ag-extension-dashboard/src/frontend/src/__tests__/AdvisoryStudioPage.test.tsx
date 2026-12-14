@@ -189,6 +189,47 @@ describe('AdvisoryStudioPage Component', () => {
     expect(screen.queryByText(/Draft saved/i)).not.toBeInTheDocument();
   });
 
+  it('reuses the create key after an uncertain response and freezes different edits', async () => {
+    mockedPost.mockRejectedValueOnce(new Error('network interrupted'));
+    render(<AdvisoryStudioPage />);
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/could not be saved/i);
+    const first = mockedPost.mock.calls[0]?.[1];
+    expect(first.requestKey).toEqual(expect.any(String));
+    expect(screen.getByRole('textbox', { name: 'Protocol name' })).toBeDisabled();
+    expect(screen.getByText('Publish').closest('button')).toBeDisabled();
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/Draft saved/i);
+    expect(mockedPost.mock.calls[1]?.[1]).toEqual(first);
+    expect(screen.getByRole('textbox', { name: 'Protocol name' })).not.toBeDisabled();
+  });
+
+  it('retries only publication after an acknowledged create and uncertain publish', async () => {
+    mockedPost.mockResolvedValueOnce({ data: { data: { id: 'wf-test-123', version: 1 } } })
+      .mockRejectedValueOnce(new Error('publication response lost'))
+      .mockResolvedValueOnce({ data: { data: { id: 'wf-test-123', version: 2, status: 'published' } } });
+    render(<AdvisoryStudioPage />);
+    fireEvent.click(screen.getByText('Publish'));
+    await screen.findByText(/could not be published/i);
+    const firstPublish = mockedPost.mock.calls[1];
+    expect(firstPublish?.[1].requestKey).not.toBe(mockedPost.mock.calls[0]?.[1].requestKey);
+    fireEvent.click(screen.getByText('Publish'));
+    await screen.findByText('Published.');
+    expect(mockedPost.mock.calls[2]).toEqual(firstPublish);
+    expect(mockedPost).toHaveBeenCalledTimes(3);
+  });
+
+  it('blocks new writes on a conflict until the user reviews saved protocols', async () => {
+    mockedPost.mockRejectedValueOnce({ response: { status: 409 } });
+    render(<AdvisoryStudioPage />);
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/could not be saved/i);
+    expect(screen.getByText('Save draft').closest('button')).toBeDisabled();
+    fireEvent.click(screen.getByText('Review saved protocols'));
+    expect(screen.getByText('Save draft').closest('button')).toBeDisabled();
+    expect(screen.getByText('Publish').closest('button')).toBeDisabled();
+  });
+
   it('allows clearing canvas steps', () => {
     render(<AdvisoryStudioPage />);
 
