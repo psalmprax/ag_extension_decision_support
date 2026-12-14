@@ -149,13 +149,14 @@ describe('chat completions conversation ownership (IDOR)', () => {
         expect(historyCall![1][1]).toBe(FARMER_RECORD_ID);
     });
 
-    it('confirms an unsourced answer is queued only after a successful insert', async () => {
+    it('confirms an unsourced answer is queued only after the atomic message and intent commit', async () => {
         const token = tokenFor(FARMER_USER_ID, 'farmer');
         mockFarmerCompletionsDb({ ownershipParam: FARMER_RECORD_ID });
         const ownerDb = mockQuery.getMockImplementation()!;
         mockQuery.mockImplementation((sql: string, params?: unknown[]) =>
-            typeof sql === 'string' && sql.includes('INSERT INTO recommendation_reviews')
-                ? Promise.resolve({ rows: [{ id: 'review-1' }], rowCount: 1 })
+            typeof sql === 'string' && sql.includes('INSERT INTO advisory_review_intents')
+                ? Promise.resolve({ rows: [{ id: 'message-1',conversation_id:CONVERSATION_ID,role:'assistant',
+                    content:params?.[3],metadata:JSON.parse(String(params?.[5])),review_queued:true }], rowCount: 1 })
                 : ownerDb(sql, params));
 
         const res = await request(app)
@@ -167,8 +168,12 @@ describe('chat completions conversation ownership (IDOR)', () => {
         // RAG is mocked to return no citations, so this is the model's own guidance.
         expect(res.body.data.advisoryQuality.status).toBe('general_guidance_only');
         expect(res.body.data.review).toEqual({ queued: true, trigger: 'no_sources' });
-        const insert = mockQuery.mock.calls.find(c => typeof c[0] === 'string' && c[0].includes('INSERT INTO recommendation_reviews'));
-        expect(insert![1]).toEqual([CONVERSATION_ID, FARMER_USER_ID, expect.any(String), 'no_sources']);
+        const insert = mockQuery.mock.calls.find(c => typeof c[0] === 'string' && c[0].includes('INSERT INTO advisory_review_intents'));
+        expect(insert?.[0]).toContain('INSERT INTO chat_messages');
+        expect(insert?.[1]).toEqual([CONVERSATION_ID,FARMER_USER_ID,null,expect.any(String),null,expect.any(String),
+            expect.any(String),'no_sources',expect.any(String),'assistant']);
+        expect(JSON.parse(insert![1][8])).toMatchObject({reportedModel:'mock',reportedProvider:'mock'});
+        expect(JSON.parse(insert![1][5])).not.toHaveProperty('recommendation');
     });
 
     it('persists the complete advisory review candidate beyond the former preview limit', async () => {
@@ -209,9 +214,12 @@ describe('chat completions conversation ownership (IDOR)', () => {
         const token = tokenFor(FARMER_USER_ID, 'farmer');
         mockFarmerCompletionsDb({ ownershipParam: FARMER_RECORD_ID });
         const ownerDb = mockQuery.getMockImplementation()!;
+        let finishStall:()=>void=()=>{};
         mockQuery.mockImplementation((sql: string, params?: unknown[]) =>
-            typeof sql === 'string' && sql.includes('INSERT INTO recommendation_reviews')
-                ? failure === 'rejected' ? Promise.reject(new Error('review store unavailable')) : new Promise(() => {})
+            typeof sql === 'string' && sql.includes('INSERT INTO advisory_review_intents')
+                ? failure === 'rejected' ? Promise.reject(new Error('review store unavailable')) : new Promise(resolve=>{
+                    finishStall=()=>resolve({rows:[],rowCount:0});
+                })
                 : ownerDb(sql, params));
 
         const res = await request(app)
@@ -222,7 +230,8 @@ describe('chat completions conversation ownership (IDOR)', () => {
         expect(res.status).toBe(200);
         expect(res.body.data.advisoryQuality.status).toBe('general_guidance_only');
         expect(res.body.data.review).toEqual({ queued: false });
-        expect(mockQuery.mock.calls.some(c => typeof c[0] === 'string' && c[0].includes('INSERT INTO recommendation_reviews'))).toBe(true);
+        expect(mockQuery.mock.calls.some(c => typeof c[0] === 'string' && c[0].includes('INSERT INTO advisory_review_intents'))).toBe(true);
+        finishStall();
     });
 
     it('does not label answers with invalid references as source-backed when shared', async () => {

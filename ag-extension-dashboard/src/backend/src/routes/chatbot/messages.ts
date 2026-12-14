@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { query } from '@/services/databaseService';
 import { draftProvenance, draftCorrectionEvidence } from '@/services/chat/draftProvenance';
 import { persistAdvisoryReviewIntent } from '@/services/knowledge/advisoryReviewOutbox';
+import { withAdvisoryTimeout } from '@/services/knowledge/advisoryRuntime';
 import type {
   ChatMessageRow,
   AuthenticatedRequestUser,
@@ -193,12 +194,12 @@ async function insertThreadMessage(params: {
     // An edited draft is private evidence and is committed with the officer reply.
     // The client supplied the draft, so it is declared, not independently verified AI output.
     const evidence = draftCorrectionEvidence(fromDraft.draft,content);
-    const result = await persistAdvisoryReviewIntent({
+    const result = await withAdvisoryTimeout(()=>persistAdvisoryReviewIntent({
       conversationId,createdBy:senderId,tenantId:null,messageRole:'officer',
       deliveredText:content,language:params.language,metadata:{senderId,...extra},
       recommendation:evidence.recommendation,trigger:'officer_edit',provenance:evidence.provenance,
-    });
-    if(!result)throw new MessageAccessError(403,'Officer reply or review could not be authorized');
+    }),2_000,'Officer reply and review persistence').catch(()=>null);
+    if(!result)throw new MessageAccessError('Reply persistence could not be confirmed; refresh the thread before retrying.',503);
     return [result.message];
   }
   const { rows } = await query<ChatMessageRow>(

@@ -187,8 +187,8 @@ const runAssistantTurn = async (systemPrompt: string, message: string, tools: Ch
     }), getRemainingTimeout(deadline, 'Chat inference', ADVISORY_INFERENCE_TIMEOUT_MS), 'Chat inference');
 
     assistantText = (response?.text ?? '').toString().trim();
-    reportedModel = typeof response?.model === 'string' ? response.model.slice(0, 200) : null;
-    reportedProvider = typeof response?.provider === 'string' ? response.provider.slice(0, 100) : null;
+    reportedModel = typeof response?.modelUsed === 'string' ? response.modelUsed.slice(0, 200) : null;
+    reportedProvider = typeof response?.providerUsed === 'string' ? response.providerUsed.slice(0, 100) : null;
     const toolCalls = (response?.toolCalls ?? []) as ToolCall[];
     if (toolCalls.length === 0 || !allowTools) break;
 
@@ -302,14 +302,17 @@ async function persistAdvisoryAnswer(
   input: Omit<Parameters<typeof persistAdvisoryReviewIntent>[0], 'conversationId' | 'createdBy' | 'trigger'>,
   trigger: ReviewTrigger | null,
 ): Promise<{stored:ChatMessageRow|null;reviewTrigger:ReviewTrigger|null}> {
-  if (!req.storeIn || !trigger || req.requester.isDemo) {
+  const conversationId=req.storeIn;
+  if (!conversationId || !trigger || req.requester.isDemo) {
     return {stored:await persistTurnMessage(req.storeIn,'assistant',input.deliveredText,req.language,{metadata:input.metadata}),reviewTrigger:null};
   }
   // Do not retry an ambiguous transaction or put private evidence in message metadata.
   try {
-    const result=await persistAdvisoryReviewIntent({...input,conversationId:req.storeIn,createdBy:req.requester.userId,trigger});
+    const result=await withAdvisoryTimeout(
+      ()=>persistAdvisoryReviewIntent({...input,conversationId,createdBy:req.requester.userId,trigger}),
+      2_000,'Advisory message and review persistence');
     if(!result)return {stored:null,reviewTrigger:null};
-    fanoutMessage(req.storeIn,result.message);
+    fanoutMessage(conversationId,result.message);
     return {stored:result.message,reviewTrigger:result.queued?trigger:null};
   } catch {
     logger.warn('Advisory message/review transaction was not confirmed; safe response remains in force');
