@@ -295,6 +295,39 @@ describe('AdvisoryStudioPage Component', () => {
     expect(mockedPost).toHaveBeenCalledTimes(1);
   });
 
+  it('recovers a committed request by receipt without sending a second mutation', async () => {
+    const saved = { id: 'wf-test-123', title: 'Recovered protocol', description: '', category: 'general',
+      status: 'draft', version: 1, stepsJson: [], updatedAt: '2026-01-01' };
+    vi.mocked(apiClient.get).mockImplementation(async url => ({ data: { data: url === '/workflows' ? [saved] : saved } }));
+    mockedPost.mockRejectedValueOnce(new Error('acknowledgement lost'))
+      .mockResolvedValueOnce({ data: { data: { id: saved.id, version: 1, status: 'draft' } } });
+    render(<AdvisoryStudioPage />);
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/could not be saved/i);
+    const original = mockedPost.mock.calls[0]?.[1];
+    fireEvent.click(screen.getByText('Review saved protocols'));
+    await screen.findByDisplayValue('Recovered protocol');
+    expect(mockedPost).toHaveBeenLastCalledWith('/workflows/write-receipt', { requestKey: original.requestKey });
+    expect(mockedPost).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Save draft').closest('button')).not.toBeDisabled();
+  });
+
+  it('keeps recovery locked if a committed receipt no longer matches the current workflow', async () => {
+    const saved = { id: 'wf-test-123', title: 'Changed protocol', description: '', category: 'general',
+      status: 'draft', version: 2, stepsJson: [], updatedAt: '2026-01-01' };
+    vi.mocked(apiClient.get).mockImplementation(async url => ({ data: { data: url === '/workflows' ? [saved] : saved } }));
+    mockedPost.mockRejectedValueOnce(new Error('acknowledgement lost'))
+      .mockResolvedValueOnce({ data: { data: { id: saved.id, version: 1, status: 'draft' } } });
+    render(<AdvisoryStudioPage />);
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/could not be saved/i);
+    fireEvent.click(screen.getByText('Review saved protocols'));
+    await screen.findByText(/Select a saved protocol/i);
+    expect(screen.getByText('Save draft').closest('button')).toBeDisabled();
+    expect(screen.getByDisplayValue('Maize and fall armyworm protocol')).toBeInTheDocument();
+    expect(mockedPost).toHaveBeenCalledTimes(2);
+  });
+
   it('allows clearing canvas steps', () => {
     render(<AdvisoryStudioPage />);
 
