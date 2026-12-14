@@ -63,9 +63,10 @@ describe('enqueueAdvisoryReview', () => {
         await expect(enqueueAdvisoryReview({ conversationId: 'c3', createdBy: 'u1', recommendation: 'x', trigger: 'safety_boundary' })).resolves.toBeNull();
     });
 
-    it('caps very long recommendations at the column limit', async () => {
+    it('preserves the complete recommendation in the text column', async () => {
         mockQuery.mockResolvedValueOnce({ rows: [{ id: 'r4' }] });
-        await enqueueAdvisoryReview({ conversationId: 'c4', createdBy: 'u1', recommendation: 'a'.repeat(12000), trigger: 'no_sources' });
-        expect((mockQuery.mock.calls[0][1][2] as string).length).toBe(10000);
+        const candidate = 'a'.repeat(12000) + ' withheld evidence';
+        await enqueueAdvisoryReview({ conversationId: 'c4', createdBy: 'u1', recommendation: candidate, trigger: 'no_sources' });
+        expect(mockQuery.mock.calls[0][1][2]).toBe(candidate);
     });
 });

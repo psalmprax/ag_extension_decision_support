@@ -389,6 +389,7 @@
   "POST /api/v1/support/tickets",
   "POST /api/v1/system/diagnostics/cached",
   "POST /api/v1/system/health/recover/:component",
+  "POST /api/v1/system/health/uploads/requeue-failed",
   "POST /api/v1/system/health/uploads/rescan",
   "POST /api/v1/upload/confirm",
   "POST /api/v1/upload/farm/document",
