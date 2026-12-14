@@ -595,17 +595,24 @@ export async function runAskQuestion(
         water: reasonOptions.water, goal: reasonOptions.goal,
     })).digest('hex');
     const redisKey = `rag:${ADVISORY_CACHE_VERSION}:${scope}`;
+    // Shared reuse is restricted to confirmed non-farmer scope and broad geography.
+    // Missing scope/language or farm-specific context must not enter this cache.
+    const sharedEligible = Boolean(options?.language?.trim() && retrievalScope &&
+        retrievalScope.role !== 'farmer' && !retrievalScope.farmerId &&
+        userContext.lat === undefined && userContext.lng === undefined &&
+        (!userContext.location || userContext.location === reasonOptions.region));
     const sharedKey = sharedAnswerKey({
         question: cleanQueryText, country: userContext.country, region: reasonOptions.region,
         language: options?.language, locationZone: reasonOptions.locationZone, soil: reasonOptions.soil,
         water: reasonOptions.water, goal: reasonOptions.goal, provider: options?.preferredProvider,
+        tenantId, role: retrievalScope?.role, crop: userContext.crop, allowTools: options?.allowTools,
     });
 
     // This user's context-scoped answer first, then one given to someone else for the same
     // question, place and language from real sources.
     const cachedAnswer =
         await lookupCachedAnswer(() => checkExactCachesOnly(cleanQueryText, redisKey, true), 'Knowledge answer cache', attachments, options) ??
-        await lookupCachedAnswer(() => findSharedAnswer(sharedKey), 'Shared answer cache', attachments, options);
+        (sharedEligible ? await lookupCachedAnswer(() => findSharedAnswer(sharedKey), 'Shared answer cache', attachments, options) : null);
     if (cachedAnswer) {
         logger.info('Knowledge answer cache hit (pre-categorization)');
         // A cache entry cannot survive a change in source permissions. If any source
@@ -633,7 +640,7 @@ export async function runAskQuestion(
 
     // Fingerprint the sources now, before the answer is written from them (see saveSharedAnswer).
     // An answer whose language was not set is never handed to someone else: it may be in any language.
-    const sourcesRevision = options?.language?.trim() && mayBeShared(queryCategories, attachments) ? await knowledgeSourcesRevision(contextResults) : null;
+    const sourcesRevision = sharedEligible && mayBeShared(queryCategories, attachments) ? await knowledgeSourcesRevision(contextResults) : null;
 
     try {
         const reasoningResult = await callReasoningAgentic(contextText, cleanQueryText, attachments, reasonOptions, queryCategories);

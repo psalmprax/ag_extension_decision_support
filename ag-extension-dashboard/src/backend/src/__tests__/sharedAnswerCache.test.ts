@@ -82,6 +82,18 @@ describe('shared answer key', () => {
         expect(sharedAnswerKey(scope, new Date('2026-12-01T00:00:00Z'))).not.toBe(base);
     });
 
+    it('partitions shared answers by tenant, role, crop and tool policy', () => {
+        const baseScope = { ...scope, tenantId: 'tenant-a', role: 'officer', crop: 'maize', allowTools: true };
+        const key = sharedAnswerKey(baseScope, november);
+        for (const change of [
+            { tenantId: 'tenant-b' }, { tenantId: null }, { role: 'admin' },
+            { crop: 'beans' }, { allowTools: false }, { allowTools: undefined },
+        ]) {
+            expect(sharedAnswerKey({ ...baseScope, ...change }, november)).not.toBe(key);
+        }
+        expect(sharedAnswerKey({ ...baseScope }, november)).toBe(key);
+    });
+
     it('is a hash that does not contain the question', () => {
         const key = sharedAnswerKey(scope, november);
         expect(key).toMatch(/^[0-9a-f]{64}$/);

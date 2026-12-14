@@ -22,7 +22,7 @@ import type { SearchResult } from '@/services/vectorService';
  * is written, and before reuse they are compared again: an article since edited, re-tagged for
  * review or deleted means the answer is dropped and a new one is made.
  *
- * The key is a hash: no user id and no question text is stored.
+ * The key is a hash: the tenant, role and question are not stored in plaintext in the key.
  */
 
 /** Bump to drop every cached answer (per-user and shared) when the answer policy changes. */
@@ -53,6 +53,10 @@ export interface SharedAnswerScope {
     water?: string;
     goal?: string;
     provider?: string;
+    tenantId?: string | null;
+    role?: string;
+    crop?: string;
+    allowTools?: boolean;
 }
 
 /** The same question typed with different capitals, spacing or end punctuation. */
@@ -83,6 +87,10 @@ export function sharedAnswerKey(scope: SharedAnswerScope, now: Date = new Date()
         water: scopeValue(scope.water),
         goal: scopeValue(scope.goal),
         provider: scopeValue(scope.provider),
+        tenantId: scope.tenantId ?? null,
+        role: scopeValue(scope.role),
+        crop: scopeValue(scope.crop),
+        allowTools: scope.allowTools ?? null,
         month: now.toISOString().slice(0, 7),
     })).digest('hex');
 }
