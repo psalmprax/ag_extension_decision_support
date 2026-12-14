@@ -33,6 +33,7 @@ const upload = '22222222-2222-4222-8222-222222222222';
         `);
         await client.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261220100000_upload_deletion_ledger/migration.sql'), 'utf8'));
         await client.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261221100000_upload_key_non_reuse/migration.sql'), 'utf8'));
+        await client.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261222100000_upload_client_write_barrier/migration.sql'), 'utf8'));
         jest.mocked(query).mockImplementation((async (sql: string, params?: unknown[]) => {
             const result = await client.query(sql, params);
             return { rows: result.rows, rowCount: result.rowCount ?? 0 };
@@ -41,7 +42,7 @@ const upload = '22222222-2222-4222-8222-222222222222';
     beforeEach(async () => {
         jest.clearAllMocks();
         jest.mocked(purgeStoredUpload).mockResolvedValue(undefined);
-        await client.query('TRUNCATE upload_records, users, upload_deletion_jobs, upload_object_keys');
+        await client.query('TRUNCATE upload_records, users, upload_deletion_jobs, upload_object_keys, upload_client_write_barriers');
         await client.query('INSERT INTO users VALUES ($1)', [owner]);
         await client.query(`INSERT INTO upload_records VALUES ($1,$2,'final.png','direct-staging-a.png',NOW() - INTERVAL '2 hours')`, [upload, owner]);
     });
@@ -56,6 +57,9 @@ const upload = '22222222-2222-4222-8222-222222222222';
         expect((await client.query('SELECT COUNT(*)::int AS n FROM upload_records')).rows[0].n).toBe(0);
         const jobs = await client.query('SELECT upload_id, storage_key, staging_key FROM upload_deletion_jobs');
         expect(jobs.rows).toEqual([{ upload_id: upload, storage_key: 'final.png', staging_key: 'direct-staging-a.png' }]);
+        await expect(reconcileDeletedUploads()).resolves.toEqual({ purged: 0, pending: 1 });
+        expect(purgeStoredUpload).not.toHaveBeenCalled();
+        await client.query("INSERT INTO upload_client_write_barriers(storage_key,evidence_reference) VALUES ('direct-staging-a.png','fixture: fence verified')");
         jest.mocked(purgeStoredUpload).mockRejectedValueOnce(new Error('storage unavailable'));
         await expect(reconcileDeletedUploads()).resolves.toEqual({ purged: 0, pending: 1 });
         await client.query("UPDATE upload_deletion_jobs SET attempted_at=NOW() - INTERVAL '6 minutes'");
@@ -76,6 +80,11 @@ const upload = '22222222-2222-4222-8222-222222222222';
         await expect(client.query(`INSERT INTO upload_records VALUES ($1,$2,'final.png',NULL,NOW())`, [upload, owner]))
             .rejects.toMatchObject({ code: '23505' });
         await client.query("UPDATE upload_deletion_jobs SET not_before=NOW() - INTERVAL '1 minute'");
+        await expect(reconcileDeletedUploads()).resolves.toEqual({ purged: 0, pending: 1 });
+        expect(purgeStoredUpload).not.toHaveBeenCalled();
+        // Simulate the passage of the independent minimum barrier time in the fixture only.
+        await client.query("UPDATE upload_deletion_jobs SET client_write_not_before=NOW() - INTERVAL '1 minute'");
+        await client.query("INSERT INTO upload_client_write_barriers(storage_key,evidence_reference) VALUES ('direct-staging-a.png','fixture: fence verified')");
         await expect(reconcileDeletedUploads()).resolves.toEqual({ purged: 1, pending: 0 });
         await expect(client.query(`INSERT INTO upload_records VALUES ($1,$2,'direct-staging-a.png',NULL,NOW())`, [upload, owner]))
             .rejects.toMatchObject({ code: '23505' });

@@ -4,14 +4,14 @@ import { Client, Pool, type PoolClient } from 'pg';
 import { query, withTransaction } from '@/services/databaseService';
 import { objectStorage } from '@/services/objectStorageService';
 import { scanForStorage } from '@/services/malwareScanService';
-import { createDirectUploadPresign, confirmDirectUpload, saveUpload } from '@/services/uploadService';
+import { createDirectUploadPresign, confirmDirectUpload, saveUpload, cleanupExpiredStagedUploads } from '@/services/uploadService';
 
 jest.mock('@/services/databaseService', () => ({ query: jest.fn(), withTransaction: jest.fn() }));
 jest.mock('@/services/malwareScanService', () => ({ scanForStorage: jest.fn() }));
 jest.mock('@/services/objectStorageService', () => ({
     objectStorage: {
         getConfig: jest.fn(), getPresignedUploadUrl: jest.fn(), readDirectStagingObject: jest.fn(),
-        putObject: jest.fn(), deleteObject: jest.fn(),
+        putObject: jest.fn(), deleteObject: jest.fn(), isCloudConfigured: jest.fn(),
     },
 }));
 
@@ -48,21 +48,24 @@ const scan = jest.mocked(scanForStorage);
                 owner_user_id uuid NOT NULL, farmer_id uuid, storage_key varchar(255) UNIQUE,
                 original_name varchar(255), mime_type varchar(120), size_bytes integer,
                 sha256 char(64), status varchar(20) DEFAULT 'active', scan_status varchar(20),
-                scan_attempted_at timestamp, created_at timestamp DEFAULT NOW()
+                scan_attempted_at timestamp, created_at timestamp DEFAULT NOW(), deleted_at timestamp
             );
         `);
         await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261218100000_direct_upload_staging/migration.sql'), 'utf8'));
+        await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261219100000_upload_erasure_retry/migration.sql'), 'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261220100000_upload_deletion_ledger/migration.sql'), 'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261221100000_upload_key_non_reuse/migration.sql'), 'utf8'));
+        await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261222100000_upload_client_write_barrier/migration.sql'), 'utf8'));
         jest.mocked(query).mockImplementation((async (sql: string, params?: unknown[]) => {
             const result = await pool.query(sql, params);
             return { rows: result.rows, rowCount: result.rowCount ?? 0 };
         }) as typeof query);
-        jest.mocked(withTransaction).mockImplementation(async <T>(run: (client: PoolClient) => Promise<T>): Promise<T> => {
+        jest.mocked(withTransaction).mockImplementation(async <T>(run: (client: PoolClient) => Promise<T>, onCommitAttempt?: () => void): Promise<T> => {
             const client = await pool.connect();
             try {
                 await client.query('BEGIN');
                 const result = await run(client);
+                onCommitAttempt?.();
                 await client.query('COMMIT');
                 return result;
             } catch (error) {
@@ -73,7 +76,7 @@ const scan = jest.mocked(scanForStorage);
     });
     beforeEach(async () => {
         jest.clearAllMocks();
-        await pool.query('TRUNCATE upload_records, farmers, users, upload_deletion_jobs, upload_object_keys');
+        await pool.query('TRUNCATE upload_records, farmers, users, upload_deletion_jobs, upload_object_keys, upload_client_write_barriers');
         await pool.query(`INSERT INTO users VALUES
             ($1,$2,'extension_officer','north',true,false,false),
             ($3,$2,'extension_officer','north',true,false,false)`, [owner, tenantA, other]);
@@ -83,6 +86,7 @@ const scan = jest.mocked(scanForStorage);
         storage.readDirectStagingObject.mockResolvedValue(content);
         storage.putObject.mockResolvedValue({} as Awaited<ReturnType<typeof objectStorage.putObject>>);
         storage.deleteObject.mockResolvedValue(undefined);
+        storage.isCloudConfigured.mockReturnValue(true);
         scan.mockResolvedValue('clean');
     });
     afterAll(async () => {
@@ -209,6 +213,34 @@ const scan = jest.mocked(scanForStorage);
         } else {
             expect(storage.deleteObject).not.toHaveBeenCalledWith(attemptedKey, expect.anything());
         }
+    });
+
+    it('does not reclaim expired reservations without verified write quiescence', async () => {
+        const { storageKey } = await reserve();
+        await pool.query("UPDATE upload_records SET created_at=NOW() - INTERVAL '2 hours'");
+        await expect(cleanupExpiredStagedUploads()).resolves.toBe(0);
+        expect(storage.deleteObject).not.toHaveBeenCalled();
+        await pool.query(`INSERT INTO upload_client_write_barriers(storage_key,evidence_reference)
+            VALUES ($1,'fixture: provider write fence verified')`, [storageKey]);
+        await expect(cleanupExpiredStagedUploads()).resolves.toBe(1);
+        expect(storage.deleteObject).toHaveBeenCalledWith(storageKey, { strict: true });
+        expect((await pool.query("SELECT status, purge_confirmed_at IS NOT NULL AS confirmed FROM upload_records")).rows)
+            .toEqual([{ status: 'deleted', confirmed: true }]);
+    });
+
+    it('rotates failed expiry attempts and preserves quota until deletion succeeds', async () => {
+        const first = await reserve();
+        const second = await reserve();
+        await pool.query("UPDATE upload_records SET created_at=NOW() - INTERVAL '2 hours'");
+        await pool.query("UPDATE upload_records SET created_at=NOW() - INTERVAL '3 hours' WHERE storage_key=$1", [first.storageKey]);
+        await pool.query(`INSERT INTO upload_client_write_barriers(storage_key,evidence_reference)
+            VALUES ($1,'fixture: fence verified'),($2,'fixture: fence verified')`, [first.storageKey, second.storageKey]);
+        storage.deleteObject.mockRejectedValueOnce(new Error('storage offline'));
+        await expect(cleanupExpiredStagedUploads(1)).resolves.toBe(0);
+        await expect(cleanupExpiredStagedUploads(1)).resolves.toBe(1);
+        expect(storage.deleteObject.mock.calls.map(call => call[0])).toEqual([first.storageKey, second.storageKey]);
+        expect((await pool.query("SELECT status, purge_confirmed_at IS NOT NULL AS confirmed FROM upload_records WHERE storage_key=$1", [first.storageKey])).rows)
+            .toEqual([{ status: 'pending', confirmed: false }]);
     });
 
     it('does not insert linked media after farmer anonymisation', async () => {
