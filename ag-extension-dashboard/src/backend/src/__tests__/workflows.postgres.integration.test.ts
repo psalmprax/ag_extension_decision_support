@@ -135,6 +135,44 @@ app.use('/workflows', workflows);
     await send().expect(409);
   });
 
+  it('recovers only a current committed receipt without replaying the mutation or returning content', async () => {
+    const requestKey = randomUUID();
+    const lookup = (principal: string, key = requestKey) => request(app).post('/workflows/write-receipt')
+      .set('x-test-actor', principal).send({ requestKey: key });
+    await lookup(actor).expect(404);
+    const created = await request(app).post('/workflows').set('x-test-actor', actor)
+      .send({ title: 'Private protocol', requestKey }).expect(201);
+    const receipt = await lookup(actor).expect(200);
+    expect(receipt.headers['cache-control']).toBe('no-store');
+    expect(receipt.body.data).toEqual({ id: created.body.data.id, version: 1, status: 'draft' });
+    await lookup(other).expect(404);
+    await lookup(actor, randomUUID()).expect(404);
+    expect((await pool.query("SELECT count(*)::int AS n FROM advisory_workflows WHERE title='Private protocol'")).rows[0].n).toBe(1);
+    await request(app).put('/workflows/' + created.body.data.id).set('x-test-actor', actor)
+      .send({ expectedVersion: 1, title: 'Changed protocol' }).expect(200);
+    await lookup(actor).expect(404);
+  });
+
+  it('withholds committed receipt metadata after revocation, tenant change or deletion', async () => {
+    const requestKey = randomUUID();
+    const lookup = () => request(app).post('/workflows/write-receipt').set('x-test-actor', actor).send({ requestKey });
+    await request(app).post('/workflows/' + workflow + '/publish').set('x-test-actor', actor)
+      .send({ expectedVersion: 1, requestKey }).expect(200);
+    expect((await lookup().expect(200)).body.data).toEqual({ id: workflow, version: 2, status: 'published' });
+    await pool.query('UPDATE users SET is_active=false WHERE id=$1', [actor]);
+    await lookup().expect(404);
+    await pool.query('UPDATE users SET is_active=true,is_demo=true WHERE id=$1', [actor]);
+    await lookup().expect(404);
+    await pool.query('UPDATE users SET is_demo=false,tenant_id=$2 WHERE id=$1', [actor, otherTenant]);
+    try {
+      await lookup().expect(404);
+    } finally {
+      await pool.query('UPDATE users SET tenant_id=$2 WHERE id=$1', [actor, tenant]);
+    }
+    await request(app).delete('/workflows/' + workflow).set('x-test-actor', actor).expect(200);
+    await lookup().expect(404);
+  });
+
   it.each(['inactive', 'changed-role', 'demo', 'foreign-tenant'] as const)('rejects unauthorized writes: %s', async mode => {
     if (mode === 'inactive') await pool.query('UPDATE users SET is_active=false WHERE id=$1', [actor]);
     if (mode === 'changed-role') await pool.query("UPDATE users SET role='farmer' WHERE id=$1", [actor]);
