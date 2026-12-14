@@ -36,9 +36,23 @@ export function AdvisoryStudioPage() {
   const [errorMsg, setErrorMsg] = useState('');
   const queryClient = useQueryClient();
   const refreshSaved = () => queryClient.invalidateQueries({ queryKey: SAVED_PROTOCOLS_KEY });
-
-  const handleOpenSaved = (protocol: SavedProtocol) => {
+  const handleOpenSaved = async (protocol: SavedProtocol) => {
     if (editorLocked()) return;
+    if (reviewRequired) {
+      writing.current = true;
+      setIsSaving(true);
+      try {
+        const { data } = await apiClient.get<{ data: SavedProtocol }>(`/workflows/${encodeURIComponent(protocol.id)}`);
+        if (data.data?.id !== protocol.id || !Number.isSafeInteger(data.data.version) || data.data.version < protocol.version
+            || !Array.isArray(data.data.stepsJson) || !['draft', 'published'].includes(data.data.status)) throw new Error('Invalid saved protocol');
+        protocol = data.data;
+      } catch {
+        setErrorMsg(t('advisory_saved_error', { defaultValue: 'Saved protocols could not be loaded.' }));
+        return;
+      } finally { writing.current = false; setIsSaving(false); }
+    }
+    setErrorMsg('');
+    setSaveSuccess(false);
     setReviewRequired(false);
     setWorkflowId(protocol.id);
     setTitle(protocol.title);
@@ -48,7 +62,6 @@ export function AdvisoryStudioPage() {
     setVersion(protocol.version);
     setSteps(protocol.stepsJson as WorkflowStep[]);
   };
-
   const handleSelectTemplate = (key: string) => {
     if (editorLocked() || reviewRequired) return;
     const tpl = DEFAULT_TEMPLATES[key];
@@ -61,7 +74,6 @@ export function AdvisoryStudioPage() {
     setWorkflowId(null);
     setVersion(1);
   };
-
   const handleAddBlock = (item: PaletteItem) => {
     if (editorLocked() || reviewRequired) return;
     const newStep: WorkflowStep = {
@@ -73,7 +85,6 @@ export function AdvisoryStudioPage() {
     };
     setSteps((prev) => [...prev, newStep]);
   };
-
   const handleMoveStep = (index: number, direction: 'up' | 'down') => {
     if (editorLocked() || reviewRequired) return;
     const targetIdx = direction === 'up' ? index - 1 : index + 1;
@@ -87,12 +98,10 @@ export function AdvisoryStudioPage() {
       return copy;
     });
   };
-
   const handleDeleteStep = (index: number) => {
     if (editorLocked() || reviewRequired) return;
     setSteps((prev) => prev.filter((_, idx) => idx !== index));
   };
-
   const handleUpdateCondition = (index: number, condition: string) => {
     if (editorLocked() || reviewRequired) return;
     setSteps((prev) => {
@@ -103,7 +112,6 @@ export function AdvisoryStudioPage() {
       return copy;
     });
   };
-
   const handleSaveDraft = async () => {
     if (writing.current || conflict || reviewRequired || (retry.current.action && retry.current.action !== 'save')) return;
     writing.current = true;
@@ -139,7 +147,6 @@ export function AdvisoryStudioPage() {
       setIsSaving(false);
     }
   };
-
   const handlePublish = async () => {
     if (writing.current || conflict || reviewRequired || (retry.current.action && retry.current.action !== 'publish')) return;
     writing.current = true;
@@ -183,7 +190,6 @@ export function AdvisoryStudioPage() {
       setIsSaving(false);
     }
   };
-
   const handleExportJson = () =>
     downloadJson(`workflow-${title.toLowerCase().replace(/\s+/g, '-')}-v${version}.json`, { title, description, category, version, status, steps });
 
