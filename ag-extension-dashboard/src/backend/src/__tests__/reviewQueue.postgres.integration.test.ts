@@ -62,6 +62,19 @@ const schema = `review_deadline_test_${process.pid}`;
         await expect(enqueueAdvisoryReview(input)).resolves.toEqual(expect.any(String));
     }, 15_000);
 
+    it('executes the actual atomic SQL successfully for a currently authorized farmer', async () => {
+        let databaseFailure: unknown;
+        jest.mocked(reviewQuery).mockImplementationOnce(async (sql, params, options) => {
+            try { return await query(sql, params, options); }
+            catch (error) { databaseFailure = error; throw error; }
+        });
+        const result = await persistKnowledgeReview({userId:'farmer-user',expectedTenantId:'tenant',question:'sql positive control',recommendation:'synthetic private evidence',trigger:'no_sources',history:{answer:'Safe positive control'}});
+        // Synthetic fixture only: surface the original database error in CI rather than hiding it behind a null result.
+        if (databaseFailure) throw databaseFailure;
+        expect(result).toMatchObject({reviewStatus:'pending'});
+        expect((await pool.query('SELECT h.answer FROM knowledge_searches h JOIN recommendation_reviews r ON r.id=h.id WHERE h.id=$1',[result?.id])).rows).toEqual([{answer:'Safe positive control'}]);
+    });
+
     it('reconciles an acknowledged-lost PostgreSQL commit without a second insert', async () => {
         jest.mocked(reviewQuery).mockImplementationOnce(async (sql, params, options) => {
             await query(sql, params, options);

@@ -157,7 +157,7 @@ async function writeKnowledgeReview(params: KnowledgeReviewInput, reviewId: stri
                  UNION ALL SELECT id FROM eligible_user WHERE role IN ('admin','regional_manager','extension_officer','agent')
              ), reservation AS (
                  INSERT INTO knowledge_request_identities(created_by,request_key_hash)
-                 SELECT created_by,$12 FROM eligible_writer WHERE $12::varchar IS NOT NULL
+                 SELECT created_by,$12::varchar FROM eligible_writer WHERE $12::varchar IS NOT NULL
                  ON CONFLICT(created_by,request_key_hash) DO NOTHING RETURNING created_by
              ), admitted AS MATERIALIZED (
                  SELECT created_by FROM eligible_writer
@@ -165,15 +165,15 @@ async function writeKnowledgeReview(params: KnowledgeReviewInput, reviewId: stri
              ), review AS (
                  INSERT INTO recommendation_reviews
                     (tenant_id,farmer_id,created_by,recommendation,evidence_status,trigger,review_provenance,id)
-                 SELECT tenant_id,id,created_by,$2,'no_verified_source',$3,$4::jsonb,$5 FROM eligible_farmer
+                 SELECT tenant_id,id,created_by,$2::text,'no_verified_source',$3::varchar,$4::jsonb,$5::uuid FROM eligible_farmer
                  WHERE $3::varchar IS NOT NULL AND EXISTS (SELECT 1 FROM admitted)
                  RETURNING id,created_by
              ), history AS (
                  INSERT INTO knowledge_searches (id,user_id,query,answer,reasoning,visuals,category,created_at)
-                 SELECT id,created_by,$7,$8,$9,$10::jsonb,$11,NOW() FROM review
-                 UNION ALL
-                 SELECT $5,a.created_by,$7,$8,$9,$10::jsonb,$11,NOW() FROM admitted a
-                   WHERE NOT EXISTS (SELECT 1 FROM review)
+                 SELECT $5::uuid,a.created_by,$7::text,$8::text,$9::text,$10::jsonb,$11::text,NOW()
+                 FROM admitted a
+                 LEFT JOIN review r ON r.created_by=a.created_by
+                 WHERE r.id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM eligible_farmer WHERE $3::varchar IS NOT NULL)
                  RETURNING id
              )
              SELECT h.id,EXISTS(SELECT 1 FROM review r WHERE r.id=h.id) AS review_required,FALSE AS request_conflict FROM history h
@@ -197,7 +197,12 @@ async function writeKnowledgeReview(params: KnowledgeReviewInput, reviewId: stri
             { statementTimeoutMs: REVIEW_STATEMENT_TIMEOUT_MS },
         );
         return result.rows[0] ?? null;
-    } catch {
+    } catch (error) {
+        // Do not log SQL text, parameter values, or database detail fields: they may contain private evidence.
+        const code = error instanceof Error && 'code' in error ? error.code : undefined;
+        logger.warn('Knowledge review write failed; checking commit outcome', {
+            sqlstate: typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? code : 'unknown',
+        });
         return confirmKnowledgeReview(reviewId, params.userId, params.expectedTenantId);
     }
 }
