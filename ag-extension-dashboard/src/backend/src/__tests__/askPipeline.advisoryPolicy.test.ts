@@ -1,6 +1,8 @@
 import { getAdvisoryMessages } from '@/services/knowledge/advisoryLanguage';
 import { runAskQuestion } from '@/services/knowledge/askPipeline';
 import { checkExactCachesOnly } from '@/services/knowledge/cacheLookup';
+import { findSharedAnswer, knowledgeSourcesRevision, saveSharedAnswer } from '@/services/knowledge/sharedAnswerCache';
+import { getCurrentContentOrigins } from '@/services/knowledge/contentOrigin';
 import { resolveUserContext } from '@/services/knowledge/userContext';
 import { fetchLiveAgriContext } from '@/services/knowledge/liveAgriContext';
 import { callReasoningAgentic } from '@/services/knowledge/reasoning';
@@ -22,6 +24,16 @@ jest.mock('@/services/dataSourceRegistryService', () => ({
 }));
 jest.mock('@/services/cacheService', () => ({ cacheSet: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('@/services/knowledge/cacheLookup', () => ({ checkExactCachesOnly: jest.fn().mockResolvedValue(null) }));
+jest.mock('@/services/knowledge/sharedAnswerCache', () => ({
+    ...jest.requireActual('@/services/knowledge/sharedAnswerCache'),
+    findSharedAnswer: jest.fn().mockResolvedValue(null),
+    knowledgeSourcesRevision: jest.fn().mockResolvedValue(null),
+    saveSharedAnswer: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock('@/services/knowledge/contentOrigin', () => ({
+    ...jest.requireActual('@/services/knowledge/contentOrigin'),
+    getCurrentContentOrigins: jest.fn().mockResolvedValue(new Map()),
+}));
 jest.mock('@/services/knowledge/userContext', () => ({
     resolveUserContext: jest.fn(async () => ({ crop: 'maize', country: 'Kenya', region: 'Nakuru' })),
 }));
@@ -157,6 +169,52 @@ describe('Knowledge advisory policy integration', () => {
         expect(keys).toHaveLength(6);
         expect(new Set(keys).size).toBe(5);
         expect(keys[0]).toBe(keys[5]);
+    });
+
+    it.each([
+        { reason: 'unconfirmed scope', context: { retrievalScope: undefined }, language: 'en' },
+        { reason: 'farmer role', context: { retrievalScope: { tenantId: 'tenant-1', role: 'farmer', farmerId: 'farm-1' } }, language: 'en' },
+        { reason: 'farmer identity', context: { retrievalScope: { tenantId: 'tenant-1', role: 'extension_officer', farmerId: 'farm-1' } }, language: 'en' },
+        { reason: 'latitude', context: { lat: 0 }, language: 'en' },
+        { reason: 'longitude', context: { lng: 0 }, language: 'en' },
+        { reason: 'local farm location', context: { location: 'Farm A' }, language: 'en' },
+        { reason: 'missing language', context: {}, language: undefined },
+    ])('excludes $reason from shared-cache lookup and write admission', async ({ context, language }) => {
+        jest.mocked(resolveUserContext).mockResolvedValueOnce({
+            crop: 'maize', country: 'Kenya', region: 'Nakuru',
+            retrievalScope: { tenantId: 'tenant-1', role: 'extension_officer', farmerId: null },
+            ...context,
+        });
+        await runAskQuestion('user-1', 'Maize advice', undefined, { language });
+        expect(findSharedAnswer).not.toHaveBeenCalled();
+        expect(knowledgeSourcesRevision).not.toHaveBeenCalled();
+        expect(saveSharedAnswer).not.toHaveBeenCalled();
+    });
+
+    it('admits a confirmed officer with broad geography and explicit language to shared-cache lookup and fingerprinting', async () => {
+        jest.mocked(resolveUserContext).mockResolvedValueOnce({
+            crop: 'maize', country: 'Kenya', region: 'Nakuru', location: 'Nakuru',
+            retrievalScope: { tenantId: 'tenant-1', role: 'extension_officer', farmerId: null },
+        });
+        await runAskQuestion('user-1', 'Maize advice', undefined, { language: 'en' });
+        expect(findSharedAnswer).toHaveBeenCalledTimes(1);
+        expect(knowledgeSourcesRevision).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        '3f1c2b4a-8d6e-4f7a-9b0c-1d2e3f4a5b6c',
+        '00000000-0000-0000-0000-000000000001',
+    ])('rejects cached generated text when database article %s no longer exists, even without an origin label', async id => {
+        jest.mocked(checkExactCachesOnly).mockResolvedValueOnce({
+            answer: 'Deleted article content [1].', reasoning: '', cached: true, answerMode: 'generated',
+            contextUsed: [{ id, content: 'Deleted article content', metadata: { title: 'Deleted source' }, score: 0.9 }],
+        });
+        jest.mocked(getCurrentContentOrigins).mockResolvedValueOnce(new Map());
+        const result = await runAskQuestion('user-1', 'Maize advice');
+        expect(getCurrentContentOrigins).toHaveBeenCalledWith([id]);
+        expect(callReasoningAgentic).toHaveBeenCalledTimes(1);
+        expect(result.cached).toBe(false);
+        expect(result.answer).not.toContain('Deleted article content');
     });
 
     it('passes explicit country and language to the reasoning policy', async () => {

@@ -29,7 +29,7 @@ import {
 import type { AskOptions, FinalAnswer, KnowledgeAttachment, ReasonOptions } from '@/services/knowledge/types';
 import { AdvisoryTimeoutError, withAdvisoryTimeout } from './advisoryRuntime';
 import { selectEvidence } from './relevanceGate';
-import { getCurrentContentOrigins } from './contentOrigin';
+import { getCurrentContentOrigins, isArticleId } from './contentOrigin';
 import {
     ADVISORY_CACHE_VERSION,
     isReviewBoundAnswer,
@@ -96,7 +96,7 @@ async function revalidateCachedSources(
     reasonOptions: ReasonOptions,
 ): Promise<SearchResult[] | null> {
     const articleIds = [...new Set(cachedAnswer.contextUsed
-        .filter(source => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(source.id)))
+        .filter(source => isArticleId(String(source.id)))
         .map(source => String(source.id)))];
     let currentOrigins = new Map<string, string | null>();
     if (articleIds.length) {
@@ -112,7 +112,8 @@ async function revalidateCachedSources(
         const id = String(source.id);
         if (!articleIds.includes(id)) return source;
         const metadata = source.metadata as Record<string, unknown>;
-        if (typeof metadata.contentOrigin === 'string' && !currentOrigins.has(id)) return null;
+        // A missing database row invalidates the whole generated answer, regardless of its cached origin label.
+        if (!currentOrigins.has(id)) return null;
         return { ...source, metadata: { ...metadata, contentOrigin: currentOrigins.get(id) ?? undefined } };
     });
     if (sources.some(source => source === null)) return null;
