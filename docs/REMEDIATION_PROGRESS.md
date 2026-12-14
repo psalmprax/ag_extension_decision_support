@@ -289,3 +289,7 @@ Corrected report scope check to actual schema: reports have tenant_id and genera
 ## AG-007 CI correction
 
 Exact head 1e8c998a failed both backend lint gates at advisoryAnswer.ts cognitive complexity 22/15; migration replay, frontend/Playwright, cybersecurity and modern web passed. Extracted message/outbox persistence into a focused helper with unchanged fail-closed semantics. No lint threshold or safety gate changed. Backend tests did not execute on that head; require new CI.
+
+### AG-007 administrative recovery candidate
+
+Added metadata-only backlog health and bounded dead-letter recovery endpoints under system health, restricted to current active non-demo system admins both in middleware and in SQL. Each recovery requeues at most 20 jobs, increments a generation bounded at three, and atomically records an aggregate analytics audit event. Stale workers match both attempt and recovery generation. No candidate text, message identifiers or provenance is returned by operational endpoints. PostgreSQL tests cover empty counts, tenant-admin denial, successful recovery with audit, exhausted jobs, and deactivated operator. HTTP regression exercises the actual admin middleware. The earlier lint correction at 40a6b83f is published; its full CI still running. This candidate needs fresh exact-head tests and retention/operator review. No external actions or deployment.

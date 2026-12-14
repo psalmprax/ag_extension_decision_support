@@ -2189,6 +2189,7 @@ model AdvisoryReviewIntent {
   trigger String @db.VarChar(40)
   provenance Json
   attempts Int @default(0)
+  recoveryGeneration Int @default(0) @map("recovery_generation")
   nextAttemptAt DateTime @default(now()) @map("next_attempt_at") @db.Timestamp(6)
   deadLetterAt DateTime? @map("dead_letter_at") @db.Timestamp(6)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)

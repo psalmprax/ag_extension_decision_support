@@ -48,10 +48,10 @@ export async function persistAdvisoryReviewIntent(input:AdvisoryReviewInput):Pro
     return {message,queued:review_queued===true};
     } finally { activeWrites--; }
 }
-interface Job {message_id:string;attempts:number}
+interface Job {message_id:string;attempts:number;recovery_generation:number}
 export async function deliverAdvisoryReviewIntents():Promise<{delivered:number;deadLetters:number}>{
     const jobs=await query<Job>(
-        `SELECT message_id,attempts FROM advisory_review_intents WHERE dead_letter_at IS NULL
+        `SELECT message_id,attempts,recovery_generation FROM advisory_review_intents WHERE dead_letter_at IS NULL
           AND next_attempt_at<=NOW() ORDER BY next_attempt_at,created_at,message_id LIMIT 20`,[],{statementTimeoutMs:1500});
     let delivered=0;
     for(const job of jobs.rows){
@@ -67,7 +67,7 @@ export async function deliverAdvisoryReviewIntents():Promise<{delivered:number;d
                 ), claimed AS MATERIALIZED (
                     SELECT i.* FROM advisory_review_intents i WHERE i.message_id=$1
                       AND i.dead_letter_at IS NULL AND i.next_attempt_at<=NOW()
-                      AND i.attempts=$2 FOR UPDATE SKIP LOCKED
+                      AND i.attempts=$2 AND i.recovery_generation=$3 FOR UPDATE SKIP LOCKED
                 ), inserted AS (
                     INSERT INTO recommendation_reviews(tenant_id,farmer_id,created_by,recommendation,evidence_status,trigger,source_message_id,review_provenance)
                     SELECT c.tenant_id,c.farmer_id,c.created_by,c.recommendation,'no_verified_source',c.trigger,c.message_id,c.provenance
@@ -80,7 +80,7 @@ export async function deliverAdvisoryReviewIntents():Promise<{delivered:number;d
                     RETURNING i.message_id
                 )
                 SELECT EXISTS(SELECT 1 FROM inserted) AND EXISTS(SELECT 1 FROM settled) AS delivered`,
-                [job.message_id,job.attempts],{statementTimeoutMs:1500});
+                [job.message_id,job.attempts,job.recovery_generation],{statementTimeoutMs:1500});
             if(result.rows[0]?.delivered)delivered++;
         }catch{
             // A failed transaction leaves the original intent intact. A stale
@@ -88,10 +88,49 @@ export async function deliverAdvisoryReviewIntents():Promise<{delivered:number;d
             await query(`UPDATE advisory_review_intents SET attempts=attempts+1,
                  next_attempt_at=NOW()+LEAST(3600,30*POWER(2,attempts)) * INTERVAL '1 second',
                  dead_letter_at=CASE WHEN attempts+1>=8 THEN NOW() ELSE NULL END
-               WHERE message_id=$1 AND attempts=$2 AND dead_letter_at IS NULL`,
-               [job.message_id,job.attempts],{statementTimeoutMs:1500});
+               WHERE message_id=$1 AND attempts=$2 AND recovery_generation=$3 AND dead_letter_at IS NULL`,
+               [job.message_id,job.attempts,job.recovery_generation],{statementTimeoutMs:1500});
         }
     }
     const count=await query<{n:number}>('SELECT COUNT(*)::int AS n FROM advisory_review_intents WHERE dead_letter_at IS NOT NULL',[],{statementTimeoutMs:1500});
     return {delivered,deadLetters:count.rows[0]?.n??0};
+}
+
+// Metadata-only operations. A current system admin is required in the SQL
+// statement itself, even if the request middleware already checked the role.
+const CURRENT_OPERATOR = "SELECT id FROM users WHERE id=$1 AND role='admin' AND is_system_admin IS TRUE AND is_active IS TRUE AND is_demo IS NOT TRUE";
+export interface AdvisoryReviewHealth {pending:number;due:number;dead_letters:number;exhausted:number;oldest_pending_at:Date|null}
+export async function advisoryReviewHealth(userId:string):Promise<AdvisoryReviewHealth|null>{
+    const {rows}=await query<AdvisoryReviewHealth>(
+        `WITH operator AS MATERIALIZED (${CURRENT_OPERATOR})
+        SELECT COUNT(i.message_id) FILTER(WHERE i.dead_letter_at IS NULL)::int AS pending,
+               COUNT(*) FILTER(WHERE i.dead_letter_at IS NULL AND i.next_attempt_at<=NOW())::int AS due,
+               COUNT(*) FILTER(WHERE i.dead_letter_at IS NOT NULL)::int AS dead_letters,
+               COUNT(*) FILTER(WHERE i.dead_letter_at IS NOT NULL AND i.recovery_generation>=3)::int AS exhausted,
+               MIN(i.created_at) FILTER(WHERE i.dead_letter_at IS NULL) AS oldest_pending_at
+          FROM operator o LEFT JOIN advisory_review_intents i ON TRUE
+         GROUP BY o.id`,
+        [userId],{statementTimeoutMs:1500});
+    return rows[0]??null;
+}
+export async function requeueAdvisoryReviewDeadLetters(userId:string):Promise<number|null>{
+    const {rows}=await query<{requeued:number}>(
+        `WITH operator AS MATERIALIZED (${CURRENT_OPERATOR} FOR SHARE),
+        candidates AS MATERIALIZED (
+            SELECT i.message_id FROM advisory_review_intents i CROSS JOIN operator o
+             WHERE i.dead_letter_at IS NOT NULL AND i.recovery_generation<3
+             ORDER BY i.dead_letter_at,i.message_id LIMIT 20 FOR UPDATE OF i SKIP LOCKED
+        ), changed AS (
+            UPDATE advisory_review_intents i SET attempts=0,recovery_generation=i.recovery_generation+1,
+              dead_letter_at=NULL,next_attempt_at=NOW()
+             FROM candidates c WHERE i.message_id=c.message_id RETURNING i.message_id
+        ), audited AS (
+            INSERT INTO analytics_events(event_type,user_id,metadata,created_at)
+            SELECT 'advisory_review_dead_letters_requeued',o.id,
+                jsonb_build_object('requeued',(SELECT COUNT(*) FROM changed),'maximumRecoveryGenerations',3),NOW()
+            FROM operator o RETURNING id
+        )
+        SELECT (SELECT COUNT(*)::int FROM changed) AS requeued FROM audited`,
+        [userId],{statementTimeoutMs:1500});
+    return rows[0]?.requeued??null;
 }

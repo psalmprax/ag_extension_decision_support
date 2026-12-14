@@ -144,6 +144,7 @@
   "/api/v1/support/tickets/stats",
   "/api/v1/system/diagnostics",
   "/api/v1/system/diagnostics/cached",
+  "/api/v1/system/health/advisory-reviews",
   "/api/v1/system/health/components",
   "/api/v1/system/health/metrics",
   "/api/v1/system/health/recovery-log",

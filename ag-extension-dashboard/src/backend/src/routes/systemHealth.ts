@@ -8,6 +8,7 @@ import { getEmbeddingCacheStats } from '@/services/embeddingCache';
 import { credentialVault } from '@/services/security/credentialVault';
 import { safeError } from '@/utils/safeResponse';
 import { requeueFailedUploads, rescanPendingUploads, uploadScanSummary } from '@/services/uploadRescan';
+import { advisoryReviewHealth,requeueAdvisoryReviewDeadLetters } from '@/services/knowledge/advisoryReviewOutbox';
 
 const router = Router();
 
@@ -84,6 +85,26 @@ router.post('/uploads/requeue-failed', authorize(['admin']), requireSystemAdmin,
     } catch (error) {
         logger.error('Failed to requeue historical failed uploads:', error);
         safeError(res, 500, 'Failed to requeue historical failed uploads');
+    }
+});
+
+// Review backlog only: no message IDs, candidate text, or private provenance.
+router.get('/advisory-reviews',authorize(['admin']),requireSystemAdmin,async(req:Request,res:Response)=>{
+    try{
+        const data=await advisoryReviewHealth(req.user!.userId);
+        if(data===null)return res.status(403).json({success:false,error:'System administrator privileges required'});
+        return res.json({success:true,data});
+    }catch{
+        return safeError(res,500,'Failed to load advisory review backlog');
+    }
+});
+router.post('/advisory-reviews/requeue-failed',authorize(['admin']),requireSystemAdmin,async(req:Request,res:Response)=>{
+    try{
+        const requeued=await requeueAdvisoryReviewDeadLetters(req.user!.userId);
+        if(requeued===null)return res.status(403).json({success:false,error:'System administrator privileges required'});
+        return res.json({success:true,data:{requeued}});
+    }catch{
+        return safeError(res,500,'Failed to requeue advisory reviews');
     }
 });
 
