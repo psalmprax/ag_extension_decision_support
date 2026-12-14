@@ -1,5 +1,6 @@
 import { query } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
+import { reviewFarmerAccessSql } from './reviewAccess';
 
 /**
  * Why an AI recommendation was queued for human agronomic review.
@@ -94,15 +95,16 @@ export async function enqueueKnowledgeReview(params: {
         const result = await withReviewWriteSlot(() => query<{ id: string }>(
             `INSERT INTO recommendation_reviews
                (tenant_id, farmer_id, created_by, recommendation, evidence_status, trigger)
-             SELECT COALESCE(f.tenant_id, u.tenant_id), f.id, u.id, $2, 'no_verified_source', $3
+             SELECT f.tenant_id, f.id, u.id, $2, 'no_verified_source', $3
                FROM users u
                JOIN LATERAL (
-                 SELECT id, tenant_id FROM farmers
-                  WHERE user_id = u.id AND is_active IS NOT FALSE
-                  ORDER BY created_at DESC
-                  LIMIT 1 FOR SHARE
+                 SELECT profile.id, profile.tenant_id FROM farmers profile
+                  WHERE profile.user_id = u.id AND ${reviewFarmerAccessSql('profile','u',true)}
+                  ORDER BY profile.created_at DESC, profile.id
+                  LIMIT 1 FOR SHARE OF profile
                ) f ON true
-              WHERE u.id = $1
+              WHERE u.id = $1 AND u.role = 'farmer'
+              FOR SHARE OF u
              RETURNING id`,
             [
                 params.userId,
