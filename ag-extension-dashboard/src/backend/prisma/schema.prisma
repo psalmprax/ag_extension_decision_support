@@ -50,6 +50,7 @@ model User {
   farmers       Farmer[]
   openedDecisionCases DecisionCase[] @relation("DecisionCaseOpener")
   reviewedDataSourcePolicies DataSourcePolicy[] @relation("DataSourcePolicyReviewer")
+  agriculturalIngestionRuns DataIngestionRun[]
   assignedFarmers Farmer[]          @relation("FarmerOfficer")
   visits        Visit[]
   conversations ChatConversation[]
@@ -2050,9 +2051,47 @@ model DataSourcePolicy {
   status                     String   @default("active") @db.VarChar(20)
   createdAt                  DateTime @default(now()) @map("created_at") @db.Timestamp(6)
   reviewer                   User     @relation("DataSourcePolicyReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  ingestionRuns DataIngestionRun[]
+  agriculturalRecords AgriculturalDataRecord[]
 
   @@unique([sourceId, productVersion], map: "data_source_policies_version_unique")
   @@index([sourceId, reviewedAt(sort: Desc)], map: "data_source_policies_active_lookup_idx")
   @@index([reviewedBy, reviewedAt(sort: Desc)], map: "data_source_policies_reviewed_by_idx")
   @@map("data_source_policies")
+}
+
+/// Bounded, public regional source artifact ingestion under an exact reviewed policy.
+model DataIngestionRun {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  policyId String @map("policy_id") @db.Uuid
+  requestedBy String? @map("requested_by") @db.Uuid
+  submissionHash String @map("submission_hash") @db.Char(64)
+  upstreamArtifactHash String @map("upstream_artifact_hash") @db.Char(64)
+  sourceReference String @map("source_reference")
+  recordsReceived Int @map("records_received")
+  recordsStored Int @default(0) @map("records_stored")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  policy DataSourcePolicy @relation(fields: [policyId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  requester User? @relation(fields: [requestedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  records AgriculturalDataRecord[]
+  @@unique([policyId, submissionHash])
+  @@map("data_ingestion_runs")
+}
+
+model AgriculturalDataRecord {
+  recordKey String @id @map("record_key") @db.Char(64)
+  policyId String @map("policy_id") @db.Uuid
+  ingestionRunId String @map("ingestion_run_id") @db.Uuid
+  sourceVersion String @map("source_version") @db.VarChar(120)
+  dataKind String @map("data_kind") @db.VarChar(60)
+  gridLatitude Float @map("grid_latitude")
+  gridLongitude Float @map("grid_longitude")
+  observedOn DateTime? @map("observed_on") @db.Date
+  payload Json
+  licenseSnapshot Json @map("license_snapshot")
+  ingestedAt DateTime @default(now()) @map("ingested_at") @db.Timestamp(6)
+  policy DataSourcePolicy @relation(fields: [policyId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  run DataIngestionRun @relation(fields: [ingestionRunId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@index([policyId, dataKind, observedOn])
+  @@map("agricultural_data_records")
 }
