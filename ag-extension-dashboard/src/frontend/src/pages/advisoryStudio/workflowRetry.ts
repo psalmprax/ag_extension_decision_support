@@ -12,6 +12,7 @@ export function createWorkflowRetry(newKey: () => string = () => globalThis.cryp
   let pending: PendingRequest | undefined;
   return {
   get action(): WriteAction | undefined { return pending?.action; },
+  get requestKey(): string | undefined { return pending?.requestKey; },
 
   prepare(action: WriteAction, endpoint: string, payload: Record<string, unknown>) {
     const serialized = JSON.stringify(payload);
