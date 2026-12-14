@@ -89,6 +89,7 @@ let pilotTimer: NodeJS.Timeout | null = null;
 let telemetryPruneTimer: NodeJS.Timeout | null = null;
 let partnerTranscribeTimer: NodeJS.Timeout | null = null;
 let uploadRescanTimer: NodeJS.Timeout | null = null;
+let advisoryReviewTimer: NodeJS.Timeout | null = null;
 
 // Runs a startup step with uniform error handling: logs a success line on
 // completion, or a failure line (warn-only for optional services) on error.
@@ -216,6 +217,13 @@ async function startScheduledSms() {
                 .catch(e => logger.warn('Upload deletion ledger tick failed:', e));
         }, 10 * 60_000);
         uploadRescanTimer.unref?.();
+        const { deliverAdvisoryReviewIntents } = await import('./services/knowledge/advisoryReviewOutbox');
+        advisoryReviewTimer = setInterval(() => {
+            runIfLeader('advisory-review-outbox', () => deliverAdvisoryReviewIntents())
+                .then(result => { if (result?.deadLetters) logger.warn('Advisory review outbox has dead letters', { count: result.deadLetters }); })
+                .catch(() => logger.warn('Advisory review outbox tick failed'));
+        }, 30_000);
+        advisoryReviewTimer.unref?.();
     } catch (error) {
         logger.error('Scheduled SMS polling startup failed:', error);
     }
@@ -417,6 +425,10 @@ async function stopIntervalWorkers() {
     if (telemetryPruneTimer) {
         clearInterval(telemetryPruneTimer);
         telemetryPruneTimer = null;
+    }
+    if (advisoryReviewTimer) {
+        clearInterval(advisoryReviewTimer);
+        advisoryReviewTimer = null;
     }
     if (uploadRescanTimer) {
         clearInterval(uploadRescanTimer);

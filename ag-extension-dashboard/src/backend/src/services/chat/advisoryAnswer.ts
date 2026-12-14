@@ -15,7 +15,9 @@ import { mapChatMessageRow } from '@/types/dtos';
 import { logger } from '@/utils/logger';
 import { retrieveAdvisoryEvidence } from '@/services/knowledge/advisoryRetrieval';
 import { buildAdvisoryDirective, resolveAdvisoryCountry, validateAdvisoryCitations } from '@/services/knowledge/advisoryPolicy';
-import { enqueueAdvisoryReview, reviewTriggerFor, type ReviewTrigger } from '@/services/knowledge/reviewQueue';
+import { reviewTriggerFor, type ReviewTrigger } from '@/services/knowledge/reviewQueue';
+import { persistAdvisoryReviewIntent } from '@/services/knowledge/advisoryReviewOutbox';
+import { createHash } from 'crypto';
 import { answerSourceMetadata } from '@/services/chat/answerSources';
 import { resolveUserContext } from '@/services/knowledge/userContext';
 import { callAdvisoryTool, getAdvisoryTools } from '@/services/knowledge/advisoryTools';
@@ -162,13 +164,15 @@ function formatToolCall(tc: ToolCall, fallbackId: string) {
  * final answer is required. Providers that ignore `tools` simply return text on
  * the first pass, so this degrades gracefully.
  */
-const runAssistantTurn = async (systemPrompt: string, message: string, tools: ChatToolDefinition[]): Promise<{ text: string; usedToolNames: string[] }> => {
+const runAssistantTurn = async (systemPrompt: string, message: string, tools: ChatToolDefinition[]): Promise<{ text: string; usedToolNames: string[]; reportedModel: string | null; reportedProvider: string | null }> => {
   const messages: Array<Record<string, unknown>> = [
     { role: 'system', content: systemPrompt },
     { role: 'user', content: message },
   ];
   const usedToolNames: string[] = [];
   let assistantText = '';
+  let reportedModel: string | null = null;
+  let reportedProvider: string | null = null;
   const deadline = Date.now() + ADVISORY_TURN_TIMEOUT_MS;
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
@@ -183,6 +187,8 @@ const runAssistantTurn = async (systemPrompt: string, message: string, tools: Ch
     }), getRemainingTimeout(deadline, 'Chat inference', ADVISORY_INFERENCE_TIMEOUT_MS), 'Chat inference');
 
     assistantText = (response?.text ?? '').toString().trim();
+    reportedModel = typeof response?.model === 'string' ? response.model.slice(0, 200) : null;
+    reportedProvider = typeof response?.provider === 'string' ? response.provider.slice(0, 100) : null;
     const toolCalls = (response?.toolCalls ?? []) as ToolCall[];
     if (toolCalls.length === 0 || !allowTools) break;
 
@@ -211,6 +217,7 @@ const runAssistantTurn = async (systemPrompt: string, message: string, tools: Ch
   return {
     text: assistantText,
     usedToolNames: [...new Set(usedToolNames)],
+    reportedModel, reportedProvider,
   };
 };
 
@@ -245,32 +252,6 @@ export async function loadAdvisoryContext(
       return null;
     }),
   };
-}
-
-/**
- * Persist the review before claiming that it was queued. A failed review
- * must never cause a withheld prescription to be released.
- */
-async function scheduleAdvisoryReview(
-  conversationId: string | null | undefined,
-  createdBy: string,
-  recommendation: string,
-  trigger: ReviewTrigger | null,
-): Promise<ReviewTrigger | null> {
-  if (!conversationId || !trigger) return null;
-  try {
-    // The safe answer must remain available even if review storage stalls.
-    // A timed-out insert may complete later; never report it as confirmed.
-    const id = await withAdvisoryTimeout(
-      () => enqueueAdvisoryReview({ conversationId, createdBy, recommendation, trigger }),
-      2_000,
-      'Advisory review persistence',
-    );
-    return id ? trigger : null;
-  } catch (error) {
-    logger.warn('Could not confirm advisory review persistence:', error);
-    return null;
-  }
 }
 
 export interface AdvisoryAnswerRequest {
@@ -335,7 +316,7 @@ export async function generateAdvisoryAnswer(req: AdvisoryAnswerRequest): Promis
   const brevityClause = req.brevity === 'sms' ? SMS_BREVITY : '';
   const systemPrompt = `${buildAdvisoryDirective(advisoryContext)}${toolsClause}${brevityClause}\n${historyBlock}${ragResult.context}`;
 
-  const { text: assistantText, usedToolNames } = await runAssistantTurn(systemPrompt, req.message, tools);
+  const { text: assistantText, usedToolNames, reportedModel, reportedProvider } = await runAssistantTurn(systemPrompt, req.message, tools);
 
   const { text: guardedText, boundaryCheck } = agronomicSafetyGuard.guardAndEnrichAdvice(assistantText, req.language);
   const validated = validateAdvisoryCitations(guardedText, ragResult.citations, req.language);
@@ -371,21 +352,45 @@ export async function generateAdvisoryAnswer(req: AdvisoryAnswerRequest): Promis
   const reviewText = shouldWithhold
     ? `WITHHELD CANDIDATE — NOT APPROVED FOR DELIVERY\nReason: ${deliveryDecision.rationale.join('; ')}\n\n${assistantText}\n\nDelivered response:\n${deliveredAnswer}`
     : deliveredAnswer;
-  const reviewTrigger = await scheduleAdvisoryReview(req.storeIn, requester.userId, reviewText, trigger);
-  if (req.storeIn && trigger && !reviewTrigger) {
-    logger.warn('Advisory review was not persisted; the safe response remains in force');
-  }
-  const stored = await persistTurnMessage(req.storeIn, 'assistant', text, req.language, {
-    metadata: {
-      ...answerSourceMetadata(ragResult.citations, validated.evidence, reviewTrigger),
-      preDelivery: {
-        status: deliveryDecision.status,
-        decisionHash: deliveryDecision.decisionHash,
-        rationale: deliveryDecision.rationale,
-        nextObservations: deliveryDecision.nextObservations,
-      },
+  const metadata = {
+    ...answerSourceMetadata(ragResult.citations, validated.evidence, null),
+    preDelivery: {
+      status: deliveryDecision.status,
+      decisionHash: deliveryDecision.decisionHash,
+      rationale: deliveryDecision.rationale,
+      nextObservations: deliveryDecision.nextObservations,
     },
-  });
+  };
+  let reviewTrigger: ReviewTrigger | null = null;
+  let stored: ChatMessageRow | null = null;
+  if (req.storeIn && trigger && !requester.isDemo) {
+    // Candidate evidence is only a private SQL parameter, never message metadata.
+    // Atomic commit: a farmer-thread message and its durable review intent either
+    // both exist or neither does. If storage is unavailable return safe text,
+    // without claiming it was stored or queued; never retry an ambiguous commit.
+    try {
+      const result = await persistAdvisoryReviewIntent({
+        conversationId: req.storeIn, createdBy: requester.userId, tenantId: advisoryContext.tenantId,
+        deliveredText: text, language: req.language, metadata, recommendation: reviewText, trigger,
+        provenance: {
+          version: 1, reportedModel, reportedProvider, usedToolNames,
+          decisionHash: deliveryDecision.decisionHash, evidenceStatus: validated.evidence.status,
+          candidateHash: createHash('sha256').update(assistantText).digest('hex'),
+          sources: ragResult.citations.map(c => ({ sourceId: c.sourceId, category: c.category,
+            excerptHash: createHash('sha256').update(c.excerpt).digest('hex') })),
+        },
+      });
+      if (result) {
+        stored = result.message;
+        reviewTrigger = result.queued ? trigger : null;
+        fanoutMessage(req.storeIn, stored);
+      }
+    } catch {
+      logger.warn('Advisory message/review transaction was not confirmed; safe response remains in force');
+    }
+  } else {
+    stored = await persistTurnMessage(req.storeIn, 'assistant', text, req.language, { metadata });
+  }
   // No vetted guide behind the answer: note the question for the content team's gap report.
   if (validated.evidence.status === 'general_guidance_only' && !requester.isDemo) {
     void recordContentGap({

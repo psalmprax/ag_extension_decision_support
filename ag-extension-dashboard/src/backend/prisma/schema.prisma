@@ -73,6 +73,7 @@ model User {
   apiClients    ApiClient[]
   videoConsultations VideoConsultation[]
   offlineMutations OfflineMutation[]
+  advisoryReviewIntents AdvisoryReviewIntent[]
   createdRecommendationReviews RecommendationReview[] @relation("ReviewCreator")
   completedRecommendationReviews RecommendationReview[] @relation("ReviewAssignee")
   recommendationOutcomes RecommendationOutcome[]
@@ -273,6 +274,7 @@ model Farmer {
    decisionCases            DecisionCase[]
    videoConsultations       VideoConsultation[]
    consents                 DataConsent[]
+   advisoryReviewIntents AdvisoryReviewIntent[]
    recommendationReviews   RecommendationReview[]
    recommendationOutcomes   RecommendationOutcome[]
    advisoryPreference       AdvisoryPreference?
@@ -421,6 +423,8 @@ model ChatMessage {
   metadata          Json?
   createdAt         DateTime?        @default(now()) @map("created_at") @db.Timestamp(6)
   conversation      ChatConversation? @relation(fields: [conversationId], references: [id])
+  reviewIntent AdvisoryReviewIntent?
+  sourceReview RecommendationReview?
   attachments       ChatMessageAttachment[]
 
   @@index([conversationId])
@@ -1243,6 +1247,9 @@ model RecommendationReview {
   reportId       String?  @map("report_id") @db.Uuid
   createdBy      String   @map("created_by") @db.Uuid
   recommendation String
+  sourceMessageId String? @unique @map("source_message_id") @db.Uuid
+  reviewProvenance Json? @map("review_provenance")
+  sourceMessage ChatMessage? @relation(fields: [sourceMessageId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   confidence     Decimal? @db.Decimal(5, 2)
   evidenceStatus String   @default("no_verified_source") @map("evidence_status") @db.VarChar(40)
   trigger        String?  @db.VarChar(40)
@@ -2170,4 +2177,26 @@ model DiagnosisEvalManifest {
   @@unique([runId, contentHash])
   @@index([assetId])
   @@map("diagnosis_eval_manifest")
+}
+
+/// Private, durable delivery intent; deleted atomically when delivered or erased.
+model AdvisoryReviewIntent {
+  messageId String @id @map("message_id") @db.Uuid
+  farmerId String @map("farmer_id") @db.Uuid
+  tenantId String? @map("tenant_id") @db.Uuid
+  createdBy String @map("created_by") @db.Uuid
+  recommendation String
+  trigger String @db.VarChar(40)
+  provenance Json
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now()) @map("next_attempt_at") @db.Timestamp(6)
+  deadLetterAt DateTime? @map("dead_letter_at") @db.Timestamp(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  farmer Farmer @relation(fields: [farmerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  creator User @relation(fields: [createdBy], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@index([farmerId])
+  @@index([createdBy])
+  @@index([deadLetterAt,nextAttemptAt])
+  @@map("advisory_review_intents")
 }
