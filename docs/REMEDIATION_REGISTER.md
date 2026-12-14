@@ -15,12 +15,12 @@ Baseline stage 79c72643, identical tracked tree to master 59571cbf. This registe
 | AG-009 | External blocker | Farm/region/time-separated labelled diagnosis dataset, independent expert adjudication and calibrated abstention. |
 | AG-010 | External blocker | Preregistered consented controlled trial and independent evaluation. |
 | AG-011 | Open | Distinguish platform admin and tenant admin; migrate permissions, test every sensitive route and row policies. |
-| AG-012 | Configuration and engineering | Enforce quarantine until scan clean; production scanner availability and explicit fail-closed configuration. |
+| AG-012 | Partial: production scan required | Confirm scanner health and staging upload checks; audit previously stored pending/skipped files and direct object-store access. |
 | AG-013 | Open | Case-specific outcome identity, field/crop/time match, independent verifier and closure versus efficacy metrics. |
 | AG-014 | External model gate | Legally usable training data, offline model release and low-end device benchmarks. |
 | AG-015 | External validation | Native agronomist language checks and consented field recordings. |
 | AG-016 | Proposed code fix | Canonical payload/query hash; changed-payload replay conflicts; run regression and integration tests. |
-| AG-017 | Partial | Cache before release; migrate critical routes to existing PostgreSQL offline_mutations transactional service; test multi-day/restart/outage/replay. |
+| AG-017 | Partial | Atomic Redis reserve/complete with owner tokens, fail closed on unavailable production Redis, and durable operation/entity identity checks proposed. Validate real Redis concurrency and migrate critical routes to PostgreSQL transaction service; finite lease, crash-before-publication, legacy rollout and non-JSON responses remain limitations. |
 | AG-018 | Operator gate | Load and failure testing, managed DB and independent replicas when justified. |
 | AG-019 | Operator gate | Confirm encrypted remote copies, test restore, record RPO/RTO. |
 | AG-020 | External data | Contract licensed local market feeds and validate freshness, coverage and units. |
@@ -41,3 +41,7 @@ R1 operational monitoring, backup and tenancy; R2 claim registry and rights; R3 
 
 ## Test and release gates
 Run existing CI plus new regression cases; inspect failures and fix before merge. Require staging deployment and operational checks before release. Human data rights and field evidence cannot be substituted with synthetic data or CI. 
+
+## AG-R1 continuation
+
+Production scan rejection and atomic Redis reservation are intentionally conservative. Existing pending/skipped objects are not automatically deleted. Verify scanner health and use a coordinated deployment (old HTTP replay writers must be drained); verify with a real Redis instance. HTTP middleware is a retry convenience, not exactly-once transactional execution; a process crash after a domain commit, a lease expiry during an active handler, Redis eviction/loss or a non-JSON response still needs route-specific durable idempotency. The existing PostgreSQL mutation hash format is unchanged to avoid invalidating old successful requests; operation and entity type are checked separately. Review persistence still lacks a durable retry/outbox, and field validation remains open. No stage promotion until CI and these remaining gates are addressed.

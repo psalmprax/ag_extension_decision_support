@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import { logger } from '@/utils/logger';
-import { getTtl, setWithTtl, setNx, delKey, __resetSharedStateForTests } from '@/services/sharedState';
+import { reserveHttpReplay, completeHttpReplay, resetHttpReplayForTests } from '@/services/httpReplayStore';
 
 interface CachedResponse {
   statusCode: number;
@@ -10,8 +10,8 @@ interface CachedResponse {
   requestHash: string;
 }
 
-// Idempotency records live in sharedState (Redis, with process-local fallback) so a
-// retried mobile submission that lands on a different replica is still recognised.
+// Redis atomically reserves or replays requests. Production does not fall back
+// to process-local state, which cannot coordinate replicas.
 // Keys are scoped to the caller (user id, or client IP for anonymous requests) +
 // method + path so a key can never replay another principal's response.
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -57,43 +57,49 @@ export async function idempotencyMiddleware(req: Request, res: Response, next: N
   const cacheKey = `idem:${key}`;
   const inflightKey = `idem:inflight:${key}`;
 
-  // Return cached result if key was already processed within TTL
-  const cachedRaw = await getTtl(cacheKey);
-  if (cachedRaw) {
-    try {
-      const cached = JSON.parse(cachedRaw) as CachedResponse;
-      if (cached.requestHash !== requestHash) {
-        res.status(409).json({ success: false, errorCode: 'IDEMPOTENCY_KEY_REUSED', error: 'Idempotency key is bound to another request or an older replay record' });
-        return;
-      }
-      logger.info('Idempotency hit: Replaying cached response');
-      res.setHeader('X-Cache-Lookup', 'HIT-IDEMPOTENT');
-      res.status(cached.statusCode).json(cached.body);
-      return;
-    } catch {
-      await delKey(cacheKey);
-    }
+  const owner = crypto.randomUUID();
+  let reservation: Awaited<ReturnType<typeof reserveHttpReplay>>;
+  try {
+    reservation = await reserveHttpReplay(cacheKey, inflightKey, owner, INFLIGHT_TTL_MS);
+  } catch (error) {
+    logger.error('Idempotency reservation unavailable:', error);
+    res.status(503).json({ success: false, errorCode: 'IDEMPOTENCY_UNAVAILABLE', error: 'Request replay protection unavailable; retry later' });
+    return;
   }
-
-  // Concurrent duplicate while the first is still processing → 409 rather than
-  // executing the side effect twice.
-  const acquired = await setNx(inflightKey, '1', INFLIGHT_TTL_MS);
-  if (!acquired) {
+  if (reservation.kind === 'cached') {
+    let cached: CachedResponse;
+    try {
+      cached = JSON.parse(reservation.value) as CachedResponse;
+      if (!cached || !Number.isInteger(cached.statusCode) || cached.statusCode < 200 || cached.statusCode >= 300) throw new Error('Invalid replay record');
+    } catch {
+      res.status(409).json({ success: false, errorCode: 'IDEMPOTENCY_REPLAY_UNCERTAIN', error: 'Stored replay record cannot be verified' });
+      return;
+    }
+    if (cached.requestHash !== requestHash) {
+      res.status(409).json({ success: false, errorCode: 'IDEMPOTENCY_KEY_REUSED', error: 'Idempotency key is bound to another request or an older replay record' });
+      return;
+    }
+    logger.info('Idempotency hit: Replaying cached response');
+    res.setHeader('X-Cache-Lookup', 'HIT-IDEMPOTENT');
+    res.status(cached.statusCode).json(cached.body);
+    return;
+  }
+  if (reservation.kind === 'inflight') {
     res.status(409).json({ success: false, error: 'Duplicate request in progress', errorCode: 'IDEMPOTENT_IN_FLIGHT' });
     return;
   }
 
-  // Intercept the json response to cache the result
   const originalJson = res.json.bind(res);
+  let completed = false;
   res.json = (body: unknown): Response => {
-    // Publish the completed response before releasing its reservation.
-    if (res.statusCode >= 200 && res.statusCode < 300) {
-      const record: CachedResponse = { statusCode: res.statusCode, body, cachedAt: Date.now(), requestHash };
-      void setWithTtl(cacheKey, JSON.stringify(record), IDEMPOTENCY_TTL_MS)
-        .then(() => delKey(inflightKey))
+    if (!completed) {
+      completed = true;
+      const record: CachedResponse | null = res.statusCode >= 200 && res.statusCode < 300
+        ? { statusCode: res.statusCode, body, cachedAt: Date.now(), requestHash }
+        : null;
+      void completeHttpReplay(cacheKey, inflightKey, owner, record ? JSON.stringify(record) : null, IDEMPOTENCY_TTL_MS)
+        .then(published => { if (!published) logger.warn('Idempotency lease expired before completion'); })
         .catch(error => logger.error('Could not publish idempotency response:', error));
-    } else {
-      void delKey(inflightKey);
     }
     return originalJson(body);
   };
@@ -104,5 +110,5 @@ export async function idempotencyMiddleware(req: Request, res: Response, next: N
 }
 
 export function clearIdempotencyStore(): void {
-  __resetSharedStateForTests();
+  resetHttpReplayForTests();
 }

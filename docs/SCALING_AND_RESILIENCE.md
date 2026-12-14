@@ -63,6 +63,8 @@ below are in the repository; the items marked **server setting** need values onl
 
 ## 8. Upload scanning
 
-- Uploaded files are scanned by ClamAV. `CLAMD_FAIL_OPEN` defaults to `true`, so photos still upload while the scanner
-  is down, and the backend warns at start-up. **Server setting:** once the `clamav` container runs reliably, set
-  `CLAMD_FAIL_OPEN=false` so uploads are refused rather than accepted unscanned.
+- Uploaded files are scanned by ClamAV. Compose defaults `CLAMD_FAIL_OPEN` to `false`.
+  Production storage rejects new uploads when the scanner is missing or unavailable even if a legacy
+  fail-open setting is present. Non-production can explicitly opt into pending scans. Confirm scanner
+  health before deployment; previously stored pending/skipped files and direct object-storage access
+  still require a separate inventory and quarantine/access-control audit.
