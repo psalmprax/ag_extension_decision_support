@@ -3,6 +3,7 @@ import { authorize } from '@/middleware/authorize';
 import { requireSystemAdmin } from '@/middleware/requireSystemAdmin';
 import { validate } from '@/middleware/validate';
 import { regionalArtifactSchema, ingestRegionalArtifact, listRegionalArtifactRuns, ArtifactIngestionError } from '@/services/data/regionalArtifactIngestion';
+import { providerRetrievalSchema, retrieveRegionalArtifact } from '@/services/data/providerArtifactRetrieval';
 import { withTransaction } from '@/services/databaseService';
 import { appendChainedAuditEntry } from '@/services/audit/auditChain';
 import { assessSourceUseWithRegistry, latestRegisteredSourcePolicies, listRegisteredSourcePolicies, SOURCE_USES, type RegisteredPolicyRow } from '@/services/dataSourceRegistryService';
@@ -275,6 +276,17 @@ router.post('/ingestions', requireSystemAdmin, validate({ body: regionalArtifact
     if (error instanceof ArtifactIngestionError) return res.status(error.status).json({ success: false, error: error.message });
     logger.error('Regional artifact ingestion failed:', error);
     return safeError(res, 500, 'Could not ingest regional artifact');
+  }
+});
+
+router.post('/ingestions/fetch', requireSystemAdmin, validate({ body: providerRetrievalSchema }), async (req: Request, res: Response) => {
+  try {
+    const data=await retrieveRegionalArtifact(req.user!.userId,req.body);
+    return res.status(data.replayed?200:201).json({success:true,data});
+  } catch(error) {
+    if(error instanceof ArtifactIngestionError) return res.status(error.status).json({success:false,error:error.message});
+    logger.error('Provider artifact retrieval failed');
+    return safeError(res,502,'Provider artifact could not be retrieved or validated');
   }
 });
 

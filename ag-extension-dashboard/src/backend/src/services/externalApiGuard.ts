@@ -167,6 +167,15 @@ export async function rateLimitedFetch<T>(
   }
 }
 
+/** Fresh bounded retrieval for an explicitly authorized ingestion. No cache or stale fallback. */
+export async function rateLimitedUncachedFetch<T>(apiName: keyof typeof API_CONFIGS, fetchFn: () => Promise<T>): Promise<T> {
+  const config=API_CONFIGS[apiName];
+  if (!(await tryAcquireToken(config.domain,config.maxTokens,config.refillRate))) {
+    throw new Error('External source request limit exceeded');
+  }
+  return fetchFn();
+}
+
 /**
  * Returns a safe subset of API config for diagnostics / health checks.
  */

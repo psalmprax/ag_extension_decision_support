@@ -79,7 +79,7 @@ interface Policy {
 interface Run { id: string; records_received: number; records_stored: number }
 export interface ArtifactRunResult { runId: string; recordsReceived: number; recordsStored: number; replayed: boolean }
 
-async function lockCurrentPolicy(client: PoolClient, principalId: string, artifact: RegionalArtifact): Promise<Policy> {
+async function lockCurrentPolicy(client: PoolClient, principalId: string, artifact: Pick<RegionalArtifact,'sourceId'|'productVersion'>): Promise<Policy> {
   const account = await client.query(
     `SELECT id FROM users WHERE id=$1 AND role='admin' AND is_system_admin IS TRUE
       AND is_active IS TRUE AND is_demo IS NOT TRUE FOR SHARE`, [principalId]);
@@ -128,17 +128,34 @@ function result(row: Run, replayed: boolean): ArtifactRunResult {
  * The upstream hash/reference and declared version are evidence claims, not
  * independent provider attestation. No automatic advisory grounding or training.
  */
-export async function ingestRegionalArtifact(principalId: string, input: unknown): Promise<ArtifactRunResult> {
+export interface ProviderRetrievalEvidence {
+  policyId: string;
+  requestMetadata: Record<string, string | number>;
+  retrievedAt: string;
+}
+
+export async function preflightRegionalRetrieval(principalId: string, sourceId: RegionalArtifact['sourceId'], productVersion: string): Promise<string> {
+  return withTransaction(async client => (await lockCurrentPolicy(client, principalId, {sourceId,productVersion})).id);
+}
+
+// The HTTP operator-submission route cannot supply the internal retrieval evidence.
+export async function ingestRegionalArtifact(principalId: string, input: unknown, retrieval?: ProviderRetrievalEvidence): Promise<ArtifactRunResult> {
   const artifact = regionalArtifactSchema.parse(input);
   return withTransaction(async client => {
     const policy = await lockCurrentPolicy(client, principalId, artifact);
+    if (retrieval && retrieval.policyId !== policy.id) {
+      throw new ArtifactIngestionError('Source review changed during retrieval; nothing was persisted',409);
+    }
     const rows = recordRows(artifact, policy.id);
-    const submission = digest({ ...artifact, observations: rows.map(row => row.payload) });
+    const origin = retrieval ? 'provider_retrieved_version_declared' : 'operator_submitted_not_provider_verified';
+    const submission = digest({ ...artifact, origin, request:retrieval?.requestMetadata ?? null, observations: rows.map(row => row.payload) });
     const inserted = await client.query<Run>(
-      `INSERT INTO data_ingestion_runs(policy_id,requested_by,submission_hash,upstream_artifact_hash,source_reference,records_received)
-       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT(policy_id,submission_hash) DO NOTHING
+      `INSERT INTO data_ingestion_runs(policy_id,requested_by,submission_hash,upstream_artifact_hash,source_reference,records_received,
+          retrieval_kind,request_metadata,retrieved_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9) ON CONFLICT(policy_id,submission_hash) DO NOTHING
        RETURNING id,records_received,records_stored`,
-      [policy.id, principalId, submission, artifact.upstreamArtifactHash, artifact.sourceReference, rows.length]);
+      [policy.id, principalId, submission, artifact.upstreamArtifactHash, artifact.sourceReference, rows.length,
+       origin,JSON.stringify(retrieval?.requestMetadata ?? {}),retrieval?.retrievedAt ?? null]);
     if (!inserted.rows[0]) {
       const existing = await client.query<Run>(
         'SELECT id,records_received,records_stored FROM data_ingestion_runs WHERE policy_id=$1 AND submission_hash=$2',
@@ -151,7 +168,7 @@ export async function ingestRegionalArtifact(principalId: string, input: unknown
       licence: policy.licence, licenceUrl: policy.licence_url, sourceUrl: policy.source_url,
       attribution: policy.attribution, restrictions: policy.restrictions, permittedUses: policy.permitted_uses,
       permissionReference: policy.publisher_permission_reference, reviewedAt: policy.reviewed_at,
-      maximumDecisionScale: policy.maximum_decision_scale, provenance: 'operator_submitted_not_provider_verified',
+      maximumDecisionScale: policy.maximum_decision_scale, provenance: origin,
       groundingAllowed: false, trainingAllowed: false };
     const stored = await client.query(
       `INSERT INTO agricultural_data_records(record_key,policy_id,ingestion_run_id,source_version,data_kind,
@@ -177,7 +194,7 @@ export async function ingestRegionalArtifact(principalId: string, input: unknown
 export async function listRegionalArtifactRuns() {
   const { rows } = await query(
     `SELECT r.id,p.source_id,p.product_version,p.status AS current_policy_status,
-            r.records_received,r.records_stored,r.created_at
+            r.records_received,r.records_stored,r.retrieval_kind,r.retrieved_at,r.created_at
        FROM data_ingestion_runs r JOIN data_source_policies p ON p.id=r.policy_id
       ORDER BY r.created_at DESC,r.id LIMIT 50`);
   return rows;
