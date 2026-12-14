@@ -444,18 +444,21 @@ describe('Object Storage & Media Pipeline', () => {
     // Substitute the S3 transport without network access; the real method
     // must read the actual GET stream, not the local cache or a prior HEAD.
     const internals = objectStorage as unknown as {
-      s3Client: { send: jest.Mock } | null; config: { bucket: string };
+      s3Client: { send: jest.Mock } | null; conditionalWriteClient: { send: jest.Mock } | null; config: { bucket: string };
     };
     const previousClient = internals.s3Client;
+    const previousConditionalClient = internals.conditionalWriteClient;
     const previousBucket = internals.config.bucket;
     const send = jest.fn();
     beforeEach(() => {
       send.mockReset();
       internals.s3Client = { send };
+      internals.conditionalWriteClient = { send };
       internals.config.bucket = 'private-test';
     });
     afterEach(() => {
       internals.s3Client = previousClient;
+      internals.conditionalWriteClient = previousConditionalClient;
       internals.config.bucket = previousBucket;
     });
     it('sends a conditional create and never downgrades or removes an existing object on refusal', async () => {
@@ -471,6 +474,18 @@ describe('Object Storage & Media Pipeline', () => {
         expect(write).not.toHaveBeenCalled();
       } finally { write.mockRestore(); }
     });
+    it('does not write a replica-local copy after a successful private conditional cloud write', async () => {
+      const key = `${randomUUID()}.png`;
+      send.mockResolvedValueOnce({ ETag: '"etag"' });
+      const write = jest.spyOn(fsPromises, 'writeFile');
+      try {
+        await expect(objectStorage.putObject({ key, buffer: Buffer.from('new media'), contentType: 'image/png', createOnly: true }))
+          .resolves.toMatchObject({ key });
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(write).not.toHaveBeenCalled();
+      } finally { write.mockRestore(); }
+    });
+
     it('does not repopulate local disk from a cloud read completing after strict deletion', async () => {
       const key = `${randomUUID()}.png`;
       const readLocal = jest.spyOn(fsPromises, 'readFile').mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }));

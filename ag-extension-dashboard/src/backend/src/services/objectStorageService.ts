@@ -1,5 +1,6 @@
 import {
   S3Client,
+  type S3ClientConfig,
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
@@ -145,6 +146,7 @@ function s3ReadError(key: string, err: unknown): Error {
 class ObjectStorageService {
   private static instance: ObjectStorageService | null = null;
   private s3Client: S3Client | null = null;
+  private conditionalWriteClient: S3Client | null = null;
   private config: StorageConfig;
 
   private constructor() {
@@ -193,7 +195,7 @@ class ObjectStorageService {
     }
 
     try {
-      this.s3Client = new S3Client({
+      const clientOptions: S3ClientConfig = {
         region: this.config.region,
         endpoint: this.config.endpoint,
         credentials: (this.config.accessKeyId && this.config.secretAccessKey) ? {
@@ -205,11 +207,16 @@ class ObjectStorageService {
         // an upload or a photo request open. Idle time, not total time: a large archive
         // that keeps moving is never cut off.
         requestHandler: { connectionTimeout: 5_000, socketTimeout: 60_000 },
-      });
+      };
+      this.s3Client = new S3Client(clientOptions);
+      // A completed single-attempt conditional write has no hidden SDK retry
+      // still in flight. Failed or ambiguous writes remain durable intents.
+      this.conditionalWriteClient = new S3Client({ ...clientOptions, maxAttempts: 1 });
       logger.info(`[ObjectStorage] Initialized ${this.config.backend} client (Bucket: ${this.config.bucket})`);
     } catch (error) {
       logger.error('[ObjectStorage] Failed to initialize S3 client, falling back to local disk:', error);
       this.s3Client = null;
+      this.conditionalWriteClient = null;
       this.config.backend = 'local-disk';
     }
   }
@@ -270,7 +277,8 @@ class ObjectStorageService {
   }
 
   private async putLocalObject(key: string, options: PutObjectOptions): Promise<void> {
-    if (!this.config.localCacheEnabled && this.s3Client) return;
+    // New private media in cloud storage must not create replica-local copies.
+    if (this.s3Client && (!this.config.localCacheEnabled || options.createOnly)) return;
     try {
       const localPath = this.getLocalPath(key);
       await this.ensureParentDir(localPath);
@@ -291,9 +299,10 @@ class ObjectStorageService {
   public async putObject(options: PutObjectOptions): Promise<StoredObjectMetadata> {
     const key = this.sanitizeKey(options.key);
     const sha256 = crypto.createHash('sha256').update(options.buffer).digest('hex');
-    const etag = this.s3Client && this.config.bucket
-      ? await this.putCloudObject(this.s3Client, key, options)
-      : undefined;
+    const cloud = this.s3Client && this.config.bucket;
+    const client = options.createOnly ? this.conditionalWriteClient : this.s3Client;
+    if (cloud && !client) throw new Error('Required object storage writer unavailable');
+    const etag = cloud && client ? await this.putCloudObject(client, key, options) : undefined;
     await this.putLocalObject(key, options);
     const publicUrl = this.config.publicUrl ? `${this.config.publicUrl.replace(/\/+$/, '')}/${key}` : null;
     const internalUrl = `/api/v1/upload/file/${key}`;

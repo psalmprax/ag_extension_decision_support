@@ -201,6 +201,7 @@ async function startScheduledSms() {
         const { cleanupExpiredStagedUploads } = await import('./services/uploadService');
         const { reconcileUploadErasure } = await import('./services/uploadErasure');
         const { reconcileDeletedUploads } = await import('./services/uploadDeletionLedger');
+        const { reconcilePromotionIntents } = await import('./services/uploadPromotionIntents');
         uploadRescanTimer = setInterval(() => {
             // Bounded under the interval, so an administrator's "scan now" never waits on an endless run.
             runIfLeader('upload-rescan', () => rescanPendingUploads({ budgetMs: 8 * 60_000 }))
@@ -209,6 +210,8 @@ async function startScheduledSms() {
                 .catch(e => logger.warn('Expired direct upload cleanup tick failed:', e));
             runIfLeader('upload-erasure', () => reconcileUploadErasure())
                 .catch(e => logger.warn('Upload erasure reconciliation tick failed:', e));
+            runIfLeader('upload-promotion-intents', () => reconcilePromotionIntents())
+                .catch(e => logger.warn('Upload promotion reconciliation tick failed:', e));
             runIfLeader('upload-deletion-ledger', () => reconcileDeletedUploads())
                 .catch(e => logger.warn('Upload deletion ledger tick failed:', e));
         }, 10 * 60_000);
