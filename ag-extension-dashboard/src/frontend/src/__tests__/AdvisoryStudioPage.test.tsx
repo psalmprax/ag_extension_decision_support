@@ -219,6 +219,28 @@ describe('AdvisoryStudioPage Component', () => {
     expect(mockedPost).toHaveBeenCalledTimes(3);
   });
 
+  it('cannot abandon a request identity while its retry is in flight', async () => {
+    mockedPost.mockRejectedValueOnce(new Error('initial acknowledgement lost'));
+    let rejectRetry!: (reason: Error) => void;
+    mockedPost.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      rejectRetry = reject;
+    }));
+    render(<AdvisoryStudioPage />);
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/could not be saved/i);
+    const original = mockedPost.mock.calls[0];
+    fireEvent.click(screen.getByText('Save draft'));
+    expect(screen.queryByRole('button', { name: 'Review saved protocols' })).not.toBeInTheDocument();
+    rejectRetry(new Error('retry acknowledgement lost'));
+    await screen.findByText(/could not be saved/i);
+    expect(screen.getByRole('button', { name: 'Review saved protocols' })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/Draft saved/i);
+    expect(mockedPost.mock.calls).toHaveLength(3);
+    expect(mockedPost.mock.calls[1]).toEqual(original);
+    expect(mockedPost.mock.calls[2]).toEqual(original);
+  });
+
   it('blocks new writes on a conflict until the user reviews saved protocols', async () => {
     mockedPost.mockRejectedValueOnce({ response: { status: 409 } });
     render(<AdvisoryStudioPage />);
