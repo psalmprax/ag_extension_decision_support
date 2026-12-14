@@ -23,7 +23,7 @@ Address outstanding limitations before advancing. Fix regressions on the same PR
   - Acceptance: Cross-tenant negative tests for all sensitive reads/writes, exports, jobs and uploads; migration/rollback verified.
   - Dependency: Code + deployment.
 - [ ] **AG-012 — Upload safety**
-  - Work: Implemented production new-upload rejection, authenticated read and attachment scan gates, strict quarantine deletion reporting, and temporary direct-upload disablement. Remaining: inventory historical objects and outstanding signed URLs, verify private bucket/CDN configuration, audit other readers, implement private staging and immutable final object promotion, run real storage/scanner tests.
+  - Work: Implemented production new-upload rejection, read/attachment scan and file digest gates, strict deletion reporting, isolated staging/final keys, bounded fresh object read, clean scan, CAS promotion, replay and expired pending cleanup; production remains opt-in. Remaining: inventory historical objects and outstanding URLs, verify private bucket/CDN and lifecycle, audit other readers, recheck current farmer authorization at confirmation, reconcile orphan final objects/legacy pending rows, run actual cloud/scanner and concurrent PostgreSQL tests before activation.
   - Acceptance: Clean/infected/unavailable/oversized cases; no unscanned object accessible through API, direct storage or attachments; scanner health drill.
   - Dependency: Code + operator.
 - [ ] **AG-016 — Request identity**
