@@ -61,3 +61,7 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 ### AG-012 farmer upload erasure candidate (not yet accepted)
 
 - [ ] Verify durable deletion_pending/acknowledged purge and quota retention on failed removal; verify staged-key deferral and retry, active-farmer lock, migration and HTTP 202 response with current CI and real provider tests. Account-cascade-independent orphan ledger, historical inventory, secondary readers, full erasure/retention evidence, queue monitoring and physical storage budgets remain outstanding. See the [progress log](REMEDIATION_PROGRESS.md).
+
+### AG-012 independent deletion ledger candidate
+
+- [ ] Verify hard-deletion/cascade capture, transaction rollback, reference checks, claim fencing, recent-key deferral, retry and strict purge with current CI and real storage. Account anonymisation retention, pre-record orphan inventory, physical capacity, key non-reuse and provider-wide erasure remain open. See [progress evidence](REMEDIATION_PROGRESS.md).

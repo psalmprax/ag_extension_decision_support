@@ -86,3 +86,7 @@ Reservation, confirmation, replay and final activation query current active acco
 ### Farmer media erasure candidate (not yet CI verified)
 
 Logical erasure uses deletion_pending until strict app-managed storage purge returns successfully; only then does the record release logical quota and receive purge_confirmed_at. Periodic leader reconciliation retries failed operations. Recent direct staging reservations defer purge acknowledgement until the one-hour reservation window has elapsed. The erasure endpoint returns 202 while outstanding. This does not certify external object versions, replicas, backups, CDN, old signed URLs or account cascade deletion; those need independent reconciliation and operational verification. Keep storage private and do not claim verified physical erasure from a DeleteObject acknowledgement alone.
+
+### Hard-deleted upload ledger candidate
+
+An AFTER DELETE trigger captures upload keys transactionally before record/owner loss becomes irreversible; upload_deletion_jobs is independent of FK cascades. The scheduled worker defers recent keys, checks live references, claims attempts, retries failures and removes a job only after strict application-storage purge acknowledgement. DeleteObject has a 30-second abort deadline. This does not inventory pre-record or historical orphan objects, prove provider-wide erasure, or alter the account anonymisation and retention policy. Actual storage integration, queue monitoring, key non-reuse guarantees and all historical/physical cleanup controls remain acceptance gates.

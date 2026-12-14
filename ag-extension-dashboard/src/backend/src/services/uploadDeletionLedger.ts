@@ -20,6 +20,7 @@ export async function reconcileDeletedUploads(options: { limit?: number; budgetM
     const { rows } = await query<DeletionJob>(
         `SELECT upload_id, storage_key, staging_key FROM upload_deletion_jobs
           WHERE not_before <= NOW()
+            AND (attempted_at IS NULL OR attempted_at < NOW() - INTERVAL '5 minutes')
           ORDER BY attempted_at ASC NULLS FIRST, created_at ASC, upload_id LIMIT $1`,
         [options.limit ?? 20]
     );
@@ -27,13 +28,15 @@ export async function reconcileDeletedUploads(options: { limit?: number; budgetM
     for (const job of rows) {
         if (Date.now() >= deadline) break;
         // Atomic attempt claim, allowing recovery after a crashed worker.
-        const claim = await query(
+        const claim = await query<{ attempts: number }>(
             `UPDATE upload_deletion_jobs SET attempted_at = NOW(), attempts = attempts + 1
               WHERE upload_id = $1 AND not_before <= NOW()
-                AND (attempted_at IS NULL OR attempted_at < NOW() - INTERVAL '5 minutes')`,
+                AND (attempted_at IS NULL OR attempted_at < NOW() - INTERVAL '5 minutes')
+              RETURNING attempts`,
             [job.upload_id]
         );
-        if (!claim.rowCount) continue;
+        const attempt = claim.rows[0]?.attempts;
+        if (!claim.rowCount || !Number.isSafeInteger(attempt) || attempt < 1) continue;
         try {
             const keys = [...new Set([job.storage_key, job.staging_key].filter((key): key is string => key !== null))];
             if (keys.some(key => !key || path.basename(key) !== key || key.includes('\\') || key === '.' || key === '..')) {
@@ -52,8 +55,8 @@ export async function reconcileDeletedUploads(options: { limit?: number; budgetM
             // A provider/DB failure leaves this independent intent available for retry.
             for (const key of keys) await purgeStoredUpload(key);
             const completed = await query(
-                'DELETE FROM upload_deletion_jobs WHERE upload_id = $1',
-                [job.upload_id]
+                'DELETE FROM upload_deletion_jobs WHERE upload_id = $1 AND attempts = $2',
+                [job.upload_id, attempt]
             );
             purged += completed.rowCount;
         } catch (error) {

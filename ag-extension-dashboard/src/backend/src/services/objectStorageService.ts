@@ -386,7 +386,7 @@ class ObjectStorageService {
         await this.s3Client.send(new DeleteObjectCommand({
           Bucket: this.config.bucket,
           Key: cleanKey,
-        }));
+        }), { abortSignal: AbortSignal.timeout(30_000) });
       } catch (err) {
         logger.warn(`[ObjectStorage] Failed to delete from S3/R2 (${cleanKey}):`, err);
         failures.push(err);

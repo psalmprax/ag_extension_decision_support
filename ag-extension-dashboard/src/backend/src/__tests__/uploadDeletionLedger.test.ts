@@ -14,7 +14,7 @@ const result = (rows: object[] = [], rowCount = rows.length) => ({ rows, rowCoun
 beforeEach(() => { jest.resetAllMocks(); purge.mockResolvedValue(undefined); });
 
 it('purges both detached keys and removes the job only after acknowledgement', async () => {
-    q.mockResolvedValueOnce(result([job])).mockResolvedValueOnce(result([], 1))
+    q.mockResolvedValueOnce(result([job])).mockResolvedValueOnce(result([{ attempts: 1 }]))
         .mockResolvedValueOnce(result([{ present: false }])).mockResolvedValueOnce(result([], 1))
         .mockResolvedValueOnce(result([{ pending: '0' }]));
     await expect(reconcileDeletedUploads()).resolves.toEqual({ purged: 1, pending: 0 });
@@ -22,16 +22,18 @@ it('purges both detached keys and removes the job only after acknowledgement', a
     expect(q.mock.calls[0][0]).toContain('not_before <= NOW()');
     expect(q.mock.calls[1][0]).toContain("INTERVAL '5 minutes'");
     expect(q.mock.invocationCallOrder[3]).toBeGreaterThan(purge.mock.invocationCallOrder[1]);
+    expect(q.mock.calls[3][0]).toContain('AND attempts = $2');
+    expect(q.mock.calls[3][1]).toEqual(['upload-1', 1]);
 });
 it('retains failed jobs and never completes a partial purge', async () => {
-    q.mockResolvedValueOnce(result([job])).mockResolvedValueOnce(result([], 1))
+    q.mockResolvedValueOnce(result([job])).mockResolvedValueOnce(result([{ attempts: 1 }]))
         .mockResolvedValueOnce(result([{ present: false }])).mockResolvedValueOnce(result([{ pending: '1' }]));
     purge.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('storage offline'));
     await expect(reconcileDeletedUploads()).resolves.toEqual({ purged: 0, pending: 1 });
     expect(q.mock.calls.some(([sql]) => sql.startsWith('DELETE FROM'))).toBe(false);
 });
 it.each([true, undefined])('does not purge when a reference exists or lookup is uncertain (%s)', async present => {
-    q.mockResolvedValueOnce(result([job])).mockResolvedValueOnce(result([], 1))
+    q.mockResolvedValueOnce(result([job])).mockResolvedValueOnce(result([{ attempts: 1 }]))
         .mockResolvedValueOnce(result(present === undefined ? [] : [{ present }]))
         .mockResolvedValueOnce(result([{ pending: '1' }]));
     await expect(reconcileDeletedUploads()).resolves.toEqual({ purged: 0, pending: 1 });
@@ -45,7 +47,15 @@ it('does not delete a job claimed by another worker', async () => {
 });
 it('refuses non-canonical keys instead of deleting a different basename', async () => {
     q.mockResolvedValueOnce(result([{ ...job, storage_key: '../final.png' }]))
-        .mockResolvedValueOnce(result([], 1)).mockResolvedValueOnce(result([{ pending: '1' }]));
+        .mockResolvedValueOnce(result([{ attempts: 1 }])).mockResolvedValueOnce(result([{ pending: '1' }]));
     await expect(reconcileDeletedUploads()).resolves.toEqual({ purged: 0, pending: 1 });
     expect(purge).not.toHaveBeenCalled();
+});
+
+it('does not acknowledge a job whose attempt claim was superseded', async () => {
+    q.mockResolvedValueOnce(result([job])).mockResolvedValueOnce(result([{ attempts: 2 }]))
+        .mockResolvedValueOnce(result([{ present: false }])).mockResolvedValueOnce(result())
+        .mockResolvedValueOnce(result([{ pending: '1' }]));
+    await expect(reconcileDeletedUploads()).resolves.toEqual({ purged: 0, pending: 1 });
+    expect(q.mock.calls[3][1]).toEqual(['upload-1', 2]);
 });
