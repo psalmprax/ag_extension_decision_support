@@ -134,6 +134,20 @@ describe('Object Storage & Media Pipeline', () => {
       }
     });
 
+    it('allows exactly one concurrent local create-only writer for the same key', async () => {
+      const key = `test/${randomUUID()}.png`;
+      const payloads = [Buffer.from('first payload'), Buffer.from('second payload')];
+      try {
+        const outcomes = await Promise.allSettled(payloads.map(buffer =>
+          objectStorage.putObject({ key, buffer, contentType: 'image/png', createOnly: true })));
+        expect(outcomes.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+        const winner = outcomes.findIndex(result => result.status === 'fulfilled');
+        expect(await objectStorage.getObject(key)).toEqual(payloads[winner]);
+      } finally {
+        await objectStorage.deleteObject(key, { strict: true });
+      }
+    });
+
     it('streams stored binary files via getObjectStream', async () => {
       const testBuffer = Buffer.from('streamable video or audio chunks', 'utf8');
       const testKey = 'test/unit/stream_sample.dat';
@@ -323,6 +337,19 @@ describe('Object Storage & Media Pipeline', () => {
         expect(remove).toHaveBeenCalledWith(expect.stringMatching(/\.png$/), { strict: true });
         expect(queryMock.mock.calls.some(([sql]) => sql.includes('INSERT INTO upload_records'))).toBe(false);
       } finally { remove.mockRestore(); }
+    });
+
+    it('does not insert or remove media when the standard conditional write is refused', async () => {
+      queryMock.mockResolvedValueOnce(mockQueryResult([{ used: 0 }]));
+      const put = jest.spyOn(objectStorage, 'putObject').mockRejectedValueOnce(new Error('PreconditionFailed'));
+      const remove = jest.spyOn(objectStorage, 'deleteObject');
+      try {
+        await expect(saveUpload({ buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), originalName: 'field.png', mimeType: 'image/png', ownerUserId: 'officer-1' }))
+          .rejects.toThrow('PreconditionFailed');
+        expect(put).toHaveBeenCalledWith(expect.objectContaining({ createOnly: true }));
+        expect(queryMock).toHaveBeenCalledTimes(1);
+        expect(remove).not.toHaveBeenCalled();
+      } finally { put.mockRestore(); remove.mockRestore(); }
     });
 
     it('enforces maximum file size limit', async () => {

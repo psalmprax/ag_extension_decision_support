@@ -109,4 +109,49 @@ const upload = '22222222-2222-4222-8222-222222222222';
         expect(purgeStoredUpload).not.toHaveBeenCalled();
     });
 
+    it.each([false, true])('backfills legacy keys transactionally (cross-record collision: %s)', async collision => {
+        // Use an isolated, pre-migration schema, not the already-migrated fixture.
+        const legacy = `${schema}_backfill`;
+        const second = '33333333-3333-4333-8333-333333333333';
+        await client.query(`CREATE SCHEMA ${legacy}`);
+        try {
+            await client.query(`SET search_path TO ${legacy}, public`);
+            await client.query(`
+                CREATE TABLE upload_records (
+                    id uuid PRIMARY KEY, storage_key varchar(255) NOT NULL UNIQUE,
+                    direct_staging_key varchar(255) UNIQUE,
+                    created_at timestamp NOT NULL DEFAULT NOW(),
+                    status varchar(20) NOT NULL DEFAULT 'active'
+                );
+            `);
+            await client.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261220100000_upload_deletion_ledger/migration.sql'), 'utf8'));
+            await client.query(`INSERT INTO upload_records (id,storage_key,direct_staging_key,status)
+                VALUES ($1,'direct-staging-a.png','direct-staging-a.png','pending')`, [upload]);
+            if (collision) {
+                // Both existing column-specific UNIQUE constraints accept this
+                // legacy data, but the new cross-role registry must reject it.
+                await client.query(`UPDATE upload_records SET storage_key='legacy-a.png',status='active' WHERE id=$1`, [upload]);
+            }
+            await client.query(`INSERT INTO upload_records (id,storage_key,direct_staging_key)
+                VALUES ($1,$2,'direct-staging-b.png')`, [second, collision ? 'direct-staging-a.png' : 'final-b.png']);
+            const migration = readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261221100000_upload_key_non_reuse/migration.sql'), 'utf8');
+            if (collision) {
+                await expect(client.query(migration)).rejects.toMatchObject({ code: '23505' });
+                await client.query('ROLLBACK');
+                const registry = await client.query('SELECT to_regclass($1) AS registry', [`${legacy}.upload_object_keys`]);
+                expect(registry.rows[0].registry).toBeNull();
+                expect((await client.query('SELECT COUNT(*)::int AS n FROM upload_records')).rows[0].n).toBe(2);
+            } else {
+                await client.query(migration);
+                const keys = await client.query('SELECT storage_key FROM upload_object_keys ORDER BY storage_key');
+                expect(keys.rows.map(row => row.storage_key)).toEqual(['direct-staging-a.png', 'direct-staging-b.png', 'final-b.png']);
+            }
+        } finally {
+            // Recover from any failed migration before restoring the fixture.
+            await client.query('ROLLBACK');
+            await client.query(`SET search_path TO ${schema}, public`);
+            await client.query(`DROP SCHEMA ${legacy} CASCADE`);
+        }
+    });
+
 });
