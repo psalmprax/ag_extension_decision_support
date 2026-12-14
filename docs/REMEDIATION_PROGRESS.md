@@ -312,3 +312,9 @@ Integration: PR #286, existing branch codex/ag-data-foundry-selective-integratio
 
 - Exclude pending/unavailable and human-review/withheld/escalated answers from exact and shared cache writes and reads. Bump advisory cache namespace to v8; previous namespace entries expire naturally. Never replace the original private candidate with a cached public redaction for a new review. Added pipeline regression cases for pending and unavailable review states and stale-cache regeneration.
 - Candidate implementation only; exact-head CI and runtime cache invalidation verification pending. Existing legacy entries are not physically purged by this change. Standalone review stable request identity, ambiguous commit handling and retention policy remain open. Manual review request-key reservation and tombstones already exist; missing-key enforcement remains open.
+
+
+### AG-007 — standalone review ambiguous-commit reconciliation (PR #286)
+
+- Allocate a UUID before the knowledge-review INSERT, use it as the primary key, and on uncertain acknowledgement perform a bounded read of that same ID under current farmer/account/tenant authorization. Keep the existing contention slot during reconciliation. No blind write retries or recreation after erasure; no raw database error details logged by this path. Added unit and real-PostgreSQL test cases for committed-but-unacknowledged writes, tenant transfer, absence, database outage and erasure.
+- Candidate only; exact-head CI pending. This is operation-level confirmation, not cross-HTTP-request idempotency, transactional search-history/response persistence or recovery of an uncommitted candidate after process failure. Those remain open.

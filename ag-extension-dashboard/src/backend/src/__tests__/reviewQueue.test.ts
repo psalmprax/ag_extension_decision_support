@@ -70,6 +70,30 @@ describe('enqueueAdvisoryReview', () => {
             expect(mockQuery.mock.calls[0][0]).toContain('review_provenance');
             expect(JSON.parse(mockQuery.mock.calls[0][1][3])).toEqual(provenance);
         });
+        it('confirms an ambiguous commit using the same server-generated identity', async () => {
+            mockQuery.mockRejectedValueOnce(new Error('connection lost during commit'));
+            mockQuery.mockImplementationOnce(async (_sql: string, params: string[]) => ({ rows: [{ id: params[0] }], rowCount: 1 }));
+            const id = await enqueueKnowledgeReview({ userId: 'u1', question: 'question', recommendation: 'candidate', trigger: 'no_sources' });
+            const operationId = mockQuery.mock.calls[0][1][4];
+            expect(operationId).toMatch(/^[0-9a-f-]{36}$/);
+            expect(id).toBe(operationId);
+            expect(mockQuery.mock.calls[1][1]).toEqual([operationId, 'u1']);
+            expect(mockQuery.mock.calls[1][0]).toContain('r.tenant_id IS NOT DISTINCT FROM f.tenant_id');
+            expect(mockQuery.mock.calls[1][0]).toContain('f.is_active IS TRUE');
+            expect(mockQuery.mock.calls[1][0]).not.toContain('INSERT');
+            expect(mockQuery.mock.calls[1][2]).toEqual({ statementTimeoutMs: 500 });
+            expect(mockQuery).toHaveBeenCalledTimes(2);
+        });
+
+        it.each(['absent', 'unavailable'])('does not reinsert an uncertain review when confirmation is %s', async (mode) => {
+            mockQuery.mockRejectedValueOnce(new Error('connection lost'));
+            if (mode === 'absent') mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+            else mockQuery.mockRejectedValueOnce(new Error('database unavailable'));
+            await expect(enqueueKnowledgeReview({ userId: 'u1', question: 'q', recommendation: 'candidate', trigger: 'no_sources' })).resolves.toBeNull();
+            expect(mockQuery).toHaveBeenCalledTimes(2);
+            expect(mockQuery.mock.calls[1][0]).not.toContain('INSERT');
+        });
+
         it('retains the entire knowledge review and uses the database deadline', async () => {
             mockQuery.mockResolvedValueOnce({ rows: [{ id: 'r' }] });
             const recommendation = 'a'.repeat(12000) + ' final evidence';

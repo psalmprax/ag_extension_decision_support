@@ -209,3 +209,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 ### AG-006/007 continuation — cache containment
 
 - [ ] Verify review-bound answer cache exclusion and namespace rotation on exact-head CI; verify legacy cache expiry and retention policy in deployment. Stable standalone review identity and ambiguous-write recovery remain separate acceptance requirements.
+
+- [ ] AG-007: validate standalone review UUID/ambiguous-commit reconciliation against PostgreSQL; implement durable HTTP operation identity, atomic safe history/private evidence persistence and uncommitted-intent recovery before acceptance.

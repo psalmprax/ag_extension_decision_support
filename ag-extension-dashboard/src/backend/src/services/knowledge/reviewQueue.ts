@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { query } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
 import { reviewFarmerAccessSql } from './reviewAccess';
@@ -84,6 +85,28 @@ export async function enqueueAdvisoryReview(params: {
     }
 }
 
+// A failed COMMIT acknowledgement does not prove rollback. Confirm only the
+// server-generated operation ID, under current authorization; never reinsert
+// an uncertain write (which could recreate evidence erased in the meantime).
+async function confirmKnowledgeReview(id: string, userId: string): Promise<string | null> {
+    try {
+        const result = await query<{ id: string }>(
+            `SELECT r.id FROM recommendation_reviews r
+              JOIN users u ON u.id = r.created_by
+              JOIN farmers f ON f.id = r.farmer_id
+              WHERE r.id = $1 AND r.created_by = $2 AND u.role = 'farmer'
+                AND r.tenant_id IS NOT DISTINCT FROM f.tenant_id
+                AND ${reviewFarmerAccessSql('f','u',true)}
+              FOR SHARE OF r,u,f`,
+            [id, userId], { statementTimeoutMs: 500 },
+        );
+        return result.rows[0]?.id ?? null;
+    } catch {
+        logger.warn('Knowledge review commit could not be confirmed');
+        return null;
+    }
+}
+
 /** Queue a knowledge answer for a user-scoped human review, including cached answers. */
 export async function enqueueKnowledgeReview(params: {
     userId: string;
@@ -92,11 +115,14 @@ export async function enqueueKnowledgeReview(params: {
     trigger: ReviewTrigger;
     provenance?: { version: 1; origin: 'generated' | 'cached' | 'extractive'; candidateHash: string; deliveredHash: string; decisionHash: string; evidenceStatus: string };
 }): Promise<string | null> {
+    const reviewId = randomUUID();
     try {
-        const result = await withReviewWriteSlot(() => query<{ id: string }>(
+        const result = await withReviewWriteSlot(async () => {
+            try {
+                return await query<{ id: string }>(
             `INSERT INTO recommendation_reviews
-               (tenant_id, farmer_id, created_by, recommendation, evidence_status, trigger, review_provenance)
-             SELECT f.tenant_id, f.id, u.id, $2, 'no_verified_source', $3, $4::jsonb
+               (tenant_id, farmer_id, created_by, recommendation, evidence_status, trigger, review_provenance, id)
+             SELECT f.tenant_id, f.id, u.id, $2, 'no_verified_source', $3, $4::jsonb, $5
                FROM users u
                JOIN LATERAL (
                  SELECT profile.id, profile.tenant_id FROM farmers profile
@@ -112,14 +138,20 @@ export async function enqueueKnowledgeReview(params: {
                 `Question:\n${params.question}\n\nAnswer:\n${params.recommendation}`,
                 params.trigger,
                 params.provenance ? JSON.stringify(params.provenance) : null,
+                reviewId,
             ],
             { statementTimeoutMs: REVIEW_STATEMENT_TIMEOUT_MS },
-        ));
+                );
+            } catch {
+                const confirmed = await confirmKnowledgeReview(reviewId, params.userId);
+                return { rows: confirmed ? [{ id: confirmed }] : [], rowCount: confirmed ? 1 : 0 };
+            }
+        });
         const id = result?.rows[0]?.id ?? null;
         if (id) logger.info(`Queued knowledge answer ${id} for agronomic review (${params.trigger})`);
         return id;
-    } catch (error) {
-        logger.warn('Could not queue knowledge answer for review:', error);
+    } catch {
+        logger.warn('Could not queue knowledge answer for review');
         return null;
     }
 }

@@ -1,10 +1,11 @@
 import { Client, Pool } from 'pg';
 import { getPool } from '@/services/db/pool';
 import { query } from '@/services/db/query';
-import { enqueueAdvisoryReview } from '@/services/knowledge/reviewQueue';
+import { enqueueAdvisoryReview, enqueueKnowledgeReview } from '@/services/knowledge/reviewQueue';
+import { query as reviewQuery } from '@/services/databaseService';
 
 jest.mock('@/services/db/pool', () => ({ getPool: jest.fn() }));
-jest.mock('@/services/databaseService', () => ({ query: jest.requireActual('@/services/db/query').query }));
+jest.mock('@/services/databaseService', () => ({ query: jest.fn(jest.requireActual('@/services/db/query').query) }));
 
 const url = process.env.DIRECT_UPLOAD_TEST_DATABASE_URL;
 const schema = `review_deadline_test_${process.pid}`;
@@ -19,13 +20,17 @@ const schema = `review_deadline_test_${process.pid}`;
         pool = new Pool({ connectionString: url, options: `-c search_path=${schema},public`, max: 3 });
         jest.mocked(getPool).mockReturnValue(pool);
         await pool.query(`
-            CREATE TABLE farmers (id text PRIMARY KEY, tenant_id text, is_active boolean);
+            CREATE TABLE farmers (id text PRIMARY KEY, tenant_id text, is_active boolean,
+                is_demo boolean DEFAULT false, user_id text, assigned_officer_id text, region text, created_at timestamp DEFAULT NOW());
+            CREATE TABLE users (id text PRIMARY KEY, tenant_id text, role text, is_active boolean,
+                is_demo boolean DEFAULT false, is_system_admin boolean DEFAULT false, region text);
             CREATE TABLE chat_conversations (id text PRIMARY KEY, farmer_id text, kind text);
             CREATE TABLE recommendation_reviews (
                 id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id text, farmer_id text,
-                created_by text, recommendation text, evidence_status text, trigger text
+                created_by text, recommendation text, evidence_status text, trigger text, review_provenance jsonb
             );
-            INSERT INTO farmers VALUES ('farmer','tenant',true);
+            INSERT INTO farmers (id,tenant_id,is_active,user_id) VALUES ('farmer','tenant',true,'farmer-user');
+            INSERT INTO users (id,tenant_id,role,is_active) VALUES ('farmer-user','tenant','farmer',true);
             INSERT INTO chat_conversations VALUES ('conversation','farmer','farmer_thread');
         `);
     });
@@ -54,6 +59,41 @@ const schema = `review_deadline_test_${process.pid}`;
         expect((await query<{ value: string }>("SELECT current_setting('statement_timeout') AS value")).rows[0]?.value).toBe('0');
         await expect(enqueueAdvisoryReview(input)).resolves.toEqual(expect.any(String));
     }, 15_000);
+
+    it('reconciles an acknowledged-lost PostgreSQL commit without a second insert', async () => {
+        jest.mocked(reviewQuery).mockImplementationOnce(async (sql, params, options) => {
+            await query(sql, params, options);
+            throw new Error('simulated lost COMMIT acknowledgement');
+        });
+        const id = await enqueueKnowledgeReview({ userId: 'farmer-user', question: 'q', recommendation: 'ambiguous private candidate', trigger: 'no_sources' });
+        expect(id).toEqual(expect.any(String));
+        const rows = await pool.query("SELECT id FROM recommendation_reviews WHERE recommendation LIKE '%ambiguous private candidate'");
+        expect(rows.rows).toEqual([{ id }]);
+    });
+
+    it('does not confirm a formerly committed review after a tenant transfer', async () => {
+        jest.mocked(reviewQuery).mockImplementationOnce(async (sql, params, options) => {
+            await query(sql, params, options);
+            await pool.query("UPDATE farmers SET tenant_id='new-tenant' WHERE id='farmer'");
+            throw new Error('simulated lost COMMIT acknowledgement after transfer');
+        });
+        try {
+            await expect(enqueueKnowledgeReview({ userId: 'farmer-user', question: 'q', recommendation: 'transfer candidate', trigger: 'no_sources' })).resolves.toBeNull();
+        } finally {
+            await pool.query("UPDATE farmers SET tenant_id='tenant' WHERE id='farmer'");
+        }
+    });
+
+    it('does not resurrect a committed review erased before confirmation', async () => {
+        jest.mocked(reviewQuery).mockImplementationOnce(async (sql, params, options) => {
+            await query(sql, params, options);
+            await pool.query('DELETE FROM recommendation_reviews WHERE id=$1', [params?.[4]]);
+            throw new Error('simulated lost COMMIT acknowledgement after erasure');
+        });
+        await expect(enqueueKnowledgeReview({ userId: 'farmer-user', question: 'q', recommendation: 'erased candidate', trigger: 'no_sources' })).resolves.toBeNull();
+        const count = await pool.query("SELECT COUNT(*)::int AS n FROM recommendation_reviews WHERE recommendation LIKE '%erased candidate'");
+        expect(count.rows[0]?.n).toBe(0);
+    });
 
     it('does not insert review evidence for an inactive farmer', async () => {
         await pool.query("UPDATE farmers SET is_active=false WHERE id='farmer'");
