@@ -66,6 +66,51 @@ const contracts: Record<string, TableContract> = {
     },
 };
 
+
+/** Exact migrated defaults, permitting only the equivalent spelling of now()
+ * and PostgreSQL's explicit literal casts. Column types are checked separately.
+ */
+const clock = 'now()';
+const uuid = 'gen_random_uuid()';
+const defaultsByTable: Record<string, Record<string, string>> = {
+    agent_tasks: { payload: "'{}'", retry_count: '0', max_retries: '3', updated_at: clock },
+    tenant_channel_configs: { id: uuid, is_enabled: 'false', config: "'{}'", auto_onboarding: 'true', created_at: clock, updated_at: clock },
+    telegram_messages: { id: uuid, direction: "'inbound'", status: "'received'", created_at: clock },
+    farmer_onboarding_sessions: { id: uuid, step: "'awaiting_name'", collected_data: "'{}'", created_at: clock, updated_at: clock },
+    messaging_inbound_events: { created_at: clock },
+    autonomous_campaign_runs: {
+        id: uuid, status: "'completed'", affected_farmers_count: '0', dispatched_messages_count: '0',
+        scheduled_visits_count: '0', execution_trace: "'[]'", created_at: clock, updated_at: clock,
+    },
+    regional_agronomy_skills: { id: uuid, source_type: "'field_visit'", confidence_score: '0.90', usage_count: '0', created_at: clock, updated_at: clock },
+    email_templates: { id: uuid, category: "'general'", variables: "'{}'", created_at: clock },
+    email_approvals: { id: uuid, status: "'pending'", created_at: clock },
+    agent_memories: { id: uuid, category: "'general'", created_at: clock, last_accessed_at: clock, access_count: '0', importance: '0.5' },
+    agent_telemetry: { id: uuid, status: "'success'", timestamp: clock },
+    farmer_tenant_backfill: { filled_at: clock },
+};
+
+function normalizeDefault(value: string): string {
+    if (value === 'CURRENT_TIMESTAMP') return clock;
+    const literalCast = value.match(/^('(?:[^']|'')*')::(?:character varying|text\[\]|jsonb|double precision|numeric)$/);
+    if (!literalCast) return value;
+    if (/::(?:double precision|numeric)$/.test(value)) return literalCast[1].slice(1, -1);
+    return literalCast[1];
+}
+
+// Ordinary indexes declared by the owning migrations. Preserve direction,
+// column order, validity, readiness and the absence of partial predicates.
+const lookupIndexes: Record<string, Record<string, string[]>> = {
+    agent_tasks: { agent_tasks_status_updated_idx: ['status', 'updated_at'] },
+    tenant_channel_configs: { tenant_channel_configs_tenant_channel_idx: ['tenant_id', 'channel'] },
+    telegram_messages: { telegram_messages_chat_id_idx: ['chat_id'], telegram_messages_farmer_id_idx: ['farmer_id'] },
+    farmer_onboarding_sessions: { farmer_onboarding_channel_identifier_idx: ['channel', 'external_identifier'] },
+    autonomous_campaign_runs: { autonomous_campaign_runs_tenant_idx: ['tenant_id', 'created_at DESC'] },
+    regional_agronomy_skills: { regional_agronomy_skills_region_crop_idx: ['region', 'crop'] },
+    agent_memories: { idx_agent_memories_user_category: ['user_id', 'category'] },
+    agent_telemetry: { idx_telemetry_type: ['event_type'], idx_telemetry_timestamp: ['timestamp DESC'] },
+};
+
 interface ConstraintRow {
     kind: string;
     columns: string[];
@@ -119,9 +164,10 @@ interface ConstraintRow {
                WHERE n.nspname = 'public' AND t.relname = $1 AND c.contype IN ('p', 'u', 'f')`, [table],
         );
         expect(keys.rows.filter(key => key.kind === 'p').map(key => key.columns)).toEqual([contract.primary]);
-        for (const unique of contract.unique ?? []) {
-            expect(keys.rows.some(key => key.kind === 'u' && JSON.stringify(key.columns) === JSON.stringify(unique))).toBe(true);
-        }
+        // The email name has two historical identical unique constraints.
+        // Compare distinct column sets, not duplicate names.
+        const actualUnique = [...new Set(keys.rows.filter(key => key.kind === 'u').map(key => JSON.stringify(key.columns)))].sort();
+        expect(actualUnique).toEqual((contract.unique ?? []).map(key => JSON.stringify(key)).sort());
         const foreign = keys.rows.filter(key => key.kind === 'f');
         expect(foreign.map(key => JSON.stringify([key.columns[0], key.target, key.delete_action])).sort())
             .toEqual((contract.foreign ?? []).map(key => JSON.stringify(key)).sort());
@@ -133,5 +179,45 @@ interface ConstraintRow {
             expect(key.columns).toHaveLength(1);
         }
         expect(keys.rows.every(key => key.validated && !key.deferrable)).toBe(true);
+    });
+
+    it.each(Object.entries(defaultsByTable))('%s preserves the migrated defaults', async (table, expected) => {
+        const result = await client.query<{ column_name: string; expression: string }>(
+            `SELECT a.attname AS column_name, pg_get_expr(d.adbin, d.adrelid) AS expression
+                FROM pg_attrdef d
+                JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+                JOIN pg_class t ON t.oid = d.adrelid
+                JOIN pg_namespace n ON n.oid = t.relnamespace
+               WHERE n.nspname = 'public' AND t.relname = $1 AND NOT a.attisdropped`, [table],
+        );
+        const actual = Object.fromEntries(result.rows.map(row => [row.column_name, normalizeDefault(row.expression)]));
+        expect(actual).toEqual(expected);
+    });
+
+    it.each(Object.entries(lookupIndexes))('%s retains its migration-owned lookup indexes', async (table, expected) => {
+        const result = await client.query<{
+            name: string; columns: string[]; valid: boolean; ready: boolean;
+            is_unique: boolean; is_partial: boolean; method: string;
+        }>(
+            `SELECT idx.relname AS name,
+                     ARRAY(SELECT a.attname::text ||
+                                  CASE WHEN (i.indoption[k - 1] & 1) = 1 THEN ' DESC' ELSE '' END
+                             FROM generate_series(1, i.indnkeyatts::integer) AS k
+                             JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[k - 1]
+                             ORDER BY k) AS columns,
+                     i.indisvalid AS valid, i.indisready AS ready, i.indisunique AS is_unique,
+                     i.indpred IS NOT NULL AS is_partial, am.amname AS method
+                FROM pg_index i
+                JOIN pg_class t ON t.oid = i.indrelid
+                JOIN pg_namespace n ON n.oid = t.relnamespace
+                JOIN pg_class idx ON idx.oid = i.indexrelid
+                JOIN pg_am am ON am.oid = idx.relam
+               WHERE n.nspname = 'public' AND t.relname = $1`, [table],
+        );
+        for (const [name, keys] of Object.entries(expected)) {
+            expect(result.rows.find(row => row.name === name)).toMatchObject({
+                columns: keys, valid: true, ready: true, is_unique: false, is_partial: false, method: 'btree',
+            });
+        }
     });
 });
