@@ -60,7 +60,7 @@ export class NasaPowerService {
     const startRaw = startDate.replace(/-/g, '');
     const endRaw = endDate.replace(/-/g, '');
     const params = parameters.join(',');
-    const cacheKey = `power:${lat.toFixed(2)}:${lng.toFixed(2)}:${startRaw}:${endRaw}:${params}`;
+    const cacheKey = JSON.stringify(['power', lat, lng, startRaw, endRaw, params]);
 
     try {
       return await rateLimitedFetch<DailyPoint[]>('nasaPower', cacheKey, async () => {

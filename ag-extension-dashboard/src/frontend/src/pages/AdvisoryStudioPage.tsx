@@ -14,7 +14,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { downloadJson } from '@/lib/downloadJson';
 import { confirmedVersion } from './advisoryStudio/workflowWriteReceipt';
 import { WorkflowRecoveryNotice } from './advisoryStudio/WorkflowRecoveryNotice';
-import { WorkflowRetry, isWorkflowConflict, type WriteAction } from './advisoryStudio/workflowRetry';
+import { createWorkflowRetry, isWorkflowConflict, type WriteAction } from './advisoryStudio/workflowRetry';
 
 export function AdvisoryStudioPage() {
   const { t } = useLanguage();
@@ -27,7 +27,7 @@ export function AdvisoryStudioPage() {
   const [steps, setSteps] = useState<WorkflowStep[]>(DEFAULT_TEMPLATES.maize_armyworm.steps);
   const [isSaving, setIsSaving] = useState(false);
   const writing = useRef(false);
-  const retry = useRef(new WorkflowRetry());
+  const retry = useRef(createWorkflowRetry());
   const [pendingAction, setPendingAction] = useState<WriteAction>();
   const [conflict, setConflict] = useState(false);
   const [reviewRequired, setReviewRequired] = useState(false);

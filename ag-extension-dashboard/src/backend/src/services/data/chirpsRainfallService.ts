@@ -120,7 +120,7 @@ export class ChirpsRainfallService {
     }
 
     const sourceUrl = chirpsMonthlyUrl(month);
-    const cacheKey = `monthly-africa:${month}:${latitude.toFixed(3)}:${longitude.toFixed(3)}`;
+    const cacheKey = JSON.stringify(['monthly-africa', month, latitude, longitude]);
 
     try {
       const rainfallMm = await rateLimitedFetch<number>('chirps', cacheKey, () =>

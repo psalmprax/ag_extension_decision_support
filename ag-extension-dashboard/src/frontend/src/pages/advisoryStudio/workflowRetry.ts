@@ -8,25 +8,25 @@ interface PendingRequest {
 }
 
 /** One unresolved request per editor. Never replace its key with a new one. */
-export class WorkflowRetry {
-  private pending: PendingRequest | undefined;
-  constructor(private readonly newKey: () => string = () => globalThis.crypto.randomUUID()) {}
-
-  get action(): WriteAction | undefined { return this.pending?.action; }
+export function createWorkflowRetry(newKey: () => string = () => globalThis.crypto.randomUUID()) {
+  let pending: PendingRequest | undefined;
+  return {
+  get action(): WriteAction | undefined { return pending?.action; },
 
   prepare(action: WriteAction, endpoint: string, payload: Record<string, unknown>) {
     const serialized = JSON.stringify(payload);
-    if (this.pending) {
-      if (this.pending.action !== action || this.pending.endpoint !== endpoint || this.pending.payload !== serialized) {
+    if (pending) {
+      if (pending.action !== action || pending.endpoint !== endpoint || pending.payload !== serialized) {
         throw new Error('Resolve the previous workflow request before submitting a different mutation');
       }
     } else {
-      this.pending = { action, endpoint, payload: serialized, requestKey: this.newKey() };
+      pending = { action, endpoint, payload: serialized, requestKey: newKey() };
     }
-    return { ...payload, requestKey: this.pending.requestKey };
-  }
+    return { ...payload, requestKey: pending.requestKey };
+  },
 
-  confirm(): void { this.pending = undefined; }
+  confirm(): void { pending = undefined; },
+  };
 }
 
 export function isWorkflowConflict(error: unknown): boolean {

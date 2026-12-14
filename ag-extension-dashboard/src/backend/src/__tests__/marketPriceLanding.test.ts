@@ -41,10 +41,11 @@ const faoRow = (itemCode: string, value: number, year: string) => ({
     flag: '',
 });
 
-/** The FAOSTAT cache key ends with the probed year, so the mock answers per year. */
+/** Decode the complete structured producer-price key, including the probed year. */
 function respondByYear(rowsByYear: Record<string, ReturnType<typeof faoRow>[]>): void {
     mockFetch.mockImplementation(async (_source: string, cacheKey: string) => {
-        const year = String(cacheKey).split(':').pop() ?? '';
+        const [kind, _endpoint, _area, _items, year] = JSON.parse(cacheKey) as [string, string, string, string[], string];
+        if (kind !== 'pp') throw new Error('Unexpected price request');
         return rowsByYear[year] ?? [];
     });
 }

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { WorkflowRetry, isWorkflowConflict } from '../pages/advisoryStudio/workflowRetry';
+import { createWorkflowRetry, isWorkflowConflict } from '../pages/advisoryStudio/workflowRetry';
 
 describe('workflow request retry identity', () => {
   it('reuses only the same action, endpoint and payload until confirmed', () => {
     let n = 0;
-    const retry = new WorkflowRetry(() => String(++n));
+    const retry = createWorkflowRetry(() => String(++n));
     const first = retry.prepare('save', '/workflows', { title: 'A' });
     expect(retry.prepare('save', '/workflows', { title: 'A' })).toEqual(first);
     expect(() => retry.prepare('publish', '/workflows', { title: 'A' })).toThrow();
