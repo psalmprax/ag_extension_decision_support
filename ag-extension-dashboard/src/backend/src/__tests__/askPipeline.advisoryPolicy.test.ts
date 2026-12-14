@@ -79,6 +79,20 @@ describe('Knowledge advisory policy integration', () => {
         expect(result.reviewStatus).toBe('unavailable');
     });
 
+    it('keeps farmer question content and identity out of pipeline informational logs', async () => {
+        const privateQuestion = 'Private-field-marker-721 maize damage';
+        const privateUser = 'private-user-marker-721';
+        await runAskQuestion(privateUser, privateQuestion);
+        const infoLogs = JSON.stringify(jest.mocked(logger.info).mock.calls);
+        const warningLogs = JSON.stringify(jest.mocked(logger.warn).mock.calls);
+        expect(infoLogs).not.toContain(privateQuestion);
+        expect(infoLogs).not.toContain(privateUser);
+        expect(warningLogs).not.toContain(privateQuestion);
+        expect(logger.info).toHaveBeenCalledWith('Getting RAG-based knowledge answer', {
+            attachmentCount: 0, bypassCache: false,
+        });
+    });
+
     it('preserves sourced infestation thresholds without treating them as insecticide doses', async () => {
         const answer = 'An example scouting threshold is 20% of plants affected [1]. Confirm the local threshold and maize growth stage before considering an insecticide; follow the registered label.';
         jest.mocked(VectorService.hybridSearch).mockResolvedValueOnce([{
