@@ -1172,7 +1172,7 @@ model UploadRecord {
 /// Deliberately independent of users, farmers and upload_records: the job
 /// must survive a hard deletion or FK cascade. Only opaque object identities.
 /// Retired media keys remain reserved, even after their record and deletion job disappear.
-/// Durable operator-supplied evidence of irreversible client-write quiescence.
+/// Durable final-object allocation, activation or cleanup intent.
 model UploadPromotionIntent {
   finalKey String @id @map("final_key") @db.VarChar(255)
   uploadId String @map("upload_id") @db.Uuid
@@ -1187,6 +1187,7 @@ model UploadPromotionIntent {
   @@map("upload_promotion_intents")
 }
 
+/// Durable operator-supplied evidence of irreversible write quiescence.
 model UploadClientWriteBarrier {
   storageKey String @id @map("storage_key") @db.VarChar(255)
   verifiedAt DateTime @default(now()) @map("verified_at") @db.Timestamp(6)

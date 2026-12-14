@@ -86,9 +86,19 @@ it('requires both explicit production flags and a private URL configuration', as
     await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('temporarily unavailable');
     expect(q).not.toHaveBeenCalled();
 });
+function mockPromotionReservation() {
+    q.mockResolvedValueOnce(row(pending))
+        .mockResolvedValueOnce(row({ id: pending.id }))
+        .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+        .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+}
+function mockWritten() { q.mockResolvedValueOnce({ rows: [], rowCount: 1 }); }
+
 it('promotes only the exact scanned bytes to a fresh server key and records its hash', async () => {
-    q.mockResolvedValueOnce(row(pending));
+    mockPromotionReservation();
+    mockWritten();
     q.mockImplementationOnce(async (_sql, params) => row(active(String(params?.[2]))));
+    q.mockResolvedValueOnce({ rows: [], rowCount: 1 });
     const result = await confirmDirectUpload(staging, owner);
     expect(result.storageKey).not.toBe(staging);
     expect(result.storageKey).not.toMatch(/^direct-staging-/);
@@ -98,7 +108,11 @@ it('promotes only the exact scanned bytes to a fresh server key and records its 
     expect(scan).toHaveBeenCalledWith(content);
     expect(storage.putObject).toHaveBeenCalledWith({ key: result.storageKey, buffer: content, contentType: 'image/png', createOnly: true });
     expect(q.mock.calls[1][0]).toContain("status = 'pending'");
-    expect(q.mock.calls[1][1]).toEqual([staging, owner, result.storageKey, sha]);
+    expect(q.mock.calls[2][0]).toContain('INSERT INTO upload_object_keys');
+    expect(q.mock.calls[3][0]).toContain('INSERT INTO upload_promotion_intents');
+    expect(q.mock.invocationCallOrder[3]).toBeLessThan(storage.putObject.mock.invocationCallOrder[0]);
+    expect(q.mock.calls[5][1]).toEqual([staging, owner, result.storageKey, sha]);
+    expect(q.mock.calls[6][0]).toContain('DELETE FROM upload_promotion_intents');
     expect(storage.deleteObject).toHaveBeenCalledWith(staging, { strict: true });
     expect(storage.putObject.mock.invocationCallOrder[0]).toBeGreaterThan(scan.mock.invocationCallOrder[0]);
 });
@@ -129,23 +143,29 @@ it('rejects a scanner refusal or changed length without promoting', async () => 
     await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('declared size');
     expect(storage.putObject).not.toHaveBeenCalled();
 });
-it('a losing confirmation deletes only its unused final key and returns the winner', async () => {
-    q.mockResolvedValueOnce(row(pending)).mockResolvedValueOnce(row(null)).mockResolvedValueOnce(row(active(finalWinner)));
+it('a losing confirmation durably queues only its unused final key and returns the winner', async () => {
+    mockPromotionReservation();
+    mockWritten();
+    q.mockResolvedValueOnce(row(null)).mockResolvedValueOnce({ rows: [], rowCount: 1 }).mockResolvedValueOnce(row(active(finalWinner)));
     await expect(confirmDirectUpload(staging, owner)).resolves.toMatchObject({ storageKey: finalWinner });
     const attempted = storage.putObject.mock.calls[0][0].key;
     expect(attempted).not.toBe(finalWinner);
-    expect(storage.deleteObject).toHaveBeenCalledWith(attempted, { strict: true });
-    expect(storage.deleteObject).not.toHaveBeenCalledWith(finalWinner, expect.anything());
+    expect(q.mock.calls[6][0]).toContain("state='purge_pending'");
+    expect(q.mock.calls[6][1]).toEqual([attempted, pending.id]);
+    expect(storage.deleteObject).not.toHaveBeenCalled();
 });
-it('does not activate or delete an object after a conditional write refusal', async () => {
-    q.mockResolvedValueOnce(row(pending));
+it('preserves a durable uncertain-write intent and never deletes after conditional refusal', async () => {
+    mockPromotionReservation();
     storage.putObject.mockRejectedValueOnce(new Error('Object storage upload failed: PreconditionFailed'));
     await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('PreconditionFailed');
-    expect(q).toHaveBeenCalledTimes(1);
+    expect(q).toHaveBeenCalledTimes(4);
+    expect(q.mock.calls[3][0]).toContain('INSERT INTO upload_promotion_intents');
     expect(storage.deleteObject).not.toHaveBeenCalled();
 });
 it('does not delete a potentially committed final object on an ambiguous database failure', async () => {
-    q.mockResolvedValueOnce(row(pending)).mockRejectedValueOnce(new Error('connection lost'));
+    mockPromotionReservation();
+    mockWritten();
+    q.mockRejectedValueOnce(new Error('connection lost'));
     await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('connection lost');
     expect(storage.putObject).toHaveBeenCalledTimes(1);
     expect(storage.deleteObject).not.toHaveBeenCalled();

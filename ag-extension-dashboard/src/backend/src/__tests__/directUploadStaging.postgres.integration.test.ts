@@ -5,6 +5,7 @@ import { query, withTransaction } from '@/services/databaseService';
 import { objectStorage } from '@/services/objectStorageService';
 import { scanForStorage } from '@/services/malwareScanService';
 import { createDirectUploadPresign, confirmDirectUpload, saveUpload, cleanupExpiredStagedUploads } from '@/services/uploadService';
+import { reconcilePromotionIntents } from '@/services/uploadPromotionIntents';
 
 jest.mock('@/services/databaseService', () => ({ query: jest.fn(), withTransaction: jest.fn() }));
 jest.mock('@/services/malwareScanService', () => ({ scanForStorage: jest.fn() }));
@@ -56,6 +57,7 @@ const scan = jest.mocked(scanForStorage);
         await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261220100000_upload_deletion_ledger/migration.sql'), 'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261221100000_upload_key_non_reuse/migration.sql'), 'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261222100000_upload_client_write_barrier/migration.sql'), 'utf8'));
+        await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261223100000_upload_promotion_intents/migration.sql'), 'utf8'));
         jest.mocked(query).mockImplementation((async (sql: string, params?: unknown[]) => {
             const result = await pool.query(sql, params);
             return { rows: result.rows, rowCount: result.rowCount ?? 0 };
@@ -76,7 +78,7 @@ const scan = jest.mocked(scanForStorage);
     });
     beforeEach(async () => {
         jest.clearAllMocks();
-        await pool.query('TRUNCATE upload_records, farmers, users, upload_deletion_jobs, upload_object_keys, upload_client_write_barriers');
+        await pool.query('TRUNCATE upload_records, farmers, users, upload_deletion_jobs, upload_object_keys, upload_client_write_barriers, upload_promotion_intents');
         await pool.query(`INSERT INTO users VALUES
             ($1,$2,'extension_officer','north',true,false,false),
             ($3,$2,'extension_officer','north',true,false,false)`, [owner, tenantA, other]);
@@ -126,7 +128,8 @@ const scan = jest.mocked(scanForStorage);
         await expect(confirmDirectUpload(storageKey, owner)).rejects.toThrow('no longer pending');
         const result = await pool.query('SELECT status, storage_key FROM upload_records');
         expect(result.rows).toEqual([{ status: 'pending', storage_key: storageKey }]);
-        expect(storage.deleteObject).toHaveBeenCalledWith(storage.putObject.mock.calls[0][0].key, { strict: true });
+        expect(storage.putObject).not.toHaveBeenCalled();
+        expect(storage.deleteObject).not.toHaveBeenCalled();
     });
     it('activates one final key with competing confirmations, then refuses replay after revocation', async () => {
         const { storageKey } = await reserve();
@@ -139,6 +142,14 @@ const scan = jest.mocked(scanForStorage);
             await barrier;
             return content;
         });
+        let writes = 0;
+        let releaseWrites!: () => void;
+        const writeBarrier = new Promise<void>(resolve => { releaseWrites = resolve; });
+        storage.putObject.mockImplementation(async () => {
+            if (++writes === 2) releaseWrites();
+            await writeBarrier;
+            return {} as Awaited<ReturnType<typeof objectStorage.putObject>>;
+        });
         const [first, second] = await Promise.all([
             confirmDirectUpload(storageKey, owner), confirmDirectUpload(storageKey, owner),
         ]);
@@ -148,7 +159,16 @@ const scan = jest.mocked(scanForStorage);
         expect(rows).toEqual([{ status: 'active', storage_key: first.storageKey, direct_staging_key: storageKey, scan_status: 'clean' }]);
         expect(storage.putObject).toHaveBeenCalledTimes(2);
         const registered = await pool.query('SELECT storage_key FROM upload_object_keys ORDER BY storage_key');
-        expect(registered.rows.map(row => row.storage_key).sort()).toEqual([storageKey, first.storageKey].sort());
+        const attemptedKeys = storage.putObject.mock.calls.map(call => call[0].key);
+        expect(registered.rows.map(row => row.storage_key).sort()).toEqual([storageKey, ...attemptedKeys].sort());
+        const unused = attemptedKeys.find(key => key !== first.storageKey);
+        expect((await pool.query('SELECT final_key, state FROM upload_promotion_intents')).rows)
+            .toEqual([{ final_key: unused, state: 'purge_pending' }]);
+        storage.deleteObject.mockRejectedValueOnce(new Error('storage offline'));
+        await expect(reconcilePromotionIntents()).resolves.toEqual({ purged: 0, pending: 1 });
+        await pool.query("UPDATE upload_promotion_intents SET attempted_at=NOW() - INTERVAL '6 minutes'");
+        await expect(reconcilePromotionIntents()).resolves.toEqual({ purged: 1, pending: 0 });
+        expect(storage.deleteObject).toHaveBeenCalledWith(unused, { strict: true });
         expect(storage.deleteObject).not.toHaveBeenCalledWith(first.storageKey, expect.anything());
         await pool.query('UPDATE users SET is_active=false WHERE id=$1', [owner]);
         await expect(confirmDirectUpload(storageKey, owner)).rejects.toThrow('expired or not owned');
@@ -213,6 +233,23 @@ const scan = jest.mocked(scanForStorage);
         } else {
             expect(storage.deleteObject).not.toHaveBeenCalledWith(attemptedKey, expect.anything());
         }
+    });
+
+    it('tracks ambiguous PUTs before storage and blocks expiry until the intent is reconciled', async () => {
+        const { storageKey } = await reserve();
+        storage.putObject.mockRejectedValueOnce(new Error('ambiguous storage acknowledgement'));
+        await expect(confirmDirectUpload(storageKey, owner)).rejects.toThrow('ambiguous storage acknowledgement');
+        const finalKey = storage.putObject.mock.calls[0][0].key;
+        expect((await pool.query('SELECT final_key,state FROM upload_promotion_intents')).rows)
+            .toEqual([{ final_key: finalKey, state: 'writing' }]);
+        await pool.query("UPDATE upload_records SET created_at=NOW() - INTERVAL '2 hours'");
+        await pool.query("INSERT INTO upload_client_write_barriers(storage_key,evidence_reference) VALUES ($1,'fixture: staging fence verified')", [storageKey]);
+        await expect(cleanupExpiredStagedUploads()).resolves.toBe(0);
+        await expect(reconcilePromotionIntents()).resolves.toEqual({ purged: 0, pending: 1 });
+        expect(storage.deleteObject).not.toHaveBeenCalled();
+        await pool.query("INSERT INTO upload_client_write_barriers(storage_key,evidence_reference) VALUES ($1,'fixture: final writer fenced')", [finalKey]);
+        await expect(reconcilePromotionIntents()).resolves.toEqual({ purged: 1, pending: 0 });
+        await expect(cleanupExpiredStagedUploads()).resolves.toBe(1);
     });
 
     it('does not reclaim expired reservations without verified write quiescence', async () => {

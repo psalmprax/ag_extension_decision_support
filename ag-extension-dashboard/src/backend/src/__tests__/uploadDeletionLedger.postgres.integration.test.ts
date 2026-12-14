@@ -34,6 +34,7 @@ const upload = '22222222-2222-4222-8222-222222222222';
         await client.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261220100000_upload_deletion_ledger/migration.sql'), 'utf8'));
         await client.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261221100000_upload_key_non_reuse/migration.sql'), 'utf8'));
         await client.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261222100000_upload_client_write_barrier/migration.sql'), 'utf8'));
+        await client.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261223100000_upload_promotion_intents/migration.sql'), 'utf8'));
         jest.mocked(query).mockImplementation((async (sql: string, params?: unknown[]) => {
             const result = await client.query(sql, params);
             return { rows: result.rows, rowCount: result.rowCount ?? 0 };
@@ -42,7 +43,7 @@ const upload = '22222222-2222-4222-8222-222222222222';
     beforeEach(async () => {
         jest.clearAllMocks();
         jest.mocked(purgeStoredUpload).mockResolvedValue(undefined);
-        await client.query('TRUNCATE upload_records, users, upload_deletion_jobs, upload_object_keys, upload_client_write_barriers');
+        await client.query('TRUNCATE upload_records, users, upload_deletion_jobs, upload_object_keys, upload_client_write_barriers, upload_promotion_intents');
         await client.query('INSERT INTO users VALUES ($1)', [owner]);
         await client.query(`INSERT INTO upload_records VALUES ($1,$2,'final.png','direct-staging-a.png',NOW() - INTERVAL '2 hours')`, [upload, owner]);
     });
