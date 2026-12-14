@@ -245,3 +245,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify raw table default and lookup-index contracts with exact-head PostgreSQL CI; audit shared SQL routines and trigger semantics independently, and document which indexes/constraints are intentionally redundant.
 
 - [ ] Verify legacy cosine migration and 16 routine tests on exact head; confirm boot no longer overwrites routine. Audit remaining runtime DDL ownership and high-risk trigger behavior, then return to maintainability debt. Avoid using legacy cosine for indexed retrieval.
+
+- [ ] Verify runtime bootstrap removal on fresh CI and dev boot, including no tenant/demo reassignment and migration failure propagation. Audit dev seed isolation, bound boot-time migration subprocess and advisory lock, and review remaining trigger contracts before wider feature development.

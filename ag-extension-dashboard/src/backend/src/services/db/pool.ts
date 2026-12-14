@@ -180,7 +180,7 @@ async function seedInitialData(): Promise<void> {
 /** Run a command asynchronously (never blocks the event loop). */
 function runCommand(cmd: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env } });
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, DATABASE_URL: config.database.url } });
     let output = '';
     child.stdout?.on('data', chunk => { output += chunk.toString(); });
     child.stderr?.on('data', chunk => { output += chunk.toString(); });
@@ -220,8 +220,7 @@ async function syncPrismaSchema(): Promise<void> {
 
     const dbPool = pool;
     if (!dbPool) {
-      logger.warn('Schema sync skipped: database pool is unavailable');
-      return;
+      throw new Error('Schema sync cannot run without a database pool');
     }
 
     const client = await dbPool.connect();
@@ -233,11 +232,18 @@ async function syncPrismaSchema(): Promise<void> {
       await runCommand('./node_modules/.bin/prisma', ['migrate', 'deploy']);
       logger.info('Database schema sync completed (advisory lock released)');
     } finally {
-      await client.query('SELECT pg_advisory_unlock($1)', [SCHEMA_SYNC_LOCK_ID]);
+      try {
+        await client.query('SELECT pg_advisory_unlock($1)', [SCHEMA_SYNC_LOCK_ID]);
+      } catch (error) {
+        // Destroy a session whose lock state could not be confirmed.
+        client.release(true);
+        throw error;
+      }
       client.release();
     }
   } catch (error) {
     logger.warn('Prisma schema sync / migration failed:', error instanceof Error ? error.message : error);
+    throw error;
   }
 }
 
