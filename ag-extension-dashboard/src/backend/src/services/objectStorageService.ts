@@ -440,23 +440,37 @@ class ObjectStorageService {
       throw new Error('Invalid direct upload staging request');
     }
     if (!this.s3Client || !this.config.bucket) throw new Error('Direct upload requires cloud object storage');
-    const response = await this.s3Client.send(new GetObjectCommand({ Bucket: this.config.bucket, Key: cleanKey }));
-    if (!(response.Body instanceof Readable)) throw new Error('Invalid staging object stream');
-    const body = response.Body;
+    const controller = new AbortController();
+    const timeoutMs = 60_000;
+    let body: Readable | undefined;
+    // The deadline covers both the request and a stalled response body.
+    const timer = setTimeout(() => {
+      controller.abort();
+      body?.destroy(new Error('Direct upload staging read timed out'));
+    }, timeoutMs);
     try {
+      const response = await this.s3Client.send(
+        new GetObjectCommand({ Bucket: this.config.bucket, Key: cleanKey }),
+        { abortSignal: controller.signal }
+      );
+      if (!(response.Body instanceof Readable)) throw new Error('Invalid staging object stream');
+      body = response.Body;
+      if (controller.signal.aborted) throw new Error('Direct upload staging read timed out');
       if (response.ContentLength !== expectedBytes) throw new Error('File size does not match the declared size');
-      const chunks: Buffer[] = [];
+      // Allocate once rather than retain both all chunks and a second concatenated copy.
+      const buffer = Buffer.allocUnsafe(expectedBytes);
       let total = 0;
       for await (const chunk of body) {
         const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        if (total + bytes.length > expectedBytes) throw new Error('File size does not match the declared size');
+        bytes.copy(buffer, total);
         total += bytes.length;
-        if (total > expectedBytes) throw new Error('File size does not match the declared size');
-        chunks.push(bytes);
       }
       if (total !== expectedBytes) throw new Error('File size does not match the declared size');
-      return Buffer.concat(chunks, total);
+      return buffer;
     } finally {
-      body.destroy();
+      clearTimeout(timer);
+      body?.destroy();
     }
   }
 

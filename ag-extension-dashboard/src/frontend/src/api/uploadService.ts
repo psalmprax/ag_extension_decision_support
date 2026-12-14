@@ -1,3 +1,4 @@
+import axios from 'axios';
 import apiClient from './client';
 
 export interface UploadedFile {
@@ -77,7 +78,9 @@ export const confirmDirectUpload = async (storageKey: string): Promise<UploadedF
 
 /**
  * Upload large video, audio, or document files directly to Cloudflare R2 / S3 via Presigned URL.
- * Bypasses backend webserver RAM and network bottlenecks. Falls back to multipart upload if presigning is unavailable.
+ * Sends the initial PUT to object storage; confirmation still scans through the backend.
+ * Only fall back when the server explicitly rejects presigning as unavailable.
+ * After a reservation exists, retry confirmation by staging key, not by creating another upload.
  */
 // fallow-ignore-next-line unused-export
 export const uploadLargeMediaDirect = async (
@@ -85,44 +88,58 @@ export const uploadLargeMediaDirect = async (
   farmerId?: string,
   onProgress?: (percent: number) => void
 ): Promise<UploadedFile> => {
+  let reservation: Awaited<ReturnType<typeof requestPresignedUpload>>;
   try {
-    const { uploadUrl, storageKey } = await requestPresignedUpload({
+    reservation = await requestPresignedUpload({
       filename: file.name,
       mimeType: file.type || 'application/octet-stream',
       sizeBytes: file.size,
       farmerId,
     });
+  } catch (error) {
+    // Authorization, quota, network, and ambiguous reservation failures are
+    // not reasons to retry through another write path.
+    const unavailable = axios.isAxiosError(error) && error.response?.status === 400 &&
+      typeof error.response.data?.error === 'string' &&
+      /^(Direct uploads are temporarily unavailable|Presigned upload URLs require cloud object storage|Direct upload staging requires private object storage)/.test(error.response.data.error);
+    if (unavailable) return uploadFile(file, farmerId);
+    throw error;
+  }
 
-    // Upload directly to Cloudflare R2 / S3
+  const { uploadUrl, storageKey } = reservation;
+  try {
     await new Promise<void>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('PUT', uploadUrl);
+      xhr.timeout = 15 * 60_000;
       xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
-
       if (xhr.upload && onProgress) {
         xhr.upload.onprogress = (e) => {
-          if (e.lengthComputable) {
-            onProgress(Math.round((e.loaded / e.total) * 100));
-          }
+          if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
         };
       }
-
       xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve();
-        } else {
-          reject(new Error(`Direct storage upload failed with status ${xhr.status}`));
-        }
+        if (xhr.status >= 200 && xhr.status < 300) resolve();
+        else reject(new Error(`Direct storage upload failed with status ${xhr.status}`));
       };
-
       xhr.onerror = () => reject(new Error('Network error during direct object storage upload'));
+      xhr.ontimeout = () => reject(new Error('Direct object storage upload timed out'));
+      xhr.onabort = () => reject(new Error('Direct object storage upload aborted'));
       xhr.send(file);
     });
-
-    // Confirm with backend to activate the record
-    return await confirmDirectUpload(storageKey);
-  } catch {
-    // Graceful fallback to multipart standard upload if cloud presigning isn't active
-    return await uploadFile(file, farmerId);
+    // Confirmation is domain-idempotent: the same staging key returns the
+    // same final object. One retry on an ambiguous transport failure is safe.
+    try {
+      return await confirmDirectUpload(storageKey);
+    } catch (error) {
+      if (!axios.isAxiosError(error) || (error.response && error.response.status < 500)) throw error;
+      return await confirmDirectUpload(storageKey);
+    }
+  } catch (cause) {
+    // Keep the reservation identity available to the caller for recovery.
+    // Never log or expose the signed PUT URL in the error.
+    throw Object.assign(new Error('Direct upload was not confirmed; retry confirmation with the existing staging key.', { cause }), {
+      stagingKey: storageKey,
+    });
   }
 };

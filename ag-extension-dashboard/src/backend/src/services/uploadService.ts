@@ -275,6 +275,33 @@ export async function purgeStoredUpload(storageKey: string): Promise<void> {
 // Enabling production staging requires explicit operator attestation and no configured
 // public URL. This is not a substitute for actually testing the bucket/CDN policy.
 const STAGING_PREFIX = 'direct-staging-';
+
+// Read the current account and farmer assignment from the database, not the
+// role/tenant snapshot taken when a URL was issued. Only the system admin may
+// access a farmer across organisations; other admins must share its tenant.
+// The SQL fragment only accepts these two internal, fixed expressions.
+function directFarmerScope(farmer: '$2::uuid' | 'ur.farmer_id'): string {
+  return `(${farmer} IS NULL OR EXISTS (
+    SELECT 1 FROM farmers f WHERE f.id = ${farmer}
+      AND f.is_active IS TRUE AND f.is_demo IS NOT TRUE
+      AND ((u.role = 'admin' AND u.is_system_admin IS TRUE)
+        OR (u.tenant_id IS NOT NULL AND u.tenant_id = f.tenant_id AND (
+          u.role = 'admin'
+          OR (u.role IN ('extension_officer', 'agent') AND f.assigned_officer_id = u.id)
+          OR (u.role = 'regional_manager' AND u.region IS NOT NULL AND u.region = f.region)
+          OR (u.role = 'farmer' AND f.user_id = u.id)
+        )))
+  ))`;
+}
+
+const DIRECT_ACCOUNT_SCOPE = `u.is_active IS TRUE AND u.is_demo IS NOT TRUE
+  AND u.role IN ('admin', 'extension_officer', 'agent', 'regional_manager', 'farmer')`;
+const CURRENT_RESERVATION_SCOPE = `EXISTS (
+  SELECT 1 FROM users u WHERE u.id = ur.owner_user_id
+    AND ${DIRECT_ACCOUNT_SCOPE}
+    AND u.tenant_id IS NOT DISTINCT FROM ur.tenant_id
+    AND ${directFarmerScope('ur.farmer_id')}
+)`;
 function assertDirectUploadAllowed(): void {
   if (process.env.NODE_ENV === 'production' &&
       (process.env.DIRECT_UPLOAD_STAGING_ENABLED !== 'true' ||
@@ -312,7 +339,8 @@ export async function createDirectUploadPresign(params: {
     `INSERT INTO upload_records
       (tenant_id, owner_user_id, farmer_id, storage_key, direct_staging_key, original_name, mime_type, size_bytes, sha256, status)
      SELECT u.tenant_id, $1, $2, $3, $3, $4, $5, $6, $7, 'pending'
-     FROM users u WHERE u.id = $1
+     FROM users u WHERE u.id = $1 AND ${DIRECT_ACCOUNT_SCOPE}
+       AND ${directFarmerScope('$2::uuid')}
      RETURNING id`,
     [
       params.ownerUserId,
@@ -324,7 +352,7 @@ export async function createDirectUploadPresign(params: {
       'pending',
     ]
   );
-  if (reservation.rowCount !== 1) throw new Error('Upload owner was not found');
+  if (reservation.rowCount !== 1) throw new Error('Direct upload reservation not authorized');
 
   return { uploadUrl, storageKey, publicUrl: null };
 }
@@ -343,9 +371,10 @@ interface StagedUploadRow {
 async function findStagedUpload(stagingKey: string, ownerUserId: string): Promise<StagedUploadRow | undefined> {
   const result = await query<StagedUploadRow>(
     `SELECT id, storage_key, original_name, mime_type, size_bytes, sha256, status, scan_status
-     FROM upload_records
+     FROM upload_records ur
      WHERE direct_staging_key = $1 AND owner_user_id = $2
-       AND (status = 'active' OR (status = 'pending' AND created_at >= NOW() - INTERVAL '1 hour'))`,
+       AND (status = 'active' OR (status = 'pending' AND created_at >= NOW() - INTERVAL '1 hour'))
+       AND ${CURRENT_RESERVATION_SCOPE}`,
     [stagingKey, ownerUserId]
   );
   return result.rows[0];
@@ -389,10 +418,11 @@ async function confirmStagedUpload(stagingKey: string, ownerUserId: string): Pro
   let activated;
   try {
     activated = await query<StagedUploadRow>(
-      `UPDATE upload_records SET storage_key = $3, sha256 = $4, scan_status = 'clean', status = 'active',
+      `UPDATE upload_records ur SET storage_key = $3, sha256 = $4, scan_status = 'clean', status = 'active',
              scan_attempted_at = NOW()
        WHERE direct_staging_key = $1 AND owner_user_id = $2 AND storage_key = $1
          AND status = 'pending' AND created_at >= NOW() - INTERVAL '1 hour'
+         AND ${CURRENT_RESERVATION_SCOPE}
        RETURNING id, storage_key, original_name, mime_type, size_bytes, sha256, status, scan_status`,
       [stagingKey, ownerUserId, finalKey, sha256]
     );

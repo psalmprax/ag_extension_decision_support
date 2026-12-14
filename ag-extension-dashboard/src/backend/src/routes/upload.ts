@@ -308,7 +308,12 @@ router.post('/confirm', async (req: Request, res: Response) => {
     }
 
     const confirmed = await confirmDirectUpload(String(storageKey), user.userId);
-    return res.status(200).json({ success: true, data: confirmed });
+    // Keep service fields for existing clients and provide the same media DTO
+    // names as multipart uploads (the staging identity is not a filename).
+    return res.status(200).json({ success: true, data: {
+      ...confirmed, filename: confirmed.storageKey, mimetype: confirmed.mimeType,
+      source: objectStorage.getBackendType(),
+    } });
   } catch (error) {
     logger.error('Confirm upload error:', error);
     return safeError(res, 400, error instanceof Error ? error.message : 'Confirmation failed');
