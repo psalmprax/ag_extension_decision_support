@@ -151,8 +151,13 @@ describe('what a farmer is told', () => {
 
     it('does not certify many correlated photos or old metrics with no independent farm evidence', () => {
         expect(validationFor('Northern Leaf Blight',[{...passing,distinct_farmers:farms,correct_farms:1}]).status).toBe('below_threshold');
-        const {correct_farms: _legacyMissing,...legacy}=passing;
-        expect(validationFor('Northern Leaf Blight',[legacy]).status).toBe('below_threshold');
+        expect(validationFor('Northern Leaf Blight',[{label:passing.label,samples:passing.samples,correct:passing.correct,distinct_farmers:farms}]).status).toBe('below_threshold');
+    });
+
+    it('does not validate a response with an unidentified provider even if a model name is present', async () => {
+        const result = await withValidation(rustAnalysis({ provider: null, model: 'gemini-3.5-flash' }), 'Maize');
+        expect(mockQuery).not.toHaveBeenCalled();
+        expect(result.validation?.status).toBe('not_tested');
     });
 
     it('never calls a diagnosis tested when it cannot tell which model gave it', async () => {

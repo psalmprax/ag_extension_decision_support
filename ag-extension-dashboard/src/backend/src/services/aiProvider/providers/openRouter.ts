@@ -181,8 +181,8 @@ export class OpenRouterProvider extends BaseAIProvider {
     }, 45000); // photos take longer than text, as with the main vision provider
     return {
       analysis: raw.choices[0]?.message?.content ?? '',
-      // The router reports the model it chose.
-      model: raw.model || model,
+      // Only a reported model identifies the routed response.
+      model: raw.model?.trim() || '',
       provider: 'OpenRouter',
       usage: raw.usage ? {
         promptTokens: raw.usage.prompt_tokens ?? 0,
