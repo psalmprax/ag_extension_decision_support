@@ -53,6 +53,15 @@ describe('enqueueAdvisoryReview', () => {
             })).resolves.toBeNull();
             expect(mockQuery.mock.calls[0]?.[0]).toContain('JOIN LATERAL');
             expect(mockQuery.mock.calls[0]?.[0]).not.toContain('LEFT JOIN LATERAL');
+            const sql = mockQuery.mock.calls[0][0];
+            expect(sql).toContain('u.tenant_id=profile.tenant_id');
+            expect(sql).toContain('profile.is_active IS TRUE');
+            expect(sql).toContain('profile.is_demo IS NOT TRUE');
+            expect(sql).toContain('u.is_active IS TRUE');
+            expect(sql).toContain('u.is_demo IS NOT TRUE');
+            expect(sql).toContain("u.role = 'farmer'");
+            expect(sql).toContain('FOR SHARE OF u');
+            expect(sql).not.toContain('COALESCE(f.tenant_id');
         });
         it('retains the entire knowledge review and uses the database deadline', async () => {
             mockQuery.mockResolvedValueOnce({ rows: [{ id: 'r' }] });
