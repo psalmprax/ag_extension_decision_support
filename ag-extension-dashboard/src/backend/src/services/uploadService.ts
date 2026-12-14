@@ -1,3 +1,4 @@
+import { trustedWriteEvidenceSql, assertWriteEvidenceIsolation } from '@/services/uploadWriteEvidencePrivileges';
 import crypto from 'crypto';
 import path from 'path';
 import { query, withTransaction } from '@/services/databaseService';
@@ -332,7 +333,7 @@ const CURRENT_RESERVATION_SCOPE = `EXISTS (
     AND u.tenant_id IS NOT DISTINCT FROM ur.tenant_id
     AND ${directFarmerScope('ur.farmer_id')}
 )`;
-function assertDirectUploadAllowed(): void {
+async function assertDirectUploadAllowed(): Promise<void> {
   if (process.env.NODE_ENV === 'production' &&
       (process.env.DIRECT_UPLOAD_STAGING_ENABLED !== 'true' ||
        process.env.DIRECT_UPLOAD_PRIVATE_BUCKET_VERIFIED !== 'true' ||
@@ -340,6 +341,7 @@ function assertDirectUploadAllowed(): void {
        objectStorage.getConfig().publicUrl)) {
     throw new Error('Direct uploads are temporarily unavailable in production; use the standard upload endpoint.');
   }
+  await assertWriteEvidenceIsolation();
 }
 
 export async function createDirectUploadPresign(params: {
@@ -349,7 +351,7 @@ export async function createDirectUploadPresign(params: {
   ownerUserId: string;
   farmerId?: string;
 }): Promise<{ uploadUrl: string; storageKey: string; publicUrl?: string | null }> {
-  assertDirectUploadAllowed();
+  await assertDirectUploadAllowed();
   if (!Number.isSafeInteger(params.sizeBytes) || params.sizeBytes <= 0 || params.sizeBytes > MAX_UPLOAD_BYTES) {
     throw new Error(`File size must be between 1 byte and ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB`);
   }
@@ -514,7 +516,7 @@ async function confirmStagedUpload(stagingKey: string, ownerUserId: string): Pro
 
 /** Confirm only staged direct uploads; legacy keys may still be client-writable. */
 export async function confirmDirectUpload(storageKey: string, ownerUserId: string): Promise<UploadResult> {
-  assertDirectUploadAllowed();
+  await assertDirectUploadAllowed();
   if (storageKey !== path.basename(storageKey) || !storageKey.startsWith(STAGING_PREFIX)) {
     throw new Error('Legacy or invalid direct upload key; request a new staging URL');
   }
@@ -533,6 +535,7 @@ export async function cleanupExpiredStagedUploads(limit = 50): Promise<number> {
        AND NOT EXISTS (SELECT 1 FROM upload_promotion_intents p WHERE p.upload_id = upload_records.id)
        AND EXISTS (SELECT 1 FROM upload_client_write_barriers b
          WHERE b.storage_key = upload_records.client_write_key
+           AND ${trustedWriteEvidenceSql()}
            AND b.verified_at >= upload_records.created_at + INTERVAL '1 hour'
            AND b.verified_at <= NOW())
      ORDER BY purge_attempted_at ASC NULLS FIRST, created_at ASC, id LIMIT $1`,

@@ -86,6 +86,18 @@ it('requires both explicit production flags and a private URL configuration', as
     await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('temporarily unavailable');
     expect(q).not.toHaveBeenCalled();
 });
+it('refuses production direct signing and confirmation with an unisolated evidence role', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.DIRECT_UPLOAD_STAGING_ENABLED = 'true';
+    process.env.DIRECT_UPLOAD_PRIVATE_BUCKET_VERIFIED = 'true';
+    process.env.DIRECT_UPLOAD_WRITE_BARRIER_WORKFLOW_VERIFIED = 'true';
+    q.mockResolvedValueOnce(row({ isolated: false })).mockResolvedValueOnce(row({ isolated: false }));
+    await expect(createDirectUploadPresign({originalName:'field.png',mimeType:'image/png',sizeBytes:content.length,ownerUserId:owner})).rejects.toThrow('evidence privileges');
+    await expect(confirmDirectUpload(staging,owner)).rejects.toThrow('evidence privileges');
+    expect(storage.getPresignedUploadUrl).not.toHaveBeenCalled();
+    expect(storage.readDirectStagingObject).not.toHaveBeenCalled();
+    expect(q.mock.calls[0][0]).toContain('pg_has_role');
+});
 function mockPromotionReservation() {
     q.mockResolvedValueOnce(row(pending))
         .mockResolvedValueOnce(row({ id: pending.id }))

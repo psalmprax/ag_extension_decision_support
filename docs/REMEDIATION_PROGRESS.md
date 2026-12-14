@@ -273,3 +273,7 @@ Added docs/INTEGRATION_ACCEPTANCE_AND_RETIREMENT.md and scripts/upload-reconcili
 ## CI correction for provider retrieval
 
 Exact head 47379079 failed the backend build in Quality Gates, CI/CD and the production container CVE build because String.replaceAll is not part of the backend's ES2020 library configuration. Migration replay and all other applicable CI/CD jobs passed. Replaced the three date conversions with a single ISO-date slicing helper and asserted exact request date parameters in the existing retrieval test. No global compiler target, provider guard, or validation requirement was weakened. Fresh CI is required.
+
+## Evidence privilege enforcement candidate
+
+The 63d17d50 backend CI job 151662691698 passed 2,911 tests (48 skipped), including actual PostgreSQL dataset/provenance and agricultural ingestion suites, new provider retrieval fixtures, and corrected AIHubMix response-model tests. Migration replay, cybersecurity and modern web checks passed; frontend CI was still active. Added a production-only privilege tripwire to direct signing/confirmation and each evidence-dependent cleanup predicate. It refuses to trust evidence when the actual database session or its reachable roles can mutate/own the evidence table, administer roles or create objects in the evidence schema. The existing external verification gate remains open; tests simulate role permissions, not provider quiescence. New exact-head CI required.

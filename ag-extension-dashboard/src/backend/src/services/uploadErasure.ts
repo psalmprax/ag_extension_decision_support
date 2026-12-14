@@ -1,3 +1,4 @@
+import { trustedWriteEvidenceSql } from '@/services/uploadWriteEvidencePrivileges';
 import { query } from '@/services/databaseService';
 import { purgeStoredUpload } from '@/services/uploadService';
 import { logger } from '@/utils/logger';
@@ -25,6 +26,7 @@ export async function reconcileUploadErasure(options: { farmerId?: string; limit
             AND (client_write_key IS NULL OR EXISTS (
                 SELECT 1 FROM upload_client_write_barriers b
                  WHERE b.storage_key = upload_records.client_write_key
+                   AND ${trustedWriteEvidenceSql()}
                    AND b.verified_at >= upload_records.created_at + INTERVAL '1 hour'
                    AND b.verified_at <= NOW()
             ))

@@ -44,3 +44,7 @@ Only after acceptance of the two PR #283 operational findings and all current te
 - NASA POWER temporal data services and resolution: https://power.larc.nasa.gov/docs/services/
 - ISRIC SoilGrids service status: https://isric.org/explore/soilgrids/
 - ISRIC conversion factors: https://docs.isric.org/globaldata/soilgrids/SoilGrids_faqs_01.html
+
+## Production evidence privilege gate (candidate)
+
+The consolidated candidate now checks the actual SQL session's evidence-table privileges before production direct signing/confirmation, and in the evidence-dependent cleanup predicates themselves. A privileged runtime cannot consume a barrier row merely because its timestamp looks valid. Normal cleanup without a client-write barrier is not disabled. Both current_user and session_user and their reachable roles are checked; the test/development path retains explicit fixture behavior. This is a conservative runtime tripwire, not complete database privilege attestation (e.g. SECURITY DEFINER functions, privileged extension code, other connections and infrastructure control still need review). Provision a genuinely independent role and verify provider fencing before production activation. No live role changes were made.

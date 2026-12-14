@@ -1,3 +1,4 @@
+import { trustedWriteEvidenceSql } from '@/services/uploadWriteEvidencePrivileges';
 import path from 'path';
 import { query } from '@/services/databaseService';
 import { purgeStoredUpload } from '@/services/uploadService';
@@ -24,6 +25,7 @@ export async function reconcileDeletedUploads(options: { limit?: number; budgetM
             AND (client_write_key IS NULL OR EXISTS (
                 SELECT 1 FROM upload_client_write_barriers b
                  WHERE b.storage_key = upload_deletion_jobs.client_write_key
+                   AND ${trustedWriteEvidenceSql()}
                    AND b.verified_at >= upload_deletion_jobs.client_write_not_before
                    AND b.verified_at <= NOW()
             ))
@@ -42,6 +44,7 @@ export async function reconcileDeletedUploads(options: { limit?: number; budgetM
                 AND (client_write_key IS NULL OR EXISTS (
                 SELECT 1 FROM upload_client_write_barriers b
                  WHERE b.storage_key = upload_deletion_jobs.client_write_key
+                   AND ${trustedWriteEvidenceSql()}
                    AND b.verified_at >= upload_deletion_jobs.client_write_not_before
                    AND b.verified_at <= NOW()
             ))

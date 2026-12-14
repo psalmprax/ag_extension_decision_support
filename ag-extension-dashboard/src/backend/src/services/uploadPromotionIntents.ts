@@ -1,3 +1,4 @@
+import { trustedWriteEvidenceSql } from '@/services/uploadWriteEvidencePrivileges';
 import path from 'path';
 import { query, withTransaction } from '@/services/databaseService';
 import { purgeStoredUpload } from '@/services/uploadService';
@@ -9,12 +10,13 @@ interface PromotionJob { final_key: string; upload_id: string; kind: 'staged' | 
 // infer its outcome from age. Only externally verified irreversible write
 // quiescence permits its cleanup. A written intent records a successful
 // single-attempt server PUT; after the recovery grace it can be claimed.
-const ELIGIBLE = `(
+const eligible = () => `(
     state = 'purge_pending'
     OR (state = 'written' AND written_at < NOW() - INTERVAL '5 minutes')
     OR (state = 'writing' AND EXISTS (
         SELECT 1 FROM upload_client_write_barriers b
          WHERE b.storage_key = upload_promotion_intents.final_key
+           AND ${trustedWriteEvidenceSql()}
            -- A refused conditional PUT may belong to a pre-existing
            -- external object. Quiescence alone cannot authorize its removal.
            AND b.orphan_purge_authorized IS TRUE
@@ -27,7 +29,7 @@ export async function reconcilePromotionIntents(options: { limit?: number; budge
     const deadline = Date.now() + (options.budgetMs ?? 60_000);
     const { rows } = await query<PromotionJob>(
         `SELECT final_key, upload_id, kind FROM upload_promotion_intents
-          WHERE ${ELIGIBLE}
+          WHERE ${eligible()}
             AND (attempted_at IS NULL OR attempted_at < NOW() - INTERVAL '5 minutes')
           ORDER BY attempted_at ASC NULLS FIRST, created_at ASC, final_key LIMIT $1`,
         [options.limit ?? 20]);
@@ -38,7 +40,7 @@ export async function reconcilePromotionIntents(options: { limit?: number; budge
         // Once claimed, it cannot become a live upload.
         const claim = await query<{ attempts: number }>(
             `UPDATE upload_promotion_intents SET state='purge_pending', attempted_at=NOW(), attempts=attempts+1
-              WHERE final_key=$1 AND upload_id=$2 AND ${ELIGIBLE}
+              WHERE final_key=$1 AND upload_id=$2 AND ${eligible()}
                 AND (attempted_at IS NULL OR attempted_at < NOW() - INTERVAL '5 minutes')
               RETURNING attempts`, [job.final_key, job.upload_id]);
         const attempt = claim.rows[0]?.attempts;
