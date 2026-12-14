@@ -388,7 +388,7 @@ export async function categorizeQuery(queryText: string, options?: ReasonOptions
     } catch (error) {
         const isTimeout = (error as Error).message?.includes('categorizeQuery timed out');
         if (isTimeout) {
-            logger.warn(`categorizeQuery timeout for: "${queryText.substring(0, 80)}" — falling back to general_inquiry`);
+            logger.warn('categorizeQuery timeout — falling back to general_inquiry');
         } else {
             logger.error('categorizeQuery failed:', error);
         }
@@ -577,7 +577,7 @@ export async function runAskQuestion(
 ): Promise<FinalAnswer> {
     const extractedQuery = extractAgronomicIntakeContext(queryText);
     const cleanQueryText = normalizeAgronomicQuery(extractedQuery.query);
-    logger.info(`Getting RAG-based answer for query: "${queryText}" (normalized: "${cleanQueryText}", User: ${userId}, Attachments: ${attachments?.length || 0}, PreferredProvider: ${options?.preferredProvider || 'default'}, BypassCache: ${Boolean(options?.bypassCache)})`);
+    logger.info('Getting RAG-based knowledge answer', { attachmentCount: attachments?.length || 0, bypassCache: Boolean(options?.bypassCache) });
 
     const userContext: UserLocation & { tenantId?: string | null } = await resolveUserContextSafely(userId, cleanQueryText);
     const locationContext = resolveLocationContext(cleanQueryText, options, extractedQuery.context, userContext);
@@ -606,7 +606,7 @@ export async function runAskQuestion(
         await lookupCachedAnswer(() => checkExactCachesOnly(cleanQueryText, redisKey, true), 'Knowledge answer cache', attachments, options) ??
         await lookupCachedAnswer(() => findSharedAnswer(sharedKey), 'Shared answer cache', attachments, options);
     if (cachedAnswer) {
-        logger.info(`Answer cache HIT (pre-categorization) for query: "${cleanQueryText}"`);
+        logger.info('Knowledge answer cache hit (pre-categorization)');
         // A cache entry cannot survive a change in source permissions. If any source
         // is no longer eligible, drop the old generated text and continue through fresh retrieval.
         const currentSources = await revalidateCachedSources(cachedAnswer, reasonOptions);
