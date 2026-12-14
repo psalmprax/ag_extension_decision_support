@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import path from 'path';
 import { query } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
-import { scanForStorage, type StoredScanStatus } from '@/services/malwareScanService';
+import { scanForStorage } from '@/services/malwareScanService';
 import { objectStorage } from '@/services/objectStorageService';
 import { detectVideoContainer } from '@/services/videoContainer';
 
@@ -329,16 +329,6 @@ export async function createDirectUploadPresign(params: {
   return { uploadUrl, storageKey, publicUrl: null };
 }
 
-/** A direct upload that failed its checks: its file is removed and its record closed. */
-async function discardDirectUpload(storageKey: string, ownerUserId: string): Promise<void> {
-  await objectStorage.deleteObject(storageKey);
-  await query(
-    `UPDATE upload_records SET status = 'deleted', deleted_at = NOW()
-      WHERE storage_key = $1 AND owner_user_id = $2 AND status = 'pending'`,
-    [storageKey, ownerUserId]
-  );
-}
-
 interface StagedUploadRow {
   id: string;
   storage_key: string;
@@ -423,85 +413,12 @@ async function confirmStagedUpload(stagingKey: string, ownerUserId: string): Pro
   return stagedResult(activated.rows[0]);
 }
 
-/**
- * Activates a file the client put in object storage itself. It gets the checks a file sent
- * through the API gets: the declared size and type, and the malware scan. Without them a direct
- * upload would bypass all three.
- */
+/** Confirm only staged direct uploads; legacy keys may still be client-writable. */
 export async function confirmDirectUpload(storageKey: string, ownerUserId: string): Promise<UploadResult> {
   assertDirectUploadAllowed();
-  const cleanKey = path.basename(storageKey);
-  if (storageKey !== cleanKey) throw new Error('Invalid storage key');
-  if (cleanKey.startsWith(STAGING_PREFIX)) {
-    if (objectStorage.getConfig().publicUrl) throw new Error('Direct upload staging requires private object storage');
-    return confirmStagedUpload(cleanKey, ownerUserId);
+  if (storageKey !== path.basename(storageKey) || !storageKey.startsWith(STAGING_PREFIX)) {
+    throw new Error('Legacy or invalid direct upload key; request a new staging URL');
   }
-  // Old signed PUT keys were not isolated from their final object. Never confirm
-  // one outside legacy unit-test compatibility; issue a new staged upload instead.
-  if (process.env.NODE_ENV !== 'test') throw new Error('Legacy direct upload expired; request a new staging URL');
-  const pending = await query<{ mime_type: string; size_bytes: number }>(
-    `SELECT mime_type, size_bytes FROM upload_records
-      WHERE storage_key = $1 AND owner_user_id = $2 AND status = 'pending'`,
-    [cleanKey, ownerUserId]
-  );
-  const record = pending.rows[0];
-  if (!record) {
-    throw new Error('Upload record not found or not owned by user');
-  }
-  const storedSize = await objectStorage.objectSize(cleanKey);
-  if (storedSize === null) {
-    throw new Error('Object not found in storage. Ensure direct upload finished before confirming.');
-  }
-  // Checked before reading: a client could put far more than it declared.
-  if (storedSize !== Number(record.size_bytes)) {
-    await discardDirectUpload(cleanKey, ownerUserId);
-    throw new Error('File size does not match the declared size');
-  }
-
-  const buffer = await objectStorage.getObject(cleanKey);
-  const mimeType = normalizeMimeType(record.mime_type);
-  let scanStatus: StoredScanStatus;
-  try {
-    if (buffer.length !== Number(record.size_bytes)) throw new Error('File size does not match the declared size');
-    if (!signatureMatches(buffer, mimeType)) throw new Error('File content does not match the declared type');
-    scanStatus = await scanForStorage(buffer);
-  } catch (error) {
-    // Unless the scanner was only unavailable (the client may confirm again), the file is not kept.
-    const retryable = error instanceof Error && /scanner unavailable/.test(error.message);
-    if (!retryable) await discardDirectUpload(cleanKey, ownerUserId);
-    throw error;
-  }
-  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
-
-  const result = await query<{
-    id: string;
-    original_name: string;
-    mime_type: string;
-    size_bytes: number;
-    sha256: string;
-  }>(
-    `UPDATE upload_records
-     SET status = 'active', sha256 = $3, scan_status = $4
-     WHERE storage_key = $1 AND owner_user_id = $2 AND status = 'pending'
-     RETURNING id, original_name, mime_type, size_bytes, sha256`,
-    [cleanKey, ownerUserId, sha256, scanStatus]
-  );
-
-  const row = result.rows[0];
-  if (!row) {
-    throw new Error('Upload record not found or not owned by user');
-  }
-
-  const config = objectStorage.getConfig();
-  const publicUrl = config.publicUrl ? `${config.publicUrl.replace(/\/+$/, '')}/${cleanKey}` : null;
-
-  return {
-    id: row.id,
-    storageKey: cleanKey,
-    originalName: row.original_name,
-    mimeType: row.mime_type as SupportedMimeType,
-    size: row.size_bytes,
-    sha256: row.sha256,
-    url: publicUrl || `/api/v1/upload/file/${cleanKey}`,
-  };
+  if (objectStorage.getConfig().publicUrl) throw new Error('Direct upload staging requires private object storage');
+  return confirmStagedUpload(storageKey, ownerUserId);
 }

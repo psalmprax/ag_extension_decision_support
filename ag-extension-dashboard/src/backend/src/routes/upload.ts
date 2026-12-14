@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import fs from 'fs';
+import { createHash, randomUUID } from 'crypto';
 import fsp from 'fs/promises';
 import os from 'os';
 import path from 'path';
@@ -41,7 +42,7 @@ try { fs.mkdirSync(UPLOAD_TMP_DIR, { recursive: true }); } catch { /* exists or 
 
 const spoolStorage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOAD_TMP_DIR),
-  filename: (_req, file, cb) => cb(null, `spool-${Date.now()}-${crypto.randomUUID()}${path.extname(file.originalname || '') || ''}`),
+  filename: (_req, file, cb) => cb(null, `spool-${Date.now()}-${randomUUID()}${path.extname(file.originalname || '') || ''}`),
 });
 
 /** Read the magic-byte head of a spooled file (signature checks need ≤64 bytes). */
@@ -248,7 +249,7 @@ router.get('/file/:storageKey', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'private, no-store');
     const buffer = await readStoredUpload(storageKey);
     if (process.env.NODE_ENV === 'production' &&
-        crypto.createHash('sha256').update(buffer).digest('hex') !== record.sha256) {
+        createHash('sha256').update(buffer).digest('hex') !== record.sha256) {
       logger.error('Upload content integrity mismatch; refusing retrieval', { uploadId: record.id });
       return res.status(404).json({ success: false, error: 'File not found' });
     }

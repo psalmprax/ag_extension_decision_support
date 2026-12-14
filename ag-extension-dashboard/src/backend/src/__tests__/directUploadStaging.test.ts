@@ -1,0 +1,135 @@
+import crypto from 'crypto';
+import { query } from '@/services/databaseService';
+import { objectStorage } from '@/services/objectStorageService';
+import { scanForStorage } from '@/services/malwareScanService';
+import { createDirectUploadPresign, confirmDirectUpload, MAX_UPLOAD_BYTES } from '@/services/uploadService';
+
+jest.mock('@/services/databaseService', () => ({ query: jest.fn() }));
+jest.mock('@/services/malwareScanService', () => ({ scanForStorage: jest.fn() }));
+jest.mock('@/services/objectStorageService', () => ({
+    objectStorage: {
+        getConfig: jest.fn(), getPresignedUploadUrl: jest.fn(), readDirectStagingObject: jest.fn(),
+        putObject: jest.fn(), deleteObject: jest.fn(),
+    },
+}));
+
+const q = jest.mocked(query);
+const storage = jest.mocked(objectStorage);
+const scan = jest.mocked(scanForStorage);
+const staging = 'direct-staging-00000000-0000-4000-8000-000000000001.png';
+const content = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
+const pending = {
+    id: 'upload-1', storage_key: staging, original_name: 'field.png', mime_type: 'image/png',
+    size_bytes: content.length, sha256: 'pending', status: 'pending', scan_status: null,
+};
+const sha = crypto.createHash('sha256').update(content).digest('hex');
+const owner = 'owner-1';
+const active = (key: string) => ({ ...pending, storage_key: key, sha256: sha, status: 'active', scan_status: 'clean' });
+const finalWinner = '00000000-0000-4000-8000-000000000099.png';
+const envKeys = ['NODE_ENV', 'DIRECT_UPLOAD_STAGING_ENABLED', 'DIRECT_UPLOAD_PRIVATE_BUCKET_VERIFIED'] as const;
+const saved = Object.fromEntries(envKeys.map(key => [key, process.env[key]]));
+
+beforeEach(() => {
+    jest.resetAllMocks();
+    process.env.NODE_ENV = 'test';
+    storage.getConfig.mockReturnValue({ publicUrl: undefined } as ReturnType<typeof objectStorage.getConfig>);
+    storage.getPresignedUploadUrl.mockResolvedValue('https://private-storage.example/signed-put');
+    storage.readDirectStagingObject.mockResolvedValue(content);
+    storage.putObject.mockResolvedValue({} as Awaited<ReturnType<typeof objectStorage.putObject>>);
+    storage.deleteObject.mockResolvedValue(undefined);
+    scan.mockResolvedValue('clean');
+});
+afterEach(() => {
+    for (const key of envKeys) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+    }
+});
+function row(value: unknown) { return { rows: value ? [value] : [], rowCount: value ? 1 : 0 }; }
+
+it('issues a short-lived URL for a distinct staging key with a pending reservation and no public URL', async () => {
+    q.mockResolvedValueOnce(row({ used: 0 })).mockResolvedValueOnce(row({ id: 'upload-1' }));
+    const result = await createDirectUploadPresign({ originalName: 'field.png', mimeType: 'image/png', sizeBytes: content.length, ownerUserId: owner });
+    expect(result.storageKey).toMatch(/^direct-staging-[a-f0-9-]+\.png$/);
+    expect(result.publicUrl).toBeNull();
+    expect(storage.getPresignedUploadUrl).toHaveBeenCalledWith({ key: result.storageKey, contentType: 'image/png', expiresInSeconds: 900, contentLength: content.length });
+    expect(q.mock.calls[1][0]).toContain('direct_staging_key');
+    expect(q.mock.calls[1][1]).toContain(result.storageKey);
+});
+it.each([0, NaN, 1.5, MAX_UPLOAD_BYTES + 1])('rejects invalid declared size %s before reservation', async sizeBytes => {
+    await expect(createDirectUploadPresign({ originalName: 'field.png', mimeType: 'image/png', sizeBytes, ownerUserId: owner })).rejects.toThrow('File size must be');
+    expect(q).not.toHaveBeenCalled();
+});
+it('does not expose staging through a configured public URL', async () => {
+    storage.getConfig.mockReturnValue({ publicUrl: 'https://public.example' } as ReturnType<typeof objectStorage.getConfig>);
+    q.mockResolvedValueOnce(row({ used: 0 }));
+    await expect(createDirectUploadPresign({ originalName: 'field.png', mimeType: 'image/png', sizeBytes: content.length, ownerUserId: owner })).rejects.toThrow('private object storage');
+    expect(storage.getPresignedUploadUrl).not.toHaveBeenCalled();
+});
+it('requires both explicit production flags and a private URL configuration', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.DIRECT_UPLOAD_STAGING_ENABLED = 'true';
+    delete process.env.DIRECT_UPLOAD_PRIVATE_BUCKET_VERIFIED;
+    await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('temporarily unavailable');
+    process.env.DIRECT_UPLOAD_PRIVATE_BUCKET_VERIFIED = 'true';
+    storage.getConfig.mockReturnValue({ publicUrl: 'https://public.example' } as ReturnType<typeof objectStorage.getConfig>);
+    await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('temporarily unavailable');
+    expect(q).not.toHaveBeenCalled();
+});
+it('promotes only the exact scanned bytes to a fresh server key and records its hash', async () => {
+    q.mockResolvedValueOnce(row(pending));
+    q.mockImplementationOnce(async (_sql, params) => row(active(String(params?.[2]))));
+    const result = await confirmDirectUpload(staging, owner);
+    expect(result.storageKey).not.toBe(staging);
+    expect(result.storageKey).not.toMatch(/^direct-staging-/);
+    expect(result.sha256).toBe(sha);
+    expect(result.url).toBe('/api/v1/upload/file/' + result.storageKey);
+    expect(storage.readDirectStagingObject).toHaveBeenCalledWith(staging, content.length);
+    expect(scan).toHaveBeenCalledWith(content);
+    expect(storage.putObject).toHaveBeenCalledWith({ key: result.storageKey, buffer: content, contentType: 'image/png' });
+    expect(q.mock.calls[1][0]).toContain("status = 'pending'");
+    expect(q.mock.calls[1][1]).toEqual([staging, owner, result.storageKey, sha]);
+    expect(storage.deleteObject).toHaveBeenCalledWith(staging, { strict: true });
+    expect(storage.putObject.mock.invocationCallOrder[0]).toBeGreaterThan(scan.mock.invocationCallOrder[0]);
+});
+it('replays an activated confirmation without reading mutable staging again', async () => {
+    q.mockResolvedValueOnce(row(active(finalWinner)));
+    await expect(confirmDirectUpload(staging, owner)).resolves.toMatchObject({ storageKey: finalWinner, sha256: sha });
+    expect(storage.readDirectStagingObject).not.toHaveBeenCalled();
+    expect(storage.putObject).not.toHaveBeenCalled();
+});
+it('rejects unowned or expired reservations before cloud access', async () => {
+    q.mockResolvedValueOnce(row(null));
+    await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('expired or not owned');
+    expect(q.mock.calls[0][1]).toEqual([staging, owner]);
+    expect(storage.readDirectStagingObject).not.toHaveBeenCalled();
+});
+it.each(['pending', 'skipped'] as const)('never activates a %s scan', async status => {
+    q.mockResolvedValueOnce(row(pending));
+    scan.mockResolvedValueOnce(status);
+    await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('clean malware scan');
+    expect(storage.putObject).not.toHaveBeenCalled();
+    expect(q).toHaveBeenCalledTimes(1);
+});
+it('rejects a scanner refusal or changed length without promoting', async () => {
+    q.mockResolvedValueOnce(row(pending)).mockResolvedValueOnce(row(pending));
+    scan.mockRejectedValueOnce(new Error('infected'));
+    await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('infected');
+    storage.readDirectStagingObject.mockResolvedValueOnce(Buffer.from('short'));
+    await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('declared size');
+    expect(storage.putObject).not.toHaveBeenCalled();
+});
+it('a losing confirmation deletes only its unused final key and returns the winner', async () => {
+    q.mockResolvedValueOnce(row(pending)).mockResolvedValueOnce(row(null)).mockResolvedValueOnce(row(active(finalWinner)));
+    await expect(confirmDirectUpload(staging, owner)).resolves.toMatchObject({ storageKey: finalWinner });
+    const attempted = storage.putObject.mock.calls[0][0].key;
+    expect(attempted).not.toBe(finalWinner);
+    expect(storage.deleteObject).toHaveBeenCalledWith(attempted, { strict: true });
+    expect(storage.deleteObject).not.toHaveBeenCalledWith(finalWinner, expect.anything());
+});
+it('does not delete a potentially committed final object on an ambiguous database failure', async () => {
+    q.mockResolvedValueOnce(row(pending)).mockRejectedValueOnce(new Error('connection lost'));
+    await expect(confirmDirectUpload(staging, owner)).rejects.toThrow('connection lost');
+    expect(storage.putObject).toHaveBeenCalledTimes(1);
+    expect(storage.deleteObject).not.toHaveBeenCalled();
+});
