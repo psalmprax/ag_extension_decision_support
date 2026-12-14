@@ -51,7 +51,7 @@ CREATE TRIGGER diagnosis_dataset_split_binding_immutable BEFORE UPDATE OR DELETE
 -- Immutable evidence facts and legal review transitions. FK SET NULL may
 -- remove personal identities/consent after erasure, invalidating eligibility.
 CREATE FUNCTION guard_diagnosis_dataset_asset() RETURNS trigger
-LANGUAGE plpgsql SET search_path FROM CURRENT AS $
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 BEGIN
     IF (to_jsonb(NEW) - ARRAY['review_status','reviewed_by','reviewed_at','review_method',
            'review_evidence','reviewer_qualification','submitted_by','consent_id'])
@@ -81,7 +81,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$;
+$$;
 CREATE TRIGGER diagnosis_dataset_asset_guard BEFORE UPDATE ON diagnosis_dataset_assets
     FOR EACH ROW EXECUTE FUNCTION guard_diagnosis_dataset_asset();
 
