@@ -255,3 +255,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify stage backup guards and SHA binding, obtain fresh operator pre-merge backup plus restore evidence; inspect stage soil catalog and lock exposure. Do not bypass guarded migration or auto-resolve it.
 - [ ] Native review of 14 advisory recovery locale keys, Luganda first; validate placeholders and delivery/requeue semantics, then pilot languages. English-equal inventory is not native approval.
 - [ ] Finish branch disposition and retire old feature branch only after unique work is reconciled; do not raw merge.
+
+- [ ] Verify real-process and real PostgreSQL boot migration tests on exact head; add POSIX descendant termination control and audit Windows development process behavior if supported. Keep explicit fixture seed safety and trigger coverage open; do not promote stage without the consolidated backup/review gates.
