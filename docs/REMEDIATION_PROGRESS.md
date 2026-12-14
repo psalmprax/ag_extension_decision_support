@@ -320,3 +320,5 @@ Integration: PR #286, existing branch codex/ag-data-foundry-selective-integratio
 - Candidate only; exact-head CI pending. This is operation-level confirmation, not cross-HTTP-request idempotency, transactional search-history/response persistence or recovery of an uncommitted candidate after process failure. Those remain open.
 
 - AG-006/007/011: bind standalone review insert and ambiguous-commit lookup to the tenant resolved for retrieval, fail closed when unknown, and include tenant in the per-user exact cache scope. Added missing-tenant, transfer-before-insert and generated/cached scope assertions. This does not establish platform-wide tenant isolation or prove same-tenant farmer-profile continuity. Exact-head CI pending.
+
+- CI regression correction: exact head bc9d21c1 Quality Gates run 49368716939 failed backend TypeScript compilation (eight calls in two legacy test suites lacked the mandatory retrieval tenant). Update both fixtures without relaxing tenant checks; update the advisory policy cache-version assertion from v7 to v8. Fresh exact-head CI required before progressing; atomic history/private-review persistence remains outstanding.

@@ -108,7 +108,7 @@ const input={conversationId:conversation,createdBy:owner,tenantId:tenant,deliver
         expect(await count('recommendation_reviews')).toBe(1);
     });
     it('persists standalone knowledge evidence only for a currently authorized farmer',async()=>{
-        const request={userId:owner,question:'Private question',recommendation:'Private answer',trigger:'no_sources' as const};
+        const request={userId:owner,expectedTenantId:tenant,question:'Private question',recommendation:'Private answer',trigger:'no_sources' as const};
         await pool.query('UPDATE users SET tenant_id=$1 WHERE id=$2',[otherTenant,owner]);
         await expect(enqueueKnowledgeReview(request)).resolves.toBeNull();
         await pool.query('UPDATE users SET tenant_id=$1,is_active=false WHERE id=$2',[tenant,owner]);
