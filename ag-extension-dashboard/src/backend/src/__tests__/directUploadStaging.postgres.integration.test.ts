@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { Client, Pool } from 'pg';
-import { query } from '@/services/databaseService';
+import { Client, Pool, type PoolClient } from 'pg';
+import { query, withTransaction } from '@/services/databaseService';
 import { objectStorage } from '@/services/objectStorageService';
 import { scanForStorage } from '@/services/malwareScanService';
-import { createDirectUploadPresign, confirmDirectUpload } from '@/services/uploadService';
+import { createDirectUploadPresign, confirmDirectUpload, saveUpload } from '@/services/uploadService';
 
-jest.mock('@/services/databaseService', () => ({ query: jest.fn() }));
+jest.mock('@/services/databaseService', () => ({ query: jest.fn(), withTransaction: jest.fn() }));
 jest.mock('@/services/malwareScanService', () => ({ scanForStorage: jest.fn() }));
 jest.mock('@/services/objectStorageService', () => ({
     objectStorage: {
@@ -47,7 +47,7 @@ const scan = jest.mocked(scanForStorage);
                 id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid,
                 owner_user_id uuid NOT NULL, farmer_id uuid, storage_key varchar(255) UNIQUE,
                 original_name varchar(255), mime_type varchar(120), size_bytes integer,
-                sha256 char(64), status varchar(20), scan_status varchar(20),
+                sha256 char(64), status varchar(20) DEFAULT 'active', scan_status varchar(20),
                 scan_attempted_at timestamp, created_at timestamp DEFAULT NOW()
             );
         `);
@@ -56,6 +56,18 @@ const scan = jest.mocked(scanForStorage);
             const result = await pool.query(sql, params);
             return { rows: result.rows, rowCount: result.rowCount ?? 0 };
         }) as typeof query);
+        jest.mocked(withTransaction).mockImplementation(async <T>(run: (client: PoolClient) => Promise<T>): Promise<T> => {
+            const client = await pool.connect();
+            try {
+                await client.query('BEGIN');
+                const result = await run(client);
+                await client.query('COMMIT');
+                return result;
+            } catch (error) {
+                await client.query('ROLLBACK');
+                throw error;
+            } finally { client.release(); }
+        });
     });
     beforeEach(async () => {
         jest.clearAllMocks();
@@ -133,4 +145,28 @@ const scan = jest.mocked(scanForStorage);
         await pool.query('UPDATE users SET is_active=false WHERE id=$1', [owner]);
         await expect(confirmDirectUpload(storageKey, owner)).rejects.toThrow('expired or not owned');
     });
+    async function seedAlmostFull() {
+        const quota = Number(process.env.UPLOAD_QUOTA_MB || 500) * 1024 * 1024;
+        await pool.query(`INSERT INTO upload_records (owner_user_id, storage_key, size_bytes, status)
+            VALUES ($1,'existing.png',$2,'active')`, [owner, quota - content.length]);
+    }
+    it('serializes competing direct reservations at the account quota boundary', async () => {
+        await seedAlmostFull();
+        const results = await Promise.allSettled([reserve(), reserve()]);
+        expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+        const rejected = results.find(result => result.status === 'rejected');
+        expect(rejected).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: expect.stringContaining('Storage quota exceeded') }) });
+        expect((await pool.query("SELECT COUNT(*)::int AS count FROM upload_records WHERE status='pending'")).rows[0].count).toBe(1);
+    });
+    it('shares the quota lock between standard uploads and direct reservations', async () => {
+        await seedAlmostFull();
+        const results = await Promise.allSettled([
+            reserve(),
+            saveUpload({ buffer: content, originalName: 'field.png', mimeType: 'image/png', ownerUserId: owner, farmerId: farmer }),
+        ]);
+        expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+        const quota = Number(process.env.UPLOAD_QUOTA_MB || 500) * 1024 * 1024;
+        expect(Number((await pool.query('SELECT SUM(size_bytes) AS used FROM upload_records')).rows[0].used)).toBe(quota);
+    });
+
 });

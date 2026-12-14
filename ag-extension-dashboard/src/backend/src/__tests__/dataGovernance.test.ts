@@ -5,6 +5,7 @@ import path from 'path';
 const queryMock = jest.fn();
 jest.mock('@/services/databaseService', () => ({
   query: queryMock,
+  withTransaction: (run: (client: { query: typeof queryMock }) => Promise<unknown>) => run({ query: queryMock }),
 }));
 
 import { getFarmerForPrincipal } from '@/services/dataGovernanceService';
@@ -67,8 +68,11 @@ describe('data governance contracts', () => {
   });
 
   it('stores a content-validated upload with an opaque key', async () => {
-    // 1) per-user quota lookup  2) insert of the upload record
+    // Early quota, isolation, owner lock, authoritative quota, insert.
     queryMock
+      .mockResolvedValueOnce({ rows: [{ used: 0 }] })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+      .mockResolvedValueOnce({ rows: [{ id: 'officer-1' }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ used: 0 }] })
       .mockResolvedValueOnce({ rows: [{ id: 'upload-1', tenant_id: 'tenant-a' }] });
     const result = await saveUpload({

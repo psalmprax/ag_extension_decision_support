@@ -4,7 +4,10 @@ import { objectStorage } from '@/services/objectStorageService';
 import { scanForStorage } from '@/services/malwareScanService';
 import { createDirectUploadPresign, confirmDirectUpload, cleanupExpiredStagedUploads, MAX_UPLOAD_BYTES } from '@/services/uploadService';
 
-jest.mock('@/services/databaseService', () => ({ query: jest.fn() }));
+jest.mock('@/services/databaseService', () => {
+    const query = jest.fn();
+    return { query, withTransaction: (run: (client: { query: typeof query }) => Promise<unknown>) => run({ query }) };
+});
 jest.mock('@/services/malwareScanService', () => ({ scanForStorage: jest.fn() }));
 jest.mock('@/services/objectStorageService', () => ({
     objectStorage: {
@@ -49,13 +52,16 @@ afterEach(() => {
 function row(value: unknown) { return { rows: value ? [value] : [], rowCount: value ? 1 : 0 }; }
 
 it('issues a short-lived URL for a distinct staging key with a pending reservation and no public URL', async () => {
-    q.mockResolvedValueOnce(row({ used: 0 })).mockResolvedValueOnce(row({ id: 'upload-1' }));
+    q.mockResolvedValueOnce(row({ used: 0 })).mockResolvedValueOnce(row(null))
+        .mockResolvedValueOnce(row({ id: owner })).mockResolvedValueOnce(row({ used: 0 }))
+        .mockResolvedValueOnce(row({ id: 'upload-1' }));
     const result = await createDirectUploadPresign({ originalName: 'field.png', mimeType: 'image/png', sizeBytes: content.length, ownerUserId: owner });
     expect(result.storageKey).toMatch(/^direct-staging-[a-f0-9-]+\.png$/);
     expect(result.publicUrl).toBeNull();
     expect(storage.getPresignedUploadUrl).toHaveBeenCalledWith({ key: result.storageKey, contentType: 'image/png', expiresInSeconds: 900, contentLength: content.length });
-    expect(q.mock.calls[1][0]).toContain('direct_staging_key');
-    expect(q.mock.calls[1][1]).toContain(result.storageKey);
+    expect(q.mock.calls[2][0]).toContain('FOR UPDATE');
+    expect(q.mock.calls[4][0]).toContain('direct_staging_key');
+    expect(q.mock.calls[4][1]).toContain(result.storageKey);
 });
 it.each([0, NaN, 1.5, MAX_UPLOAD_BYTES + 1])('rejects invalid declared size %s before reservation', async sizeBytes => {
     await expect(createDirectUploadPresign({ originalName: 'field.png', mimeType: 'image/png', sizeBytes, ownerUserId: owner })).rejects.toThrow('File size must be');

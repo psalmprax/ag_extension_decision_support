@@ -18,9 +18,10 @@ import {
 import type { ReportListRow } from '@/types/rowTypes';
 
 // Mock databaseService query
-jest.mock('@/services/databaseService', () => ({
-  query: jest.fn(),
-}));
+jest.mock('@/services/databaseService', () => {
+  const query = jest.fn();
+  return { query, withTransaction: (run: (client: { query: typeof query }) => Promise<unknown>) => run({ query }) };
+});
 
 import { query } from '@/services/databaseService';
 const queryMock = query as jest.MockedFunction<typeof query>;
@@ -254,7 +255,10 @@ describe('Object Storage & Media Pipeline', () => {
   describe('Upload Pipeline with Quotas and Records', () => {
     it('stores a content-validated video file to object storage and writes upload record', async () => {
       queryMock
-        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }])) // quota
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }])) // early quota
+        .mockResolvedValueOnce(mockQueryResult([])) // isolation
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'officer-1' }])) // owner lock
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }])) // authoritative quota
         .mockResolvedValueOnce(mockQueryResult([{ id: 'video-rec-1', tenant_id: 'tenant-1' }])); // insert
 
       const mp4Buffer = Buffer.concat([
@@ -273,7 +277,9 @@ describe('Object Storage & Media Pipeline', () => {
 
       expect(result.id).toBe('video-rec-1');
       // No scanner is configured here: the upload is recorded as not scanned.
-      expect(queryMock.mock.calls[1][1]?.at(-1)).toBe('skipped');
+      expect(queryMock.mock.calls[4][1]?.at(-1)).toBe('skipped');
+      expect(queryMock.mock.calls[2][0]).toContain('FOR UPDATE');
+      expect(queryMock.mock.calls[3][1]).toEqual(['officer-1', ['deleted', 'missing']]);
       // Only stored bytes count: deleted uploads and files lost from storage do not.
       expect(queryMock.mock.calls[0][1]).toEqual(['officer-1', ['deleted', 'missing']]);
       expect(result.storageKey).toMatch(/^[a-f0-9-]+\.mp4$/);

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import path from 'path';
-import { query } from '@/services/databaseService';
+import { query, withTransaction } from '@/services/databaseService';
+import type { PoolClient } from 'pg';
 import { logger } from '@/utils/logger';
 import { scanForStorage } from '@/services/malwareScanService';
 import { objectStorage } from '@/services/objectStorageService';
@@ -156,18 +157,38 @@ function safeOriginalName(name: string): string {
   return basename.slice(0, 255) || 'upload';
 }
 
-async function checkStorageQuota(ownerUserId: string, incomingBytes: number): Promise<void> {
-  const usage = await query<{ used: string | number | null }>(
-    // Only bytes actually stored count: deleted uploads and files lost from storage ('missing') do not.
-    'SELECT COALESCE(SUM(size_bytes), 0) AS used FROM upload_records WHERE owner_user_id = $1 AND status <> ALL($2::text[])',
-    [ownerUserId, ['deleted', 'missing']]
-  );
+async function checkStorageQuota(ownerUserId: string, incomingBytes: number, client?: PoolClient): Promise<void> {
+  const sql = 'SELECT COALESCE(SUM(size_bytes), 0) AS used FROM upload_records WHERE owner_user_id = $1 AND status <> ALL($2::text[])';
+  const params = [ownerUserId, ['deleted', 'missing']];
+  type Usage = { used: string | number | null };
+  const usage = client ? await client.query<Usage>(sql, params) : await query<Usage>(sql, params);
   const used = Number(usage.rows[0]?.used ?? 0);
+  if (!Number.isSafeInteger(used) || used < 0 || !Number.isSafeInteger(USER_QUOTA_BYTES) || USER_QUOTA_BYTES <= 0) {
+    throw new Error('Storage quota could not be verified');
+  }
   if (used + incomingBytes > USER_QUOTA_BYTES) {
     throw new Error(
       `Storage quota exceeded (${Math.round(used / 1024 / 1024)} MB of ${Math.round(USER_QUOTA_BYTES / 1024 / 1024)} MB used). Delete old uploads to free space.`
     );
   }
+}
+
+/** Serialize all application upload-record creation paths for the same owner.
+ * The quota read is a separate READ COMMITTED statement after the owner lock,
+ * so it observes reservations committed by a preceding concurrent writer.
+ * No cloud or scanner calls are performed while the DB lock is held.
+ */
+async function withUploadQuota<T>(
+  ownerUserId: string, incomingBytes: number, quotaExempt: boolean,
+  write: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  return withTransaction(async client => {
+    await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    const owner = await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [ownerUserId]);
+    if (owner.rowCount !== 1) throw new Error('Upload owner was not found');
+    if (!quotaExempt) await checkStorageQuota(ownerUserId, incomingBytes, client);
+    return write(client);
+  });
 }
 
 export async function saveUpload(input: UploadInput): Promise<UploadResult> {
@@ -201,8 +222,13 @@ export async function saveUpload(input: UploadInput): Promise<UploadResult> {
     },
   });
 
+  // A commit acknowledgement may be lost. Once insertion has started,
+  // keep uncertain objects for reconciliation rather than deleting live media.
+  let insertStarted = false;
   try {
-    const result = await query<{ id: string; tenant_id: string | null }>(
+    const row = await withUploadQuota(input.ownerUserId, input.buffer.length, Boolean(input.quotaExempt), async client => {
+      insertStarted = true;
+      const result = await client.query<{ id: string; tenant_id: string | null }>(
       `INSERT INTO upload_records
         (tenant_id, owner_user_id, farmer_id, storage_key, original_name, mime_type, size_bytes, sha256, scan_status)
        SELECT u.tenant_id, $1, $2, $3, $4, $5, $6, $7, $8
@@ -220,8 +246,13 @@ export async function saveUpload(input: UploadInput): Promise<UploadResult> {
       ]
     );
 
-    const row = result.rows[0];
-    if (!row) throw new Error('Upload owner was not found');
+      const inserted = result.rows[0];
+      if (!inserted) {
+        insertStarted = false;
+        throw new Error('Upload owner was not found');
+      }
+      return inserted;
+    });
 
     return {
       id: row.id,
@@ -234,7 +265,12 @@ export async function saveUpload(input: UploadInput): Promise<UploadResult> {
       url: process.env.NODE_ENV === 'production' ? `/api/v1/upload/file/${storageKey}` : stored.url,
     };
   } catch (error) {
-    await objectStorage.deleteObject(storageKey);
+    if (!insertStarted) {
+      try { await objectStorage.deleteObject(storageKey, { strict: true }); }
+      catch (cleanupError) { logger.error('Rejected upload cleanup requires reconciliation', { storageKey, cleanupError }); }
+    } else {
+      logger.error('Upload record outcome uncertain; reconcile stored object', { storageKey });
+    }
     logger.error('Upload record creation failed:', error);
     throw error;
   }
@@ -335,7 +371,7 @@ export async function createDirectUploadPresign(params: {
     contentLength: params.sizeBytes,
   });
 
-  const reservation = await query(
+  const reservation = await withUploadQuota(params.ownerUserId, params.sizeBytes, false, client => client.query(
     `INSERT INTO upload_records
       (tenant_id, owner_user_id, farmer_id, storage_key, direct_staging_key, original_name, mime_type, size_bytes, sha256, status)
      SELECT u.tenant_id, $1, $2, $3, $3, $4, $5, $6, $7, 'pending'
@@ -351,7 +387,7 @@ export async function createDirectUploadPresign(params: {
       params.sizeBytes,
       'pending',
     ]
-  );
+  ));
   if (reservation.rowCount !== 1) throw new Error('Direct upload reservation not authorized');
 
   return { uploadUrl, storageKey, publicUrl: null };
