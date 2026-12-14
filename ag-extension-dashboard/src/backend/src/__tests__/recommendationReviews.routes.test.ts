@@ -1,7 +1,7 @@
 import express from 'express';
 import request from 'supertest';
 import { query } from '../services/databaseService';
-import { getFarmerForPrincipal, getPrincipalTenantId } from '../services/dataGovernanceService';
+import { getFarmerForPrincipal } from '../services/dataGovernanceService';
 
 jest.mock('../services/databaseService', () => ({ query: jest.fn() }));
 jest.mock('../services/dataGovernanceService', () => ({
@@ -27,14 +27,12 @@ app.use('/ai/reviews', reviewsRouter);
 
 const mockQuery = query as jest.Mock;
 const mockFarmer = getFarmerForPrincipal as jest.Mock;
-const mockTenant = getPrincipalTenantId as jest.Mock;
 
 const as = (role: string, user = 'u-' + role) => ({ 'x-role': role, 'x-user': user });
 
 beforeEach(() => {
     mockQuery.mockReset();
     mockFarmer.mockReset().mockResolvedValue({ id: 'f1', tenant_id: 't1' });
-    mockTenant.mockReset().mockResolvedValue('t1');
 });
 
 describe('recommendation reviews', () => {
@@ -45,8 +43,19 @@ describe('recommendation reviews', () => {
         expect(res.body.data[0].trigger).toBe('no_sources');
         expect(mockQuery.mock.calls[0][0]).toContain('trigger');
         // Only reviews about the officer's own farmers (or about no farmer).
-        expect(mockQuery.mock.calls[0][0]).toContain('assigned_officer_id = $3');
-        expect(mockQuery.mock.calls[0][1]).toEqual(['t1', 'pending', expect.any(String)]);
+        expect(mockQuery.mock.calls[0][0]).toContain('assigned_officer_id=reviewer.id');
+        expect(mockQuery.mock.calls[0][0]).toContain('reviewer.tenant_id=f.tenant_id');
+        expect(mockQuery.mock.calls[0][1]).toEqual(['pending','u-extension_officer',null]);
+    });
+
+    it('does not let a tenant parameter replace database-authorized scope for admins',async()=>{
+        mockQuery.mockResolvedValueOnce({rows:[]});
+        const foreign='11111111-1111-4111-8111-111111111111';
+        await request(app).get('/ai/reviews').query({tenantId:foreign}).set(as('admin')).expect(200);
+        const [sql,args]=mockQuery.mock.calls[0];
+        expect(sql).toContain('reviewer.is_system_admin IS TRUE');
+        expect(sql).toContain('reviewer.tenant_id=f.tenant_id');
+        expect(args).toEqual(['pending','u-admin',foreign]);
     });
 
     it('does not let a farmer list the queue (it holds other farmers\' advice)', async () => {

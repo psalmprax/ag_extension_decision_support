@@ -5,6 +5,7 @@ import { countryOfUser } from '@/services/country/countryContext';
 import { getEmbedding } from '@/services/embeddingCache';
 import { findCountry } from '@/shared-api/countries';
 import { logger } from '@/utils/logger';
+import { reviewAccessSql } from './reviewAccess';
 
 /**
  * Approved advice from the review queue, added to the knowledge base.
@@ -121,7 +122,7 @@ interface ReviewRow extends FarmerNames {
     reviewer_last_name: string | null;
 }
 
-async function loadReview(reviewId: string): Promise<ReviewRow | null> {
+async function loadReview(reviewId: string, userId:string): Promise<ReviewRow | null> {
     const result = await query<ReviewRow>(
         `SELECT r.id, r.status, r.farmer_id, r.reviewed_by, r.reviewed_at, r.knowledge_article_id,
                 f.first_name, f.last_name, f.phone, f.country AS farmer_country,
@@ -129,8 +130,8 @@ async function loadReview(reviewId: string): Promise<ReviewRow | null> {
          FROM recommendation_reviews r
          LEFT JOIN farmers f ON f.id = r.farmer_id
          LEFT JOIN users u ON u.id = r.reviewed_by
-         WHERE r.id = $1`,
-        [reviewId],
+         WHERE r.id = $1 AND ${reviewAccessSql('r','$2')}`,
+        [reviewId,userId],
     );
     return result.rows[0] ?? null;
 }
@@ -151,11 +152,14 @@ async function documentCountry(input: ReviewedAnswerInput, review: ReviewRow, pr
 async function insertDocument(
     client: PoolClient,
     reviewId: string,
+    principal: RequestPrincipal,
     document: { title: string; content: string; category: string; crops: string[]; regions: string[]; source: string },
 ): Promise<string | null> {
     const locked = await client.query<{ knowledge_article_id: string | null }>(
-        'SELECT knowledge_article_id FROM recommendation_reviews WHERE id = $1 FOR UPDATE',
-        [reviewId],
+        `SELECT knowledge_article_id FROM recommendation_reviews r WHERE id=$1 AND status='approved'
+          AND recommendation<>'[deleted]' AND ${reviewAccessSql('r','$2')}
+          AND (reviewed_by=$2 OR EXISTS (SELECT 1 FROM users u WHERE u.id=$2 AND u.role IN ('admin','regional_manager'))) FOR UPDATE OF r`,
+        [reviewId,principal.userId],
     );
     if (!locked.rows[0] || locked.rows[0].knowledge_article_id) return null;
     const inserted = await client.query<{ id: string }>(
@@ -192,7 +196,7 @@ export async function addReviewedAnswerToKnowledge(
     input: ReviewedAnswerInput,
     principal: RequestPrincipal,
 ): Promise<ReviewedAnswerResult> {
-    const review = await loadReview(reviewId);
+    const review = await loadReview(reviewId,principal.userId);
     if (!review || !review.farmer_id || !(await getFarmerForPrincipal(review.farmer_id, principal))) {
         return { ok: false, status: 404, error: 'Review not found' };
     }
@@ -221,7 +225,7 @@ export async function addReviewedAnswerToKnowledge(
         source: `Advice approved by ${reviewer}, ${reviewDate(review.reviewed_at)}`.slice(0, 255),
     };
 
-    const articleId = await withTransaction(client => insertDocument(client, reviewId, document));
+    const articleId = await withTransaction(client => insertDocument(client, reviewId, principal, document));
     if (!articleId) return { ok: false, status: 409, error: 'This advice is already in the knowledge base.' };
 
     logger.info(`Approved advice ${reviewId} added to the knowledge base as ${articleId} by ${principal.userId}; waiting for document approval`);
