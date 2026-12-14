@@ -102,6 +102,18 @@ const input={conversationId:conversation,createdBy:owner,tenantId:tenant,deliver
             await expect(advisoryReviewHealth(systemAdmin)).resolves.toBeNull();
         }finally{await pool.query('UPDATE users SET is_active=true WHERE id=$1',[systemAdmin]);}
     });
+    it('atomically records an officer correction but never allows a farmer or unrelated tenant to post as an officer',async()=>{
+        const correction={...input,createdBy:officer,messageRole:'officer' as const,tenantId:null,
+            metadata:{senderId:officer,aiDraft:{edited:true}},trigger:'officer_edit' as const};
+        await expect(persistAdvisoryReviewIntent({...correction,createdBy:owner})).resolves.toBeNull();
+        await expect(persistAdvisoryReviewIntent({...correction,createdBy:foreignAdmin})).resolves.toBeNull();
+        const result=await persistAdvisoryReviewIntent(correction);
+        expect(result).toMatchObject({queued:true,message:{role:'officer',content:input.deliveredText,metadata:{senderId:officer,aiDraft:{edited:true}}}});
+        expect(JSON.stringify(result)).not.toContain('WITHHELD');
+        await expect(deliverAdvisoryReviewIntents()).resolves.toMatchObject({delivered:1});
+        expect((await pool.query('SELECT source_message_id,created_by,trigger FROM recommendation_reviews')).rows)
+            .toEqual([{source_message_id:result?.message.id,created_by:officer,trigger:'officer_edit'}]);
+    });
     it('denies cross-tenant submission and keeps private officer chat out of farmer reviews',async()=>{
         await expect(persistAdvisoryReviewIntent({...input,createdBy:foreignAdmin})).resolves.toBeNull();
         await expect(persistAdvisoryReviewIntent({...input,tenantId:otherTenant})).resolves.toBeNull();

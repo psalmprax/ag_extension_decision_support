@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { query } from '@/services/databaseService';
-import { draftProvenance, scheduleDraftCorrectionReview } from '@/services/chat/draftProvenance';
+import { draftProvenance, draftCorrectionEvidence } from '@/services/chat/draftProvenance';
+import { persistAdvisoryReviewIntent } from '@/services/knowledge/advisoryReviewOutbox';
 import type {
   ChatMessageRow,
   AuthenticatedRequestUser,
@@ -178,25 +179,36 @@ async function insertThreadMessage(params: {
   language?: string;
   senderId?: string;
   aiDraft?: unknown;
+  isDemo?: boolean;
   /** The card for a shared item, built by the server. */
   share?: SharedCard;
 }): Promise<ChatMessageRow[]> {
   const { conversationId, senderRole, content, senderId } = params;
   const fromDraft = senderRole === 'officer' && conversationId ? draftProvenance(params.aiDraft, content) : null;
+  const extra = {
+    ...(fromDraft ? { aiDraft: { edited: fromDraft.edited } } : {}),
+    ...(params.share ? { share: params.share } : {}),
+  };
+  if (fromDraft?.edited && conversationId && senderId && !params.isDemo) {
+    // An edited draft is private evidence and is committed with the officer reply.
+    // The client supplied the draft, so it is declared, not independently verified AI output.
+    const evidence = draftCorrectionEvidence(fromDraft.draft,content);
+    const result = await persistAdvisoryReviewIntent({
+      conversationId,createdBy:senderId,tenantId:null,messageRole:'officer',
+      deliveredText:content,language:params.language,metadata:{senderId,...extra},
+      recommendation:evidence.recommendation,trigger:'officer_edit',provenance:evidence.provenance,
+    });
+    if(!result)throw new MessageAccessError(403,'Officer reply or review could not be authorized');
+    return [result.message];
+  }
   const { rows } = await query<ChatMessageRow>(
     `INSERT INTO chat_messages (conversation_id, role, content, language, metadata)
      VALUES ($1, $2, $3, $4, $5)
      RETURNING *`,
     [conversationId ?? null, senderRole, content, params.language ?? null,
-     senderMetadata(senderId, {
-       ...(fromDraft ? { aiDraft: { edited: fromDraft.edited } } : {}),
-       ...(params.share ? { share: params.share } : {}),
-     })]
+     senderMetadata(senderId, extra)]
   );
   if (senderRole === 'user' && conversationId) await reopenOnFarmerMessage(conversationId);
-  if (fromDraft?.edited && conversationId && senderId) {
-    scheduleDraftCorrectionReview({ conversationId, officerId: senderId, draft: fromDraft.draft, sent: content });
-  }
   return rows;
 }
 
@@ -247,7 +259,7 @@ const handleMessagePost = async (req: AuthedRequest, res: Response) => {
     // as an officer, or as the farmer.
     const senderRole = user?.role === 'farmer' ? 'user' : 'officer';
     const rows = await insertThreadMessage({
-      conversationId, senderRole, content, language: body.language, senderId: user?.userId, aiDraft: body.aiDraft?.text, share,
+      conversationId, senderRole, content, language: body.language, senderId: user?.userId, aiDraft: body.aiDraft?.text, isDemo:user?.isDemo, share,
     });
 
     if (conversationId) {

@@ -1,10 +1,9 @@
-jest.mock('@/services/knowledge/reviewQueue', () => ({ enqueueAdvisoryReview: jest.fn().mockResolvedValue('review-1') }));
 jest.mock('@/utils/logger', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 
 import { answerSourceMetadata } from '@/services/chat/answerSources';
-import { draftProvenance, scheduleDraftCorrectionReview, sharedWordRatio } from '@/services/chat/draftProvenance';
+import { draftProvenance, draftCorrectionEvidence, sharedWordRatio } from '@/services/chat/draftProvenance';
 import { checkVisitLocation } from '@/services/visitLocationCheck';
-import { enqueueAdvisoryReview } from '@/services/knowledge/reviewQueue';
+import { createHash } from 'crypto';
 import type { AdvisoryCitation } from '@/services/knowledge/advisoryPolicy';
 
 const citation = (title: string, sourceUrl?: string): AdvisoryCitation => ({
@@ -52,16 +51,13 @@ describe('officer replies drafted by the AI', () => {
     expect(sharedWordRatio('a b c', 'a b c')).toBe(1);
   });
 
-  it('queues an edited draft for review with both versions, without holding the message', async () => {
-    scheduleDraftCorrectionReview({ conversationId: 'thread-1', officerId: 'officer-1', draft, sent: 'Edited reply' });
-    expect(enqueueAdvisoryReview).not.toHaveBeenCalled();
-    await new Promise(resolve => setImmediate(resolve));
-    expect(enqueueAdvisoryReview).toHaveBeenCalledWith({
-      conversationId: 'thread-1',
-      createdBy: 'officer-1',
-      recommendation: `AI draft:\n${draft}\n\nThe officer sent instead:\nEdited reply`,
-      trigger: 'officer_edit',
-    });
+  it('prepares private correction evidence without claiming independently verified AI provenance', () => {
+    const evidence=draftCorrectionEvidence(draft,'Edited reply');
+    expect(evidence.recommendation).toBe(`AI draft (client-declared):\n${draft}\n\nThe officer sent instead:\nEdited reply`);
+    expect(evidence.provenance).toEqual({version:1,origin:'client_declared_officer_draft',
+      draftHash:createHash('sha256').update(draft).digest('hex'),
+      sentHash:createHash('sha256').update('Edited reply').digest('hex')});
+
   });
 });
 

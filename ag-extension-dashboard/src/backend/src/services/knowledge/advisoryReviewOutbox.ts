@@ -9,6 +9,8 @@ const FARMER_SCOPE = reviewFarmerAccessSql('f','u',true);
 export interface AdvisoryReviewInput {
     conversationId:string; createdBy:string; tenantId:string|null; deliveredText:string; language?:string;
     metadata:object; recommendation:string; trigger:ReviewTrigger; provenance:object;
+    /** Internal, never accepted from a request body. Officer edits use current DB scope. */
+    messageRole?:'assistant'|'officer';
 }
 let activeWrites=0;
 export async function persistAdvisoryReviewIntent(input:AdvisoryReviewInput):Promise<{message:ChatMessageRow;queued:boolean}|null>{
@@ -20,19 +22,22 @@ export async function persistAdvisoryReviewIntent(input:AdvisoryReviewInput):Pro
            SELECT cv.id,f.id AS farmer_id,f.tenant_id
              FROM chat_conversations cv JOIN farmers f ON f.id=cv.farmer_id
              JOIN users u ON u.id=$2
-            WHERE cv.id=$1 AND cv.kind='farmer_thread' AND f.tenant_id IS NOT DISTINCT FROM $3::uuid
+            WHERE cv.id=$1 AND cv.kind='farmer_thread'
+              AND (($10::text='assistant' AND f.tenant_id IS NOT DISTINCT FROM $3::uuid)
+                OR ($10='officer' AND u.role IN ('admin','regional_manager','extension_officer')))
               AND ${FARMER_SCOPE}
             FOR SHARE OF cv,f,u
         ), private_thread AS MATERIALIZED (
            SELECT cv.id FROM chat_conversations cv JOIN users u ON u.id=$2
              WHERE cv.id=$1 AND cv.kind='officer_ai' AND cv.officer_id=u.id
-               AND u.is_active IS TRUE AND u.is_demo IS NOT TRUE FOR SHARE OF cv,u
+               AND u.is_active IS TRUE AND u.is_demo IS NOT TRUE
+               AND ($10::text='assistant' OR u.role IN ('admin','regional_manager','extension_officer')) FOR SHARE OF cv,u
         ), message AS (
            INSERT INTO chat_messages(conversation_id,role,content,language,metadata)
-           SELECT id,'assistant',$4,$5,$6::jsonb||jsonb_build_object('review',$8::text,'reviewDelivery','durable_intent')
+           SELECT id,$10::text,$4,$5,$6::jsonb||jsonb_build_object('review',$8::text,'reviewDelivery','durable_intent')
              FROM eligible
            UNION ALL
-           SELECT id,'assistant',$4,$5,$6::jsonb FROM private_thread
+           SELECT id,$10::text,$4,$5,$6::jsonb FROM private_thread
            RETURNING *
         ), intent AS (
            INSERT INTO advisory_review_intents(message_id,farmer_id,tenant_id,created_by,recommendation,trigger,provenance)
@@ -41,7 +46,7 @@ export async function persistAdvisoryReviewIntent(input:AdvisoryReviewInput):Pro
         )
         SELECT m.*,EXISTS(SELECT 1 FROM intent i WHERE i.message_id=m.id) AS review_queued FROM message m`,
         [input.conversationId,input.createdBy,input.tenantId,input.deliveredText,input.language??null,
-         JSON.stringify(input.metadata),input.recommendation,input.trigger,JSON.stringify(input.provenance)],
+         JSON.stringify(input.metadata),input.recommendation,input.trigger,JSON.stringify(input.provenance),input.messageRole??'assistant'],
         {statementTimeoutMs:1500});
     if(!rows[0])return null;
     const {review_queued,...message}=rows[0];
