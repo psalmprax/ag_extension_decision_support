@@ -99,6 +99,8 @@ model User {
   tenantMemberships TenantMembership[]
   progressEntries   FarmerProgressEntry[] @relation("OfficerProgressEntries")
   diagnosisLabels   DiagnosisTestImage[] @relation("DiagnosisLabeller")
+  submittedDiagnosisAssets DiagnosisDatasetAsset[] @relation("DiagnosisAssetSubmitter")
+  reviewedDiagnosisAssets DiagnosisDatasetAsset[] @relation("DiagnosisAssetReviewer")
   diagnosisEvalRuns DiagnosisEvalRun[] @relation("DiagnosisEvalStarter")
   pilotsCreated     Pilot[] @relation("PilotCreator")
   voiceClips        VoiceClip[] @relation("VoiceClipRecorder")
@@ -1101,6 +1103,7 @@ model DataConsent {
   tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
   farmer      Farmer    @relation(fields: [farmerId], references: [id], onDelete: Cascade)
   recorder    User      @relation("ConsentRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+  diagnosisDatasetAssets DiagnosisDatasetAsset[]
 
   @@index([farmerId, purpose, status])
   @@index([recordedBy])
@@ -1704,6 +1707,7 @@ model DiagnosisTestImage {
   upload     UploadRecord           @relation(fields: [uploadId], references: [id], onDelete: Cascade)
   labeller   User                   @relation("DiagnosisLabeller", fields: [labelledBy], references: [id], onDelete: Cascade)
   results    DiagnosisEvalResult[]
+  datasetAssets DiagnosisDatasetAsset[]
 
   @@index([crop, label])
   @@index([labelledBy])
@@ -2053,6 +2057,7 @@ model DataSourcePolicy {
   reviewer                   User     @relation("DataSourcePolicyReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
   ingestionRuns DataIngestionRun[]
   agriculturalRecords AgriculturalDataRecord[]
+  diagnosisDatasetAssets DiagnosisDatasetAsset[]
 
   @@unique([sourceId, productVersion], map: "data_source_policies_version_unique")
   @@index([sourceId, reviewedAt(sort: Desc)], map: "data_source_policies_active_lookup_idx")
@@ -2094,4 +2099,46 @@ model AgriculturalDataRecord {
   run DataIngestionRun @relation(fields: [ingestionRunId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@index([policyId, dataKind, observedOn])
   @@map("agricultural_data_records")
+}
+
+/// Reviewed, versioned dataset admission. A historical label is not permission to evaluate.
+model DiagnosisDatasetAsset {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  imageId String @map("image_id") @db.Uuid
+  sourceType String @map("source_type") @db.VarChar(30)
+  datasetKey String @map("dataset_key") @db.VarChar(120)
+  split String @db.VarChar(20)
+  contentHash String @map("content_hash") @db.Char(64)
+  crop String @db.VarChar(80)
+  label String @db.VarChar(160)
+  sourcePolicyId String? @map("source_policy_id") @db.Uuid
+  consentId String? @map("consent_id") @db.Uuid
+  evidenceReference String @map("evidence_reference")
+  evaluationAllowed Boolean @map("evaluation_allowed")
+  trainingAllowed Boolean @map("training_allowed")
+  externalProcessingAllowed Boolean @map("external_processing_allowed")
+  reviewStatus String @default("pending") @map("review_status") @db.VarChar(20)
+  submittedBy String? @map("submitted_by") @db.Uuid
+  submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamp(6)
+  reviewedBy String? @map("reviewed_by") @db.Uuid
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamp(6)
+  reviewMethod String? @map("review_method") @db.VarChar(30)
+  reviewEvidence String? @map("review_evidence")
+  reviewerQualification String? @map("reviewer_qualification")
+  image DiagnosisTestImage @relation(fields: [imageId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  policy DataSourcePolicy? @relation(fields: [sourcePolicyId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  consent DataConsent? @relation(fields: [consentId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  submitter User? @relation("DiagnosisAssetSubmitter", fields: [submittedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  reviewer User? @relation("DiagnosisAssetReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  @@index([imageId, reviewStatus])
+  @@index([split, reviewStatus])
+  @@map("diagnosis_dataset_assets")
+}
+
+/// Permanent cross-split integrity binding. Hashes can be pseudonymous; retention must be reviewed.
+model DiagnosisDatasetSplitBinding {
+  bindingKey String @id @map("binding_key") @db.Char(64)
+  split String @db.VarChar(20)
+  registeredAt DateTime @default(now()) @map("registered_at") @db.Timestamp(6)
+  @@map("diagnosis_dataset_split_bindings")
 }

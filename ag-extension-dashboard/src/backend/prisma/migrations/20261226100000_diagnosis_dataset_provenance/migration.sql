@@ -1,0 +1,82 @@
+-- Reviewed dataset assets; historical labels alone confer no evaluation rights.
+BEGIN;
+CREATE TABLE diagnosis_dataset_assets (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    image_id UUID NOT NULL REFERENCES diagnosis_test_images(id) ON DELETE CASCADE ON UPDATE NO ACTION,
+    source_type VARCHAR(30) NOT NULL CHECK (source_type IN ('field_collected','public_dataset','partner_provided')),
+    dataset_key VARCHAR(120) NOT NULL,
+    split VARCHAR(20) NOT NULL CHECK (split IN ('train','validation','test')),
+    content_hash CHAR(64) NOT NULL CHECK (content_hash ~ '^[a-f0-9]{64}$'),
+    crop VARCHAR(80) NOT NULL,
+    label VARCHAR(160) NOT NULL,
+    source_policy_id UUID REFERENCES data_source_policies(id) ON DELETE RESTRICT ON UPDATE NO ACTION,
+    consent_id UUID REFERENCES data_consents(id) ON DELETE SET NULL ON UPDATE NO ACTION,
+    evidence_reference TEXT NOT NULL CHECK (length(trim(evidence_reference)) BETWEEN 10 AND 2000),
+    evaluation_allowed BOOLEAN NOT NULL,
+    training_allowed BOOLEAN NOT NULL,
+    external_processing_allowed BOOLEAN NOT NULL,
+    review_status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (review_status IN ('pending','approved','rejected','revoked')),
+    submitted_by UUID REFERENCES users(id) ON DELETE SET NULL ON UPDATE NO ACTION,
+    submitted_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_by UUID REFERENCES users(id) ON DELETE SET NULL ON UPDATE NO ACTION,
+    reviewed_at TIMESTAMP(6),
+    review_method VARCHAR(30) CHECK (review_method IN ('agronomist_reviewed','lab_confirmed')),
+    review_evidence TEXT,
+    reviewer_qualification TEXT,
+    CHECK (source_type='field_collected' OR source_policy_id IS NOT NULL),
+    CHECK (split<>'train' OR training_allowed),
+    CHECK (split='train' OR evaluation_allowed),
+    CHECK (review_status<>'approved' OR (reviewed_at IS NOT NULL AND review_method IS NOT NULL
+       AND review_evidence IS NOT NULL AND reviewer_qualification IS NOT NULL))
+);
+CREATE INDEX diagnosis_dataset_assets_image_id_review_status_idx ON diagnosis_dataset_assets(image_id,review_status);
+CREATE INDEX diagnosis_dataset_assets_split_review_status_idx ON diagnosis_dataset_assets(split,review_status);
+CREATE UNIQUE INDEX diagnosis_dataset_assets_one_current_idx ON diagnosis_dataset_assets(image_id)
+    WHERE review_status IN ('pending','approved');
+
+CREATE TABLE diagnosis_dataset_split_bindings (
+    binding_key CHAR(64) PRIMARY KEY,
+    split VARCHAR(20) NOT NULL CHECK (split IN ('train','validation','test')),
+    registered_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE FUNCTION guard_diagnosis_dataset_split_binding() RETURNS trigger
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+BEGIN
+    RAISE EXCEPTION 'Dataset split bindings cannot be silently rewritten' USING ERRCODE='55000';
+END;
+$$;
+CREATE TRIGGER diagnosis_dataset_split_binding_immutable BEFORE UPDATE OR DELETE ON diagnosis_dataset_split_bindings
+    FOR EACH ROW EXECUTE FUNCTION guard_diagnosis_dataset_split_binding();
+
+-- This view grants no access to the bytes itself. Every evaluator must also
+-- verify the actual content hash and recheck eligibility before dispatch.
+CREATE VIEW diagnosis_eligible_evaluation_assets AS
+SELECT a.id AS asset_id,a.image_id,a.content_hash,a.crop,a.label,a.dataset_key,
+       u.storage_key,u.farmer_id
+  FROM diagnosis_dataset_assets a
+  JOIN diagnosis_test_images t ON t.id=a.image_id
+  JOIN upload_records u ON u.id=t.upload_id
+  JOIN users owner ON owner.id=u.owner_user_id
+  JOIN users reviewer ON reviewer.id=a.reviewed_by
+  LEFT JOIN farmers f ON f.id=u.farmer_id
+  LEFT JOIN data_consents c ON c.id=a.consent_id
+  LEFT JOIN data_source_policies p ON p.id=a.source_policy_id
+ WHERE a.review_status='approved' AND a.split='test' AND a.evaluation_allowed
+   AND a.external_processing_allowed
+   AND a.submitted_by IS NOT NULL AND a.reviewed_by<>a.submitted_by AND a.reviewed_by<>t.labelled_by
+   AND reviewer.is_system_admin IS TRUE AND reviewer.is_active IS TRUE AND reviewer.is_demo IS NOT TRUE
+   AND u.status='active' AND u.scan_status='clean' AND u.sha256=a.content_hash
+   AND t.crop=a.crop AND t.label=a.label
+   AND owner.is_active IS TRUE AND owner.is_demo IS NOT TRUE
+   AND ((a.source_type='field_collected' AND f.id IS NOT NULL AND f.is_active IS TRUE AND f.is_demo IS NOT TRUE
+         AND f.tenant_id IS NOT DISTINCT FROM u.tenant_id
+         AND c.farmer_id=f.id AND c.tenant_id IS NOT DISTINCT FROM f.tenant_id
+         AND c.recorded_by=f.user_id AND c.purpose='agricultural_ai_dataset_use' AND c.status='granted'
+         AND c.metadata->'evaluationAllowed'='true'::jsonb
+         AND c.metadata->'commercialUseAllowed'='true'::jsonb
+         AND c.metadata->'externalProcessingAllowed'='true'::jsonb)
+       OR (a.source_type IN ('public_dataset','partner_provided') AND u.farmer_id IS NULL
+         AND p.status='active' AND p.rights_verified IS TRUE
+         AND (p.expires_at IS NULL OR p.expires_at > clock_timestamp())
+         AND p.permitted_uses ? 'commercial_service' AND p.permitted_uses ? 'persistent_storage'));
+COMMIT;
