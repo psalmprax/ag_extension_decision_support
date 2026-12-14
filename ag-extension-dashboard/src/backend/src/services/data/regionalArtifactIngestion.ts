@@ -107,7 +107,7 @@ async function lockCurrentPolicy(client: PoolClient, principalId: string, artifa
 function recordRows(artifact: RegionalArtifact, policyId: string) {
   const kind = artifact.sourceId === 'nasa-power' ? 'daily_agroclimate' : 'soil_regional_baseline';
   const observations = artifact.sourceId === 'nasa-power'
-    ? [...artifact.observations].sort((a,b) => a.observedOn.localeCompare(b.observedOn))
+    ? artifact.observations.toSorted((a,b) => a.observedOn.localeCompare(b.observedOn))
     : artifact.observations;
   return observations.map(payload => {
     const observed_on = 'observedOn' in payload ? payload.observedOn : null;
