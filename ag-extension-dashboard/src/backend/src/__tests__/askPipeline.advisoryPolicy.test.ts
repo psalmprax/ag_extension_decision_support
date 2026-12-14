@@ -2,7 +2,7 @@ import { getAdvisoryMessages } from '@/services/knowledge/advisoryLanguage';
 import { runAskQuestion } from '@/services/knowledge/askPipeline';
 import { checkExactCachesOnly } from '@/services/knowledge/cacheLookup';
 import { findSharedAnswer, knowledgeSourcesRevision, saveSharedAnswer } from '@/services/knowledge/sharedAnswerCache';
-import { getCurrentContentOrigins } from '@/services/knowledge/contentOrigin';
+import { getCurrentArticleRevisions, getCurrentContentOrigins } from '@/services/knowledge/contentOrigin';
 import { resolveUserContext } from '@/services/knowledge/userContext';
 import { fetchLiveAgriContext } from '@/services/knowledge/liveAgriContext';
 import { callReasoningAgentic } from '@/services/knowledge/reasoning';
@@ -33,6 +33,7 @@ jest.mock('@/services/knowledge/sharedAnswerCache', () => ({
 jest.mock('@/services/knowledge/contentOrigin', () => ({
     ...jest.requireActual('@/services/knowledge/contentOrigin'),
     getCurrentContentOrigins: jest.fn().mockResolvedValue(new Map()),
+    getCurrentArticleRevisions: jest.fn().mockResolvedValue(new Map()),
 }));
 jest.mock('@/services/knowledge/userContext', () => ({
     resolveUserContext: jest.fn(async () => ({ crop: 'maize', country: 'Kenya', region: 'Nakuru' })),
@@ -148,7 +149,7 @@ describe('Knowledge advisory policy integration', () => {
         await runAskQuestion('user-1', 'How do I treat maize damage?', undefined, { country: 'India' });
         const keys = jest.mocked(checkExactCachesOnly).mock.calls.map(call => call[1]);
         expect(new Set(keys).size).toBe(3);
-        expect(keys.every(key => key.startsWith('rag:advisory-v8:'))).toBe(true);
+        expect(keys.every(key => key.startsWith('rag:advisory-v9:'))).toBe(true);
         expect(jest.mocked(checkExactCachesOnly).mock.calls.every(call => call[2] === true)).toBe(true);
     });
 
@@ -215,6 +216,20 @@ describe('Knowledge advisory policy integration', () => {
         expect(callReasoningAgentic).toHaveBeenCalledTimes(1);
         expect(result.cached).toBe(false);
         expect(result.answer).not.toContain('Deleted article content');
+    });
+
+    it.each(['changed', 'missing', 'unchanged'] as const)('handles %s database article revision on exact cache reuse', async state => {
+        const id = '3f1c2b4a-8d6e-4f7a-9b0c-1d2e3f4a5b6c';
+        const revision = 'a'.repeat(64);
+        jest.mocked(checkExactCachesOnly).mockResolvedValueOnce({
+            answer: 'Scout maize fields regularly [1].', reasoning: '', cached: true, answerMode: 'generated',
+            contextUsed: [{ id, content: 'Scout maize fields regularly.', metadata: { title: 'Guide', contentOrigin: 'organisation', ...(state === 'missing' ? {} : { articleRevision: revision }) }, score: 0.9 }],
+        });
+        jest.mocked(getCurrentContentOrigins).mockResolvedValueOnce(new Map([[id, 'organisation']]));
+        jest.mocked(getCurrentArticleRevisions).mockResolvedValueOnce(new Map([[id, state === 'changed' ? 'b'.repeat(64) : revision]]));
+        const result = await runAskQuestion('user-1', 'Maize advice');
+        expect(result.cached).toBe(state === 'unchanged');
+        expect(callReasoningAgentic).toHaveBeenCalledTimes(state === 'unchanged' ? 0 : 1);
     });
 
     it('passes explicit country and language to the reasoning policy', async () => {

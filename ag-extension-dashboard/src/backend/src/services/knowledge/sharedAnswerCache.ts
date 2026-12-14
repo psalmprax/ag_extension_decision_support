@@ -26,7 +26,7 @@ import type { SearchResult } from '@/services/vectorService';
  */
 
 /** Bump to drop every cached answer (per-user and shared) when the answer policy changes. */
-export const ADVISORY_CACHE_VERSION = 'advisory-v8';
+export const ADVISORY_CACHE_VERSION = 'advisory-v9';
 
 /** Never cache advice whose original candidate is needed for human review. */
 export function isReviewBoundAnswer(response: FinalAnswer): boolean {

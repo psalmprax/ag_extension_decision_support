@@ -29,7 +29,7 @@ import {
 import type { AskOptions, FinalAnswer, KnowledgeAttachment, ReasonOptions } from '@/services/knowledge/types';
 import { AdvisoryTimeoutError, withAdvisoryTimeout } from './advisoryRuntime';
 import { selectEvidence } from './relevanceGate';
-import { getCurrentContentOrigins, isArticleId } from './contentOrigin';
+import { getCurrentArticleRevisions, getCurrentContentOrigins, isArticleId } from './contentOrigin';
 import {
     ADVISORY_CACHE_VERSION,
     isReviewBoundAnswer,
@@ -99,9 +99,12 @@ async function revalidateCachedSources(
         .filter(source => isArticleId(String(source.id)))
         .map(source => String(source.id)))];
     let currentOrigins = new Map<string, string | null>();
+    let currentRevisions = new Map<string, string>();
     if (articleIds.length) {
         try {
             currentOrigins = await getCurrentContentOrigins(articleIds);
+            if (articleIds.some(id => !currentOrigins.has(id))) return null;
+            currentRevisions = await getCurrentArticleRevisions(articleIds);
         } catch (error) {
             logger.warn('Could not revalidate cached article origins; discarding cached advisory.', error);
             return null;
@@ -113,7 +116,9 @@ async function revalidateCachedSources(
         if (!articleIds.includes(id)) return source;
         const metadata = source.metadata as Record<string, unknown>;
         // A missing database row invalidates the whole generated answer, regardless of its cached origin label.
-        if (!currentOrigins.has(id)) return null;
+        if (!currentOrigins.has(id) || typeof metadata.articleRevision !== 'string' ||
+            !/^[a-f0-9]{64}$/.test(metadata.articleRevision) ||
+            currentRevisions.get(id) !== metadata.articleRevision) return null;
         return { ...source, metadata: { ...metadata, contentOrigin: currentOrigins.get(id) ?? undefined } };
     });
     if (sources.some(source => source === null)) return null;
@@ -216,6 +221,12 @@ function logSearchWithTimeout(...args: Parameters<typeof logSearch>): void {
     });
 }
 
+/** Unknown database-source revisions cannot be safely cached. */
+function hasArticleRevisions(sources: SearchResult[]): boolean {
+    return sources.every(source => !isArticleId(String(source.id)) ||
+        (typeof source.metadata.articleRevision === 'string' && /^[a-f0-9]{64}$/.test(source.metadata.articleRevision)));
+}
+
 async function cacheAndLogResponse(userId: string, queryText: string, attachments: KnowledgeAttachment[] | undefined, redisKey: string, queryCategories: string[], response: FinalAnswer, historyHandled: boolean): Promise<void> {
     const isAnswerValid = response.answer &&
         typeof response.answer === 'string' &&
@@ -223,7 +234,7 @@ async function cacheAndLogResponse(userId: string, queryText: string, attachment
         !response.answer.includes('AI assistant is currently unavailable') &&
         !response.answer.includes('No context found in knowledge base');
 
-    if ((!attachments || attachments.length === 0) && !isReviewBoundAnswer(response)) {
+    if ((!attachments || attachments.length === 0) && !isReviewBoundAnswer(response) && hasArticleRevisions(response.contextUsed)) {
         if (isAnswerValid) {
             const ttl = queryCategories.some(category => ['market_prices', 'climate_and_weather'].includes(category)) ? 60 : 3600;
             cacheSet(redisKey, JSON.stringify(response), ttl).catch(e => logger.error('Failed to set Redis exact cache:', e));
@@ -277,7 +288,7 @@ interface AnswerCacheKeys {
 
 /** Keep the answer for other people who ask the same thing, when it is safe to share. */
 function shareIfSafe(keys: AnswerCacheKeys, candidate: SharedAnswerCandidate): void {
-    if (!keys.sourcesRevision) return;
+    if (!keys.sourcesRevision || !hasArticleRevisions(candidate.response.contextUsed)) return;
     const days = sharedAnswerDays(candidate);
     if (days !== null) void saveSharedAnswer(keys.sharedKey, candidate.response, days, keys.sourcesRevision);
 }
