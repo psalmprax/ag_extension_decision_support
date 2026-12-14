@@ -9,6 +9,8 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { authorize } from '@/middleware/authorize';
+import { requireSystemAdmin } from '@/middleware/requireSystemAdmin';
+import { datasetAssetSchema, datasetReviewSchema, submitDatasetAsset, reviewDatasetAsset, datasetAssetSummary, DatasetAssetError } from '@/services/diagnosisTests/datasetProvenance';
 import { validate } from '@/middleware/validate';
 import { safeError } from '@/utils/safeResponse';
 import { logger } from '@/utils/logger';
@@ -23,7 +25,7 @@ type Principal = { userId: string; role: string; isDemo?: boolean };
 const principalOf = (req: Request) => req.user as Principal;
 
 function fail(res: Response, error: unknown, what: string) {
-    if (error instanceof TestSetError) return res.status(error.status).json({ success: false, error: error.message });
+    if (error instanceof TestSetError || error instanceof DatasetAssetError) return res.status(error.status).json({ success: false, error: error.message });
     logger.error(`Diagnosis tests: ${what} failed:`, error);
     return safeError(res, 500, `Could not ${what}`);
 }
@@ -66,6 +68,25 @@ router.get('/runs/:id/mistakes', reviewers, async (req: Request, res: Response) 
     try {
         return res.json({ success: true, data: await runMistakes(req.params.id) });
     } catch (error) { return fail(res, error, 'load the mistakes'); }
+});
+
+// Global dataset admission is deliberately system-admin only. A tenant
+// administrator cannot approve another organisation's photos for model use.
+const datasetAdministrators = authorize(['admin']);
+router.post('/images/:id/dataset', datasetAdministrators, requireSystemAdmin, validate({ body: datasetAssetSchema }), async (req: Request, res: Response) => {
+    try {
+        return res.status(201).json({ success: true, data: await submitDatasetAsset(principalOf(req).userId, req.params.id, req.body) });
+    } catch (error) { return fail(res, error, 'submit dataset provenance'); }
+});
+router.post('/dataset/:id/review', datasetAdministrators, requireSystemAdmin, validate({ body: datasetReviewSchema }), async (req: Request, res: Response) => {
+    try {
+        return res.json({ success: true, data: await reviewDatasetAsset(principalOf(req).userId, req.params.id, req.body) });
+    } catch (error) { return fail(res, error, 'review dataset provenance'); }
+});
+router.get('/dataset', datasetAdministrators, requireSystemAdmin, async (_req: Request, res: Response) => {
+    try {
+        return res.json({ success: true, data: await datasetAssetSummary() });
+    } catch (error) { return fail(res, error, 'load dataset provenance'); }
 });
 
 export default router;
