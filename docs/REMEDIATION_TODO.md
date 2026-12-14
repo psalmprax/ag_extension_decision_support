@@ -195,3 +195,7 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 ### Branch integration gate
 
 - [ ] Follow [STAGE_INTEGRATION_REGISTER.md](STAGE_INTEGRATION_REGISTER.md): validate PR #283 and reconcile `feat/ag-data-foundry-decision-cases` without regressing current stage; re-audit all branches before merge. Voice training branch is superseded, not a pending merge.
+
+### AG-006/007 candidate acceptance
+
+- [ ] Verify exact current head for automatic advisory message + outbox atomicity, private provenance, durable review identity, retry/dead-letter, erasure and tenant access; run actual PostgreSQL tests. Finish manual/officer-edit/knowledge paths, bounded admission and recovery monitoring/requeue, retention and independent operational review. Do not mark the entire finding complete on candidate CI alone.

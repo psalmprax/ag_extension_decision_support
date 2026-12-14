@@ -75,3 +75,7 @@ The candidate migration adds a permanent registry of opaque upload keys, includi
 ### AG-012 conditional media creation candidate
 
 New standard upload and staged-promotion final objects now request create-only storage writes: cloud If-None-Match: * with a 60-second abort deadline, or exclusive local file creation. A refusal does not fall back to an unconditional write or delete an existing object. Existing mutable report/archive paths keep their prior behavior. Provider support must be independently tested; durable pre-write intents remain required.
+
+### AG-006/007 continuation
+
+Automatic stored advisory answers now have a candidate atomic message/outbox transaction, independent source-message identity, staff-only provenance, worker retries and dead-letter tracking. Current review access is tenant-scoped and rechecked for decisions and promotion. Current-head CI required; standalone knowledge/manual/officer-edit paths, retention and operational recovery remain open. Report records are tenant-linked, not authoritatively farmer-linked: validate report ownership and tenant, do not claim a case-specific relationship. AG-R1 remains active.

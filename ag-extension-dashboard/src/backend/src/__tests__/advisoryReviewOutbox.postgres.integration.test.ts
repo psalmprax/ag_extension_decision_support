@@ -1,0 +1,113 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { Client,Pool } from 'pg';
+import { getPool } from '@/services/db/pool';
+import { query } from '@/services/db/query';
+import { persistAdvisoryReviewIntent,deliverAdvisoryReviewIntents } from '@/services/knowledge/advisoryReviewOutbox';
+import { reviewAccessSql } from '@/services/knowledge/reviewAccess';
+
+jest.mock('@/services/db/pool',()=>({getPool:jest.fn()}));
+jest.mock('@/services/databaseService',()=>({query:jest.requireActual('@/services/db/query').query}));
+const url=process.env.DIRECT_UPLOAD_TEST_DATABASE_URL;
+const schema=`advisory_outbox_test_${process.pid}`;
+const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
+const owner=id(1),officer=id(2),tenantAdmin=id(3),foreignAdmin=id(4),systemAdmin=id(5),farmer=id(6),conversation=id(7),tenant=id(8),otherTenant=id(9),privateConversation=id(10);
+const input={conversationId:conversation,createdBy:owner,tenantId:tenant,deliveredText:'Safe advice only',language:'en',
+    metadata:{evidence:'general',review:null},recommendation:'WITHHELD private candidate '+ 'x'.repeat(12000),
+    trigger:'claim_not_adjudicated' as const,provenance:{decisionHash:'fixture',sources:[{sourceId:'guide'}]}};
+(url?describe:describe.skip)('transactional advisory review outbox on PostgreSQL',()=>{
+    let admin:Client;let pool:Pool;
+    beforeAll(async()=>{
+        admin=new Client({connectionString:url});await admin.connect();await admin.query(`CREATE SCHEMA ${schema}`);
+        pool=new Pool({connectionString:url,options:`-c search_path=${schema},public`,max:4});
+        jest.mocked(getPool).mockReturnValue(pool);
+        await pool.query(`
+            CREATE TABLE users(id uuid PRIMARY KEY,role text,tenant_id uuid,is_active boolean,is_demo boolean,is_system_admin boolean,region text);
+            CREATE TABLE farmers(id uuid PRIMARY KEY,user_id uuid,tenant_id uuid,assigned_officer_id uuid,is_active boolean,is_demo boolean,region text);
+            CREATE TABLE chat_conversations(id uuid PRIMARY KEY,farmer_id uuid,officer_id uuid,kind text);
+            CREATE TABLE chat_messages(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),conversation_id uuid REFERENCES chat_conversations(id),
+                role varchar(20),content text,language varchar(20),metadata jsonb);
+            CREATE TABLE recommendation_reviews(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),tenant_id uuid,farmer_id uuid,
+                created_by uuid,recommendation text,evidence_status text,trigger text,disposition text);
+        `);
+        await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261230100000_advisory_review_outbox/migration.sql'),'utf8'));
+        await pool.query("INSERT INTO users VALUES ($1,'farmer',$6,true,false,false,'A'),($2,'extension_officer',$6,true,false,false,'A'),($3,'admin',$6,true,false,false,'A'),($4,'admin',$7,true,false,false,'A'),($5,'admin',NULL,true,false,true,NULL)",[owner,officer,tenantAdmin,foreignAdmin,systemAdmin,tenant,otherTenant]);
+        await pool.query("INSERT INTO farmers VALUES ($1,$2,$3,$4,true,false,'A')",[farmer,owner,tenant,officer]);
+        await pool.query("INSERT INTO chat_conversations VALUES ($1,$2,$3,'farmer_thread'),($4,NULL,$3,'officer_ai')",[conversation,farmer,officer,privateConversation]);
+    });
+    beforeEach(async()=>{
+        await pool.query('TRUNCATE recommendation_reviews,advisory_review_intents,chat_messages');
+        await pool.query("UPDATE farmers SET is_active=true,tenant_id=$1,assigned_officer_id=$2 WHERE id=$3",[tenant,officer,farmer]);
+        await pool.query("UPDATE users SET is_active=true WHERE id=$1",[owner]);
+    });
+    afterAll(async()=>{
+        if(pool)await pool.end();
+        if(admin){await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);await admin.end();}
+    });
+    async function count(table:'chat_messages'|'advisory_review_intents'|'recommendation_reviews'){
+        return (await pool.query(`SELECT COUNT(*)::int AS n FROM ${table}`)).rows[0].n;
+    }
+    it('commits safe message with private intent and atomically delivers once across competing workers',async()=>{
+        const result=await persistAdvisoryReviewIntent(input);
+        expect(result).toMatchObject({queued:true,message:{content:input.deliveredText,metadata:{review:input.trigger,reviewDelivery:'durable_intent'}}});
+        expect(JSON.stringify(result)).not.toContain('WITHHELD');
+        expect(await count('advisory_review_intents')).toBe(1);
+        const workers=await Promise.all([deliverAdvisoryReviewIntents(),deliverAdvisoryReviewIntents()]);
+        expect(workers.reduce((sum,w)=>sum+w.delivered,0)).toBe(1);
+        expect(await count('advisory_review_intents')).toBe(0);
+        const rows=(await pool.query('SELECT source_message_id,recommendation,review_provenance FROM recommendation_reviews')).rows;
+        expect(rows).toEqual([{source_message_id:result?.message.id,recommendation:input.recommendation,review_provenance:input.provenance}]);
+        await expect(deliverAdvisoryReviewIntents()).resolves.toMatchObject({delivered:0});
+    });
+    it('rolls back the safe message on a failed intent insert, preserving truthful status',async()=>{
+        await pool.query("ALTER TABLE advisory_review_intents ADD CONSTRAINT fixture_refusal CHECK (false) NOT VALID");
+        try{
+            await expect(persistAdvisoryReviewIntent(input)).rejects.toMatchObject({code:'23514'});
+            expect(await count('chat_messages')).toBe(0);
+            expect(await count('advisory_review_intents')).toBe(0);
+        }finally{await pool.query('ALTER TABLE advisory_review_intents DROP CONSTRAINT fixture_refusal');}
+    });
+    it('retries failed review delivery and retains dead-letter evidence without duplicating messages',async()=>{
+        await persistAdvisoryReviewIntent(input);
+        await pool.query("ALTER TABLE recommendation_reviews ADD CONSTRAINT fixture_refusal CHECK (false) NOT VALID");
+        try{
+            await expect(deliverAdvisoryReviewIntents()).resolves.toMatchObject({delivered:0,deadLetters:0});
+            expect((await pool.query('SELECT attempts FROM advisory_review_intents')).rows[0].attempts).toBe(1);
+            await pool.query('UPDATE advisory_review_intents SET attempts=7,next_attempt_at=NOW()');
+            await expect(deliverAdvisoryReviewIntents()).resolves.toMatchObject({delivered:0,deadLetters:1});
+            expect(await count('chat_messages')).toBe(1);
+            expect(await count('advisory_review_intents')).toBe(1);
+        }finally{await pool.query('ALTER TABLE recommendation_reviews DROP CONSTRAINT fixture_refusal');}
+        await expect(deliverAdvisoryReviewIntents()).resolves.toMatchObject({delivered:0,deadLetters:1});
+        await pool.query('UPDATE advisory_review_intents SET attempts=0,dead_letter_at=NULL,next_attempt_at=NOW()');
+        await expect(deliverAdvisoryReviewIntents()).resolves.toMatchObject({delivered:1,deadLetters:0});
+        expect(await count('recommendation_reviews')).toBe(1);
+    });
+    it('denies cross-tenant submission and keeps private officer chat out of farmer reviews',async()=>{
+        await expect(persistAdvisoryReviewIntent({...input,createdBy:foreignAdmin})).resolves.toBeNull();
+        await expect(persistAdvisoryReviewIntent({...input,tenantId:otherTenant})).resolves.toBeNull();
+        expect(await count('chat_messages')).toBe(0);
+        await expect(persistAdvisoryReviewIntent({...input,conversationId:privateConversation,createdBy:officer})).resolves.toMatchObject({queued:false});
+        expect(await count('advisory_review_intents')).toBe(0);
+    });
+    it('allows only current staff scope and an explicitly designated platform admin to read candidate evidence',async()=>{
+        await persistAdvisoryReviewIntent(input);await deliverAdvisoryReviewIntents();
+        for(const [viewer,expected] of [[owner,0],[officer,1],[tenantAdmin,1],[foreignAdmin,0],[systemAdmin,1]] as const){
+            const result=await query(`SELECT r.id FROM recommendation_reviews r WHERE ${reviewAccessSql('r','$1')}`,[viewer]);
+            expect(result.rows).toHaveLength(expected);
+        }
+        await pool.query('UPDATE farmers SET tenant_id=$1 WHERE id=$2',[otherTenant,farmer]);
+        const transferred=await query(`SELECT r.id FROM recommendation_reviews r WHERE ${reviewAccessSql('r','$1')}`,[foreignAdmin]);
+        expect(transferred.rows).toEqual([]);
+    });
+    it('cancels pending intent on deactivation and redacts delivered provenance on message withdrawal',async()=>{
+        await persistAdvisoryReviewIntent(input);
+        await pool.query('UPDATE farmers SET is_active=false WHERE id=$1',[farmer]);
+        expect(await count('advisory_review_intents')).toBe(0);
+        await pool.query('UPDATE farmers SET is_active=true WHERE id=$1',[farmer]);
+        const result=await persistAdvisoryReviewIntent(input);await deliverAdvisoryReviewIntents();
+        await pool.query("UPDATE chat_messages SET content='[deleted]' WHERE id=$1",[result?.message.id]);
+        expect((await pool.query('SELECT recommendation,review_provenance FROM recommendation_reviews')).rows)
+            .toEqual([{recommendation:'[deleted]',review_provenance:null}]);
+    });
+});

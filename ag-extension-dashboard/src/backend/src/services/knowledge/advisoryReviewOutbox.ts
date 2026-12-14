@@ -1,19 +1,20 @@
 import { query } from '@/services/databaseService';
 import type { ChatMessageRow } from '@/types/rowTypes';
 import type { ReviewTrigger } from './reviewQueue';
+import { reviewFarmerAccessSql } from './reviewAccess';
 
 // Actual current database roles; never trust the claimed caller role or the
 // automatic-answer pseudo-role. Tenant IDs must agree with the context used.
-const FARMER_SCOPE = `f.is_active IS TRUE AND f.is_demo IS NOT TRUE AND u.is_active IS TRUE AND u.is_demo IS NOT TRUE
- AND (f.user_id=u.id OR (u.role='admin' AND u.is_system_admin IS TRUE)
-      OR (f.tenant_id IS NOT NULL AND u.tenant_id=f.tenant_id AND
-         (u.role='admin' OR (u.role='extension_officer' AND f.assigned_officer_id=u.id)
-          OR (u.role='regional_manager' AND f.region=u.region))))`;
+const FARMER_SCOPE = reviewFarmerAccessSql('f','u',true);
 export interface AdvisoryReviewInput {
     conversationId:string; createdBy:string; tenantId:string|null; deliveredText:string; language?:string;
     metadata:object; recommendation:string; trigger:ReviewTrigger; provenance:object;
 }
+let activeWrites=0;
 export async function persistAdvisoryReviewIntent(input:AdvisoryReviewInput):Promise<{message:ChatMessageRow;queued:boolean}|null>{
+    if(activeWrites>=2)return null;
+    activeWrites++;
+    try {
     const {rows}=await query<ChatMessageRow & {review_queued:boolean}>(
         `WITH eligible AS MATERIALIZED (
            SELECT cv.id,f.id AS farmer_id,f.tenant_id
@@ -45,6 +46,7 @@ export async function persistAdvisoryReviewIntent(input:AdvisoryReviewInput):Pro
     if(!rows[0])return null;
     const {review_queued,...message}=rows[0];
     return {message,queued:review_queued===true};
+    } finally { activeWrites--; }
 }
 interface Job {message_id:string;attempts:number}
 export async function deliverAdvisoryReviewIntents():Promise<{delivered:number;deadLetters:number}>{

@@ -74,7 +74,7 @@ router.post('/', async (req: Request, res: Response) => {
        SELECT $1,$2,$3,$4,$5,$6,$7,$8 FROM farmers f JOIN users u ON u.id=$4
         WHERE f.id=$2 AND f.tenant_id IS NOT DISTINCT FROM $1::uuid
           AND ${reviewFarmerAccessSql('f','u',true)}
-          AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM reports rp WHERE rp.id=$3 AND rp.farmer_id=f.id))
+          AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM reports rp WHERE rp.id=$3 AND rp.tenant_id IS NOT DISTINCT FROM f.tenant_id AND rp.generated_by=u.id))
         FOR SHARE OF f,u
        RETURNING id, farmer_id, report_id, recommendation, confidence, evidence_status, trigger, status, created_at`,
       [
