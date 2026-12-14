@@ -169,13 +169,42 @@ const scan = jest.mocked(scanForStorage);
     });
     it('shares the quota lock between standard uploads and direct reservations', async () => {
         await seedAlmostFull();
+        // Force both paths beyond the optimistic quota check before either can
+        // insert a record. Without the authoritative transaction lock this
+        // test would accept both writes and exceed the account quota.
+        let entrants = 0;
+        let release!: () => void;
+        const barrier = new Promise<void>(resolve => { release = resolve; });
+        const arrive = async () => {
+            if (++entrants === 2) release();
+            await barrier;
+        };
+        storage.getPresignedUploadUrl.mockImplementationOnce(async () => {
+            await arrive();
+            return 'https://private-storage.example/signed-put';
+        });
+        storage.putObject.mockImplementationOnce(async () => {
+            await arrive();
+            return {} as Awaited<ReturnType<typeof objectStorage.putObject>>;
+        });
         const results = await Promise.allSettled([
             reserve(),
             saveUpload({ buffer: content, originalName: 'field.png', mimeType: 'image/png', ownerUserId: owner, farmerId: farmer }),
         ]);
+        expect(entrants).toBe(2);
         expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+        expect(results.find(result => result.status === 'rejected')).toMatchObject({
+            status: 'rejected',
+            reason: expect.objectContaining({ message: expect.stringContaining('Storage quota exceeded') }),
+        });
         const quota = Number(process.env.UPLOAD_QUOTA_MB || 500) * 1024 * 1024;
         expect(Number((await pool.query('SELECT SUM(size_bytes) AS used FROM upload_records')).rows[0].used)).toBe(quota);
+        const attemptedKey = storage.putObject.mock.calls[0][0].key;
+        if (results[1].status === 'rejected') {
+            expect(storage.deleteObject).toHaveBeenCalledWith(attemptedKey, { strict: true });
+        } else {
+            expect(storage.deleteObject).not.toHaveBeenCalledWith(attemptedKey, expect.anything());
+        }
     });
 
 });

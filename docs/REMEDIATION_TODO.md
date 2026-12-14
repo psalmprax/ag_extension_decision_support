@@ -173,3 +173,5 @@ For every completed implementation record date, finding ID, exact commit SHA, ch
 ### AG-012 logical quota candidate (validation pending)
 
 Shared per-owner transaction lock and fresh quota check for standard upload record insertion and direct reservation are prepared. Real PostgreSQL boundary tests and strict cleanup regression added. Do not mark accepted until candidate CI passes; logical quota does not bound temporary physical bytes or exempt imports. Durable orphan reconciliation and production resource budgets remain required. See the [progress log](REMEDIATION_PROGRESS.md).
+
+- [ ] AG-012: verify mixed upload contention with both writers beyond the early quota check, and reconcile failed erasure purges and orphan bytes before claiming physical storage compliance.
