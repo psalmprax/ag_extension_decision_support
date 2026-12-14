@@ -35,9 +35,12 @@ describe('enqueueAdvisoryReview', () => {
         mockQuery.mockResolvedValueOnce({ rows: [{ id: 'r1' }] });
         const id = await enqueueAdvisoryReview({ conversationId: 'c1', createdBy: 'u1', recommendation: 'advice', trigger: 'no_sources' });
         expect(id).toBe('r1');
-        const [sql, params] = mockQuery.mock.calls[0];
+        const [sql, params, options] = mockQuery.mock.calls[0];
         expect(sql).toContain('JOIN farmers f ON f.id = cv.farmer_id');
         expect(params).toEqual(['c1', 'u1', 'advice', 'no_sources']);
+        expect(options).toEqual({ statementTimeoutMs: 1500 });
+        expect(sql).toContain('FOR SHARE OF f');
+        expect(sql).toContain('f.is_active IS TRUE');
     });
 
     describe('enqueueKnowledgeReview', () => {

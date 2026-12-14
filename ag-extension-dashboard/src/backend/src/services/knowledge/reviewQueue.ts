@@ -17,6 +17,7 @@ export const REVIEW_TRIGGERS: readonly ReviewTrigger[] = ['safety_boundary', 'in
 // Bound review-only contention on each application pool. Hold the slot
 // until the database operation actually settles, even if a caller times out.
 const MAX_CONCURRENT_REVIEW_WRITES = 2;
+const REVIEW_STATEMENT_TIMEOUT_MS = 1_500;
 let activeReviewWrites = 0;
 async function withReviewWriteSlot<T>(write: () => Promise<T>): Promise<T | null> {
     if (activeReviewWrites >= MAX_CONCURRENT_REVIEW_WRITES) {
@@ -67,9 +68,11 @@ export async function enqueueAdvisoryReview(params: {
              SELECT f.tenant_id, cv.farmer_id, $2, $3, 'no_verified_source', $4
              FROM chat_conversations cv
              JOIN farmers f ON f.id = cv.farmer_id
-             WHERE cv.id = $1 AND cv.kind = 'farmer_thread'
+             WHERE cv.id = $1 AND cv.kind = 'farmer_thread' AND f.is_active IS TRUE
+             FOR SHARE OF f
              RETURNING id`,
             [params.conversationId, params.createdBy, params.recommendation, params.trigger],
+            { statementTimeoutMs: REVIEW_STATEMENT_TIMEOUT_MS },
         ));
         const id = result?.rows[0]?.id ?? null;
         if (id) logger.info(`Queued AI recommendation ${id} for agronomic review (${params.trigger})`);
@@ -97,7 +100,7 @@ export async function enqueueKnowledgeReview(params: {
                  SELECT id, tenant_id FROM farmers
                   WHERE user_id = u.id AND is_active IS NOT FALSE
                   ORDER BY created_at DESC
-                  LIMIT 1
+                  LIMIT 1 FOR SHARE
                ) f ON true
               WHERE u.id = $1
              RETURNING id`,
@@ -106,6 +109,7 @@ export async function enqueueKnowledgeReview(params: {
                 `Question:\n${params.question}\n\nAnswer:\n${params.recommendation}`.slice(0, 10000),
                 params.trigger,
             ],
+            { statementTimeoutMs: REVIEW_STATEMENT_TIMEOUT_MS },
         ));
         const id = result?.rows[0]?.id ?? null;
         if (id) logger.info(`Queued knowledge answer ${id} for agronomic review (${params.trigger})`);

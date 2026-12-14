@@ -48,14 +48,24 @@ type DefaultSqlRow = { [column: string]: any };
  */
 export async function query<T = DefaultSqlRow>(
   text: string,
-  params?: unknown[]
+  params?: unknown[],
+  options?: { statementTimeoutMs: number },
 ): Promise<TypedQueryResult<T>> {
   const pool = getPool();
   if (!pool) {
     throw new Error('Database not initialized');
   }
   const start = Date.now();
-  const res = await pool.query(text, params);
+  const res = options === undefined ? await pool.query(text, params) : await withTransaction(async client => {
+    const timeout = options.statementTimeoutMs;
+    if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 60_000) {
+      throw new Error('Invalid bounded database statement timeout');
+    }
+    // Server-side cancellation (including lock waits), scoped to this transaction.
+    // The setting cannot leak into subsequent users of the pooled connection.
+    await client.query("SELECT set_config('statement_timeout', $1, true)", [String(timeout)]);
+    return client.query(text, params);
+  });
   const duration = Date.now() - start;
   logger.debug('Executed query', { text: text.substring(0, 50), duration, rows: res.rowCount });
   return res as unknown as TypedQueryResult<T>;
@@ -71,6 +81,7 @@ export async function withTransaction<T>(
   }
 
   const client = await pool.connect();
+  let discard = false;
   try {
     await client.query('BEGIN');
     const result = await callback(client);
@@ -78,9 +89,15 @@ export async function withTransaction<T>(
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      discard = true;
+      logger.warn('Discarding database connection after failed rollback:', rollbackError);
+    }
     throw error;
   } finally {
-    client.release();
+    if (discard) client.release(true);
+    else client.release();
   }
 }
