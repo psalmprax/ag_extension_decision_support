@@ -344,6 +344,16 @@ async function resolveAnswerCitations(
     return citations;
 }
 
+function knowledgeRequestKey(req: Request): { ok: true; hash?: string } | { ok: false } {
+    const standardKey = req.headers['idempotency-key'];
+    const legacyKey = req.headers['x-idempotency-key'];
+    if (standardKey !== undefined && legacyKey !== undefined && standardKey !== legacyKey) return { ok: false };
+    const rawKey = standardKey ?? legacyKey;
+    if (rawKey === undefined) return { ok: true };
+    if (typeof rawKey !== 'string' || !rawKey.trim() || rawKey.length > 256 || rawKey.includes(',')) return { ok: false };
+    return { ok: true, hash: createHash('sha256').update('knowledge-ask:v1:').update(rawKey).digest('hex') };
+}
+
 // Ask AI a question (RAG-based)
 // AI answers are a paid service (browsing and search stay open); the demo is refused by demoSessionGuard.
 router.post('/ask', requirePaidPlan('knowledge_ai'), async (req: Request, res: Response) => {
@@ -363,15 +373,11 @@ router.post('/ask', requirePaidPlan('knowledge_ai'), async (req: Request, res: R
             return res.status(401).json({ success: false, error: 'User not authenticated' });
         }
 
-        const standardKey = req.headers['idempotency-key'];
-        const legacyKey = req.headers['x-idempotency-key'];
-        const rawKey = standardKey ?? legacyKey;
-        if ((standardKey !== undefined && legacyKey !== undefined && standardKey !== legacyKey)
-            || (rawKey !== undefined && (typeof rawKey !== 'string' || !rawKey.trim() || rawKey.length > 256 || rawKey.includes(',')))) {
+        const identity = knowledgeRequestKey(req);
+        if (!identity.ok) {
             return res.status(400).json({success:false,errorCode:'INVALID_IDEMPOTENCY_KEY',error:'Invalid idempotency key'});
         }
-        const requestKeyHash = typeof rawKey === 'string'
-            ? createHash('sha256').update('knowledge-ask:v1:').update(rawKey).digest('hex') : undefined;
+        const requestKeyHash = identity.hash;
 
         // Daily knowledge quota check (3 per day for Free tier; admin and demo accounts are exempt)
         const { dailyQuota, isDemoUser } = await getDailyKnowledgeAccess(
