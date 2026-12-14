@@ -20,8 +20,9 @@ LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
 BEGIN
   INSERT INTO upload_deletion_jobs (upload_id, storage_key, staging_key, not_before)
   VALUES (OLD.id, OLD.storage_key, OLD.direct_staging_key,
-          GREATEST(NOW(), OLD.created_at + INTERVAL '1 hour'))
-  ON CONFLICT (upload_id) DO NOTHING;
+          GREATEST(NOW(), OLD.created_at + INTERVAL '1 hour'));
+  -- A duplicate identity is an integrity conflict, not a successful capture.
+  -- Abort the source deletion rather than silently lose its object keys.
   RETURN OLD;
 END;
 $$;

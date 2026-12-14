@@ -183,3 +183,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 ### AG-012 independent deletion ledger candidate
 
 - [ ] Verify hard-deletion/cascade capture, transaction rollback, reference checks, claim fencing, recent-key deferral, retry and strict purge with current CI and real storage. Account anonymisation retention, pre-record orphan inventory, physical capacity, key non-reuse and provider-wide erasure remain open. See [progress evidence](REMEDIATION_PROGRESS.md).
+
+- [ ] AG-012: verify duplicate deletion-job identity fails closed with original intent and source record retained; separately enforce object-key non-reuse across concurrent/external writers.

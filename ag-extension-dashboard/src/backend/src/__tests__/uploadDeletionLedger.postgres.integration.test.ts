@@ -76,4 +76,16 @@ const upload = '22222222-2222-4222-8222-222222222222';
         await expect(reconcileDeletedUploads()).resolves.toEqual({ purged: 0, pending: 1 });
         expect(purgeStoredUpload).not.toHaveBeenCalled();
     });
+    it('fails closed when a reused upload identity would overwrite a pending deletion intent', async () => {
+        await client.query('DELETE FROM upload_records WHERE id=$1', [upload]);
+        await client.query(`INSERT INTO upload_records VALUES ($1,$2,'different.png',NULL,NOW())`, [upload, owner]);
+        await expect(client.query('DELETE FROM upload_records WHERE id=$1', [upload]))
+            .rejects.toMatchObject({ code: '23505' });
+        expect((await client.query('SELECT storage_key FROM upload_records WHERE id=$1', [upload])).rows)
+            .toEqual([{ storage_key: 'different.png' }]);
+        expect((await client.query('SELECT storage_key FROM upload_deletion_jobs WHERE upload_id=$1', [upload])).rows)
+            .toEqual([{ storage_key: 'final.png' }]);
+        expect(purgeStoredUpload).not.toHaveBeenCalled();
+    });
+
 });
