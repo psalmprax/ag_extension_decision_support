@@ -6,6 +6,8 @@ import { assessSourceUseWithRegistry, latestRegisteredSourcePolicies, type Regis
 import { SOURCE_POLICIES } from '@/services/agroDecisionIntelligence';
 
 const mockQuery = jest.fn();
+const mockIsSystemAdmin = jest.fn().mockResolvedValue(true);
+jest.mock('@/services/systemAdminService', () => ({ isSystemAdminUser: (...args: unknown[]) => mockIsSystemAdmin(...args) }));
 jest.mock('@/middleware/authorize', () => ({
     authorize: () => (req: express.Request, _res: express.Response, next: express.NextFunction) => {
         req.user = { userId: 'admin-1', email: 'admin@example.test', role: 'admin', isDemo: false };
@@ -38,6 +40,14 @@ describe('data-source policy aliases', () => {
                 : [],
             rowCount: 1,
         }));
+    });
+
+    it('does not allow a tenant administrator to change globally shared source rights', async () => {
+        mockIsSystemAdmin.mockResolvedValueOnce(false);
+        await request(app).post('/data-source-policies/policies').send({}).expect(403);
+        mockIsSystemAdmin.mockResolvedValueOnce(false);
+        await request(app).post('/data-source-policies/policies/chirps/revoke').expect(403);
+        expect(mockWithTransaction).not.toHaveBeenCalled();
     });
 
     it('stores a recognized alias under its canonical source id', async () => {

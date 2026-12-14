@@ -92,7 +92,10 @@ async function lockCurrentPolicy(client: PoolClient, principalId: string, artifa
             (expires_at IS NULL OR expires_at > clock_timestamp()) AS unexpired,
             permitted_uses,licence,licence_url,source_url,attribution,restrictions,
             publisher_permission_reference,reviewed_at,maximum_decision_scale
-       FROM data_source_policies WHERE source_id=$1
+       FROM data_source_policies p WHERE source_id=$1
+        AND EXISTS (SELECT 1 FROM users reviewer WHERE reviewer.id=p.reviewed_by
+          AND reviewer.role='admin' AND reviewer.is_system_admin IS TRUE
+          AND reviewer.is_active IS TRUE AND reviewer.is_demo IS NOT TRUE)
       ORDER BY reviewed_at DESC, created_at DESC, id DESC LIMIT 1 FOR SHARE`, [artifact.sourceId]);
   const p = rows[0];
   const uses = new Set(Array.isArray(p?.permitted_uses) ? p.permitted_uses : []);

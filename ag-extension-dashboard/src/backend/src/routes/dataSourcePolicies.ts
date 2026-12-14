@@ -144,7 +144,7 @@ router.get('/sources', async (req: Request, res: Response) => {
  * licence/permission reference and a substantive review note. Existing versions are
  * retained and marked superseded for auditability.
  */
-router.post('/policies', async (req: Request, res: Response) => {
+router.post('/policies', requireSystemAdmin, async (req: Request, res: Response) => {
   try {
     const user = userOf(req);
     if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
@@ -233,7 +233,7 @@ router.post('/policies', async (req: Request, res: Response) => {
 });
 
 /** POST /data-source-policies/policies/:sourceId/revoke — deny new uses without deleting history. */
-router.post('/policies/:sourceId/revoke', async (req: Request, res: Response) => {
+router.post('/policies/:sourceId/revoke', requireSystemAdmin, async (req: Request, res: Response) => {
   try {
     const user = userOf(req);
     if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
