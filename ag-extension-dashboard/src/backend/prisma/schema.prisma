@@ -87,6 +87,7 @@ model User {
   createdSupportTickets SupportTicket[] @relation("SupportTicketCreator")
   assignedSupportTickets SupportTicket[] @relation("SupportTicketAssignee")
   createdWorkflows AdvisoryWorkflow[] @relation("CreatedWorkflows")
+  advisoryWorkflowWriteIdentities AdvisoryWorkflowWriteIdentity[]
   lastLoginAt   DateTime?          @map("last_login_at") @db.Timestamp(6)
   loginHistories LoginHistory[]
   mfaEnabled    Boolean            @default(false) @map("mfa_enabled")
@@ -1628,6 +1629,8 @@ model AdvisoryWorkflow {
   creator     User?     @relation("CreatedWorkflows", fields: [createdBy], references: [id], onDelete: SetNull)
   tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
 
+  writeIdentities AdvisoryWorkflowWriteIdentity[]
+
   @@index([tenantId], map: "advisory_workflows_tenant_idx")
   @@index([status])
   @@index([category])
@@ -2232,4 +2235,19 @@ model AdvisoryReviewIntent {
   @@index([createdBy])
   @@index([deadLetterAt,nextAttemptAt])
   @@map("advisory_review_intents")
+}
+
+model AdvisoryWorkflowWriteIdentity {
+  createdBy       String   @map("created_by") @db.Uuid
+  requestKeyHash  String   @map("request_key_hash") @db.VarChar(64)
+  requestHash     String   @map("request_hash") @db.VarChar(64)
+  workflowId      String?  @map("workflow_id") @db.Uuid
+  workflowVersion Int?     @map("workflow_version")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  actor           User     @relation(fields: [createdBy], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  workflow        AdvisoryWorkflow? @relation(fields: [workflowId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@id([createdBy, requestKeyHash])
+  @@index([workflowId], map: "advisory_workflow_write_identities_workflow_idx")
+  @@map("advisory_workflow_write_identities")
 }

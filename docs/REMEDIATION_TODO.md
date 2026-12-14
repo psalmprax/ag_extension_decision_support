@@ -268,3 +268,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify revision-guarded advisory workflow mutations against actual PostgreSQL concurrent writers, actor role/tenant/inactive/demo negatives, omitted field preservation and exact UI acknowledgements; complete durable request identity and versionless-client retirement policy.
 
 - [ ] Verify actual migrated PostgreSQL advisory workflow route tests, including parameter binding, simultaneous writers and current account scope. Complete durable request identity and legacy version policy before accepting the finding.
+
+- [ ] Verify transactional advisory workflow write receipts and migration parity, integrate stable client request keys, confirm retention and legacy writer policy, and implement conflict/reload UX before closing the workflow gate.

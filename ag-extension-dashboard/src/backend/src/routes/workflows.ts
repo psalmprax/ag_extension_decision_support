@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { validate } from '@/middleware/validate';
 import { authorize } from '@/middleware/authorize';
 import { query } from '@/services/databaseService';
+import { executeWorkflowWrite } from '@/services/workflowWriteIdentity';
 import { logger } from '@/utils/logger';
 import { safeError } from '@/utils/safeResponse';
 import type { AuthenticatedRequestUser } from '@/types/rowTypes';
@@ -31,6 +32,7 @@ function accountScope(req: AuthedRequest, index: number, mutation: boolean) {
   };
 }
 
+const requestKeySchema = z.string().uuid().optional();
 const expectedVersionSchema = z.number().int().min(1).max(2147483646).optional();
 
 function unavailable(res: Response, expectedVersion?: number) {
@@ -70,14 +72,16 @@ function mapAdvisoryWorkflow(row: AdvisoryWorkflowRow) {
 }
 
 const createWorkflowSchema = z.object({
+  requestKey: requestKeySchema,
   title: z.string().min(3, 'Title must be at least 3 characters').max(255),
   description: z.string().optional().default(''),
   category: z.string().optional().default('general'),
   status: z.enum(['draft', 'published']).optional().default('draft'),
-  stepsJson: z.union([z.array(z.record(z.string(), z.any())), z.record(z.string(), z.any())]).default([]),
+  stepsJson: z.union([z.array(z.record(z.string(), z.unknown())), z.record(z.string(), z.unknown())]).default([]),
 });
 
 const publishSnapshotSchema = z.object({
+  requestKey: requestKeySchema,
   expectedVersion: expectedVersionSchema,
   title: z.string().min(3).max(255).optional(),
   description: z.string().optional(),
@@ -86,12 +90,13 @@ const publishSnapshotSchema = z.object({
 }).strict().optional();
 
 const updateWorkflowSchema = z.object({
+  requestKey: requestKeySchema,
   expectedVersion: expectedVersionSchema,
   title: z.string().min(3).max(255).optional(),
   description: z.string().optional(),
   category: z.string().optional(),
   status: z.enum(['draft', 'published', 'archived']).optional(),
-  stepsJson: z.union([z.array(z.record(z.string(), z.any())), z.record(z.string(), z.any())]).optional(),
+  stepsJson: z.union([z.array(z.record(z.string(), z.unknown())), z.record(z.string(), z.unknown())]).optional(),
 });
 
 /**
@@ -156,11 +161,13 @@ router.post(
   async (req: AuthedRequest, res: Response) => {
     try {
       const user = req.user;
-      const { title, description, category, status, stepsJson } = req.body;
+      const { requestKey, ...payload } = req.body as z.infer<typeof createWorkflowSchema>;
+      const { title, description, category, status, stepsJson } = payload;
 
-      const { rows } = await query<AdvisoryWorkflowRow>(
+      const result = await executeWorkflowWrite<AdvisoryWorkflowRow>(user, requestKey, 'create', payload, async execute => {
+      const { rows } = await execute<AdvisoryWorkflowRow>(
         `INSERT INTO advisory_workflows (title, description, category, status, version, steps_json, created_by, tenant_id, created_at, updated_at)
-         SELECT $1, $2, $3, $4, 1, $5, actor.id, actor.tenant_id, NOW(), NOW()
+         SELECT $1::varchar, $2::text, $3::varchar, $4::varchar, 1, $5::jsonb, actor.id, actor.tenant_id, NOW(), NOW()
          FROM users AS actor
          WHERE actor.id = $6 AND actor.is_active IS TRUE AND actor.is_demo IS FALSE
            AND (CASE WHEN actor.role = 'agent' THEN 'extension_officer' ELSE actor.role END) = $7
@@ -171,11 +178,14 @@ router.post(
           user?.userId ?? null, user?.isDemo ? null : user?.role ?? null]
       );
 
-      const created = rows[0];
-      if (!created) {
+      return rows[0];
+      });
+      if (result.kind === 'conflict') return safeError(res, 409, 'Workflow request already used or no longer current');
+      if (result.kind !== 'ok') {
         return safeError(res, 403, 'Advisory workflow creation unavailable');
       }
 
+      const created = result.row;
       logger.info('Created advisory workflow', { id: created.id, user: user?.userId });
       return res.status(201).json({
         success: true,
@@ -225,12 +235,14 @@ router.put(
   async (req: AuthedRequest, res: Response) => {
     try {
       const { id } = req.params;
-      const { title, description, category, status, stepsJson, expectedVersion } =
-        req.body as z.infer<typeof updateWorkflowSchema>;
+      const { requestKey, ...payload } = req.body as z.infer<typeof updateWorkflowSchema>;
+      const { title, description, category, status, stepsJson, expectedVersion } = payload;
+      if (requestKey && expectedVersion === undefined) return safeError(res, 400, 'Expected version required for keyed writes');
       const scope = accountScope(req, 8, true);
       // One row-level update: omitted fields stay unchanged, even after another
       // writer commits; a versioned caller cannot overwrite a newer revision.
-      const { rows } = await query<AdvisoryWorkflowRow>(
+      const result = await executeWorkflowWrite<AdvisoryWorkflowRow>(req.user, requestKey, 'update', { id, ...payload }, async execute => {
+      const { rows } = await execute<AdvisoryWorkflowRow>(
         `UPDATE advisory_workflows
          SET title = COALESCE($2::varchar, title),
              description = COALESCE($3::text, description),
@@ -245,9 +257,11 @@ router.put(
           stepsJson === undefined ? null : JSON.stringify(stepsJson), expectedVersion ?? null, ...scope.params]
       );
 
-      const updated = rows[0];
-      if (!updated) return unavailable(res, expectedVersion);
-      return res.json({ success: true, data: mapAdvisoryWorkflow(updated) });
+      return rows[0];
+      });
+      if (result.kind === 'conflict') return safeError(res, 409, 'Workflow request already used or no longer current');
+      if (result.kind !== 'ok') return unavailable(res, expectedVersion);
+      return res.json({ success: true, data: mapAdvisoryWorkflow(result.row) });
     } catch {
       logger.error('Failed to update advisory workflow');
       return safeError(res, 500, 'Failed to update advisory workflow');
@@ -265,15 +279,17 @@ router.post(
   async (req: AuthedRequest, res: Response) => {
     try {
       const { id } = req.params;
-      const snapshot = req.body as z.infer<typeof publishSnapshotSchema>;
-      const expectedVersion = snapshot?.expectedVersion;
+      const { requestKey, ...snapshot } = (req.body as z.infer<typeof publishSnapshotSchema>) ?? {};
+      const expectedVersion = snapshot.expectedVersion;
+      if (requestKey && expectedVersion === undefined) return safeError(res, 400, 'Expected version required for keyed writes');
       const hasSnapshot = snapshot !== undefined && Object.keys(snapshot).some(key => key !== 'expectedVersion');
       if (snapshot && hasSnapshot && (snapshot.title === undefined || snapshot.description === undefined
           || snapshot.category === undefined || snapshot.stepsJson === undefined)) {
         return safeError(res, 400, 'Complete workflow snapshot required');
       }
       const scope = accountScope(req, hasSnapshot ? 7 : 3, true);
-      const { rows } = await query<AdvisoryWorkflowRow>(
+      const result = await executeWorkflowWrite<AdvisoryWorkflowRow>(req.user, requestKey, 'publish', { id, ...snapshot }, async execute => {
+      const { rows } = await execute<AdvisoryWorkflowRow>(
         hasSnapshot
           ? `UPDATE advisory_workflows
              SET title = $2, description = $3, category = $4, steps_json = $5,
@@ -290,8 +306,11 @@ router.post(
           : [id, expectedVersion ?? null, ...scope.params]
       );
 
-      const published = rows[0];
-      if (!published) return unavailable(res, expectedVersion);
+      return rows[0];
+      });
+      if (result.kind === 'conflict') return safeError(res, 409, 'Workflow request already used or no longer current');
+      if (result.kind !== 'ok') return unavailable(res, expectedVersion);
+      const published = result.row;
 
       logger.info('Published advisory workflow', { id: published.id, version: published.version });
       return res.json({

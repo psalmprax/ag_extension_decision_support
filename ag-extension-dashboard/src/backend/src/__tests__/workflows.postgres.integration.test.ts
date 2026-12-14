@@ -3,9 +3,10 @@ import request from 'supertest';
 import { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
 import workflows from '../routes/workflows';
-import { query } from '../services/databaseService';
+import { query, withTransaction } from '../services/databaseService';
+import type { PoolClient } from 'pg';
 
-jest.mock('../services/databaseService', () => ({ query: jest.fn() }));
+jest.mock('../services/databaseService', () => ({ query: jest.fn(), withTransaction: jest.fn() }));
 jest.mock('../middleware/authorize', () => ({
   authorize: () => (req: express.Request, _res: express.Response, next: express.NextFunction) => {
     req.user = {
@@ -40,15 +41,30 @@ app.use('/workflows', workflows);
     // Exact migrated column types/defaults, isolated from real user records.
     await pool.query('CREATE TABLE users (LIKE public.users INCLUDING DEFAULTS INCLUDING INDEXES)');
     await pool.query('CREATE TABLE advisory_workflows (LIKE public.advisory_workflows INCLUDING DEFAULTS INCLUDING INDEXES)');
+    await pool.query('CREATE TABLE advisory_workflow_write_identities (LIKE public.advisory_workflow_write_identities INCLUDING ALL)');
+    await pool.query('ALTER TABLE advisory_workflow_write_identities ADD FOREIGN KEY (workflow_id) REFERENCES advisory_workflows(id) ON DELETE SET NULL');
     await pool.query(`INSERT INTO users (id,email,password_hash,first_name,last_name,role,tenant_id,is_active,is_demo)
       VALUES ($1,'actor@example.invalid','synthetic','Test','Actor','extension_officer',$2,true,false),
              ($3,'other@example.invalid','synthetic','Test','Other','extension_officer',$4,true,false)`,
     [actor, tenant, other, otherTenant]);
     mockQuery.mockImplementation((sql: string, params: unknown[]) => pool.query(sql, params));
+    (withTransaction as jest.Mock).mockImplementation(async (fn: (client: PoolClient) => Promise<unknown>) => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const result = await fn(client);
+        await client.query('COMMIT');
+        return result;
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally { client.release(); }
+    });
   }, 20000);
 
   beforeEach(async () => {
     await pool.query('UPDATE users SET is_active=true,is_demo=false,role=\'extension_officer\' WHERE id=$1', [actor]);
+    await pool.query('DELETE FROM advisory_workflow_write_identities');
     await pool.query('DELETE FROM advisory_workflows');
     await pool.query(`INSERT INTO advisory_workflows (id,tenant_id,title,description,category,status,version,steps_json,created_by)
       VALUES ($1,$2,'Original','Keep this','general','draft',1,'[]',$3),
@@ -90,6 +106,33 @@ app.use('/workflows', workflows);
       expect(row).toMatchObject({ title: 'Publish edit', description: 'Published description', status: 'published',
         steps_json: [{ id: 'step-1' }] });
     }
+  });
+
+  it('replays a concurrent keyed creation once and refuses different content or deleted receipts', async () => {
+    const requestKey = randomUUID();
+    const send = (title: string) => request(app).post('/workflows').set('x-test-actor', actor).send({ title, requestKey });
+    const [a, b] = await Promise.all([send('Keyed protocol'), send('Keyed protocol')]);
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect(a.body.data.id).toBe(b.body.data.id);
+    expect((await pool.query("SELECT count(*)::int AS n FROM advisory_workflows WHERE title='Keyed protocol'")).rows[0].n).toBe(1);
+    await send('Different protocol').expect(409);
+    await request(app).delete('/workflows/' + a.body.data.id).set('x-test-actor', actor).expect(200);
+    await send('Keyed protocol').expect(409);
+  });
+
+  it('replays a keyed publish only while its exact revision and authorization remain current', async () => {
+    const requestKey = randomUUID();
+    const send = () => request(app).post('/workflows/' + workflow + '/publish').set('x-test-actor', actor)
+      .send({ requestKey, expectedVersion: 1 });
+    const first = await send().expect(200);
+    const retry = await send().expect(200);
+    expect(retry.body.data).toEqual(first.body.data);
+    expect(first.body.data.version).toBe(2);
+    await request(app).put('/workflows/' + workflow).set('x-test-actor', actor)
+      .send({ expectedVersion: 2, title: 'New revision' }).expect(200);
+    await send().expect(409);
+    await pool.query('UPDATE users SET is_active=false WHERE id=$1', [actor]);
+    await send().expect(409);
   });
 
   it.each(['inactive', 'changed-role', 'demo', 'foreign-tenant'] as const)('rejects unauthorized writes: %s', async mode => {

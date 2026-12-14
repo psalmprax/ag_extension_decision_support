@@ -102,6 +102,9 @@ export async function idempotencyMiddleware(req: Request, res: Response, next: N
   // Knowledge asks own their durable write admission. Never replay a stale answer or share token here.
   if (req.method === 'POST' && /\/knowledge\/ask\/?$/i.test(req.path)) return next();
 
+  // Workflow receipts are transaction-owned and recheck current account scope.
+  if (/\/workflows(?:\/[^/]+(?:\/publish)?)?\/?$/i.test(req.path)) return next();
+
   const rawKey = (req.headers['x-idempotency-key'] || req.headers['idempotency-key']) as string | undefined;
 
   if (!rawKey) return next();
