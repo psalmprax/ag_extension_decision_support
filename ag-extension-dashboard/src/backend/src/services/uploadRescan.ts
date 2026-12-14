@@ -73,6 +73,27 @@ async function rescanOne(upload: Upload): Promise<Outcome> {
     return 'clean';
 }
 
+/**
+ * System-admin recovery only. Requeue a bounded batch of historical failures
+ * without changing the upload identity or making the bytes readable.
+ * Concurrent recovery requests cannot claim the same failed record.
+ */
+export async function requeueFailedUploads(): Promise<number> {
+    const result = await query(
+        `WITH candidates AS (
+            SELECT id FROM upload_records
+             WHERE status = 'active' AND scan_status = 'scan_failed'
+             ORDER BY scan_attempted_at ASC NULLS FIRST, created_at ASC, id
+             LIMIT 20 FOR UPDATE SKIP LOCKED
+         )
+         UPDATE upload_records u SET scan_status = 'pending', scan_attempts = 0,
+                scan_attempted_at = NOW()
+          FROM candidates c WHERE u.id = c.id
+            AND u.status = 'active' AND u.scan_status = 'scan_failed'`
+    );
+    return result.rowCount;
+}
+
 let running: Promise<RescanResult> | null = null;
 
 /**

@@ -1,12 +1,13 @@
 import { Router, Request, Response } from 'express';
 import { authorize } from '@/middleware/authorize';
+import { requireSystemAdmin } from '@/middleware/requireSystemAdmin';
 import { selfHealingService } from '@/services/selfHealing';
 import { logger } from '@/utils/logger';
 import { getPoolStats } from '@/services/databaseService';
 import { getEmbeddingCacheStats } from '@/services/embeddingCache';
 import { credentialVault } from '@/services/security/credentialVault';
 import { safeError } from '@/utils/safeResponse';
-import { rescanPendingUploads, uploadScanSummary } from '@/services/uploadRescan';
+import { requeueFailedUploads, rescanPendingUploads, uploadScanSummary } from '@/services/uploadRescan';
 
 const router = Router();
 
@@ -72,6 +73,17 @@ router.post('/uploads/rescan', authorize(['admin']), async (_req: Request, res: 
     } catch (error) {
         logger.error('Failed to scan the waiting uploads:', error);
         safeError(res, 500, 'Failed to scan the waiting uploads');
+    }
+});
+
+// Requeue a bounded batch of failed historical scans. Never mark them clean;
+// the normal scanner must independently produce that result.
+router.post('/uploads/requeue-failed', authorize(['admin']), requireSystemAdmin, async (_req: Request, res: Response) => {
+    try {
+        res.json({ success: true, data: { requeued: await requeueFailedUploads() } });
+    } catch (error) {
+        logger.error('Failed to requeue historical failed uploads:', error);
+        safeError(res, 500, 'Failed to requeue historical failed uploads');
     }
 });
 

@@ -14,6 +14,23 @@ export type ReviewTrigger = 'safety_boundary' | 'invalid_references' | 'no_sourc
 
 export const REVIEW_TRIGGERS: readonly ReviewTrigger[] = ['safety_boundary', 'invalid_references', 'no_sources', 'farmer_request', 'officer_edit', 'claim_not_adjudicated'];
 
+// Bound review-only contention on each application pool. Hold the slot
+// until the database operation actually settles, even if a caller times out.
+const MAX_CONCURRENT_REVIEW_WRITES = 2;
+let activeReviewWrites = 0;
+async function withReviewWriteSlot<T>(write: () => Promise<T>): Promise<T | null> {
+    if (activeReviewWrites >= MAX_CONCURRENT_REVIEW_WRITES) {
+        logger.warn('Review write capacity exhausted; review not confirmed');
+        return null;
+    }
+    activeReviewWrites += 1;
+    try {
+        return await write();
+    } finally {
+        activeReviewWrites -= 1;
+    }
+}
+
 export interface AdvisoryEvidenceSummary {
     status: string;
     invalidReferences: boolean;
@@ -44,7 +61,7 @@ export async function enqueueAdvisoryReview(params: {
     trigger: ReviewTrigger;
 }): Promise<string | null> {
     try {
-        const result = await query<{ id: string }>(
+        const result = await withReviewWriteSlot(() => query<{ id: string }>(
             `INSERT INTO recommendation_reviews
                (tenant_id, farmer_id, created_by, recommendation, evidence_status, trigger)
              SELECT f.tenant_id, cv.farmer_id, $2, $3, 'no_verified_source', $4
@@ -53,8 +70,8 @@ export async function enqueueAdvisoryReview(params: {
              WHERE cv.id = $1 AND cv.kind = 'farmer_thread'
              RETURNING id`,
             [params.conversationId, params.createdBy, params.recommendation, params.trigger],
-        );
-        const id = result.rows[0]?.id ?? null;
+        ));
+        const id = result?.rows[0]?.id ?? null;
         if (id) logger.info(`Queued AI recommendation ${id} for agronomic review (${params.trigger})`);
         return id;
     } catch (error) {
@@ -71,7 +88,7 @@ export async function enqueueKnowledgeReview(params: {
     trigger: ReviewTrigger;
 }): Promise<string | null> {
     try {
-        const result = await query<{ id: string }>(
+        const result = await withReviewWriteSlot(() => query<{ id: string }>(
             `INSERT INTO recommendation_reviews
                (tenant_id, farmer_id, created_by, recommendation, evidence_status, trigger)
              SELECT COALESCE(f.tenant_id, u.tenant_id), f.id, u.id, $2, 'no_verified_source', $3
@@ -89,8 +106,8 @@ export async function enqueueKnowledgeReview(params: {
                 `Question:\n${params.question}\n\nAnswer:\n${params.recommendation}`.slice(0, 10000),
                 params.trigger,
             ],
-        );
-        const id = result.rows[0]?.id ?? null;
+        ));
+        const id = result?.rows[0]?.id ?? null;
         if (id) logger.info(`Queued knowledge answer ${id} for agronomic review (${params.trigger})`);
         return id;
     } catch (error) {

@@ -8,12 +8,13 @@ jest.mock('@/services/databaseService', () => ({ query: jest.fn(), getPoolStats:
 jest.mock('@/utils/logger', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 jest.mock('@/services/selfHealing', () => ({ selfHealingService: { getHealthStatus: () => new Map(), getRecoveryLog: () => [] } }));
 jest.mock('@/services/uploadRescan', () => ({
+    requeueFailedUploads: jest.fn().mockResolvedValue(2),
     uploadScanSummary: jest.fn().mockResolvedValue({ scannerConfigured: true, awaitingScan: 4, oldestAwaitingAt: null, quarantined: 0, scanFailed: 0 }),
     rescanPendingUploads: jest.fn().mockResolvedValue({ scanned: 4, infected: 0, failed: 0, scannerUnavailable: false }),
 }));
 
 import { query } from '@/services/databaseService';
-import { rescanPendingUploads } from '@/services/uploadRescan';
+import { requeueFailedUploads, rescanPendingUploads } from '@/services/uploadRescan';
 import systemHealthRoutes from '@/routes/systemHealth';
 
 let counter = 0;
@@ -42,6 +43,21 @@ describe('upload scans on System health', () => {
         expect(summary.body.data).toMatchObject({ awaitingScan: 4 });
         const scan = await request(app()).post('/system/health/uploads/rescan').set('Authorization', `Bearer ${admin}`);
         expect(scan.body.data).toEqual({ scanned: 4, infected: 0, failed: 0, scannerUnavailable: false });
+    });
+
+    it('limits failed-scan recovery to current system administrators', async () => {
+        const admin = tokenFor('admin');
+        const url = '/system/health/uploads/requeue-failed';
+        expect((await request(app()).post(url).set('Authorization', `Bearer ${admin}`)).status).toBe(403);
+        expect(requeueFailedUploads).not.toHaveBeenCalled();
+        const previous = jest.mocked(query).getMockImplementation()!;
+        jest.mocked(query).mockImplementation((sql, params) => String(sql).includes('SELECT is_system_admin FROM users')
+            ? Promise.resolve({ rows: [{ is_system_admin: true }], rowCount: 1 })
+            : previous(sql, params));
+        const result = await request(app()).post(url).set('Authorization', `Bearer ${admin}`);
+        expect(result.status).toBe(200);
+        expect(result.body.data).toEqual({ requeued: 2 });
+        expect(requeueFailedUploads).toHaveBeenCalledTimes(1);
     });
 
     it('refuses everyone else', async () => {

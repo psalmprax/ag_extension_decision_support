@@ -45,7 +45,7 @@ describe('HTTP replay reservations', () => {
     });
 
     it('does not fall back to memory when a configured Redis operation fails', async () => {
-        const client = createClient();
+        const client: NonNullable<ReturnType<typeof getCache>> = createClient({ RESP: 2 });
         jest.spyOn(client, 'isOpen', 'get').mockReturnValue(true);
         const evaluate = jest.spyOn(client, 'eval').mockRejectedValue(new Error('redis unavailable'));
         cache.mockReturnValue(client);
