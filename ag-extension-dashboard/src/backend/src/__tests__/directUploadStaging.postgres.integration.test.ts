@@ -58,6 +58,7 @@ const scan = jest.mocked(scanForStorage);
         await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261221100000_upload_key_non_reuse/migration.sql'), 'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261222100000_upload_client_write_barrier/migration.sql'), 'utf8'));
         await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261223100000_upload_promotion_intents/migration.sql'), 'utf8'));
+        await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261224100000_standard_upload_intents/migration.sql'), 'utf8'));
         jest.mocked(query).mockImplementation((async (sql: string, params?: unknown[]) => {
             const result = await pool.query(sql, params);
             return { rows: result.rows, rowCount: result.rowCount ?? 0 };
@@ -197,42 +198,59 @@ const scan = jest.mocked(scanForStorage);
     });
     it('shares the quota lock between standard uploads and direct reservations', async () => {
         await seedAlmostFull();
-        // Force both paths beyond the optimistic quota check before either can
-        // insert a record. Without the authoritative transaction lock this
-        // test would accept both writes and exceed the account quota.
-        let entrants = 0;
-        let release!: () => void;
-        const barrier = new Promise<void>(resolve => { release = resolve; });
-        const arrive = async () => {
-            if (++entrants === 2) release();
-            await barrier;
-        };
-        storage.getPresignedUploadUrl.mockImplementationOnce(async () => {
-            await arrive();
-            return 'https://private-storage.example/signed-put';
-        });
-        storage.putObject.mockImplementationOnce(async () => {
-            await arrive();
-            return {} as Awaited<ReturnType<typeof objectStorage.putObject>>;
-        });
         const results = await Promise.allSettled([
             reserve(),
             saveUpload({ buffer: content, originalName: 'field.png', mimeType: 'image/png', ownerUserId: owner, farmerId: farmer }),
         ]);
-        expect(entrants).toBe(2);
         expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
         expect(results.find(result => result.status === 'rejected')).toMatchObject({
-            status: 'rejected',
-            reason: expect.objectContaining({ message: expect.stringContaining('Storage quota exceeded') }),
+            status: 'rejected', reason: expect.objectContaining({ message: expect.stringContaining('Storage quota exceeded') }),
         });
         const quota = Number(process.env.UPLOAD_QUOTA_MB || 500) * 1024 * 1024;
         expect(Number((await pool.query('SELECT SUM(size_bytes) AS used FROM upload_records')).rows[0].used)).toBe(quota);
-        const attemptedKey = storage.putObject.mock.calls[0][0].key;
-        if (results[1].status === 'rejected') {
-            expect(storage.deleteObject).toHaveBeenCalledWith(attemptedKey, { strict: true });
-        } else {
-            expect(storage.deleteObject).not.toHaveBeenCalledWith(attemptedKey, expect.anything());
-        }
+        expect(storage.putObject).toHaveBeenCalledTimes(results[1].status === 'fulfilled' ? 1 : 0);
+        expect(storage.deleteObject).not.toHaveBeenCalled();
+    });
+
+    it('tracks standard writes before storage and defers erasure while a PUT is active', async () => {
+        let entered!: () => void;
+        let release!: () => void;
+        const started = new Promise<void>(resolve => { entered=resolve; });
+        const blocked = new Promise<void>(resolve => { release=resolve; });
+        storage.putObject.mockImplementationOnce(async () => {
+            entered();
+            await blocked;
+            return {} as Awaited<ReturnType<typeof objectStorage.putObject>>;
+        });
+        const saving = saveUpload({ buffer: content, originalName:'field.png', mimeType:'image/png', ownerUserId:owner, farmerId:farmer });
+        const outcome = expect(saving).rejects.toThrow('no longer authorized');
+        await started;
+        try {
+            const rows = await pool.query("SELECT u.status,p.kind,p.state FROM upload_records u JOIN upload_promotion_intents p ON p.upload_id=u.id");
+            expect(rows.rows).toEqual([{ status:'server_pending', kind:'standard', state:'writing' }]);
+            await pool.query("UPDATE upload_records SET status='deletion_pending'");
+            await expect(reconcilePromotionIntents()).resolves.toEqual({ purged:0,pending:1 });
+            expect(storage.deleteObject).not.toHaveBeenCalled();
+        } finally { release(); }
+        await outcome;
+        storage.deleteObject.mockRejectedValueOnce(new Error('storage offline'));
+        await expect(reconcilePromotionIntents()).resolves.toEqual({ purged:0,pending:1 });
+        expect((await pool.query('SELECT status FROM upload_records')).rows).toEqual([{status:'deletion_pending'}]);
+        await pool.query("UPDATE upload_promotion_intents SET attempted_at=NOW() - INTERVAL '6 minutes'");
+        await expect(reconcilePromotionIntents()).resolves.toEqual({ purged:1,pending:0 });
+        expect((await pool.query("SELECT status,purge_confirmed_at IS NOT NULL AS confirmed FROM upload_records")).rows)
+            .toEqual([{ status:'deleted', confirmed:true }]);
+    });
+
+    it('keeps an ambiguous standard write until ownership and quiescence are verified', async () => {
+        storage.putObject.mockRejectedValueOnce(new Error('ambiguous storage acknowledgement'));
+        await expect(saveUpload({buffer:content,originalName:'field.png',mimeType:'image/png',ownerUserId:owner,farmerId:farmer})).rejects.toThrow('ambiguous');
+        const key=storage.putObject.mock.calls[0][0].key;
+        expect((await pool.query('SELECT status FROM upload_records')).rows).toEqual([{status:'server_pending'}]);
+        await expect(reconcilePromotionIntents()).resolves.toEqual({purged:0,pending:1});
+        await pool.query("INSERT INTO upload_client_write_barriers(storage_key,evidence_reference,orphan_purge_authorized) VALUES ($1,'fixture: ownership and write fence verified',true)",[key]);
+        await expect(reconcilePromotionIntents()).resolves.toEqual({purged:1,pending:0});
+        expect((await pool.query('SELECT status FROM upload_records')).rows).toEqual([{status:'deleted'}]);
     });
 
     it('tracks ambiguous PUTs before storage and blocks expiry until the intent is reconciled', async () => {
@@ -286,8 +304,8 @@ const scan = jest.mocked(scanForStorage);
         await expect(saveUpload({ buffer: content, originalName: 'field.png', mimeType: 'image/png', ownerUserId: owner, farmerId: farmer }))
             .rejects.toThrow('farmer is no longer active');
         expect((await pool.query('SELECT COUNT(*)::int AS count FROM upload_records')).rows[0].count).toBe(0);
-        const attemptedKey = storage.putObject.mock.calls[0][0].key;
-        expect(storage.deleteObject).toHaveBeenCalledWith(attemptedKey, { strict: true });
+        expect(storage.putObject).not.toHaveBeenCalled();
+        expect(storage.deleteObject).not.toHaveBeenCalled();
     });
 
 });

@@ -295,7 +295,11 @@ describe('Object Storage & Media Pipeline', () => {
         .mockResolvedValueOnce(mockQueryResult([{ id: 'officer-1' }])) // owner lock
         .mockResolvedValueOnce(mockQueryResult([{ used: 0 }])) // authoritative quota
         .mockResolvedValueOnce(mockQueryResult([{ id: 'farmer-1' }])) // active farmer lock
-        .mockResolvedValueOnce(mockQueryResult([{ id: 'video-rec-1', tenant_id: 'tenant-1' }])); // insert
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'video-rec-1', tenant_id: 'tenant-1' }])) // reservation
+        .mockResolvedValueOnce(mockQueryResult([], 1)) // durable intent
+        .mockResolvedValueOnce(mockQueryResult([], 1)) // write acknowledgement
+        .mockResolvedValueOnce(mockQueryResult([], 1)) // activation
+        .mockResolvedValueOnce(mockQueryResult([], 1)); // retire intent
 
       const mp4Buffer = Buffer.concat([
         Buffer.from([0x00, 0x00, 0x00, 0x18]),
@@ -331,49 +335,55 @@ describe('Object Storage & Media Pipeline', () => {
       await purgeStoredUpload(result.storageKey);
     });
 
-    it('removes a newly stored object when the authoritative quota check rejects it', async () => {
+    it('never writes an object when the authoritative quota check rejects it', async () => {
       queryMock
         .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
         .mockResolvedValueOnce(mockQueryResult([]))
         .mockResolvedValueOnce(mockQueryResult([{ id: 'officer-1' }]))
         .mockResolvedValueOnce(mockQueryResult([{ used: Number(process.env.UPLOAD_QUOTA_MB || 500) * 1024 * 1024 }]));
+      const put = jest.spyOn(objectStorage, 'putObject');
       const remove = jest.spyOn(objectStorage, 'deleteObject');
       try {
         await expect(saveUpload({ buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), originalName: 'field.png', mimeType: 'image/png', ownerUserId: 'officer-1' }))
           .rejects.toThrow('Storage quota exceeded');
-        expect(remove).toHaveBeenCalledWith(expect.stringMatching(/\.png$/), { strict: true });
+        expect(put).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
         expect(queryMock.mock.calls.some(([sql]) => sql.includes('INSERT INTO upload_records'))).toBe(false);
-      } finally { remove.mockRestore(); }
+      } finally { put.mockRestore(); remove.mockRestore(); }
     });
 
-    it('strictly removes newly stored bytes after an INSERT failure before COMMIT', async () => {
+    it('never writes bytes after a reservation INSERT failure before COMMIT', async () => {
       queryMock
         .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
         .mockResolvedValueOnce(mockQueryResult([]))
         .mockResolvedValueOnce(mockQueryResult([{ id: 'officer-1' }]))
         .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
         .mockRejectedValueOnce(new Error('INSERT failed'));
+      const put = jest.spyOn(objectStorage, 'putObject');
       const remove = jest.spyOn(objectStorage, 'deleteObject');
       try {
         await expect(saveUpload({ buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), originalName: 'field.png', mimeType: 'image/png', ownerUserId: 'officer-1' }))
           .rejects.toThrow('INSERT failed');
-        expect(remove).toHaveBeenCalledWith(expect.stringMatching(/\.png$/), { strict: true });
-      } finally { remove.mockRestore(); }
+        expect(put).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
+      } finally { put.mockRestore(); remove.mockRestore(); }
     });
 
-    it('retains the object for reconciliation when COMMIT acknowledgement is uncertain', async () => {
+    it('does not write bytes if reservation COMMIT acknowledgement is uncertain', async () => {
       queryMock
         .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
         .mockResolvedValueOnce(mockQueryResult([]))
         .mockResolvedValueOnce(mockQueryResult([{ id: 'officer-1' }]))
         .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
-        .mockResolvedValueOnce(mockQueryResult([{ id: 'media', tenant_id: null }]));
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'media', tenant_id: null }]))
+        .mockResolvedValueOnce(mockQueryResult([], 1));
       mockCommitFailure = new Error('COMMIT acknowledgement lost');
       const put = jest.spyOn(objectStorage, 'putObject');
       const remove = jest.spyOn(objectStorage, 'deleteObject');
       try {
         await expect(saveUpload({ buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), originalName: 'field.png', mimeType: 'image/png', ownerUserId: 'officer-1' }))
           .rejects.toThrow('COMMIT acknowledgement lost');
+        expect(put).not.toHaveBeenCalled();
         expect(remove).not.toHaveBeenCalled();
       } finally {
         const key = put.mock.calls[0]?.[0].key;
@@ -383,15 +393,22 @@ describe('Object Storage & Media Pipeline', () => {
       }
     });
 
-    it('does not insert or remove media when the standard conditional write is refused', async () => {
-      queryMock.mockResolvedValueOnce(mockQueryResult([{ used: 0 }]));
+    it('preserves the reserved write intent and never deletes media when a conditional write is refused', async () => {
+      queryMock.mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
+        .mockResolvedValueOnce(mockQueryResult([]))
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'officer-1' }]))
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'media' }]))
+        .mockResolvedValueOnce(mockQueryResult([], 1));
       const put = jest.spyOn(objectStorage, 'putObject').mockRejectedValueOnce(new Error('PreconditionFailed'));
       const remove = jest.spyOn(objectStorage, 'deleteObject');
       try {
         await expect(saveUpload({ buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), originalName: 'field.png', mimeType: 'image/png', ownerUserId: 'officer-1' }))
           .rejects.toThrow('PreconditionFailed');
         expect(put).toHaveBeenCalledWith(expect.objectContaining({ createOnly: true }));
-        expect(queryMock).toHaveBeenCalledTimes(1);
+        expect(queryMock).toHaveBeenCalledTimes(6);
+        expect(queryMock.mock.calls[5][0]).toContain('INSERT INTO upload_promotion_intents');
+        expect(queryMock.mock.invocationCallOrder[5]).toBeLessThan(put.mock.invocationCallOrder[0]);
         expect(remove).not.toHaveBeenCalled();
       } finally { put.mockRestore(); remove.mockRestore(); }
     });
