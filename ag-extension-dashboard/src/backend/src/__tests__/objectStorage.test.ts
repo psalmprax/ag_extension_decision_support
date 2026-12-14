@@ -141,6 +141,15 @@ describe('Object Storage & Media Pipeline', () => {
       await objectStorage.deleteObject(testKey);
     });
 
+    it('propagates a storage deletion failure when quarantining', async () => {
+      const spy = jest.spyOn(fsPromises, 'rm').mockRejectedValueOnce(new Error('disk unavailable'));
+      try {
+        await expect(purgeStoredUpload('quarantined.png')).rejects.toThrow('Object storage deletion could not be confirmed');
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it('rejects directory traversal attempts in storage keys', async () => {
       await expect(objectStorage.getObject('../../../etc/passwd')).rejects.toThrow('directory traversal prohibited');
       await expect(objectStorage.getObject('folder/../../secret.txt')).rejects.toThrow('directory traversal prohibited');
@@ -287,6 +296,19 @@ describe('Object Storage & Media Pipeline', () => {
         mimeType: 'video/mp4',
         ownerUserId: 'officer-1',
       })).rejects.toThrow(/upload limit/);
+    });
+
+    it('blocks production direct upload issuance and confirmation before accessing storage or DB', async () => {
+      const previous = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        await expect(createDirectUploadPresign({ originalName: 'field.mp4', mimeType: 'video/mp4', sizeBytes: 16, ownerUserId: 'officer-1' })).rejects.toThrow('Direct uploads are temporarily unavailable');
+        await expect(confirmDirectUpload('field.mp4', 'officer-1')).rejects.toThrow('Direct uploads are temporarily unavailable');
+        expect(queryMock).not.toHaveBeenCalled();
+      } finally {
+        if (previous === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = previous;
+      }
     });
 
     it('creates presigned upload and confirms direct upload', async () => {

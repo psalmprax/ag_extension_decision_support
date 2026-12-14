@@ -49,7 +49,7 @@ async function rescanOne(upload: Upload): Promise<Outcome> {
         return 'unreadable';
     }
     const scan = await scanBuffer(buffer);
-    if (scan.status === 'error') {
+    if (scan.status === 'error' || scan.status === 'skipped') {
         await recordFailedAttempt(upload, scan.detail);
         return 'failed';
     }
@@ -61,12 +61,12 @@ async function rescanOne(upload: Upload): Promise<Outcome> {
         );
         try {
             await purgeStoredUpload(upload.storage_key);
+            logger.error(`[malware-scan] upload ${upload.id} was infected (${scan.signature}); its record is quarantined and deletion succeeded`);
         } catch (error) {
             // Not served by the app, but a public storage address would still serve it: say so on System health.
             await query(`UPDATE upload_records SET scan_status = 'infected_unremoved' WHERE id = $1`, [upload.id]);
             logger.error(`[malware-scan] infected upload ${upload.id} is quarantined but its file could not be removed; remove ${upload.storage_key} by hand:`, error);
         }
-        logger.error(`[malware-scan] upload ${upload.id} was infected (${scan.signature}); its record is quarantined and its file removed`);
         return 'infected';
     }
     await query(`UPDATE upload_records SET scan_status = 'clean', scan_attempted_at = NOW() WHERE id = $1`, [upload.id]);

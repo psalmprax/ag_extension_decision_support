@@ -377,8 +377,9 @@ class ObjectStorageService {
     };
   }
 
-  public async deleteObject(key: string): Promise<void> {
+  public async deleteObject(key: string, options: { strict?: boolean } = {}): Promise<void> {
     const cleanKey = this.sanitizeKey(key);
+    const failures: unknown[] = [];
 
     if (this.s3Client && this.config.bucket) {
       try {
@@ -388,6 +389,7 @@ class ObjectStorageService {
         }));
       } catch (err) {
         logger.warn(`[ObjectStorage] Failed to delete from S3/R2 (${cleanKey}):`, err);
+        failures.push(err);
       }
     }
 
@@ -396,6 +398,10 @@ class ObjectStorageService {
       await fs.rm(localPath, { force: true });
     } catch (err) {
       logger.warn(`[ObjectStorage] Failed to remove local file (${cleanKey}):`, err);
+      failures.push(err);
+    }
+    if (options.strict && failures.length) {
+      throw new AggregateError(failures, 'Object storage deletion could not be confirmed');
     }
   }
 

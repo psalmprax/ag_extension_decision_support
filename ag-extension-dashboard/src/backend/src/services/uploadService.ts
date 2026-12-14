@@ -230,7 +230,8 @@ export async function saveUpload(input: UploadInput): Promise<UploadResult> {
       mimeType,
       size: input.buffer.length,
       sha256,
-      url: stored.url,
+      // Production media must traverse the authenticated read/scan gate.
+      url: process.env.NODE_ENV === 'production' ? `/api/v1/upload/file/${storageKey}` : stored.url,
     };
   } catch (error) {
     await objectStorage.deleteObject(storageKey);
@@ -268,7 +269,16 @@ export async function markUploadMissing(storageKey: string): Promise<void> {
 
 export async function purgeStoredUpload(storageKey: string): Promise<void> {
   const cleanKey = path.basename(storageKey);
-  await objectStorage.deleteObject(cleanKey);
+  await objectStorage.deleteObject(cleanKey, { strict: true });
+}
+
+// A reusable signed PUT can overwrite a scanned object after confirmation.
+// Until a separate private staging key is promoted to an immutable final key,
+// production must use the scanned server upload path instead.
+function assertDirectUploadAllowed(): void {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Direct uploads are temporarily unavailable in production; use the standard upload endpoint.');
+  }
 }
 
 export async function createDirectUploadPresign(params: {
@@ -278,6 +288,7 @@ export async function createDirectUploadPresign(params: {
   ownerUserId: string;
   farmerId?: string;
 }): Promise<{ uploadUrl: string; storageKey: string; publicUrl?: string | null }> {
+  assertDirectUploadAllowed();
   if (params.sizeBytes <= 0 || params.sizeBytes > MAX_UPLOAD_BYTES) {
     throw new Error(`File size must be between 1 byte and ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB`);
   }
@@ -332,6 +343,7 @@ async function discardDirectUpload(storageKey: string, ownerUserId: string): Pro
  * upload would bypass all three.
  */
 export async function confirmDirectUpload(storageKey: string, ownerUserId: string): Promise<UploadResult> {
+  assertDirectUploadAllowed();
   const cleanKey = path.basename(storageKey);
   const pending = await query<{ mime_type: string; size_bytes: number }>(
     `SELECT mime_type, size_bytes FROM upload_records

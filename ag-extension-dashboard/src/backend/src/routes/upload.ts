@@ -228,19 +228,24 @@ router.get('/file/:storageKey', async (req: Request, res: Response) => {
     const storageKey = req.params.storageKey;
     if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
 
-    const result = await query<{ id: string; owner_user_id: string; farmer_id: string | null; mime_type: string; status: string }>(
-      `SELECT id, owner_user_id, farmer_id, mime_type, status
+    const result = await query<{ id: string; owner_user_id: string; farmer_id: string | null; mime_type: string; status: string; scan_status: string | null }>(
+      `SELECT id, owner_user_id, farmer_id, mime_type, status, scan_status
        FROM upload_records WHERE storage_key = $1`,
       [storageKey]
     );
     const record = result.rows[0];
-    if (!record || record.status !== 'active') return res.status(404).json({ success: false, error: 'File not found' });
+    if (!record || record.status !== 'active' ||
+      (process.env.NODE_ENV === 'production' && record.scan_status !== 'clean')) {
+      return res.status(404).json({ success: false, error: 'File not found' });
+    }
 
     const allowed = user.role === 'admin' || record.owner_user_id === user.userId;
     const farmerAllowed = record.farmer_id ? Boolean(await getFarmerForPrincipal(record.farmer_id, user)) : false;
     const partnerAllowed = !allowed && !farmerAllowed && record.mime_type.startsWith('audio/') && (await mayPlayPartnerUpload(user, record.id));
     if (!allowed && !farmerAllowed && !partnerAllowed) return res.status(403).json({ success: false, error: 'Access denied' });
 
+    // Do not allow authenticated media responses to bypass later quarantine via a shared cache.
+    res.setHeader('Cache-Control', 'private, no-store');
     const buffer = await readStoredUpload(storageKey);
     return sendFileBuffer(res, buffer, record.mime_type, req.headers.range);
   } catch (error) {
