@@ -77,6 +77,9 @@ export async function idempotencyMiddleware(req: Request, res: Response, next: N
   // account/farmer scope even on replay; do not serve a stale HTTP cache hit.
   if (/\/upload\/confirm\/?$/i.test(req.path)) return next();
 
+  // Manual review creation owns its durable identity and rechecks authorization on replay.
+  if (req.method === 'POST' && /\/ai\/reviews\/?$/i.test(req.path)) return next();
+
   const rawKey = (req.headers['x-idempotency-key'] || req.headers['idempotency-key']) as string | undefined;
 
   if (!rawKey) return next();

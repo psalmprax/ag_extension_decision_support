@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Router, Request, Response, NextFunction } from 'express';
 import { authorize, type UserRole } from '@/middleware/authorize';
 import { query } from '@/services/databaseService';
@@ -68,21 +69,40 @@ router.post('/', async (req: Request, res: Response) => {
     const farmer = await getFarmerForPrincipal(farmerId, user);
     if (!farmer) return res.status(403).json({ success: false, error: 'Access denied to farmer' });
 
+    const rawKey = req.headers['x-idempotency-key'] ?? req.headers['idempotency-key'];
+    if (rawKey !== undefined && (typeof rawKey !== 'string' || !rawKey.trim() || rawKey.length > 256)) {
+      return res.status(400).json({success:false,error:'Invalid idempotency key'});
+    }
+    const keyHash = typeof rawKey === 'string' ? createHash('sha256').update(rawKey).digest('hex') : null;
+    const values = [farmer.tenant_id, farmerId, typeof reportId === 'string' ? reportId : null, user.userId,
+      recommendation.trim(), confidence ?? null, evidenceStatus, user.role === 'farmer' ? 'farmer_request' : null];
+    const payloadHash = keyHash ? createHash('sha256').update(JSON.stringify(values)).digest('hex') : null;
     const result = await query(
       `INSERT INTO recommendation_reviews
-        (tenant_id, farmer_id, report_id, created_by, recommendation, confidence, evidence_status, trigger)
-       SELECT $1,$2,$3,$4,$5,$6,$7,$8 FROM farmers f JOIN users u ON u.id=$4
+        (tenant_id, farmer_id, report_id, created_by, recommendation, confidence, evidence_status, trigger, request_key_hash, request_payload_hash)
+       SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10 FROM farmers f JOIN users u ON u.id=$4
         WHERE f.id=$2 AND f.tenant_id IS NOT DISTINCT FROM $1::uuid
           AND ${reviewFarmerAccessSql('f','u',true)}
           AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM reports rp WHERE rp.id=$3 AND rp.tenant_id IS NOT DISTINCT FROM f.tenant_id AND rp.generated_by=u.id))
         FOR SHARE OF f,u
+       ON CONFLICT(created_by,request_key_hash) DO NOTHING
        RETURNING id, farmer_id, report_id, recommendation, confidence, evidence_status, trigger, status, created_at`,
-      [
-        farmer.tenant_id, farmerId, typeof reportId === 'string' ? reportId : null, user.userId,
-        recommendation.trim(), confidence ?? null, evidenceStatus,
-        user.role === 'farmer' ? 'farmer_request' : null,
-      ]
+      [...values,keyHash,payloadHash]
     );
+    if (!result.rows[0] && keyHash) {
+      // A separate statement sees the committed winner after a concurrent insert.
+      // Never replay cached sensitive content without checking current scope.
+      const replay = await query(
+        `SELECT r.id,r.farmer_id,r.report_id,r.recommendation,r.confidence,r.evidence_status,r.trigger,r.status,r.created_at
+           FROM recommendation_reviews r JOIN farmers f ON f.id=r.farmer_id JOIN users u ON u.id=r.created_by
+          WHERE r.created_by=$1 AND r.request_key_hash=$2 AND r.request_payload_hash=$3
+            AND r.tenant_id IS NOT DISTINCT FROM f.tenant_id AND r.tenant_id IS NOT DISTINCT FROM $4::uuid
+            AND ${reviewFarmerAccessSql('f','u',true)}
+            AND (r.report_id IS NULL OR EXISTS (SELECT 1 FROM reports rp WHERE rp.id=r.report_id AND rp.tenant_id IS NOT DISTINCT FROM f.tenant_id AND rp.generated_by=u.id))`,
+        [user.userId,keyHash,payloadHash,farmer.tenant_id]);
+      if (replay.rows[0]) return res.status(200).json({success:true,data:replay.rows[0]});
+      return res.status(409).json({success:false,error:'Review request could not be replayed'});
+    }
     if(!result.rows[0])return res.status(403).json({success:false,error:'Access denied to farmer or report'});
     return res.status(201).json({ success: true, data: result.rows[0] });
   } catch (error) {

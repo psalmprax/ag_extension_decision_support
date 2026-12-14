@@ -69,7 +69,24 @@ describe('recommendation reviews', () => {
         const res = await request(app).post('/ai/reviews').set(as('farmer'))
             .send({ farmerId: 'f1', recommendation: 'Spray every three days' });
         expect(res.status).toBe(201);
-        expect(mockQuery.mock.calls[0][1]).toEqual(['t1', 'f1', null, 'u-farmer', 'Spray every three days', null, 'no_verified_source', 'farmer_request']);
+        expect(mockQuery.mock.calls[0][1]).toEqual(['t1', 'f1', null, 'u-farmer', 'Spray every three days', null, 'no_verified_source', 'farmer_request', null, null]);
+    });
+
+    it('replays a keyed request using current database scope rather than a cached response', async () => {
+        mockQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rows:[{id:'r2'}]});
+        const res = await request(app).post('/ai/reviews').set(as('farmer')).set('Idempotency-Key','retry-1')
+            .send({farmerId:'f1',recommendation:'Check leaves'});
+        expect(res.status).toBe(200);
+        expect(res.body.data.id).toBe('r2');
+        expect(mockQuery.mock.calls[0][0]).toContain('ON CONFLICT(created_by,request_key_hash) DO NOTHING');
+        expect(mockQuery.mock.calls[1][0]).toContain('request_payload_hash=$3');
+        expect(mockQuery.mock.calls[1][0]).toContain('u.tenant_id=f.tenant_id');
+    });
+
+    it('rejects a keyed request without an authorized matching replay', async () => {
+        mockQuery.mockResolvedValue({rows:[]});
+        await request(app).post('/ai/reviews').set(as('farmer')).set('Idempotency-Key','retry-1')
+            .send({farmerId:'f1',recommendation:'Different advice'}).expect(409);
     });
 
     it('does not let a farmer decide a review', async () => {
