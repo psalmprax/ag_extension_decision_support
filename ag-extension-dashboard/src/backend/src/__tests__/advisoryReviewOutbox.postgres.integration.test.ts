@@ -41,7 +41,7 @@ const input={conversationId:conversation,createdBy:owner,tenantId:tenant,deliver
                 created_by uuid,recommendation text,evidence_status text,trigger text,disposition text,
                 report_id uuid,confidence numeric,status text DEFAULT 'pending',created_at timestamp DEFAULT NOW());
             CREATE TABLE knowledge_request_identities (created_by uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,request_key_hash varchar(64) NOT NULL,created_at timestamp DEFAULT NOW(),PRIMARY KEY(created_by,request_key_hash));
-            CREATE TABLE knowledge_searches (id uuid PRIMARY KEY,user_id uuid NOT NULL,query text NOT NULL,answer text,reasoning text,visuals jsonb,category text,created_at timestamp DEFAULT NOW());
+            CREATE TABLE knowledge_searches (id uuid PRIMARY KEY,user_id uuid NOT NULL,query text NOT NULL,answer text,reasoning text,visuals jsonb,category text,created_at timestamp DEFAULT NOW(),operation_scope jsonb);
             CREATE TABLE reports(id uuid PRIMARY KEY,tenant_id uuid,generated_by uuid);
         `);
         await pool.query(readFileSync(path.resolve(__dirname,'../../prisma/migrations/20261230100000_advisory_review_outbox/migration.sql'),'utf8'));

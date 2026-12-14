@@ -25,7 +25,7 @@ const schema = `review_deadline_test_${process.pid}`;
             CREATE TABLE users (id text PRIMARY KEY, tenant_id text, role text, is_active boolean,
                 is_demo boolean DEFAULT false, is_system_admin boolean DEFAULT false, region text);
             CREATE TABLE knowledge_request_identities (created_by text NOT NULL REFERENCES users(id) ON DELETE CASCADE,request_key_hash varchar(64) NOT NULL,created_at timestamp DEFAULT NOW(),PRIMARY KEY(created_by,request_key_hash));
-            CREATE TABLE knowledge_searches (id uuid PRIMARY KEY,user_id text NOT NULL,query text NOT NULL,answer text,reasoning text,visuals jsonb,category text,created_at timestamp DEFAULT NOW());
+            CREATE TABLE knowledge_searches (id uuid PRIMARY KEY,user_id text NOT NULL,query text NOT NULL,answer text,reasoning text,visuals jsonb,category text,created_at timestamp DEFAULT NOW(),operation_scope jsonb);
             CREATE TABLE chat_conversations (id text PRIMARY KEY, farmer_id text, kind text);
             CREATE TABLE recommendation_reviews (
                 id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id text, farmer_id text,
@@ -147,6 +147,55 @@ const schema = `review_deadline_test_${process.pid}`;
         expect(result).toMatchObject({reviewStatus:'not_required'});
         expect((await pool.query("SELECT answer FROM knowledge_searches WHERE user_id='staff-user'")).rows).toEqual([{answer:'Staff guidance'}]);
         expect((await pool.query("SELECT COUNT(*)::int AS n FROM recommendation_reviews WHERE created_by='staff-user'")).rows[0].n).toBe(0);
+    });
+
+    it.each(['farmer-user','staff-user'])('reconciles a lost history-only acknowledgement for %s without duplicate writes', async userId => {
+        jest.mocked(reviewQuery).mockImplementationOnce(async (sql, params, options) => {
+            await query(sql, params, options);
+            throw new Error('simulated lost history-only COMMIT acknowledgement');
+        });
+        const result=await persistKnowledgeReview({userId,expectedTenantId:'tenant',question:'history-only acknowledgement',recommendation:'safe candidate',trigger:userId==='farmer-user'?null:'no_sources',requestKeyHash:'c'.repeat(64),history:{answer:'Safe history-only guidance'}});
+        expect(result).toMatchObject({reviewStatus:'not_required',id:expect.any(String)});
+        expect((await pool.query('SELECT COUNT(*)::int AS n FROM knowledge_searches WHERE user_id=$1 AND query=$2',[userId,'history-only acknowledgement'])).rows[0].n).toBe(1);
+        expect((await pool.query('SELECT COUNT(*)::int AS n FROM recommendation_reviews WHERE id=$1',[result?.id])).rows[0].n).toBe(0);
+    });
+
+    it('does not confirm a history-only write after account role changes', async () => {
+        jest.mocked(reviewQuery).mockImplementationOnce(async (sql, params, options) => {
+            await query(sql, params, options);
+            await pool.query("UPDATE users SET role='admin' WHERE id='staff-user'");
+            throw new Error('simulated role change after commit');
+        });
+        try {
+            await expect(persistKnowledgeReview({userId:'staff-user',expectedTenantId:'tenant',question:'old role',recommendation:'private candidate',trigger:null,history:{answer:'Safe history'}})).resolves.toBeNull();
+        } finally { await pool.query("UPDATE users SET role='extension_officer' WHERE id='staff-user'"); }
+    });
+
+    it('does not confirm a review-required write as history-only after erasure and role change', async () => {
+        jest.mocked(reviewQuery).mockImplementationOnce(async (sql, params, options) => {
+            await query(sql, params, options);
+            await pool.query('DELETE FROM recommendation_reviews WHERE id=$1',[params?.[4]]);
+            await pool.query("UPDATE users SET role='extension_officer' WHERE id='farmer-user'");
+            throw new Error('simulated erased review and role change');
+        });
+        try {
+            await expect(persistKnowledgeReview({userId:'farmer-user',expectedTenantId:'tenant',question:'erased required review',recommendation:'private candidate',trigger:'no_sources',history:{answer:'Safe history'}})).resolves.toBeNull();
+        } finally { await pool.query("UPDATE users SET role='farmer' WHERE id='farmer-user'"); }
+    });
+
+    it('does not confirm a history-only operation after its originating farmer profile is replaced', async () => {
+        jest.mocked(reviewQuery).mockImplementationOnce(async (sql, params, options) => {
+            await query(sql, params, options);
+            await pool.query("UPDATE farmers SET is_active=false WHERE id='farmer'");
+            await pool.query("INSERT INTO farmers (id,tenant_id,is_active,user_id) VALUES ('replacement','tenant',true,'farmer-user')");
+            throw new Error('simulated farmer replacement after commit');
+        });
+        try {
+            await expect(persistKnowledgeReview({userId:'farmer-user',expectedTenantId:'tenant',question:'replaced farmer',recommendation:'safe candidate',trigger:null,history:{answer:'Safe history'}})).resolves.toBeNull();
+        } finally {
+            await pool.query("DELETE FROM farmers WHERE id='replacement'");
+            await pool.query("UPDATE farmers SET is_active=true WHERE id='farmer'");
+        }
     });
 
     it('admits only one concurrent keyed operation, including a changed candidate or trigger', async () => {

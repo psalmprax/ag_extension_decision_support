@@ -848,6 +848,7 @@ model KnowledgeSearch {
   category  String?
   crop      String?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  operationScope Json? @map("operation_scope")
   user      User     @relation("UserKnowledgeSearches", fields: [userId], references: [id])
 
   @@map("knowledge_searches")

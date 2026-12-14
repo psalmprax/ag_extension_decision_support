@@ -115,19 +115,38 @@ interface KnowledgeCommitRow {
 }
 
 // The same generated UUID identifies both rows. An uncertain commit is never
-// retried blindly, and confirmation requires both records plus current scope.
+// retried blindly. Confirm the committed scope and all originally required records;
+// a deleted review must never turn a review-required operation into history-only.
 async function confirmKnowledgeReview(id: string, userId: string, expectedTenantId: string | null): Promise<KnowledgeCommitRow | null> {
     try {
         const result = await query<KnowledgeCommitRow>(
-            `SELECT r.id, TRUE AS review_required FROM recommendation_reviews r
-              JOIN knowledge_searches h ON h.id=r.id AND h.user_id=r.created_by
-              JOIN users u ON u.id = r.created_by
-              JOIN farmers f ON f.id = r.farmer_id
-              WHERE r.id = $1 AND r.created_by = $2 AND u.role = 'farmer'
-                AND r.tenant_id = $3 AND r.tenant_id IS NOT DISTINCT FROM f.tenant_id
-                AND r.recommendation <> '[deleted]'
-                AND ${reviewFarmerAccessSql('f','u',true)}
-              FOR SHARE OF r,u,f,h`,
+            `SELECT h.id, (h.operation_scope->>'reviewRequired')::boolean AS review_required
+              FROM knowledge_searches h JOIN users u ON u.id=h.user_id
+              WHERE h.id=$1 AND h.user_id=$2
+                AND u.is_active IS TRUE AND u.is_demo IS NOT TRUE
+                AND u.tenant_id IS NOT DISTINCT FROM $3
+                AND h.operation_scope->>'tenantId' IS NOT DISTINCT FROM u.tenant_id::text
+                AND h.operation_scope->>'role' = u.role::text
+                AND jsonb_typeof(h.operation_scope->'reviewRequired')='boolean'
+                AND (
+                  (u.role IN ('admin','regional_manager','extension_officer','agent')
+                    AND h.operation_scope->>'farmerId' IS NULL
+                    AND h.operation_scope->>'reviewRequired'='false'
+                    AND NOT EXISTS (SELECT 1 FROM recommendation_reviews r WHERE r.id=h.id))
+                  OR (u.role='farmer' AND EXISTS (
+                    SELECT 1 FROM farmers f
+                    WHERE f.id::text=h.operation_scope->>'farmerId'
+                      AND ${reviewFarmerAccessSql('f','u',true)}
+                      AND ((h.operation_scope->>'reviewRequired'='false'
+                        AND NOT EXISTS (SELECT 1 FROM recommendation_reviews r WHERE r.id=h.id))
+                        OR (h.operation_scope->>'reviewRequired'='true' AND EXISTS (
+                          SELECT 1 FROM recommendation_reviews r
+                          WHERE r.id=h.id AND r.created_by=u.id AND r.farmer_id=f.id
+                            AND r.tenant_id IS NOT DISTINCT FROM f.tenant_id
+                            AND r.recommendation <> '[deleted]'
+                          FOR SHARE OF r)))
+                    FOR SHARE OF f)))
+              FOR SHARE OF h,u`,
             [id, userId, expectedTenantId], { statementTimeoutMs: 500 },
         );
         return result.rows[0] ?? null;
@@ -169,9 +188,11 @@ async function writeKnowledgeReview(params: KnowledgeReviewInput, reviewId: stri
                  WHERE $3::varchar IS NOT NULL AND EXISTS (SELECT 1 FROM admitted)
                  RETURNING id,created_by
              ), history AS (
-                 INSERT INTO knowledge_searches (id,user_id,query,answer,reasoning,visuals,category,created_at)
-                 SELECT $5::uuid,a.created_by,$7::text,$8::text,$9::text,$10::jsonb,$11::text,NOW()
-                 FROM admitted a
+                 INSERT INTO knowledge_searches (id,user_id,query,answer,reasoning,visuals,category,created_at,operation_scope)
+                 SELECT $5::uuid,a.created_by,$7::text,$8::text,$9::text,$10::jsonb,$11::text,NOW(),
+                   jsonb_build_object('role',u.role::text,'tenantId',u.tenant_id::text,'farmerId',f.id::text,'reviewRequired',r.id IS NOT NULL)
+                 FROM admitted a JOIN eligible_user u ON u.id=a.created_by
+                 LEFT JOIN eligible_farmer f ON f.created_by=a.created_by
                  LEFT JOIN review r ON r.created_by=a.created_by
                  WHERE r.id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM eligible_farmer WHERE $3::varchar IS NOT NULL)
                  RETURNING id
