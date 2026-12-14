@@ -52,6 +52,13 @@ router.get('/', reviewersOnly, async (req: Request, res: Response) => {
   }
 });
 
+function manualReviewKey(req: Request): {ok:true;hash:string|null}|{ok:false} {
+  const rawKey = req.headers['x-idempotency-key'] ?? req.headers['idempotency-key'];
+  if (rawKey === undefined) return {ok:true,hash:null};
+  if (typeof rawKey !== 'string' || !rawKey.trim() || rawKey.length > 256) return {ok:false};
+  return {ok:true,hash:createHash('sha256').update(rawKey).digest('hex')};
+}
+
 async function replayManualReview(res: Response, userId: string, keyHash: string, payloadHash: string, tenantId: string | null) {
   // A separate statement sees the committed winner after a concurrent insert.
   // Never replay cached sensitive content without checking current scope.
@@ -84,11 +91,9 @@ router.post('/', async (req: Request, res: Response) => {
     const farmer = await getFarmerForPrincipal(farmerId, user);
     if (!farmer) return res.status(403).json({ success: false, error: 'Access denied to farmer' });
 
-    const rawKey = req.headers['x-idempotency-key'] ?? req.headers['idempotency-key'];
-    if (rawKey !== undefined && (typeof rawKey !== 'string' || !rawKey.trim() || rawKey.length > 256)) {
-      return res.status(400).json({success:false,error:'Invalid idempotency key'});
-    }
-    const keyHash = typeof rawKey === 'string' ? createHash('sha256').update(rawKey).digest('hex') : null;
+    const identity = manualReviewKey(req);
+    if (!identity.ok) return res.status(400).json({success:false,error:'Invalid idempotency key'});
+    const keyHash = identity.hash;
     const values = [farmer.tenant_id, farmerId, typeof reportId === 'string' ? reportId : null, user.userId,
       recommendation.trim(), confidence ?? null, evidenceStatus, user.role === 'farmer' ? 'farmer_request' : null];
     const payloadHash = keyHash ? createHash('sha256').update(JSON.stringify(values)).digest('hex') : null;
