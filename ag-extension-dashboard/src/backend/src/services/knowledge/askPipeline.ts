@@ -168,12 +168,13 @@ async function queueKnowledgeReview(
     safetyPassed: boolean,
     deliveryDecision: ReturnType<typeof preDeliveryAnswer>,
     expectedTenantId: string | null,
-): Promise<{ status: NonNullable<FinalAnswer['reviewStatus']>; historyHandled: boolean }> {
+    requestKeyHash?: string,
+): Promise<{ status: NonNullable<FinalAnswer['reviewStatus']>; historyHandled: boolean; requestConflict?: boolean }> {
     const trigger: ReviewTrigger | null = reviewTriggerFor(evidence, safetyPassed) ??
         (deliveryDecision.requiresHumanReview ? 'claim_not_adjudicated' : null);
-    if (!trigger) return { status: 'not_required', historyHandled: false };
+    if (!trigger && !requestKeyHash) return { status: 'not_required', historyHandled: false };
     const persisted = await persistKnowledgeReview({
-        userId, expectedTenantId, question, recommendation: answer.candidate, trigger, history: answer.history,
+        userId, expectedTenantId, question, recommendation: answer.candidate, trigger, requestKeyHash, history: answer.history,
         provenance: {
             version: 1,
             origin: answer.origin,
@@ -183,6 +184,7 @@ async function queueKnowledgeReview(
             evidenceStatus: evidence.status,
         },
     });
+    if (persisted?.reviewStatus === 'conflict') return { status: 'unavailable', historyHandled: true, requestConflict: true };
     return { status: persisted?.reviewStatus ?? 'unavailable', historyHandled: true };
 }
 
@@ -333,9 +335,10 @@ async function finalizeAnswer(
     const review = await queueKnowledgeReview(
         userId, queryText, { candidate: reasoningResult.answer, delivered: deliveryAnswer, origin: 'generated',
             history: { answer: response.answer, reasoning: response.reasoning, visuals: response.visuals, category: queryCategories[0] || 'general_inquiry' } }, validated.evidence,
-        guarded.boundaryCheck.safe, deliveryDecision, options?.tenantId ?? null,
+        guarded.boundaryCheck.safe, deliveryDecision, options?.tenantId ?? null, options?.requestKeyHash,
     );
     response.reviewStatus = review.status;
+    if (review.requestConflict) response.requestConflict = true;
 
     await cacheAndLogResponse(userId, queryText, attachments, keys.redisKey, queryCategories, response, review.historyHandled);
     shareIfSafe(keys, { response, categories: queryCategories, attachments, toolsUsed: reasoningResult.toolsUsed });
@@ -565,9 +568,10 @@ async function buildFallbackResponse(
         const review = await queueKnowledgeReview(
             userId, queryText, { candidate: fallback.answer, delivered: response.answer, origin: fallback.cached ? 'cached' : 'extractive',
                 history: { answer: response.answer, reasoning: response.reasoning, visuals: response.visuals, category: queryCategories[0] } }, validated.evidence,
-            guarded.boundaryCheck.safe, deliveryDecision, reasonOptions.tenantId ?? null,
+            guarded.boundaryCheck.safe, deliveryDecision, reasonOptions.tenantId ?? null, reasonOptions.requestKeyHash,
         );
         response.reviewStatus = review.status;
+        if (review.requestConflict) response.requestConflict = true;
         if (!review.historyHandled) logSearchWithTimeout(userId, queryText, queryCategories[0], undefined, response.answer, response.reasoning, response.visuals);
     } else {
         response.reviewStatus = 'not_required';

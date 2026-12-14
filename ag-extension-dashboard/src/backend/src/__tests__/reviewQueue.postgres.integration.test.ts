@@ -24,6 +24,7 @@ const schema = `review_deadline_test_${process.pid}`;
                 is_demo boolean DEFAULT false, user_id text, assigned_officer_id text, region text, created_at timestamp DEFAULT NOW());
             CREATE TABLE users (id text PRIMARY KEY, tenant_id text, role text, is_active boolean,
                 is_demo boolean DEFAULT false, is_system_admin boolean DEFAULT false, region text);
+            CREATE TABLE knowledge_request_identities (created_by text NOT NULL REFERENCES users(id) ON DELETE CASCADE,request_key_hash varchar(64) NOT NULL,created_at timestamp DEFAULT NOW(),PRIMARY KEY(created_by,request_key_hash));
             CREATE TABLE knowledge_searches (id uuid PRIMARY KEY,user_id text NOT NULL,query text NOT NULL,answer text,reasoning text,visuals jsonb,category text,created_at timestamp DEFAULT NOW());
             CREATE TABLE chat_conversations (id text PRIMARY KEY, farmer_id text, kind text);
             CREATE TABLE recommendation_reviews (
@@ -133,6 +134,27 @@ const schema = `review_deadline_test_${process.pid}`;
         expect(result).toMatchObject({reviewStatus:'not_required'});
         expect((await pool.query("SELECT answer FROM knowledge_searches WHERE user_id='staff-user'")).rows).toEqual([{answer:'Staff guidance'}]);
         expect((await pool.query("SELECT COUNT(*)::int AS n FROM recommendation_reviews WHERE created_by='staff-user'")).rows[0].n).toBe(0);
+    });
+
+    it('admits only one concurrent keyed operation, including a changed candidate or trigger', async () => {
+        const input = {userId:'farmer-user',expectedTenantId:'tenant',requestKeyHash:'a'.repeat(64),question:'keyed question',recommendation:'private keyed candidate',trigger:'no_sources' as const,history:{answer:'Safe keyed history'}};
+        const results=await Promise.all([persistKnowledgeReview(input),persistKnowledgeReview({...input,trigger:null,recommendation:'different'})]);
+        expect(results.filter(x=>x?.reviewStatus==='conflict')).toHaveLength(1);
+        expect(results.filter(x=>x?.id)).toHaveLength(1);
+        expect((await pool.query("SELECT COUNT(*)::int AS n FROM knowledge_searches WHERE query='keyed question'")).rows[0].n).toBe(1);
+        expect((await pool.query("SELECT COUNT(*)::int AS n FROM knowledge_request_identities WHERE request_key_hash=$1",[input.requestKeyHash])).rows[0].n).toBe(1);
+        await pool.query("DELETE FROM knowledge_searches WHERE query='keyed question'");
+        await expect(persistKnowledgeReview(input)).resolves.toEqual({id:null,reviewStatus:'conflict'});
+    });
+
+    it('does not consume a key on a rolled-back history insert', async () => {
+        const input={userId:'farmer-user',expectedTenantId:'tenant',requestKeyHash:'b'.repeat(64),question:'retry rollback',recommendation:'private retry',trigger:'no_sources' as const,history:{answer:'Fail keyed history'}};
+        await pool.query("ALTER TABLE knowledge_searches ADD CONSTRAINT fixture_key_refusal CHECK (answer <> 'Fail keyed history') NOT VALID");
+        try {
+            await expect(persistKnowledgeReview(input)).resolves.toBeNull();
+            expect((await pool.query("SELECT COUNT(*)::int AS n FROM knowledge_request_identities WHERE request_key_hash=$1",[input.requestKeyHash])).rows[0].n).toBe(0);
+        } finally { await pool.query('ALTER TABLE knowledge_searches DROP CONSTRAINT fixture_key_refusal'); }
+        await expect(persistKnowledgeReview({...input,history:{answer:'Safe retry'}})).resolves.toMatchObject({reviewStatus:'pending'});
     });
 
     it('does not insert review evidence for an inactive farmer', async () => {

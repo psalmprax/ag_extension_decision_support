@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { createHash } from 'node:crypto';
 import { KnowledgeService } from '@/services/knowledgeService';
 import { cacheGet, cacheSet } from '@/services/cacheService';
 import { getPool, query } from '@/services/databaseService';
@@ -362,6 +363,16 @@ router.post('/ask', requirePaidPlan('knowledge_ai'), async (req: Request, res: R
             return res.status(401).json({ success: false, error: 'User not authenticated' });
         }
 
+        const standardKey = req.headers['idempotency-key'];
+        const legacyKey = req.headers['x-idempotency-key'];
+        const rawKey = standardKey ?? legacyKey;
+        if ((standardKey !== undefined && legacyKey !== undefined && standardKey !== legacyKey)
+            || (rawKey !== undefined && (typeof rawKey !== 'string' || !rawKey.trim() || rawKey.length > 256 || rawKey.includes(',')))) {
+            return res.status(400).json({success:false,errorCode:'INVALID_IDEMPOTENCY_KEY',error:'Invalid idempotency key'});
+        }
+        const requestKeyHash = typeof rawKey === 'string'
+            ? createHash('sha256').update('knowledge-ask:v1:').update(rawKey).digest('hex') : undefined;
+
         // Daily knowledge quota check (3 per day for Free tier; admin and demo accounts are exempt)
         const { dailyQuota, isDemoUser } = await getDailyKnowledgeAccess(
             user as Record<string, unknown> | undefined,
@@ -386,7 +397,7 @@ router.post('/ask', requirePaidPlan('knowledge_ai'), async (req: Request, res: R
             userId,
             question,
             attachments,
-            { preferredProvider: 'aihubmix', bypassCache: Boolean(bypassCache), country, language, allowTools: !isDemoUser }
+            { preferredProvider: 'aihubmix', bypassCache: Boolean(bypassCache), country, language, allowTools: !isDemoUser, ...(requestKeyHash ? {requestKeyHash} : {}) }
         );
 
         if (result.answerMode === 'unavailable') {
@@ -394,6 +405,10 @@ router.post('/ask', requirePaidPlan('knowledge_ai'), async (req: Request, res: R
                 success: false,
                 error: 'The knowledge assistant is unavailable and no eligible sources were found. Please retry.',
             });
+        }
+
+        if (result.requestConflict) {
+            return res.status(409).json({success:false,errorCode:'KNOWLEDGE_REQUEST_ALREADY_COMMITTED',error:'Request key was already used; no duplicate record was created.'});
         }
 
         if (result.reviewStatus === 'unavailable') {

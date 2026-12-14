@@ -118,7 +118,7 @@ describe('Deep-Tier Network Reliability — Idempotency Key Middleware', () => {
     await idempotencyMiddleware(mockRequest as Request, mockResponse as Response, nextFunction);
     expect(nextFunction).toHaveBeenCalledTimes(1);
   });
-  it.each(['/api/upload/confirm', '/api/v1/upload/confirm', '/api/v1/en/upload/confirm/'])('does not cache domain-idempotent direct confirmation: %s', async path => {
+  it.each(['/api/upload/confirm', '/api/v1/upload/confirm', '/api/v1/en/upload/confirm/', '/api/knowledge/ask', '/api/v1/knowledge/ask/'])('does not cache domain-idempotent direct confirmation: %s', async path => {
     mockRequest = { ...mockRequest, path };
     await idempotencyMiddleware(mockRequest as Request, mockResponse as Response, nextFunction);
     expect(nextFunction).toHaveBeenCalledTimes(1);

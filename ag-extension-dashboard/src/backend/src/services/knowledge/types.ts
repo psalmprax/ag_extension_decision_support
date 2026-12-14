@@ -23,6 +23,8 @@ export interface ReasonOptions {
     goal?: string;
     /** The asker's organisation: a partner recording grounds an answer only where it holds the partner's grant. */
     tenantId?: string | null;
+    /** Internal server-derived digest for durable knowledge request admission. */
+    requestKeyHash?: string;
 }
 
 export interface AskOptions extends ReasonOptions {
@@ -35,6 +37,7 @@ export type AnswerVisuals = NonNullable<ReasoningResult['visuals']>;
 /** Final answer payload returned by askQuestion (and its fallback paths). */
 export type FinalAnswer = ReasoningResult & {
     cached: boolean;
+    requestConflict?: boolean;
     reviewStatus?: 'pending' | 'not_required' | 'unavailable';
     answerMode?: 'generated' | 'extractive' | 'unavailable';
     contextUsed: SearchResult[];

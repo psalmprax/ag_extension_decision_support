@@ -97,19 +97,21 @@ interface KnowledgeReviewInput {
     expectedTenantId: string | null;
     question: string;
     recommendation: string;
-    trigger: ReviewTrigger;
+    trigger: ReviewTrigger | null;
+    requestKeyHash?: string;
     history: KnowledgeReviewHistory;
     provenance?: { version: 1; origin: 'generated' | 'cached' | 'extractive'; candidateHash: string; deliveredHash: string; decisionHash: string; evidenceStatus: string };
 }
 
 interface PersistedKnowledgeReview {
-    id: string;
-    reviewStatus: 'pending' | 'not_required';
+    id: string | null;
+    reviewStatus: 'pending' | 'not_required' | 'conflict';
 }
 
 interface KnowledgeCommitRow {
-    id: string;
+    id: string | null;
     review_required: boolean;
+    request_conflict?: boolean;
 }
 
 // The same generated UUID identifies both rows. An uncertain commit is never
@@ -150,20 +152,34 @@ async function writeKnowledgeReview(params: KnowledgeReviewInput, reviewId: stri
                      ORDER BY profile.created_at DESC,profile.id LIMIT 1 FOR SHARE OF profile
                  ) f ON true
                  WHERE u.role = 'farmer' AND f.tenant_id = $6
+             ), eligible_writer AS MATERIALIZED (
+                 SELECT created_by FROM eligible_farmer
+                 UNION ALL SELECT id FROM eligible_user WHERE role IN ('admin','regional_manager','extension_officer','agent')
+             ), reservation AS (
+                 INSERT INTO knowledge_request_identities(created_by,request_key_hash)
+                 SELECT created_by,$12 FROM eligible_writer WHERE $12::varchar IS NOT NULL
+                 ON CONFLICT(created_by,request_key_hash) DO NOTHING RETURNING created_by
+             ), admitted AS MATERIALIZED (
+                 SELECT created_by FROM eligible_writer
+                 WHERE $12::varchar IS NULL OR EXISTS (SELECT 1 FROM reservation)
              ), review AS (
                  INSERT INTO recommendation_reviews
                     (tenant_id,farmer_id,created_by,recommendation,evidence_status,trigger,review_provenance,id)
                  SELECT tenant_id,id,created_by,$2,'no_verified_source',$3,$4::jsonb,$5 FROM eligible_farmer
+                 WHERE $3::varchar IS NOT NULL AND EXISTS (SELECT 1 FROM admitted)
                  RETURNING id,created_by
              ), history AS (
                  INSERT INTO knowledge_searches (id,user_id,query,answer,reasoning,visuals,category,created_at)
                  SELECT id,created_by,$7,$8,$9,$10::jsonb,$11,NOW() FROM review
                  UNION ALL
-                 SELECT $5,id,$7,$8,$9,$10::jsonb,$11,NOW() FROM eligible_user
-                   WHERE role IN ('admin','regional_manager','extension_officer','agent')
+                 SELECT $5,a.created_by,$7,$8,$9,$10::jsonb,$11,NOW() FROM admitted a
+                   WHERE NOT EXISTS (SELECT 1 FROM review)
                  RETURNING id
              )
-             SELECT h.id,EXISTS(SELECT 1 FROM review r WHERE r.id=h.id) AS review_required FROM history h`,
+             SELECT h.id,EXISTS(SELECT 1 FROM review r WHERE r.id=h.id) AS review_required,FALSE AS request_conflict FROM history h
+             UNION ALL
+             SELECT NULL::uuid,FALSE,TRUE FROM eligible_writer
+             WHERE $12::varchar IS NOT NULL AND NOT EXISTS (SELECT 1 FROM reservation)`,
             [
                 params.userId,
                 `Question:\n${params.question}\n\nAnswer:\n${params.recommendation}`,
@@ -176,6 +192,7 @@ async function writeKnowledgeReview(params: KnowledgeReviewInput, reviewId: stri
                 params.history.reasoning ?? null,
                 params.history.visuals == null ? null : JSON.stringify(params.history.visuals),
                 params.history.category ?? null,
+                params.requestKeyHash ?? null,
             ],
             { statementTimeoutMs: REVIEW_STATEMENT_TIMEOUT_MS },
         );
@@ -187,9 +204,12 @@ async function writeKnowledgeReview(params: KnowledgeReviewInput, reviewId: stri
 
 /** Atomically persist safe history and a private review where current farmer scope requires one. */
 export async function persistKnowledgeReview(params: KnowledgeReviewInput): Promise<PersistedKnowledgeReview | null> {
+    if (params.requestKeyHash !== undefined && !/^[a-f0-9]{64}$/.test(params.requestKeyHash)) return null;
     try {
         const row = await withReviewWriteSlot(() => writeKnowledgeReview(params, randomUUID()));
         if (!row) return null;
+        if (row.request_conflict) return { id: null, reviewStatus: 'conflict' };
+        if (!row.id) return null;
         return { id: row.id, reviewStatus: row.review_required ? 'pending' : 'not_required' };
     } catch {
         logger.warn('Could not persist knowledge review and safe history');

@@ -99,6 +99,9 @@ export async function idempotencyMiddleware(req: Request, res: Response, next: N
   // Manual review creation owns its durable identity and rechecks authorization on replay.
   if (req.method === 'POST' && /\/ai\/reviews\/?$/i.test(req.path)) return next();
 
+  // Knowledge asks own their durable write admission. Never replay a stale answer or share token here.
+  if (req.method === 'POST' && /\/knowledge\/ask\/?$/i.test(req.path)) return next();
+
   const rawKey = (req.headers['x-idempotency-key'] || req.headers['idempotency-key']) as string | undefined;
 
   if (!rawKey) return next();
