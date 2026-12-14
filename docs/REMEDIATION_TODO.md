@@ -249,3 +249,9 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify runtime bootstrap removal on fresh CI and dev boot, including no tenant/demo reassignment and migration failure propagation. Audit dev seed isolation, bound boot-time migration subprocess and advisory lock, and review remaining trigger contracts before wider feature development.
 
 - [ ] Verify removal of implicit startup seeding and bounded migration lifecycle; validate actual process timeout and lock contention on real PostgreSQL, explicit dev fixture command isolation, and remaining trigger contracts. No automatic fixture data on boot.
+
+### External review release hold
+- [ ] Consolidated PR #286: fresh exact-head CI, all four workflows and actual PostgreSQL tests; no acceptance inherited from #283 or cancelled runs.
+- [ ] Verify stage backup guards and SHA binding, obtain fresh operator pre-merge backup plus restore evidence; inspect stage soil catalog and lock exposure. Do not bypass guarded migration or auto-resolve it.
+- [ ] Native review of 14 advisory recovery locale keys, Luganda first; validate placeholders and delivery/requeue semantics, then pilot languages. English-equal inventory is not native approval.
+- [ ] Finish branch disposition and retire old feature branch only after unique work is reconciled; do not raw merge.
