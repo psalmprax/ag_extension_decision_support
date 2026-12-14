@@ -34,6 +34,7 @@
 
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
+const { readFileSync } = require('node:fs');
 
 const BACKEND_DIR = path.join(__dirname, '..', 'ag-extension-dashboard', 'src', 'backend');
 const KEEP_DB = process.argv.includes('--keep-db');
@@ -41,23 +42,9 @@ const STRICT = process.env.MIGRATION_CHECK_STRICT === '1';
 const DB_URL = process.env.MIGRATION_CHECK_DATABASE_URL
   || 'postgres://migration_gate:gate@localhost:5432/migration_gate';
 
-// Raw-SQL tables schema.prisma intentionally does not manage (the drift check uses this list too).
-const ALLOW_TABLES = new Set([
-  'agent_tasks',
-  'tenant_channel_configs',
-  'telegram_messages',
-  'farmer_onboarding_sessions',
-  'messaging_inbound_events',
-  'autonomous_campaign_runs',
-  'regional_agronomy_skills',
-  'agent_memories',
-  'agent_telemetry',
-  'email_templates',
-  'email_approvals',
-  'scheduled_notifications',
-  // Which farmers 20261210100000_farmer_tenant_from_officer gave an organisation, and why.
-  'farmer_tenant_backfill',
-]);
+// Every replay-owned raw table must actually exist after migrations. A legacy
+// optional table may exist on older installations but is not a replay requirement.
+const { ALLOW_TABLES, validateRawTableOwnership } = require('./prisma-raw-table-ownership.cjs');
 
 const MARKER_RE = /^-- ([A-Za-z]+)$/;
 const TYPE_RE = '[A-Z]+(?:\\(\\d+(?:,\\d+)?\\))?(?:\\[\\])?';
@@ -258,7 +245,6 @@ function classifyForwardDiff(statements, db) {
   for (const s of statements) {
     if (s.marker !== 'AddForeignKey') continue;
     const table = extractTableName(s.sql);
-    if (table && ALLOW_TABLES.has(table)) { verdicts.set(s, 'allowlisted'); continue; }
     schemaFks.set(s, parseAddFkStatement(s.sql));
   }
   const shapeOf = fk => fk && `${fk.table}|${fk.columns}|${fk.refTable}|${fk.refColumns}`;
@@ -278,7 +264,10 @@ function classifyForwardDiff(statements, db) {
   for (const s of statements) {
     if (verdicts.has(s)) continue;
     const table = extractTableName(s.sql);
-    if (table && ALLOW_TABLES.has(table)) { verdicts.set(s, 'allowlisted'); continue; }
+    if (table && ALLOW_TABLES.has(table) && ['DropTable', 'DropForeignKey', 'DropColumn', 'DropConstraint'].includes(s.marker)) {
+      verdicts.set(s, 'allowlisted');
+      continue;
+    }
 
     switch (s.marker) {
       case 'AddForeignKey': {
@@ -400,6 +389,14 @@ function main() {
     // the streams can corrupt the final FK statement and invent drift.
     if (fwd.stderr) process.stderr.write(fwd.stderr);
     if (rev.stderr) process.stderr.write(rev.stderr);
+    const ownershipErrors = validateRawTableOwnership(
+      readFileSync(path.join(BACKEND_DIR, 'prisma', 'schema.prisma'), 'utf8'),
+      rev.stdout,
+      { requireReplayTables: true },
+    );
+    if (ownershipErrors.length) {
+      return { ok: false, detail: ownershipErrors.join('\n') };
+    }
     const classified = classifyMigrationDiff(fwd, rev);
 
     const structural = classified.filter(s => s.verdict === 'structural');

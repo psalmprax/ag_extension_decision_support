@@ -34,7 +34,7 @@ const ENV_PATH = path.join(BACKEND_DIR, '.env');
 // Tables created and owned by raw SQL (createTables / service initializers /
 // migrations/*.sql) that the Prisma schema intentionally does not manage: one list,
 // kept with the migration replay check.
-const { ALLOW_TABLES: DEFAULT_ALLOW_TABLES } = require('./prisma-migration-replay-check.cjs');
+const { ALLOW_TABLES: DEFAULT_ALLOW_TABLES, validateRawTableOwnership } = require('./prisma-raw-table-ownership.cjs');
 
 const MARKER_RE = /^-- ([A-Za-z]+)$/;
 
@@ -195,6 +195,12 @@ function main() {
   }
 
   const allowTables = loadAllowTables();
+  const ownershipErrors = validateRawTableOwnership(fs.readFileSync(SCHEMA_PATH, 'utf8'), '', { allowTables });
+  if (ownershipErrors.length) {
+    if (json) console.log(JSON.stringify({ ok: false, status: 'error', message: ownershipErrors.join('; ') }));
+    else console.error(ownershipErrors.join('\n'));
+    process.exit(2);
+  }
   const diff = runPrismaDiff(dbUrl, verbose);
   if (!diff.ok) {
     if (json) console.log(JSON.stringify({ ok: false, status: 'error', message: diff.error }));

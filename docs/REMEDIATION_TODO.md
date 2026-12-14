@@ -237,3 +237,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify FK declaration alignment and support-ticket removal from the raw table allowlist on fresh migration replay. Audit soil_lab_results duplicate constraints using actual catalog definitions before any forward migration. Revisit classifier handling of duplicate and unique constraints rather than silently accepting losses.
 
 - [ ] Validate soil FK guarded migration and strict zero non-allowlisted schema parity on exact head; ensure native PostgreSQL constraints remain enforced. Audit the remaining raw-SQL allowlist and test the classifier against more composite and unique-constraint cases.
+
+- [ ] Validate raw ownership guard and required table presence; add targeted raw-SQL constraint/column contract tests for critical raw tables as needed. Zero non-allowlisted drift verified at defbd200; retain strict parity gates.

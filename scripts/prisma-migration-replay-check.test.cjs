@@ -71,3 +71,32 @@ test('ordinary index creation remains cosmetic outside strict mode', () => {
   const diff = {stdout:'-- CreateIndex\nCREATE INDEX "actor_lookup" ON "sms_feedback"("tenant_id");\n',stderr:''};
   assert.equal(classifyMigrationDiff(diff, reverse)[0].verdict, 'cosmetic');
 });
+
+const { REQUIRED_RAW_TABLES, validateRawTableOwnership } = require('./prisma-raw-table-ownership.cjs');
+const ordinarySchema = 'model Example {\n  id String @id\n  @@map("example")\n}\n';
+const rawReplay = Object.keys(REQUIRED_RAW_TABLES).map(table => 'CREATE TABLE "public"."' + table + '" (\n  "id" UUID\n);').join('\n');
+
+test('all required raw tables exist and the optional legacy table is not required', () => {
+  assert.deepEqual(validateRawTableOwnership(ordinarySchema, rawReplay, {requireReplayTables:true}), []);
+});
+
+test('missing raw migration-owned table is rejected', () => {
+  const missing = rawReplay.replace('CREATE TABLE "public"."agent_tasks"', 'CREATE TABLE "public"."wrong_name"');
+  assert.match(validateRawTableOwnership(ordinarySchema, missing, {requireReplayTables:true}).join('\n'), /Missing migration-owned raw table: agent_tasks/);
+});
+
+test('a newly Prisma-managed raw table cannot retain its exception', () => {
+  const managed = ordinarySchema + 'model AgentTask {\n  id String @id\n  @@map("agent_tasks")\n}\n';
+  assert.match(validateRawTableOwnership(managed, rawReplay).join('\n'), /overlaps Prisma-managed table: agent_tasks/);
+});
+
+test('unmapped Prisma models cannot be allowlisted by their own names', () => {
+  assert.match(validateRawTableOwnership(ordinarySchema, '', {allowTables:new Set(['Example','example'])}).join('\n'), /overlaps Prisma-managed table: example/);
+  const unmapped = 'model Example {\n  id String @id\n}\n';
+  assert.match(validateRawTableOwnership(unmapped, '', {allowTables:new Set(['Example'])}).join('\n'), /overlaps Prisma-managed table: Example/);
+});
+
+test('raw-table additions are not silently accepted as allowlisted drops', () => {
+  const diff = {stdout:'-- AlterTable\nALTER TABLE "agent_tasks" ADD COLUMN "unexpected" TEXT;\n',stderr:''};
+  assert.equal(classifyMigrationDiff(diff, reverse)[0].verdict, 'structural');
+});
