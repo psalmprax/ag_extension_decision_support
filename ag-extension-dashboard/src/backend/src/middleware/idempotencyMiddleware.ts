@@ -63,6 +63,25 @@ function scopedKey(req: Request, rawKey: string): string {
   return crypto.createHash('sha256').update(material).digest('hex');
 }
 
+function replayCachedResponse(res: Response, value: string, requestHash: string): void {
+    let cached: CachedResponse;
+    try {
+      cached = JSON.parse(value) as CachedResponse;
+      if (!cached || !Number.isInteger(cached.statusCode) || cached.statusCode < 200 || cached.statusCode >= 300) throw new Error('Invalid replay record');
+    } catch {
+      res.status(409).json({ success: false, errorCode: 'IDEMPOTENCY_REPLAY_UNCERTAIN', error: 'Stored replay record cannot be verified' });
+      return;
+    }
+    if (cached.requestHash !== requestHash) {
+      res.status(409).json({ success: false, errorCode: 'IDEMPOTENCY_KEY_REUSED', error: 'Idempotency key is bound to another request or an older replay record' });
+      return;
+    }
+    logger.info('Idempotency hit: Replaying cached response');
+    res.setHeader('X-Cache-Lookup', 'HIT-IDEMPOTENT');
+    res.status(cached.statusCode).json(cached.body);
+    return;
+}
+
 /**
  * Idempotency Middleware for High-Reliability Mobile Submissions
  * Prevents double-creation of visits, charges, or SMS alerts during spotty 2G mobile retransmissions.
@@ -111,22 +130,7 @@ export async function idempotencyMiddleware(req: Request, res: Response, next: N
     return;
   }
   if (reservation.kind === 'cached') {
-    let cached: CachedResponse;
-    try {
-      cached = JSON.parse(reservation.value) as CachedResponse;
-      if (!cached || !Number.isInteger(cached.statusCode) || cached.statusCode < 200 || cached.statusCode >= 300) throw new Error('Invalid replay record');
-    } catch {
-      res.status(409).json({ success: false, errorCode: 'IDEMPOTENCY_REPLAY_UNCERTAIN', error: 'Stored replay record cannot be verified' });
-      return;
-    }
-    if (cached.requestHash !== requestHash) {
-      res.status(409).json({ success: false, errorCode: 'IDEMPOTENCY_KEY_REUSED', error: 'Idempotency key is bound to another request or an older replay record' });
-      return;
-    }
-    logger.info('Idempotency hit: Replaying cached response');
-    res.setHeader('X-Cache-Lookup', 'HIT-IDEMPOTENT');
-    res.status(cached.statusCode).json(cached.body);
-    return;
+    return replayCachedResponse(res, reservation.value, requestHash);
   }
   if (reservation.kind === 'inflight') {
     res.status(409).json({ success: false, error: 'Duplicate request in progress', errorCode: 'IDEMPOTENT_IN_FLIGHT' });

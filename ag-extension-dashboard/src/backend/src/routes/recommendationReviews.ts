@@ -52,6 +52,21 @@ router.get('/', reviewersOnly, async (req: Request, res: Response) => {
   }
 });
 
+async function replayManualReview(res: Response, userId: string, keyHash: string, payloadHash: string, tenantId: string | null) {
+  // A separate statement sees the committed winner after a concurrent insert.
+  // Never replay cached sensitive content without checking current scope.
+  const replay = await query(
+    `SELECT r.id,r.farmer_id,r.report_id,r.recommendation,r.confidence,r.evidence_status,r.trigger,r.status,r.created_at
+       FROM recommendation_reviews r JOIN farmers f ON f.id=r.farmer_id JOIN users u ON u.id=r.created_by
+      WHERE r.created_by=$1 AND r.request_key_hash=$2 AND r.request_payload_hash=$3
+        AND r.tenant_id IS NOT DISTINCT FROM f.tenant_id AND r.tenant_id IS NOT DISTINCT FROM $4::uuid
+        AND ${reviewFarmerAccessSql('f','u',true)}
+        AND (r.report_id IS NULL OR EXISTS (SELECT 1 FROM reports rp WHERE rp.id=r.report_id AND rp.tenant_id IS NOT DISTINCT FROM f.tenant_id AND rp.generated_by=u.id))`,
+    [userId,keyHash,payloadHash,tenantId]);
+  if (replay.rows[0]) return res.status(200).json({success:true,data:replay.rows[0]});
+  return res.status(409).json({success:false,error:'Review request could not be replayed'});
+}
+
 router.post('/', async (req: Request, res: Response) => {
   try {
     const user = principal(req);
@@ -89,19 +104,8 @@ router.post('/', async (req: Request, res: Response) => {
        RETURNING id, farmer_id, report_id, recommendation, confidence, evidence_status, trigger, status, created_at`,
       [...values,keyHash,payloadHash]
     );
-    if (!result.rows[0] && keyHash) {
-      // A separate statement sees the committed winner after a concurrent insert.
-      // Never replay cached sensitive content without checking current scope.
-      const replay = await query(
-        `SELECT r.id,r.farmer_id,r.report_id,r.recommendation,r.confidence,r.evidence_status,r.trigger,r.status,r.created_at
-           FROM recommendation_reviews r JOIN farmers f ON f.id=r.farmer_id JOIN users u ON u.id=r.created_by
-          WHERE r.created_by=$1 AND r.request_key_hash=$2 AND r.request_payload_hash=$3
-            AND r.tenant_id IS NOT DISTINCT FROM f.tenant_id AND r.tenant_id IS NOT DISTINCT FROM $4::uuid
-            AND ${reviewFarmerAccessSql('f','u',true)}
-            AND (r.report_id IS NULL OR EXISTS (SELECT 1 FROM reports rp WHERE rp.id=r.report_id AND rp.tenant_id IS NOT DISTINCT FROM f.tenant_id AND rp.generated_by=u.id))`,
-        [user.userId,keyHash,payloadHash,farmer.tenant_id]);
-      if (replay.rows[0]) return res.status(200).json({success:true,data:replay.rows[0]});
-      return res.status(409).json({success:false,error:'Review request could not be replayed'});
+    if (!result.rows[0] && keyHash && payloadHash) {
+      return await replayManualReview(res, user.userId, keyHash, payloadHash, farmer.tenant_id);
     }
     if(!result.rows[0])return res.status(403).json({success:false,error:'Access denied to farmer or report'});
     return res.status(201).json({ success: true, data: result.rows[0] });
