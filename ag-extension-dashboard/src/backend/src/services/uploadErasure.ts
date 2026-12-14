@@ -59,5 +59,7 @@ export async function reconcileUploadErasure(options: { farmerId?: string; limit
           WHERE status = 'deletion_pending' AND ($1::uuid IS NULL OR farmer_id = $1)`,
         [farmerId]
     );
-    return { purged, pending: Number(count.rows[0]?.pending ?? 0) };
+    const pending = Number(count.rows[0]?.pending);
+    if (!Number.isSafeInteger(pending) || pending < 0) throw new Error('Upload erasure count could not be verified');
+    return { purged, pending };
 }

@@ -181,12 +181,20 @@ async function checkStorageQuota(ownerUserId: string, incomingBytes: number, cli
 async function withUploadQuota<T>(
   ownerUserId: string, incomingBytes: number, quotaExempt: boolean,
   write: (client: PoolClient) => Promise<T>,
+  farmerId?: string,
 ): Promise<T> {
   return withTransaction(async client => {
     await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
     const owner = await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [ownerUserId]);
     if (owner.rowCount !== 1) throw new Error('Upload owner was not found');
     if (!quotaExempt) await checkStorageQuota(ownerUserId, incomingBytes, client);
+    // Farmer erasure locks this same row. The insert must occur while the
+    // farmer is still active, so a concurrent erasure either sees the new
+    // upload or prevents creation after anonymisation.
+    if (farmerId) {
+      const farmer = await client.query('SELECT id FROM farmers WHERE id = $1 AND is_active IS TRUE FOR UPDATE', [farmerId]);
+      if (farmer.rowCount !== 1) throw new Error('Upload farmer is no longer active');
+    }
     return write(client);
   });
 }
@@ -252,7 +260,7 @@ export async function saveUpload(input: UploadInput): Promise<UploadResult> {
         throw new Error('Upload owner was not found');
       }
       return inserted;
-    });
+    }, input.farmerId);
 
     return {
       id: row.id,
@@ -387,7 +395,7 @@ export async function createDirectUploadPresign(params: {
       params.sizeBytes,
       'pending',
     ]
-  ));
+  ), params.farmerId);
   if (reservation.rowCount !== 1) throw new Error('Direct upload reservation not authorized');
 
   return { uploadUrl, storageKey, publicUrl: null };

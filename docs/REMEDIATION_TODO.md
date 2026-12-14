@@ -175,3 +175,7 @@ For every completed implementation record date, finding ID, exact commit SHA, ch
 Shared per-owner transaction lock and fresh quota check for standard upload record insertion and direct reservation are prepared. Real PostgreSQL boundary tests and strict cleanup regression added. Do not mark accepted until candidate CI passes; logical quota does not bound temporary physical bytes or exempt imports. Durable orphan reconciliation and production resource budgets remain required. See the [progress log](REMEDIATION_PROGRESS.md).
 
 - [ ] AG-012: verify mixed upload contention with both writers beyond the early quota check, and reconcile failed erasure purges and orphan bytes before claiming physical storage compliance.
+
+### AG-012 farmer upload erasure candidate (not yet accepted)
+
+- [ ] Verify durable deletion_pending/acknowledged purge and quota retention on failed removal; verify staged-key deferral and retry, active-farmer lock, migration and HTTP 202 response with current CI and real provider tests. Account-cascade-independent orphan ledger, historical inventory, secondary readers, full erasure/retention evidence, queue monitoring and physical storage budgets remain outstanding. See the [progress log](REMEDIATION_PROGRESS.md).

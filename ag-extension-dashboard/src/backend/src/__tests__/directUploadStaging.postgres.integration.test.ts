@@ -207,4 +207,14 @@ const scan = jest.mocked(scanForStorage);
         }
     });
 
+    it('does not insert linked media after farmer anonymisation', async () => {
+        await pool.query('UPDATE farmers SET is_active=false WHERE id=$1', [farmer]);
+        await expect(reserve()).rejects.toThrow('farmer is no longer active');
+        await expect(saveUpload({ buffer: content, originalName: 'field.png', mimeType: 'image/png', ownerUserId: owner, farmerId: farmer }))
+            .rejects.toThrow('farmer is no longer active');
+        expect((await pool.query('SELECT COUNT(*)::int AS count FROM upload_records')).rows[0].count).toBe(0);
+        const attemptedKey = storage.putObject.mock.calls[0][0].key;
+        expect(storage.deleteObject).toHaveBeenCalledWith(attemptedKey, { strict: true });
+    });
+
 });

@@ -57,3 +57,7 @@ AG-012 frontend recovery error triggered the modern-web-guidance js/error-cause 
 ### AG-012 logical quota candidate (validation pending)
 
 Shared per-owner transaction lock and fresh quota check for standard upload record insertion and direct reservation are prepared. Real PostgreSQL boundary tests and strict cleanup regression added. Do not mark accepted until candidate CI passes; logical quota does not bound temporary physical bytes or exempt imports. Durable orphan reconciliation and production resource budgets remain required. See the [progress log](REMEDIATION_PROGRESS.md).
+
+### AG-012 farmer upload erasure candidate (not yet accepted)
+
+- [ ] Verify durable deletion_pending/acknowledged purge and quota retention on failed removal; verify staged-key deferral and retry, active-farmer lock, migration and HTTP 202 response with current CI and real provider tests. Account-cascade-independent orphan ledger, historical inventory, secondary readers, full erasure/retention evidence, queue monitoring and physical storage budgets remain outstanding. See the [progress log](REMEDIATION_PROGRESS.md).

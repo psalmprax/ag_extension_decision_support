@@ -259,6 +259,7 @@ describe('Object Storage & Media Pipeline', () => {
         .mockResolvedValueOnce(mockQueryResult([])) // isolation
         .mockResolvedValueOnce(mockQueryResult([{ id: 'officer-1' }])) // owner lock
         .mockResolvedValueOnce(mockQueryResult([{ used: 0 }])) // authoritative quota
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'farmer-1' }])) // active farmer lock
         .mockResolvedValueOnce(mockQueryResult([{ id: 'video-rec-1', tenant_id: 'tenant-1' }])); // insert
 
       const mp4Buffer = Buffer.concat([
@@ -277,7 +278,8 @@ describe('Object Storage & Media Pipeline', () => {
 
       expect(result.id).toBe('video-rec-1');
       // No scanner is configured here: the upload is recorded as not scanned.
-      expect(queryMock.mock.calls[4][1]?.at(-1)).toBe('skipped');
+      expect(queryMock.mock.calls[5][1]?.at(-1)).toBe('skipped');
+      expect(queryMock.mock.calls[4][0]).toContain('is_active IS TRUE FOR UPDATE');
       expect(queryMock.mock.calls[2][0]).toContain('FOR UPDATE');
       expect(queryMock.mock.calls[3][1]).toEqual(['officer-1', ['deleted', 'missing']]);
       // Only stored bytes count: deleted uploads and files lost from storage do not.
