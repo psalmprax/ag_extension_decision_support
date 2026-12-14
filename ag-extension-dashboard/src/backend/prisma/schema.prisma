@@ -1169,6 +1169,13 @@ model UploadRecord {
 
 /// Deliberately independent of users, farmers and upload_records: the job
 /// must survive a hard deletion or FK cascade. Only opaque object identities.
+/// Retired media keys remain reserved, even after their record and deletion job disappear.
+model UploadObjectKey {
+  storageKey   String   @id @map("storage_key") @db.VarChar(255)
+  registeredAt DateTime @default(now()) @map("registered_at") @db.Timestamp(6)
+  @@map("upload_object_keys")
+}
+
 model UploadDeletionJob {
   uploadId       String    @id @map("upload_id") @db.Uuid
   storageKey     String    @map("storage_key") @db.VarChar(255)

@@ -27,10 +27,12 @@ const upload = '22222222-2222-4222-8222-222222222222';
                 owner_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 storage_key varchar(255) NOT NULL UNIQUE,
                 direct_staging_key varchar(255) UNIQUE,
-                created_at timestamp NOT NULL DEFAULT NOW()
+                created_at timestamp NOT NULL DEFAULT NOW(),
+                status varchar(20) NOT NULL DEFAULT 'active'
             );
         `);
         await client.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261220100000_upload_deletion_ledger/migration.sql'), 'utf8'));
+        await client.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261221100000_upload_key_non_reuse/migration.sql'), 'utf8'));
         jest.mocked(query).mockImplementation((async (sql: string, params?: unknown[]) => {
             const result = await client.query(sql, params);
             return { rows: result.rows, rowCount: result.rowCount ?? 0 };
@@ -39,7 +41,7 @@ const upload = '22222222-2222-4222-8222-222222222222';
     beforeEach(async () => {
         jest.clearAllMocks();
         jest.mocked(purgeStoredUpload).mockResolvedValue(undefined);
-        await client.query('TRUNCATE upload_records, users, upload_deletion_jobs');
+        await client.query('TRUNCATE upload_records, users, upload_deletion_jobs, upload_object_keys');
         await client.query('INSERT INTO users VALUES ($1)', [owner]);
         await client.query(`INSERT INTO upload_records VALUES ($1,$2,'final.png','direct-staging-a.png',NOW() - INTERVAL '2 hours')`, [upload, owner]);
     });
@@ -67,14 +69,33 @@ const upload = '22222222-2222-4222-8222-222222222222';
         expect((await client.query('SELECT COUNT(*)::int AS n FROM upload_records')).rows[0].n).toBe(1);
         expect((await client.query('SELECT COUNT(*)::int AS n FROM upload_deletion_jobs')).rows[0].n).toBe(0);
     });
-    it('defers recent upload keys and blocks a job if its key becomes referenced again', async () => {
+    it('defers recent keys and prevents reuse even after deletion acknowledgement', async () => {
         await client.query('UPDATE upload_records SET created_at=NOW()');
         await client.query('DELETE FROM upload_records WHERE id=$1', [upload]);
         await expect(reconcileDeletedUploads()).resolves.toEqual({ purged: 0, pending: 1 });
+        await expect(client.query(`INSERT INTO upload_records VALUES ($1,$2,'final.png',NULL,NOW())`, [upload, owner]))
+            .rejects.toMatchObject({ code: '23505' });
         await client.query("UPDATE upload_deletion_jobs SET not_before=NOW() - INTERVAL '1 minute'");
-        await client.query(`INSERT INTO upload_records VALUES ($1,$2,'final.png',NULL,NOW())`, [upload, owner]);
+        await expect(reconcileDeletedUploads()).resolves.toEqual({ purged: 1, pending: 0 });
+        await expect(client.query(`INSERT INTO upload_records VALUES ($1,$2,'direct-staging-a.png',NULL,NOW())`, [upload, owner]))
+            .rejects.toMatchObject({ code: '23505' });
+        expect((await client.query('SELECT COUNT(*)::int AS n FROM upload_object_keys')).rows[0].n).toBe(2);
+    });
+    it('still blocks inconsistent ledger jobs referencing a live record', async () => {
+        await client.query(`INSERT INTO upload_deletion_jobs (upload_id,storage_key,not_before)
+            VALUES ($1,'final.png',NOW() - INTERVAL '1 minute')`, [upload]);
         await expect(reconcileDeletedUploads()).resolves.toEqual({ purged: 0, pending: 1 });
         expect(purgeStoredUpload).not.toHaveBeenCalled();
+    });
+    it('rejects cross-column reuse, key rewrites and staging identity changes', async () => {
+        const second = '33333333-3333-4333-8333-333333333333';
+        await expect(client.query(`INSERT INTO upload_records VALUES ($1,$2,'unused.png','final.png',NOW())`, [second, owner]))
+            .rejects.toMatchObject({ code: '23505' });
+        await expect(client.query("UPDATE upload_records SET storage_key='rewritten.png' WHERE id=$1", [upload]))
+            .rejects.toMatchObject({ code: '23514' });
+        await expect(client.query("UPDATE upload_records SET direct_staging_key=NULL WHERE id=$1", [upload]))
+            .rejects.toMatchObject({ code: '23514' });
+        expect((await client.query("SELECT COUNT(*)::int AS n FROM upload_object_keys WHERE storage_key='unused.png'")).rows[0].n).toBe(0);
     });
     it('fails closed when a reused upload identity would overwrite a pending deletion intent', async () => {
         await client.query('DELETE FROM upload_records WHERE id=$1', [upload]);

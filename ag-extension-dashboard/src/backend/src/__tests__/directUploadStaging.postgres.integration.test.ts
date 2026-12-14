@@ -52,6 +52,8 @@ const scan = jest.mocked(scanForStorage);
             );
         `);
         await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261218100000_direct_upload_staging/migration.sql'), 'utf8'));
+        await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261220100000_upload_deletion_ledger/migration.sql'), 'utf8'));
+        await pool.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/20261221100000_upload_key_non_reuse/migration.sql'), 'utf8'));
         jest.mocked(query).mockImplementation((async (sql: string, params?: unknown[]) => {
             const result = await pool.query(sql, params);
             return { rows: result.rows, rowCount: result.rowCount ?? 0 };
@@ -71,7 +73,7 @@ const scan = jest.mocked(scanForStorage);
     });
     beforeEach(async () => {
         jest.clearAllMocks();
-        await pool.query('TRUNCATE upload_records, farmers, users');
+        await pool.query('TRUNCATE upload_records, farmers, users, upload_deletion_jobs, upload_object_keys');
         await pool.query(`INSERT INTO users VALUES
             ($1,$2,'extension_officer','north',true,false,false),
             ($3,$2,'extension_officer','north',true,false,false)`, [owner, tenantA, other]);
@@ -141,6 +143,8 @@ const scan = jest.mocked(scanForStorage);
         const { rows } = await pool.query('SELECT status, storage_key, direct_staging_key, scan_status FROM upload_records');
         expect(rows).toEqual([{ status: 'active', storage_key: first.storageKey, direct_staging_key: storageKey, scan_status: 'clean' }]);
         expect(storage.putObject).toHaveBeenCalledTimes(2);
+        const registered = await pool.query('SELECT storage_key FROM upload_object_keys ORDER BY storage_key');
+        expect(registered.rows.map(row => row.storage_key).sort()).toEqual([storageKey, first.storageKey].sort());
         expect(storage.deleteObject).not.toHaveBeenCalledWith(first.storageKey, expect.anything());
         await pool.query('UPDATE users SET is_active=false WHERE id=$1', [owner]);
         await expect(confirmDirectUpload(storageKey, owner)).rejects.toThrow('expired or not owned');
