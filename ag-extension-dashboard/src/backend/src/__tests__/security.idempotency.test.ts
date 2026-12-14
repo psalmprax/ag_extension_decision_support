@@ -74,4 +74,15 @@ describe('Deep-Tier Network Reliability — Idempotency Key Middleware', () => {
     expect(secondRes.status).toHaveBeenCalledWith(201);
     expect(secondRes.json).toHaveBeenCalledWith({ success: true, visitId: 'visit_999' });
   });
+  it('rejects a reused key with a different payload', async () => {
+    await idempotencyMiddleware(mockRequest as Request, mockResponse as Response, nextFunction);
+    mockResponse.json({ success: true });
+    const retry = { ...mockRequest, body: { farmerId: 'other' } };
+    const response = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
+    const next = jest.fn();
+    await idempotencyMiddleware(retry as Request, response as unknown as Response, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(response.status).toHaveBeenCalledWith(409);
+    expect(response.json).toHaveBeenCalledWith(expect.objectContaining({ errorCode: 'IDEMPOTENCY_KEY_REUSED' }));
+  });
 });

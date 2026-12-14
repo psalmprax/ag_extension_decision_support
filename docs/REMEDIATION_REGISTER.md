@@ -1,0 +1,43 @@
+# Remediation register — 2026-12-14
+
+Baseline stage 79c72643, identical tracked tree to master 59571cbf. This register distinguishes code changes proposed in this PR from verified deployment or scientific evidence. No gate may be declared closed solely because a document or test stub exists.
+
+| ID | Status at this PR | Remaining acceptance evidence |
+|---|---|---|
+| AG-001 | External blocker | Operator reconciles repository and production MONITORING_TOKEN without exposing it; deploy and authenticated HTTP 200. |
+| AG-002 | Partial | Missing token/unexpected HTTP status now fails explicitly; intentional exit 1 on detected outage is not an issue API failure. Verify issue lifecycle and notification with controlled drill. |
+| AG-003 | Open | Versioned claim registry with expert, provenance, scope, validity and contradiction records. |
+| AG-004 | Safety gate retained | Bind every extracted claim to approved evidence; never infer approval from citation score. |
+| AG-005 | Open | Multilingual adversarial corpus, structured extraction, abstention and independent agronomist validation. |
+| AG-006 | Partial | Preserve withheld candidate in staff review queue; add structured evidence/model metadata, retention and access tests. |
+| AG-007 | Partial | Await durable review insert before claiming queued; implement transactional outbox/retry, monitoring and recovery. |
+| AG-008 | Proposed code fix | No production pool denies source use; test in CI and outage simulation. |
+| AG-009 | External blocker | Farm/region/time-separated labelled diagnosis dataset, independent expert adjudication and calibrated abstention. |
+| AG-010 | External blocker | Preregistered consented controlled trial and independent evaluation. |
+| AG-011 | Open | Distinguish platform admin and tenant admin; migrate permissions, test every sensitive route and row policies. |
+| AG-012 | Configuration and engineering | Enforce quarantine until scan clean; production scanner availability and explicit fail-closed configuration. |
+| AG-013 | Open | Case-specific outcome identity, field/crop/time match, independent verifier and closure versus efficacy metrics. |
+| AG-014 | External model gate | Legally usable training data, offline model release and low-end device benchmarks. |
+| AG-015 | External validation | Native agronomist language checks and consented field recordings. |
+| AG-016 | Proposed code fix | Canonical payload/query hash; changed-payload replay conflicts; run regression and integration tests. |
+| AG-017 | Partial | Cache before release; migrate critical routes to existing PostgreSQL offline_mutations transactional service; test multi-day/restart/outage/replay. |
+| AG-018 | Operator gate | Load and failure testing, managed DB and independent replicas when justified. |
+| AG-019 | Operator gate | Confirm encrypted remote copies, test restore, record RPO/RTO. |
+| AG-020 | External data | Contract licensed local market feeds and validate freshness, coverage and units. |
+| AG-021 | External data | Country/crop/product/formulation-specific regulator records, human validation and expiry checks. |
+| AG-022 | Open | Tenant onboarding, approval, role separation and lifecycle. |
+| AG-023 | Business gate | Confirm prices, provider spend, unit economics and billing sandbox/production checks. |
+| AG-024 | External validation | Screen reader and low-literacy field usability tests. |
+| AG-025 | Open | Replace legacy verified_sources terminology with explicit retrieved/claim-supported status across contracts and UI. |
+| AG-026 | Research gate | Calibrate observation heuristics against prospective measurements; compare against baseline. |
+| AG-027 | Research gate | Causal identification assumptions, independent comparisons and uncertainty estimates. |
+| AG-028 | Research gate | Reviewed outcome-derived updates, frozen holdouts, no unvalidated self-learning. |
+| AG-029 | Open | Provenance, rights and data-quality contracts before scaling ingestion; use current infrastructure first. |
+| AG-030 | Research gate | Controlled, pre-registered experiments only after previous safety/evidence gates. |
+| AG-031 | Partial | Update stale design and implementation status; consolidate capability registry and check links. |
+
+## Release sequence
+R1 operational monitoring, backup and tenancy; R2 claim registry and rights; R3 safety and review durability; R4 field model and data; R5 verified outcomes; R6 learning; R7 discovery. Do not enable automatic high-impact prescriptions before the independent claim and regulatory gates pass. No production credentials, deployment or farmer data were changed by this PR.
+
+## Test and release gates
+Run existing CI plus new regression cases; inspect failures and fix before merge. Require staging deployment and operational checks before release. Human data rights and field evidence cannot be substituted with synthetic data or CI. 

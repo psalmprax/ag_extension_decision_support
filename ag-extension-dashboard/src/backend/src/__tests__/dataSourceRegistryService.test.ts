@@ -72,6 +72,21 @@ describe('administrator-reviewed source registry', () => {
     expect(result.reason).toContain('could not be checked');
   });
 
+  it('denies a normally permitted source when the production registry pool is missing', async () => {
+    const previous = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = 'production';
+      mockPool.mockReturnValue(null);
+      const result = await assessSourceUseWithRegistry('chirps3', 'advisory_context', 'regional');
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toContain('database pool unavailable');
+      expect(mockQuery).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previous;
+    }
+  });
+
   it('continues to fail closed for an unknown source when no registry pool is configured', async () => {
     mockPool.mockReturnValue(null);
     const result = await assessSourceUseWithRegistry('new-unknown-source', 'model_training');

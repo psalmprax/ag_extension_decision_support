@@ -7,6 +7,7 @@ interface CachedResponse {
   statusCode: number;
   body: unknown;
   cachedAt: number;
+  requestHash: string;
 }
 
 // Idempotency records live in sharedState (Redis, with process-local fallback) so a
@@ -15,6 +16,16 @@ interface CachedResponse {
 // method + path so a key can never replay another principal's response.
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const INFLIGHT_TTL_MS = 60 * 1000; // a single request should not take longer than this
+
+// Canonicalize JSON objects without changing the order of array elements.
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value ?? null, (_key: string, item: unknown) => {
+    if (item && typeof item === 'object' && !Array.isArray(item)) {
+      return Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+    }
+    return item;
+  });
+}
 
 function scopedKey(req: Request, rawKey: string): string {
   const principal = req.user?.userId ? `u:${req.user.userId}` : `ip:${req.ip || 'unknown'}`;
@@ -34,9 +45,13 @@ export async function idempotencyMiddleware(req: Request, res: Response, next: N
 
   const rawKey = (req.headers['x-idempotency-key'] || req.headers['idempotency-key']) as string | undefined;
 
-  if (!rawKey || rawKey.length > 256) {
-    return next();
+  if (!rawKey) return next();
+  if (typeof rawKey !== 'string' || rawKey.length > 256) {
+    res.status(400).json({ success: false, errorCode: 'INVALID_IDEMPOTENCY_KEY', error: 'Invalid idempotency key' });
+    return;
   }
+  const requestHash = crypto.createHash('sha256')
+    .update(canonicalJson({ body: req.body, query: req.query })).digest('hex');
 
   const key = scopedKey(req, rawKey);
   const cacheKey = `idem:${key}`;
@@ -47,7 +62,11 @@ export async function idempotencyMiddleware(req: Request, res: Response, next: N
   if (cachedRaw) {
     try {
       const cached = JSON.parse(cachedRaw) as CachedResponse;
-      logger.info(`Idempotency hit: Replaying cached response for key ${rawKey.slice(0, 12)}…`);
+      if (cached.requestHash !== requestHash) {
+        res.status(409).json({ success: false, errorCode: 'IDEMPOTENCY_KEY_REUSED', error: 'Idempotency key is bound to another request or an older replay record' });
+        return;
+      }
+      logger.info('Idempotency hit: Replaying cached response');
       res.setHeader('X-Cache-Lookup', 'HIT-IDEMPOTENT');
       res.status(cached.statusCode).json(cached.body);
       return;
@@ -67,15 +86,19 @@ export async function idempotencyMiddleware(req: Request, res: Response, next: N
   // Intercept the json response to cache the result
   const originalJson = res.json.bind(res);
   res.json = (body: unknown): Response => {
-    void delKey(inflightKey);
-    // Only cache successful status codes (2xx)
+    // Publish the completed response before releasing its reservation.
     if (res.statusCode >= 200 && res.statusCode < 300) {
-      const record: CachedResponse = { statusCode: res.statusCode, body, cachedAt: Date.now() };
-      void setWithTtl(cacheKey, JSON.stringify(record), IDEMPOTENCY_TTL_MS);
+      const record: CachedResponse = { statusCode: res.statusCode, body, cachedAt: Date.now(), requestHash };
+      void setWithTtl(cacheKey, JSON.stringify(record), IDEMPOTENCY_TTL_MS)
+        .then(() => delKey(inflightKey))
+        .catch(error => logger.error('Could not publish idempotency response:', error));
+    } else {
+      void delKey(inflightKey);
     }
     return originalJson(body);
   };
-  if (typeof res.on === 'function') res.on('close', () => { void delKey(inflightKey); });
+  // A disconnected client does not imply the server-side mutation stopped.
+  // Leave the reservation until completion or expiry.
 
   next();
 }

@@ -248,22 +248,18 @@ export async function loadAdvisoryContext(
 }
 
 /**
- * Queues a farmer conversation's answer for agronomic review after the
- * response is sent, so the farmer never waits on it. Returns the trigger
- * when a review was scheduled, otherwise null.
+ * Persist the review before claiming that it was queued. A failed review
+ * must never cause a withheld prescription to be released.
  */
-function scheduleAdvisoryReview(
+async function scheduleAdvisoryReview(
   conversationId: string | null | undefined,
   createdBy: string,
   recommendation: string,
   trigger: ReviewTrigger | null,
-): ReviewTrigger | null {
+): Promise<ReviewTrigger | null> {
   if (!conversationId || !trigger) return null;
-  setImmediate(() => {
-    enqueueAdvisoryReview({ conversationId, createdBy, recommendation, trigger })
-      .catch(error => logger.warn('Could not schedule AI recommendation review:', error));
-  });
-  return trigger;
+  const id = await enqueueAdvisoryReview({ conversationId, createdBy, recommendation, trigger });
+  return id ? trigger : null;
 }
 
 export interface AdvisoryAnswerRequest {
@@ -359,9 +355,18 @@ export async function generateAdvisoryAnswer(req: AdvisoryAnswerRequest): Promis
   // is stored or pushed, and is queued under its own review reason.
   const trigger = reviewTriggerFor(validated.evidence, boundaryCheck.safe) ??
     (deliveryDecision.requiresHumanReview ? 'claim_not_adjudicated' as ReviewTrigger : null);
+  // Only the staff review queue receives the withheld candidate. Never put it
+  // in the farmer's chat message or its metadata.
+  const reviewText = shouldWithhold
+    ? `WITHHELD CANDIDATE — NOT APPROVED FOR DELIVERY\nReason: ${deliveryDecision.rationale.join('; ')}\n\n${assistantText}\n\nDelivered response:\n${deliveredAnswer}`
+    : deliveredAnswer;
+  const reviewTrigger = await scheduleAdvisoryReview(req.storeIn, requester.userId, reviewText, trigger);
+  if (req.storeIn && trigger && !reviewTrigger) {
+    logger.warn('Advisory review was not persisted; the safe response remains in force');
+  }
   const stored = await persistTurnMessage(req.storeIn, 'assistant', text, req.language, {
     metadata: {
-      ...answerSourceMetadata(ragResult.citations, validated.evidence, req.storeIn ? trigger : null),
+      ...answerSourceMetadata(ragResult.citations, validated.evidence, reviewTrigger),
       preDelivery: {
         status: deliveryDecision.status,
         decisionHash: deliveryDecision.decisionHash,
@@ -370,7 +375,6 @@ export async function generateAdvisoryAnswer(req: AdvisoryAnswerRequest): Promis
       },
     },
   });
-  const reviewTrigger = scheduleAdvisoryReview(req.storeIn, requester.userId, deliveredAnswer, trigger);
   // No vetted guide behind the answer: note the question for the content team's gap report.
   if (validated.evidence.status === 'general_guidance_only' && !requester.isDemo) {
     void recordContentGap({
