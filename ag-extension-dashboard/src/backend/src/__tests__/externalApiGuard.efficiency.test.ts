@@ -31,6 +31,7 @@ describe('public external API request efficiency', () => {
     expect(quota).toHaveBeenCalledTimes(1);
     expect(set).toHaveBeenCalledTimes(1);
     expect(set.mock.calls[0]![0]).not.toContain('private-location-marker');
+    expect(set.mock.calls[0]![0]).toMatch(/:v4:\{[a-f0-9]{64}\}$/);
     const after = getExternalApiEfficiencyStats();
     expect(after.coalesced - before.coalesced).toBe(1);
     expect(after.upstreamStarts - before.upstreamStarts).toBe(1);

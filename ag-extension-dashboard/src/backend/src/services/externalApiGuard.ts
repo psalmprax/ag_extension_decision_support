@@ -141,9 +141,10 @@ export async function rateLimitedFetch<T>(
   fetchFn: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const config = API_CONFIGS[apiName];
-  // Rotate legacy keys and avoid retaining raw location/query parameters in keys.
-  const fullCacheKey = config.cacheKeyPrefix + 'v3:' +
-    createHash('sha256').update(cacheKey).digest('hex');
+  // The cache and its :lease suffix must hash to the same Redis Cluster slot.
+  // Rotate v3 rather than mixing untagged and tagged ownership namespaces.
+  const digest = createHash('sha256').update(config.cacheKeyPrefix).update(cacheKey).digest('hex');
+  const fullCacheKey = config.cacheKeyPrefix + 'v4:{' + digest + '}';
   stats.requests++;
   const existing = inFlight.get(fullCacheKey);
   if (existing) {

@@ -11,7 +11,7 @@ const mockCache = jest.mocked(getCache);
 const prefix = 'test:external:' + randomUUID();
 const keys = new Set<string>();
 function key() {
-  const value = prefix + ':' + randomUUID();
+  const value = prefix + ':{' + randomUUID() + '}';
   keys.add(value); keys.add(value + ':lease');
   return value;
 }
@@ -50,14 +50,51 @@ const local = async () => { throw new Error('Unexpected local fallback'); };
     bind(a);
     const first = withExternalCacheLease(k, 30, signal(), firstLoad, local, () => {});
     await Promise.race([entered.promise, first.then(() => { throw new Error('Owner did not enter'); })]);
-    bind(b);
+    // Observe the actual Redis reply rather than racing the owner's completion.
+    const busy = deferred();
+    const observer = {
+      isReady: true,
+      withCommandOptions: (options: Parameters<typeof b.withCommandOptions>[0]) => {
+        const client = b.withCommandOptions(options);
+        return { eval: async (...args: Parameters<typeof client.eval>) => {
+          const result = await client.eval(...args);
+          if (Array.isArray(result) && result[0] === 'busy') busy.resolve();
+          return result;
+        } };
+      },
+    };
+    mockCache.mockReturnValue(observer as unknown as ReturnType<typeof getCache>);
     const second = withExternalCacheLease(k, 30, signal(), secondLoad, local, () => {});
-    release.resolve();
+    try {
+      await Promise.race([busy.promise, second.then(() => { throw new Error('Follower never encountered an active lease'); })]);
+      expect(secondLoad).not.toHaveBeenCalled();
+    } finally { release.resolve(); }
     await expect(Promise.all([first, second])).resolves.toEqual([{ rainfall: 17 }, { rainfall: 17 }]);
     expect(firstLoad).toHaveBeenCalledTimes(1);
     expect(secondLoad).not.toHaveBeenCalled();
     expect(await b.get(k + ':lease')).toBeNull();
     expect(await b.ttl(k)).toBeGreaterThan(0);
+  }, 12_000);
+
+  it('cancels a waiting follower without releasing the active owner lease', async () => {
+    const k = key(), entered = deferred(), release = deferred();
+    bind(a);
+    const first = withExternalCacheLease(k, 30, signal(), async () => {
+      entered.resolve(); await release.promise; return 'owner';
+    }, local, () => {});
+    await Promise.race([entered.promise, first.then(() => { throw new Error('Owner did not enter'); })]);
+    try {
+      const owner = await a.get(k + ':lease');
+      expect(owner).not.toBeNull();
+      bind(b);
+      const followerLoad = jest.fn(async () => 'follower');
+      await expect(withExternalCacheLease(k, 30, AbortSignal.timeout(600), followerLoad, local, () => {})).rejects.toThrow();
+      expect(followerLoad).not.toHaveBeenCalled();
+      expect(await b.get(k + ':lease')).toBe(owner);
+      expect(await b.get(k)).toBeNull();
+    } finally { release.resolve(); }
+    await expect(first).resolves.toBe('owner');
+    expect(await b.get(k)).toBe('"owner"');
   }, 12_000);
 
   it('rejects a stale owner and preserves a successor result after forced lease loss', async () => {

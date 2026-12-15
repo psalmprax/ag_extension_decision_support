@@ -55,9 +55,12 @@ export function createWorkflowRetry(newKey: () => string = () => globalThis.cryp
       throw new Error('No acknowledged create to advance');
     }
     const previousKey = pending.requestKey;
-    const requestKey = newKey();
-    const serialized = JSON.stringify(payload);
+    let requestKey: string;
+    let serialized: string;
     try {
+      requestKey = newKey();
+      if (requestKey === previousKey) throw new Error('Publication identity must be distinct');
+      serialized = JSON.stringify(payload);
       journal?.replace(previousKey, { action: 'publish', requestKey });
     } catch {
       // The create may already exist; do not allow another create or a blind publication.

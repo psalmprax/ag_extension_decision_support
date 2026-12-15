@@ -71,6 +71,33 @@ describe('workflow request retry identity', () => {
     expect(() => retry.prepare('publish', '/workflows', {})).toThrow();
   });
 
+  it('preserves the acknowledged create identity when publication key generation fails', () => {
+    const key = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const journal = workflowJournal('handoff-key-error');
+    sessionStorage.removeItem('ag-workflow-recovery-v1:handoff-key-error');
+    let generated = false;
+    const retry = createWorkflowRetry(() => {
+      if (generated) throw new Error('UUID unavailable');
+      generated = true;
+      return key;
+    }, journal);
+    retry.prepare('publish', '/workflows', { title: 'Draft' });
+    expect(() => retry.advancePublication('/workflows/id/publish', { expectedVersion: 1 })).toThrow();
+    expect(retry.restored).toBe(true);
+    expect(retry.requestKey).toBe(key);
+    expect(journal.read()?.requestKey).toBe(key);
+    expect(() => retry.prepare('publish', '/workflows', {})).toThrow();
+    retry.confirm();
+  });
+
+  it('does not reuse the create identity for a publication', () => {
+    const retry = createWorkflowRetry(() => 'same-key');
+    retry.prepare('publish', '/workflows', { title: 'Draft' });
+    expect(() => retry.advancePublication('/workflows/id/publish', { expectedVersion: 1 })).toThrow();
+    expect(retry.restored).toBe(true);
+    expect(retry.requestKey).toBe('same-key');
+  });
+
   it('does not clear a different unresolved journal identity', () => {
     const journal = workflowJournal('clear-test');
     const key = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
