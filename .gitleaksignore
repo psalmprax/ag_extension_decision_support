@@ -1,0 +1,3 @@
+# Reviewed false positive: historical handover prose describing conditional object creation.
+# Exact commit, file, rule and line only; all other findings remain enforced.
+55faef6183af720c419b46024c4a37d85e5bb48c:docs/IMPLEMENTATION_HANDOVER.md:generic-api-key:44
