@@ -3675,5 +3675,6 @@
     "advisory_write_reviewing": "Wählen Sie ein gespeichertes Protokoll aus, um fortzufahren. Exportieren Sie zuerst Ihre aktuellen Änderungen, wenn Sie diese behalten möchten.",
     "advisory_write_conflict": "Die Anfrage steht im Konflikt mit einer gespeicherten Version oder ist nicht mehr verfügbar. Exportieren Sie Ihre Änderungen und prüfen Sie die gespeicherten Protokolle, bevor Sie fortfahren.",
     "advisory_write_uncertain": "Die letzte Anfrage wurde nicht bestätigt. Wiederholen Sie dieselbe Aktion ohne inhaltliche Änderungen oder exportieren Sie Ihre Änderungen und prüfen Sie die gespeicherten Protokolle.",
-    "advisory_write_review_saved": "Gespeicherte Protokolle prüfen"
+    "advisory_write_review_saved": "Gespeicherte Protokolle prüfen",
+    "advisory_write_start_fresh": "Aktuelle Änderungen verwerfen und ein neues Protokoll beginnen"
 }

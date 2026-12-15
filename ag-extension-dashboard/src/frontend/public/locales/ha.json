@@ -3675,5 +3675,6 @@
     "advisory_write_reviewing": "Select a saved protocol to continue. Export your current edits first if you need to keep them.",
     "advisory_write_conflict": "The request conflicts with a saved revision or is no longer available. Export your edits and review saved protocols before continuing.",
     "advisory_write_uncertain": "The last request was not confirmed. Retry the same action without changing its content, or export your edits and review saved protocols.",
-    "advisory_write_review_saved": "Review saved protocols"
+    "advisory_write_review_saved": "Review saved protocols",
+    "advisory_write_start_fresh": "Discard current edits and start a new protocol"
 }
