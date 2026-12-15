@@ -1,7 +1,7 @@
 import express from 'express';
 import request from 'supertest';
 import { Pool } from 'pg';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import workflows from '../routes/workflows';
 import { query, withTransaction } from '../services/databaseService';
 import type { PoolClient } from 'pg';
@@ -41,6 +41,7 @@ app.use('/workflows', workflows);
     // Exact migrated column types/defaults, isolated from real user records.
     await pool.query('CREATE TABLE users (LIKE public.users INCLUDING DEFAULTS INCLUDING INDEXES)');
     await pool.query('CREATE TABLE advisory_workflows (LIKE public.advisory_workflows INCLUDING DEFAULTS INCLUDING INDEXES)');
+    await pool.query('CREATE TABLE user_sessions (LIKE public.user_sessions INCLUDING DEFAULTS INCLUDING INDEXES)');
     await pool.query('CREATE TABLE advisory_workflow_write_identities (LIKE public.advisory_workflow_write_identities INCLUDING ALL)');
     await pool.query('ALTER TABLE advisory_workflow_write_identities ADD FOREIGN KEY (workflow_id) REFERENCES advisory_workflows(id) ON DELETE SET NULL');
     await pool.query(`INSERT INTO users (id,email,password_hash,first_name,last_name,role,tenant_id,is_active,is_demo)
@@ -64,6 +65,7 @@ app.use('/workflows', workflows);
 
   beforeEach(async () => {
     await pool.query('UPDATE users SET is_active=true,is_demo=false,role=\'extension_officer\' WHERE id=$1', [actor]);
+    await pool.query('DELETE FROM user_sessions');
     await pool.query('DELETE FROM advisory_workflow_write_identities');
     await pool.query('DELETE FROM advisory_workflows');
     await pool.query(`INSERT INTO advisory_workflows (id,tenant_id,title,description,category,status,version,steps_json,created_by)
@@ -108,6 +110,25 @@ app.use('/workflows', workflows);
       expect(row).toMatchObject({ title: 'Publish edit', description: 'Published description', status: 'published',
         steps_json: [{ id: 'step-1' }] });
     }
+  });
+
+  it('rechecks the presented database session before keyed mutations and replay', async () => {
+    const token = randomUUID();
+    const hash = createHash('sha256').update(token).digest('hex');
+    const key = randomUUID();
+    const write = () => request(app).post('/workflows').set('x-test-actor', actor)
+      .set('Authorization', 'Bearer ' + token).send({ title: 'Session-bound protocol', requestKey: key });
+    await write().expect(403);
+    await pool.query(`INSERT INTO user_sessions (user_id, token_hash, expires_at, is_revoked)
+      VALUES ($1,$2,NOW()+INTERVAL '1 hour',false)`, [other, hash]);
+    await write().expect(403);
+    await pool.query('UPDATE user_sessions SET user_id=$1 WHERE token_hash=$2', [actor, hash]);
+    await write().expect(201);
+    await pool.query('UPDATE user_sessions SET is_revoked=true WHERE token_hash=$1', [hash]);
+    await write().expect(403);
+    await pool.query("UPDATE user_sessions SET is_revoked=false,expires_at=NOW()-INTERVAL '1 minute' WHERE token_hash=$1", [hash]);
+    await write().expect(403);
+    expect((await pool.query("SELECT count(*)::int AS n FROM advisory_workflows WHERE title='Session-bound protocol'")).rows[0].n).toBe(1);
   });
 
   it('replays a concurrent keyed creation once and refuses different content or deleted receipts', async () => {

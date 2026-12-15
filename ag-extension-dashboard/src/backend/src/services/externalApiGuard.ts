@@ -114,10 +114,17 @@ async function awaitExternalResult<T>(pending: Promise<T>): Promise<T> {
   } finally { if (timer !== undefined) clearTimeout(timer); }
 }
 const inFlight = new Map<string, Promise<unknown>>();
+let uncachedInFlight = 0;
+
+function operationDeadline() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CALLER_DEADLINE_MS);
+  return { signal: controller.signal, finish: () => clearTimeout(timer) };
+}
 const stats = { requests: 0, hits: 0, coalesced: 0, upstreamStarts: 0, failures: 0, rateLimited: 0, capacityRejected: 0 };
 
 export function getExternalApiEfficiencyStats() {
-  return { ...stats, inFlight: inFlight.size, maxInFlight: MAX_IN_FLIGHT,
+  return { ...stats, inFlight: inFlight.size + uncachedInFlight, maxInFlight: MAX_IN_FLIGHT,
     avoidedFetches: stats.hits + stats.coalesced };
 }
 
@@ -129,7 +136,7 @@ export function getExternalApiEfficiencyStats() {
 export async function rateLimitedFetch<T>(
   apiName: keyof typeof API_CONFIGS,
   cacheKey: string,
-  fetchFn: () => Promise<T>,
+  fetchFn: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const config = API_CONFIGS[apiName];
   // Rotate legacy keys and avoid retaining raw location/query parameters in keys.
@@ -141,26 +148,29 @@ export async function rateLimitedFetch<T>(
     stats.coalesced++;
     return structuredClone(await awaitExternalResult(existing)) as T;
   }
-  if (inFlight.size >= MAX_IN_FLIGHT) {
+  if (inFlight.size + uncachedInFlight >= MAX_IN_FLIGHT) {
     stats.capacityRejected++;
     throw new Error('External API fetch capacity exhausted');
   }
+  const deadline = operationDeadline();
   const pending = Promise.resolve().then(async () => {
     const cached = await readExternalCache<T>(fullCacheKey);
     if (cached !== null) {
       stats.hits++;
       return cached.value;
     }
+    deadline.signal.throwIfAborted();
     if (!(await tryAcquireToken(config.domain, config.maxTokens, config.refillRate))) {
       stats.rateLimited++;
       const retry = await readExternalCache<T>(fullCacheKey);
       if (retry !== null) { stats.hits++; return retry.value; }
       throw new Error(`External API rate limit exceeded for ${apiName}`);
     }
+    deadline.signal.throwIfAborted();
     stats.upstreamStarts++;
     let data: T;
     try {
-      data = await fetchFn();
+      data = await fetchFn(deadline.signal);
     } catch (error) {
       stats.failures++;
       const retry = await readExternalCache<T>(fullCacheKey);
@@ -171,14 +181,14 @@ export async function rateLimitedFetch<T>(
     // request could miss Redis and start another upstream call.
     try {
       const serialized = JSON.stringify(data);
-      if (serialized !== undefined) await cacheSet(fullCacheKey, serialized, config.cacheTtlSeconds);
+      if (!deadline.signal.aborted && serialized !== undefined) await cacheSet(fullCacheKey, serialized, config.cacheTtlSeconds);
     } catch {
       logger.warn('[ext-api] Failed to cache response');
     }
     return data;
   });
   inFlight.set(fullCacheKey, pending);
-  const release = () => { if (inFlight.get(fullCacheKey) === pending) inFlight.delete(fullCacheKey); };
+  const release = () => { deadline.finish(); if (inFlight.get(fullCacheKey) === pending) inFlight.delete(fullCacheKey); };
   void pending.then(release, release);
   return structuredClone(await awaitExternalResult(pending));
 }
@@ -193,12 +203,26 @@ async function readExternalCache<T>(key: string): Promise<{ value: T } | null> {
 }
 
 /** Fresh bounded retrieval for an explicitly authorized ingestion. No cache or stale fallback. */
-export async function rateLimitedUncachedFetch<T>(apiName: keyof typeof API_CONFIGS, fetchFn: () => Promise<T>): Promise<T> {
-  const config=API_CONFIGS[apiName];
-  if (!(await tryAcquireToken(config.domain,config.maxTokens,config.refillRate))) {
-    throw new Error('External source request limit exceeded');
+export async function rateLimitedUncachedFetch<T>(apiName: keyof typeof API_CONFIGS, fetchFn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const config = API_CONFIGS[apiName];
+  if (inFlight.size + uncachedInFlight >= MAX_IN_FLIGHT) {
+    stats.capacityRejected++;
+    throw new Error('External API fetch capacity exhausted');
   }
-  return fetchFn();
+  uncachedInFlight++;
+  const deadline = operationDeadline();
+  const pending = Promise.resolve().then(async () => {
+    if (!(await tryAcquireToken(config.domain, config.maxTokens, config.refillRate))) {
+      throw new Error('External source request limit exceeded');
+    }
+    deadline.signal.throwIfAborted();
+    const data = await fetchFn(deadline.signal);
+    deadline.signal.throwIfAborted();
+    return data;
+  });
+  const release = () => { deadline.finish(); uncachedInFlight--; };
+  void pending.then(release, release);
+  return awaitExternalResult(pending);
 }
 
 /**

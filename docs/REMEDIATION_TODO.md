@@ -296,3 +296,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Validate browser-wide Web Lock and shared metadata recovery, including real two-tab contention, tab closure and legacy marker transfer/conflict. Audit unsupported browsers, mixed-version clients, storage retention/erasure, same-account scope and server in-flight reconciliation before full acceptance.
 
 - [ ] Verify explicit tenant placeholder, extracted feedback/journal modules, and bounded cached external fetch wait against fresh CI. Complete transport cancellation, cross-replica sharing and uncached ingestion bounds; do not claim all remediation work complete.
+
+- [ ] Verify shared cached/uncached admission and abort propagation, real transport cancellation and migrated PostgreSQL keyed session recheck; complete other transports, legacy unkeyed/delete/receipt paths and session rotation consistency before acceptance.

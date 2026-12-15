@@ -84,6 +84,45 @@ describe('public external API request efficiency', () => {
     } finally { jest.useRealTimers(); }
   });
 
+  it('does not start an upstream call after a stalled quota check exceeds the deadline', async () => {
+    jest.useFakeTimers();
+    let finish!: (value: Awaited<ReturnType<typeof incrWindow>>) => void;
+    try {
+      quota.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      const fetch = jest.fn(async () => 1);
+      const pending = rateLimitedFetch('openMeteo', 'late-quota-control', fetch);
+      const rejected = expect(pending).rejects.toThrow('deadline exceeded');
+      await jest.advanceTimersByTimeAsync(60_000);
+      await rejected;
+      finish({ count: 1 } as Awaited<ReturnType<typeof incrWindow>>);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(getExternalApiEfficiencyStats().inFlight).toBe(0);
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('bounds uncached ingestion and signals cancellation without dropping the actual work slot', async () => {
+    jest.useFakeTimers();
+    let finish!: (value: number) => void;
+    let signal: AbortSignal | undefined;
+    try {
+      const fetch = jest.fn((s: AbortSignal) => {
+        signal = s;
+        return new Promise<number>(resolve => { finish = resolve; });
+      });
+      const pending = rateLimitedUncachedFetch('nasaPower', fetch);
+      const rejected = expect(pending).rejects.toThrow('deadline exceeded');
+      await jest.advanceTimersByTimeAsync(60_000);
+      await rejected;
+      expect(signal?.aborted).toBe(true);
+      expect(getExternalApiEfficiencyStats().inFlight).toBe(1);
+      finish(7);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(getExternalApiEfficiencyStats().inFlight).toBe(0);
+      expect(set).not.toHaveBeenCalled();
+    } finally { jest.useRealTimers(); }
+  });
+
   it('never joins or caches explicitly uncached ingestion', async () => {
     const fetch = jest.fn(async () => 1);
     await Promise.all([rateLimitedUncachedFetch('nasaPower', fetch), rateLimitedUncachedFetch('nasaPower', fetch)]);

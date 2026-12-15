@@ -29,6 +29,7 @@ export async function executeWorkflowWrite<T extends Revision>(
   payload: unknown,
   write: (execute: Execute) => Promise<T | undefined>,
   expectedTenant?: string | null,
+  presentedTokenHash?: string,
 ): Promise<Outcome<T>> {
   if (!requestKey) {
     const row = await write(query);
@@ -54,6 +55,16 @@ export async function executeWorkflowWrite<T extends Revision>(
     const account = current.rows[0];
     if (!account) return { kind: 'unavailable' };
     if (expectedTenant !== undefined && account.tenant_id !== expectedTenant) return { kind: 'conflict' };
+    // Lock the presented session row after the account row. A committed DB
+    // revocation must win before a later keyed mutation or wait for this one.
+    if (presentedTokenHash) {
+      const session = await client.query(
+        `SELECT id FROM user_sessions WHERE token_hash = $1 AND user_id = $2
+           AND is_revoked IS FALSE AND expires_at > clock_timestamp() FOR SHARE`,
+        [presentedTokenHash, actor.userId],
+      );
+      if (!session.rows.length) return { kind: 'unavailable' };
+    }
     const reservation = await client.query(
       `INSERT INTO advisory_workflow_write_identities (created_by, request_key_hash, request_hash)
        VALUES ($1, $2, $3) ON CONFLICT (created_by, request_key_hash) DO NOTHING RETURNING created_by`,

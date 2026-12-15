@@ -63,7 +63,7 @@ function extractMean(raw: SoilGridsRawResponse | null, prop: string, dFactorFall
 export class SoilGridsService {
     static async fetchBaseline(lat: number, lon: number): Promise<SoilGridsBaseline> {
         const cacheKey = JSON.stringify(['soilgrids', lat, lon]);
-        return rateLimitedFetch<SoilGridsBaseline>('soilGrids', cacheKey, async () => {
+        return rateLimitedFetch<SoilGridsBaseline>('soilGrids', cacheKey, async (signal) => {
             logger.info(`Fetching SoilGrids baseline for ${lat},${lon}`);
             const params = new URLSearchParams();
             params.set('lon', String(lon));
@@ -74,6 +74,7 @@ export class SoilGridsService {
 
             const resp = await axios.get<SoilGridsRawResponse>(`${SOILGRIDS_BASE}?${params.toString()}`, {
                 timeout: TIMEOUT_MS,
+                ...(signal ? { signal } : {}),
                 headers: { Accept: 'application/json' },
             });
 

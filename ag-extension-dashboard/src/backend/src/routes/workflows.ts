@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { validate } from '@/middleware/validate';
 import { authorize } from '@/middleware/authorize';
+import { getBearerToken } from '@/middleware/authCookie';
 import { query } from '@/services/databaseService';
 import { executeWorkflowWrite } from '@/services/workflowWriteIdentity';
 import { logger } from '@/utils/logger';
@@ -31,6 +32,10 @@ type AuthedRequest = Request & { user?: AuthenticatedRequestUser };
 function expectedTenant(req: Request): string | null | undefined {
   const tenant = req.get('X-Workflow-Tenant');
   return tenant === 'none' ? null : tenant;
+}
+function workflowTokenHash(req: Request): string | undefined {
+  const token = getBearerToken(req);
+  return token ? createHash('sha256').update(token).digest('hex') : undefined;
 }
 function boundBrowser(req: Request): boolean {
   return req.get('X-Workflow-Actor') !== undefined;
@@ -204,7 +209,7 @@ router.post(
       );
 
       return rows[0];
-      }, expectedTenant(req));
+      }, expectedTenant(req), workflowTokenHash(req));
       if (result.kind === 'conflict') return safeError(res, 409, 'Workflow request already used or no longer current');
       if (result.kind !== 'ok') {
         return safeError(res, 403, 'Advisory workflow creation unavailable');
@@ -314,7 +319,7 @@ router.put(
       );
 
       return rows[0];
-      }, expectedTenant(req));
+      }, expectedTenant(req), workflowTokenHash(req));
       if (result.kind === 'conflict') return safeError(res, 409, 'Workflow request already used or no longer current');
       if (result.kind !== 'ok') return unavailable(res, expectedVersion);
       return res.json({ success: true, data: mapAdvisoryWorkflow(result.row) });
@@ -364,7 +369,7 @@ router.post(
       );
 
       return rows[0];
-      }, expectedTenant(req));
+      }, expectedTenant(req), workflowTokenHash(req));
       if (result.kind === 'conflict') return safeError(res, 409, 'Workflow request already used or no longer current');
       if (result.kind !== 'ok') return unavailable(res, expectedVersion);
       const published = result.row;
