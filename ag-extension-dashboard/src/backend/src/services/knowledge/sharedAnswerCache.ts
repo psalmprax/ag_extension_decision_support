@@ -42,6 +42,41 @@ const REAL_TIME_CATEGORIES = new Set(['market_prices', 'climate_and_weather']);
 const KNOWLEDGE_ARTICLE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const WEB_RESULT_ID = /^web-/;
 const MIN_ANSWER_LENGTH = 200;
+const MAX_CACHE_OPERATIONS = 8;
+const MAX_CLEANUP_BATCH = 200;
+const CLEANUP_INTERVAL_MS = 60_000;
+let activeOperations = 0;
+let cleanupDueAt = 0;
+let cleanupRunning = false;
+
+// Hold admission until the database promise actually settles, even if an
+// outer advisory deadline has already returned a fallback to its caller.
+async function withCacheAdmission<T>(fallback: T, work: () => Promise<T>): Promise<T> {
+    if (activeOperations >= MAX_CACHE_OPERATIONS) return fallback;
+    activeOperations++;
+    try { return await work(); }
+    finally { activeOperations--; }
+}
+
+// One bounded, opportunistic cleanup batch per process per minute at most.
+// Do not queue behind a locked cache row or sweep the entire table on each save.
+async function cleanupExpiredIfDue(): Promise<void> {
+    if (cleanupRunning || Date.now() < cleanupDueAt) return;
+    cleanupRunning = true;
+    cleanupDueAt = Date.now() + CLEANUP_INTERVAL_MS;
+    try {
+        await query(
+            `WITH expired AS MATERIALIZED (
+                 SELECT scope_key FROM shared_answer_cache WHERE expires_at <= NOW()
+                 ORDER BY expires_at, scope_key LIMIT $1 FOR UPDATE SKIP LOCKED
+             )
+             DELETE FROM shared_answer_cache AS cache USING expired WHERE cache.scope_key = expired.scope_key`,
+            [MAX_CLEANUP_BATCH],
+        );
+    } catch (error) {
+        logger.warn('Shared answer cache cleanup failed:', error);
+    } finally { cleanupRunning = false; }
+}
 
 export interface SharedAnswerScope {
     question: string;
@@ -139,19 +174,21 @@ export interface SourcesRevision {
 
 export async function knowledgeSourcesRevision(sources: SearchResult[]): Promise<SourcesRevision | null> {
     const articleIds = knowledgeArticleIds(sources);
-    try {
-        const result = await query<{ fingerprint: string }>(
-            `SELECT knowledge_sources_fingerprint($1::uuid[]) AS fingerprint
-             WHERE NOT EXISTS (SELECT 1 FROM unnest($1::uuid[]) AS expected(id)
-                 WHERE NOT EXISTS (SELECT 1 FROM knowledge_articles a WHERE a.id = expected.id))`,
-            [articleIds],
-        );
-        const fingerprint = result.rows[0]?.fingerprint;
-        return fingerprint ? { articleIds, fingerprint } : null;
-    } catch (error) {
-        logger.warn('Could not fingerprint the answer sources; the answer will not be shared:', error);
-        return null;
-    }
+    return withCacheAdmission<SourcesRevision | null>(null, async () => {
+        try {
+            const result = await query<{ fingerprint: string }>(
+                `SELECT knowledge_sources_fingerprint($1::uuid[]) AS fingerprint
+                 WHERE NOT EXISTS (SELECT 1 FROM unnest($1::uuid[]) AS expected(id)
+                     WHERE NOT EXISTS (SELECT 1 FROM knowledge_articles a WHERE a.id = expected.id))`,
+                [articleIds],
+            );
+            const fingerprint = result.rows[0]?.fingerprint;
+            return fingerprint ? { articleIds, fingerprint } : null;
+        } catch (error) {
+            logger.warn('Could not fingerprint the answer sources; the answer will not be shared:', error);
+            return null;
+        }
+    });
 }
 
 /** What is stored: the answer without its spoken audio and without the per-request cache flag. */
@@ -180,30 +217,32 @@ export async function saveSharedAnswer(key: string, response: FinalAnswer, days:
     const expected = [...new Set(revision.articleIds.map(id => id.toLowerCase()))].sort();
     const actual = [...new Set(sourceIds.map(id => id.toLowerCase()))].sort();
     if (JSON.stringify(expected) !== JSON.stringify(actual)) return;
-    try {
-        const saved = await query(
-            `INSERT INTO shared_answer_cache (scope_key, answer, source_ids, sources_fingerprint, expires_at)
-             SELECT $1, $2::jsonb, $3::uuid[], knowledge_sources_fingerprint($3::uuid[]), NOW() + make_interval(days => $4::int)
-             WHERE knowledge_sources_fingerprint($5::uuid[]) = $6
-               AND NOT EXISTS (SELECT 1 FROM unnest($3::uuid[]) AS expected(id)
-                   WHERE NOT EXISTS (SELECT 1 FROM knowledge_articles a WHERE a.id = expected.id))
-             ON CONFLICT (scope_key) DO UPDATE SET
-                 answer = EXCLUDED.answer,
-                 source_ids = EXCLUDED.source_ids,
-                 sources_fingerprint = EXCLUDED.sources_fingerprint,
-                 hit_count = 0,
-                 created_at = NOW(),
-                 last_hit_at = NULL,
-                 expires_at = EXCLUDED.expires_at`,
-            [key, JSON.stringify(storedAnswer(response)), sourceIds, days, revision.articleIds, revision.fingerprint],
-        );
-        if ((saved.rowCount ?? 0) === 0) {
-            logger.info('Not saving the answer for reuse: a source article changed while it was being written.');
+    return withCacheAdmission<void>(undefined, async () => {
+        try {
+            const saved = await query(
+                `INSERT INTO shared_answer_cache (scope_key, answer, source_ids, sources_fingerprint, expires_at)
+                 SELECT $1, $2::jsonb, $3::uuid[], knowledge_sources_fingerprint($3::uuid[]), NOW() + make_interval(days => $4::int)
+                 WHERE knowledge_sources_fingerprint($5::uuid[]) = $6
+                   AND NOT EXISTS (SELECT 1 FROM unnest($3::uuid[]) AS expected(id)
+                       WHERE NOT EXISTS (SELECT 1 FROM knowledge_articles a WHERE a.id = expected.id))
+                 ON CONFLICT (scope_key) DO UPDATE SET
+                     answer = EXCLUDED.answer,
+                     source_ids = EXCLUDED.source_ids,
+                     sources_fingerprint = EXCLUDED.sources_fingerprint,
+                     hit_count = 0,
+                     created_at = NOW(),
+                     last_hit_at = NULL,
+                     expires_at = EXCLUDED.expires_at`,
+                [key, JSON.stringify(storedAnswer(response)), sourceIds, days, revision.articleIds, revision.fingerprint],
+            );
+            if ((saved.rowCount ?? 0) === 0) {
+                logger.info('Not saving the answer for reuse: a source article changed while it was being written.');
+            }
+            await cleanupExpiredIfDue();
+        } catch (error) {
+            logger.warn('Could not save the answer for reuse:', error);
         }
-        await query('DELETE FROM shared_answer_cache WHERE expires_at <= NOW()');
-    } catch (error) {
-        logger.warn('Could not save the answer for reuse:', error);
-    }
+    });
 }
 
 interface SharedAnswerRow {
@@ -211,41 +250,43 @@ interface SharedAnswerRow {
 }
 
 export async function findSharedAnswer(key: string): Promise<FinalAnswer | null> {
-    try {
-        // Select, validate and count the very row returned by PostgreSQL. Avoid a
-        // second network round trip and never delete a replacement by key alone.
-        // SKIP LOCKED avoids queueing cache readers behind a writer; a busy row
-        // is a miss rather than a reason to block advisory delivery.
-        const result = await query<SharedAnswerRow>(
-            `WITH candidate AS MATERIALIZED (
-                 SELECT scope_key FROM shared_answer_cache
-                 WHERE scope_key = $1 AND expires_at > NOW()
-                   AND source_ids IS NOT NULL
-                   AND sources_fingerprint = knowledge_sources_fingerprint(source_ids)
-                   AND NOT EXISTS (SELECT 1 FROM unnest(source_ids) AS expected(id)
-                       WHERE NOT EXISTS (SELECT 1 FROM knowledge_articles a WHERE a.id = expected.id))
-                   AND jsonb_typeof(answer->'answer') = 'string'
-                   AND char_length(answer->>'answer') >= $2
-                   AND jsonb_typeof(answer->'contextUsed') = 'array'
-                   AND NOT (answer @> '{"reviewStatus":"pending"}'::jsonb
-                         OR answer @> '{"reviewStatus":"unavailable"}'::jsonb
-                         OR answer @> '{"deliveryDecision":{"requiresHumanReview":true}}'::jsonb
-                         OR answer @> '{"deliveryDecision":{"status":"withhold_prescription"}}'::jsonb
-                         OR answer @> '{"deliveryDecision":{"status":"escalate"}}'::jsonb)
-                 FOR UPDATE SKIP LOCKED
-             )
-             UPDATE shared_answer_cache AS cache
-             SET hit_count = LEAST(cache.hit_count::bigint + 1, 2147483647)::int, last_hit_at = NOW()
-             FROM candidate WHERE cache.scope_key = candidate.scope_key
-             RETURNING cache.answer`,
-            [key, MIN_ANSWER_LENGTH],
-        );
-        const row = result.rows[0];
-        // Keep the application-level shape/review checks as defense in depth.
-        if (!row || !isStoredAnswer(row.answer) || isReviewBoundAnswer({ ...row.answer, cached: true })) return null;
-        return { ...row.answer, cached: true };
-    } catch (error) {
-        logger.warn('Shared answer lookup failed; making a new answer:', error);
-        return null;
-    }
+    return withCacheAdmission<FinalAnswer | null>(null, async () => {
+        try {
+            // Select, validate and count the very row returned by PostgreSQL. Avoid a
+            // second network round trip and never delete a replacement by key alone.
+            // SKIP LOCKED avoids queueing cache readers behind a writer; a busy row
+            // is a miss rather than a reason to block advisory delivery.
+            const result = await query<SharedAnswerRow>(
+                `WITH candidate AS MATERIALIZED (
+                     SELECT scope_key FROM shared_answer_cache
+                     WHERE scope_key = $1 AND expires_at > NOW()
+                       AND source_ids IS NOT NULL
+                       AND sources_fingerprint = knowledge_sources_fingerprint(source_ids)
+                       AND NOT EXISTS (SELECT 1 FROM unnest(source_ids) AS expected(id)
+                           WHERE NOT EXISTS (SELECT 1 FROM knowledge_articles a WHERE a.id = expected.id))
+                       AND jsonb_typeof(answer->'answer') = 'string'
+                       AND char_length(answer->>'answer') >= $2
+                       AND jsonb_typeof(answer->'contextUsed') = 'array'
+                       AND NOT (answer @> '{"reviewStatus":"pending"}'::jsonb
+                             OR answer @> '{"reviewStatus":"unavailable"}'::jsonb
+                             OR answer @> '{"deliveryDecision":{"requiresHumanReview":true}}'::jsonb
+                             OR answer @> '{"deliveryDecision":{"status":"withhold_prescription"}}'::jsonb
+                             OR answer @> '{"deliveryDecision":{"status":"escalate"}}'::jsonb)
+                     FOR UPDATE SKIP LOCKED
+                 )
+                 UPDATE shared_answer_cache AS cache
+                 SET hit_count = LEAST(cache.hit_count::bigint + 1, 2147483647)::int, last_hit_at = NOW()
+                 FROM candidate WHERE cache.scope_key = candidate.scope_key
+                 RETURNING cache.answer`,
+                [key, MIN_ANSWER_LENGTH],
+            );
+            const row = result.rows[0];
+            // Keep the application-level shape/review checks as defense in depth.
+            if (!row || !isStoredAnswer(row.answer) || isReviewBoundAnswer({ ...row.answer, cached: true })) return null;
+            return { ...row.answer, cached: true };
+        } catch (error) {
+            logger.warn('Shared answer lookup failed; making a new answer:', error);
+            return null;
+        }
+    });
 }

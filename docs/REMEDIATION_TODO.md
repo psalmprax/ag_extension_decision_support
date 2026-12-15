@@ -322,3 +322,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] COST-02/03: verify finite embedding and successful reuse counters, exact shared source-set validation and guarded hit accounting; exercise actual PostgreSQL concurrent replacement/source invalidation and review cache maintenance and latency before acceptance.
 
 - [ ] COST-03: verify single-statement shared cache admission, missing article refusal and lock-contention behavior against migrated PostgreSQL; measure contention-driven misses and latency before acceptance.
+
+- [ ] COST-03: verify bounded shared-cache admission and expiry cleanup; implement independent retention maintenance and measure expiry backlog, contention-driven misses and database/provider cost before acceptance.

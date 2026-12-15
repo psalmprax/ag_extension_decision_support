@@ -95,6 +95,13 @@ function response(id = article): FinalAnswer {
         expect(await hits()).toBe(0);
     });
 
+    it('saturates the integer hit counter without breaking a valid cache hit', async () => {
+        await seed();
+        await client.query('UPDATE shared_answer_cache SET hit_count=2147483647 WHERE scope_key=$1', [key]);
+        await expect(findSharedAnswer(key)).resolves.toMatchObject({ answer: longAnswer, cached: true });
+        expect(await hits()).toBe(2147483647);
+    });
+
     it('does not wait behind an uncommitted replacement or count the old answer', async () => {
         await seed();
         await writer.query('BEGIN');

@@ -145,7 +145,7 @@ describe('saving and finding shared answers', () => {
         await expect(knowledgeSourcesRevision([source(ARTICLE)])).resolves.toBeNull();
     });
 
-    it('stores the answer without its audio, with its knowledge-base sources, then clears expired answers', async () => {
+    it('stores the answer without audio and performs bounded cleanup no more than once per minute', async () => {
         mockQuery.mockResolvedValue(result([], 1));
         const response = answer({ contextUsed: [source(ARTICLE), source(ARTICLE), source(OTHER_ARTICLE), source('web-1-9')] });
 
@@ -160,7 +160,11 @@ describe('saving and finding shared answers', () => {
         expect(stored).not.toHaveProperty('cached');
         expect(params![2]).toEqual([ARTICLE, OTHER_ARTICLE]);
         expect(params![3]).toBe(KNOWLEDGE_BASE_DAYS);
-        expect(mockQuery.mock.calls[1]![0]).toContain('DELETE FROM shared_answer_cache WHERE expires_at <= NOW()');
+        expect(mockQuery.mock.calls[1]![0]).toContain('WHERE expires_at <= NOW()');
+        expect(mockQuery.mock.calls[1]![0]).toContain('LIMIT $1 FOR UPDATE SKIP LOCKED');
+        expect(mockQuery.mock.calls[1]![1]).toEqual([200]);
+        await saveSharedAnswer('key-2', response, KNOWLEDGE_BASE_DAYS, REVISION);
+        expect(mockQuery).toHaveBeenCalledTimes(3);
     });
 
     it('writes only while the sources still match how they were retrieved', async () => {
@@ -215,6 +219,21 @@ describe('saving and finding shared answers', () => {
     it('returns no revision if a referenced article is missing', async () => {
         mockQuery.mockResolvedValueOnce(result([]));
         await expect(knowledgeSourcesRevision([source(ARTICLE)])).resolves.toBeNull();
+    });
+
+    it('bounds cache database work across reads, fingerprints and writes until settlement', async () => {
+        let release!: () => void;
+        const stalled = new Promise<void>(resolve => { release = resolve; });
+        mockQuery.mockImplementation(async () => { await stalled; return result([]); });
+        const outstanding = Array.from({ length: 8 }, (_, i) => findSharedAnswer('busy-' + i));
+        try {
+            await expect(findSharedAnswer('overflow')).resolves.toBeNull();
+            await expect(knowledgeSourcesRevision([source(ARTICLE)])).resolves.toBeNull();
+            await saveSharedAnswer('overflow-write', answer({ contextUsed: [source(ARTICLE), source(OTHER_ARTICLE)] }), 30, REVISION);
+            expect(mockQuery).toHaveBeenCalledTimes(8);
+        } finally { release(); await Promise.all(outstanding); }
+        await expect(findSharedAnswer('after-settlement')).resolves.toBeNull();
+        expect(mockQuery).toHaveBeenCalledTimes(9);
     });
 
     it('finds nothing when there is no stored answer or the database fails', async () => {
