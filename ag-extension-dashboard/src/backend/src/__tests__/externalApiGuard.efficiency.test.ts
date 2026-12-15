@@ -78,9 +78,13 @@ describe('public external API request efficiency', () => {
       await rejected;
       expect(getExternalApiEfficiencyStats().inFlight).toBeGreaterThan(0);
       const next = rateLimitedFetch('openMeteo', 'deadline-control', fetch);
+      const nextRejected = expect(next).rejects.toThrow('deadline exceeded');
       finish(9);
-      await expect(next).resolves.toBe(9);
+      await nextRejected;
       expect(fetch).toHaveBeenCalledTimes(1);
+      expect(set).not.toHaveBeenCalled();
+      expect(getExternalApiEfficiencyStats().inFlight).toBe(0);
+      await expect(rateLimitedFetch('openMeteo', 'deadline-control', async () => 10)).resolves.toBe(10);
     } finally { jest.useRealTimers(); }
   });
 

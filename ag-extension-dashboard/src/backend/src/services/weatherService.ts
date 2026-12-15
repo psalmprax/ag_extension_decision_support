@@ -95,7 +95,7 @@ export class WeatherService {
     const baseUrl = this.getWeatherApiUrl();
     const cacheKey = JSON.stringify(['weatherapi', baseUrl, location, days]);
 
-    return rateLimitedFetch<WeatherData>('weatherApi', cacheKey, async () => {
+    return rateLimitedFetch<WeatherData>('weatherApi', cacheKey, async (signal) => {
       logger.info(`Fetching weather from WeatherAPI.com for ${location} (${days} days)`);
 
       const resp = await axios.get(`${baseUrl}/forecast.json`, {
@@ -106,7 +106,7 @@ export class WeatherService {
           aqi: 'no',
           alerts: 'yes',
         },
-        timeout: 10000,
+        timeout: 10000, ...(signal ? { signal } : {}),
       });
 
       const data = resp.data;
@@ -149,10 +149,10 @@ export class WeatherService {
   private static async geocode(cityName: string, locationHint: string): Promise<{ latitude: number; longitude: number }> {
     const cacheKey = JSON.stringify(['geo', cityName, locationHint]);
     const locationLower = locationHint;
-    return rateLimitedFetch<{ latitude: number; longitude: number }>('openMeteo', cacheKey, async () => {
+    return rateLimitedFetch<{ latitude: number; longitude: number }>('openMeteo', cacheKey, async (signal) => {
       const response = await axios.get<{ results?: GeocodingResult[] }>('https://geocoding-api.open-meteo.com/v1/search', {
         params: { name: cityName, count: 5, language: 'en', format: 'json' },
-        timeout: OPEN_METEO_TIMEOUT_MS,
+        timeout: OPEN_METEO_TIMEOUT_MS, ...(signal ? { signal } : {}),
       });
       if (!response.data?.results?.[0]) {
         throw new Error(`Location not found: ${locationHint}`);
@@ -197,7 +197,7 @@ export class WeatherService {
         precipitation_sum?: number[];
         weather_code: number[];
       };
-    }>('openMeteo', cacheKey, async () => {
+    }>('openMeteo', cacheKey, async (signal) => {
       const resp = await axios.get('https://api.open-meteo.com/v1/forecast', {
         params: {
           latitude: lat,
@@ -207,7 +207,7 @@ export class WeatherService {
           timezone: 'auto',
           forecast_days: days,
         },
-        timeout: OPEN_METEO_TIMEOUT_MS,
+        timeout: OPEN_METEO_TIMEOUT_MS, ...(signal ? { signal } : {}),
       });
       return resp.data;
     });

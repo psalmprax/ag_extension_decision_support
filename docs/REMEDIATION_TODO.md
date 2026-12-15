@@ -298,3 +298,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify explicit tenant placeholder, extracted feedback/journal modules, and bounded cached external fetch wait against fresh CI. Complete transport cancellation, cross-replica sharing and uncached ingestion bounds; do not claim all remediation work complete.
 
 - [ ] Verify shared cached/uncached admission and abort propagation, real transport cancellation and migrated PostgreSQL keyed session recheck; complete other transports, legacy unkeyed/delete/receipt paths and session rotation consistency before acceptance.
+
+- [ ] Verify explicit abort-reason lifecycle and all guarded weather/market/USDA Axios cancellation paths, including late result refusal and existing caller contract tests. Audit CHIRPS and remaining unguarded/uncached transports separately.

@@ -85,10 +85,10 @@ export class UsdaMarketService {
 
     const cacheKey = `country:${iso}:${cc}`;
     try {
-      return await rateLimitedFetch<CommodityRecord[]>('usdaPsd', cacheKey, async () => {
+      return await rateLimitedFetch<CommodityRecord[]>('usdaPsd', cacheKey, async (signal) => {
         const response = await axios.get<CommodityRecord[]>(
           `${USDA_PSD_BASE}/commodities/${cc}/country/${iso}`,
-          { timeout: 10000 },
+          { timeout: 10000, ...(signal ? { signal } : {}) },
         );
         if (!Array.isArray(response.data)) {
           logger.warn(`USDA PSD returned non-array for ${crop}/${country}`);
@@ -115,10 +115,10 @@ export class UsdaMarketService {
 
     const cacheKey = `world:${cc}`;
     try {
-      return await rateLimitedFetch<CommodityRecord[]>('usdaPsd', cacheKey, async () => {
+      return await rateLimitedFetch<CommodityRecord[]>('usdaPsd', cacheKey, async (signal) => {
         const response = await axios.get<CommodityRecord[]>(
           `${USDA_PSD_BASE}/commodities/${cc}/world`,
-          { timeout: 10000 },
+          { timeout: 10000, ...(signal ? { signal } : {}) },
         );
         if (!Array.isArray(response.data)) return [];
         return response.data.filter(r => r.value != null && !isNaN(Number(r.value)));

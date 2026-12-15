@@ -118,7 +118,9 @@ let uncachedInFlight = 0;
 
 function operationDeadline() {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CALLER_DEADLINE_MS);
+  const timer = setTimeout(() => {
+    controller.abort(new Error('External API response deadline exceeded'));
+  }, CALLER_DEADLINE_MS);
   return { signal: controller.signal, finish: () => clearTimeout(timer) };
 }
 const stats = { requests: 0, hits: 0, coalesced: 0, upstreamStarts: 0, failures: 0, rateLimited: 0, capacityRejected: 0 };
@@ -173,10 +175,12 @@ export async function rateLimitedFetch<T>(
       data = await fetchFn(deadline.signal);
     } catch (error) {
       stats.failures++;
+      deadline.signal.throwIfAborted();
       const retry = await readExternalCache<T>(fullCacheKey);
       if (retry !== null) { stats.hits++; return retry.value; }
       throw error;
     }
+    deadline.signal.throwIfAborted();
     // Keep the slot until the cache write settles: otherwise a late-arriving
     // request could miss Redis and start another upstream call.
     try {
@@ -185,6 +189,7 @@ export async function rateLimitedFetch<T>(
     } catch {
       logger.warn('[ext-api] Failed to cache response');
     }
+    deadline.signal.throwIfAborted();
     return data;
   });
   inFlight.set(fullCacheKey, pending);
