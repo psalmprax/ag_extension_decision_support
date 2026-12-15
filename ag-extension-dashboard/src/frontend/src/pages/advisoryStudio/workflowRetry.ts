@@ -1,4 +1,4 @@
-import type { RecoveryJournal, RecoveryIdentity } from './workflowRecoveryJournal';
+import type { RecoveryJournal, RecoveryIdentity } from './workflowJournalStorage';
 
 export type WriteAction = 'save' | 'publish';
 

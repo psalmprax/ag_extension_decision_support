@@ -102,6 +102,17 @@ const API_CONFIGS: Record<string, ExternalApiConfig> = {
 // ─── Public API ────────────────────────────────────────────────────────
 
 const MAX_IN_FLIGHT = 128;
+const CALLER_DEADLINE_MS = 60_000;
+
+// A caller deadline does not cancel the underlying transport. Keep its slot until it settles.
+async function awaitExternalResult<T>(pending: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([pending, new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('External API response deadline exceeded')), CALLER_DEADLINE_MS);
+    })]);
+  } finally { if (timer !== undefined) clearTimeout(timer); }
+}
 const inFlight = new Map<string, Promise<unknown>>();
 const stats = { requests: 0, hits: 0, coalesced: 0, upstreamStarts: 0, failures: 0, rateLimited: 0, capacityRejected: 0 };
 
@@ -128,15 +139,9 @@ export async function rateLimitedFetch<T>(
   const existing = inFlight.get(fullCacheKey);
   if (existing) {
     stats.coalesced++;
-    return structuredClone(await existing) as T;
+    return structuredClone(await awaitExternalResult(existing)) as T;
   }
   if (inFlight.size >= MAX_IN_FLIGHT) {
-    // Serve an existing cache entry even when all live-work slots are occupied.
-    const cached = await readExternalCache<T>(fullCacheKey);
-    if (cached !== null) {
-      stats.hits++;
-      return cached.value;
-    }
     stats.capacityRejected++;
     throw new Error('External API fetch capacity exhausted');
   }
@@ -173,11 +178,9 @@ export async function rateLimitedFetch<T>(
     return data;
   });
   inFlight.set(fullCacheKey, pending);
-  try {
-    return structuredClone(await pending);
-  } finally {
-    if (inFlight.get(fullCacheKey) === pending) inFlight.delete(fullCacheKey);
-  }
+  const release = () => { if (inFlight.get(fullCacheKey) === pending) inFlight.delete(fullCacheKey); };
+  void pending.then(release, release);
+  return structuredClone(await awaitExternalResult(pending));
 }
 
 async function readExternalCache<T>(key: string): Promise<{ value: T } | null> {

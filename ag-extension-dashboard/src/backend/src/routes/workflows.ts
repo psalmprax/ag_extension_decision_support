@@ -43,7 +43,8 @@ function accountScope(req: AuthedRequest, index: number, mutation: boolean) {
   const actorRole = '$' + (index + 1);
   const writable = mutation ? 'AND actor.is_demo IS FALSE' : '';
   const tenant = expectedTenant(req);
-  const tenantPredicate = tenant === undefined ? '' : `AND actor.tenant_id::text IS NOT DISTINCT FROM ${index + 2}::text`;
+  const tenantParameter = '$' + (index + 2);
+  const tenantPredicate = tenant === undefined ? '' : `AND actor.tenant_id::text IS NOT DISTINCT FROM ${tenantParameter}::text`;
   return {
     sql: `EXISTS (SELECT 1 FROM users AS actor
       WHERE actor.id = ${actorId} AND actor.is_active IS TRUE ${writable} ${tenantPredicate}

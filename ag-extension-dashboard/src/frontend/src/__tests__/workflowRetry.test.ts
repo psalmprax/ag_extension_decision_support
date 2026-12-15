@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createWorkflowRetry, isWorkflowConflict } from '../pages/advisoryStudio/workflowRetry';
-import { workflowJournal, sharedWorkflowJournal, withWorkflowLock } from '../pages/advisoryStudio/workflowRecoveryJournal';
+import { workflowJournal } from '../pages/advisoryStudio/workflowJournalStorage';
+import { sharedWorkflowJournal } from '../pages/advisoryStudio/sharedWorkflowJournal';
+import { withWorkflowLock } from '../pages/advisoryStudio/workflowRecoveryJournal';
 
 describe('workflow request retry identity', () => {
   it('reuses only the same action, endpoint and payload until confirmed', () => {

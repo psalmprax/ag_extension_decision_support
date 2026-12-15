@@ -67,6 +67,23 @@ describe('public external API request efficiency', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('bounds caller wait while retaining the real work slot until a stalled fetch settles', async () => {
+    jest.useFakeTimers();
+    let finish!: (value: number) => void;
+    try {
+      const fetch = jest.fn(() => new Promise<number>(resolve => { finish = resolve; }));
+      const first = rateLimitedFetch('openMeteo', 'deadline-control', fetch);
+      const rejected = expect(first).rejects.toThrow('deadline exceeded');
+      await jest.advanceTimersByTimeAsync(60_000);
+      await rejected;
+      expect(getExternalApiEfficiencyStats().inFlight).toBeGreaterThan(0);
+      const next = rateLimitedFetch('openMeteo', 'deadline-control', fetch);
+      finish(9);
+      await expect(next).resolves.toBe(9);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally { jest.useRealTimers(); }
+  });
+
   it('never joins or caches explicitly uncached ingestion', async () => {
     const fetch = jest.fn(async () => 1);
     await Promise.all([rateLimitedUncachedFetch('nasaPower', fetch), rateLimitedUncachedFetch('nasaPower', fetch)]);

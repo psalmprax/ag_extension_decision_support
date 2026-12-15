@@ -294,3 +294,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify the TS2345 pending-state and PostgreSQL tenant parameter binding corrections against complete current-head CI and the positive/negative scope-bound integration cases. No later-stage promotion based on a09468ad results.
 
 - [ ] Validate browser-wide Web Lock and shared metadata recovery, including real two-tab contention, tab closure and legacy marker transfer/conflict. Audit unsupported browsers, mixed-version clients, storage retention/erasure, same-account scope and server in-flight reconciliation before full acceptance.
+
+- [ ] Verify explicit tenant placeholder, extracted feedback/journal modules, and bounded cached external fetch wait against fresh CI. Complete transport cancellation, cross-replica sharing and uncached ingestion bounds; do not claim all remediation work complete.
