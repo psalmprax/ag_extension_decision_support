@@ -351,3 +351,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] AG-011: verify current-actor tenant directory predicates across list/detail/role picker and legacy fallback; next bind write authorization to transactional actor/target scope and validate manager links.
 
 - [ ] Repair verification: rerun exact-head backend lint, typecheck, unit and actual dependency integration suites after lease helper extraction; do not inherit migration success for code tests.
+
+- [ ] AG-011: validate transactional user mutation scope, same-tenant manager link, last-admin concurrency and atomic deactivation/session revocation on migrated PostgreSQL; address creation and remaining membership lifecycle.

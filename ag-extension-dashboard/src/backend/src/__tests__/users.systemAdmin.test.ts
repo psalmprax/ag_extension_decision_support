@@ -143,6 +143,9 @@ function handleSystemAdmin(state: FakeState, sql: string, values: unknown[]): Fa
     ).length;
     return reply([{ total }]);
   }
+  if (sql.includes('WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE')) {
+    return reply((values[0] as string[]).map(id => state.users.get(id)).filter(Boolean));
+  }
   if (!sql.includes('SELECT id, role, is_active, is_system_admin FROM users')) return null;
 
   const user = state.users.get(String(values[0]));
@@ -512,6 +515,26 @@ describe('Regional manager directory scoping', () => {
     expect(res.status).toBe(200);
     const ids = (res.body.data as Array<{ id: string }>).map(user => user.id);
     expect(ids).toEqual(['officer-rv']);
+  });
+});
+
+describe('Tenant mutation isolation', () => {
+  it('refuses cross-tenant writes and deactivation without changing the target', async () => {
+    const auth = { Authorization: `Bearer ${plainAdmin()}` };
+    state.users.set('other', userRow({ id: 'other', tenant_id: 'org-b', role: 'extension_officer' }));
+    expect((await request(app).put('/users/other').set(auth).send({ firstName: 'Forbidden' })).status).toBe(404);
+    expect((await request(app).delete('/users/other').set(auth)).status).toBe(404);
+    expect(state.users.get('other')).toMatchObject({ first_name: 'Test', is_active: true });
+    state.users.get('plain-admin')!.role = 'farmer';
+    expect((await request(app).put('/users/plain-admin').set(auth).send({ firstName: 'Forbidden' })).status).toBe(403);
+  });
+  it('rejects manager links across tenant boundaries even for a system administrator', async () => {
+    const auth = { Authorization: `Bearer ${systemAdmin()}` };
+    const managerId = '11111111-1111-1111-1111-111111111111';
+    state.users.set(managerId, userRow({ id: managerId, role: 'regional_manager', tenant_id: 'org-b' }));
+    state.users.set('officer', userRow({ id: 'officer', role: 'extension_officer' }));
+    expect((await request(app).put('/users/officer').set(auth).send({ managerId })).status).toBe(400);
+    expect(state.users.get('officer')?.manager_id).toBeUndefined();
   });
 });
 

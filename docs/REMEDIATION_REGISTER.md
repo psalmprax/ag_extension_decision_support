@@ -111,3 +111,5 @@ AG-011/022 candidate: remove geography-derived automatic tenant and manager assi
 AG-011 candidate: current-actor database-scoped directory reads; write and membership lifecycle remain open.
 
 2026-12-15 validation correction: previous head backend lint failed; lease refactor candidate prepared. No lint suppression or cost workstream expansion.
+
+AG-011 candidate: transactional PUT/DELETE tenant scope and manager-link restrictions; exact-head and concurrent PostgreSQL validation pending.

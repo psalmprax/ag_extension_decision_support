@@ -2,16 +2,15 @@ import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import type { PoolClient } from 'pg';
 import { query, getPool, withTransaction, type TypedQueryResult } from '@/services/databaseService';
-import type { CountRow, UserRow, UserPublicRow } from '@/types/rowTypes';
+import type { UserRow, UserPublicRow } from '@/types/rowTypes';
 import { mapUserPublicRows, mapUserPublicRow, mapUserRows } from '@/types/dtos';
 import { logger } from '@/utils/logger';
 import { joinNewUserTenant } from '@/services/newUserTenant';
 import { authorize } from '@/middleware/authorize';
 import { safeError } from '@/utils/safeResponse';
-import { countActiveSystemAdmins, isSystemAdminUser } from '@/services/systemAdminService';
+import { isSystemAdminUser } from '@/services/systemAdminService';
 import {
     acquireUserSessionLock,
-    revokeAllUserSessions,
     revokeAllUserSessionsInTransaction,
     publishSessionRevocations,
 } from '@/services/sessionService';
@@ -335,6 +334,8 @@ interface UserGuardRow {
     role: string | null;
     is_active: boolean | null;
     is_system_admin: boolean | null;
+    tenant_id: string | null;
+    is_demo: boolean | null;
 }
 
 interface GuardFailure {
@@ -343,12 +344,30 @@ interface GuardFailure {
     code: string;
 }
 
-async function loadUserGuardRow(id: string): Promise<UserGuardRow | null> {
-    const { rows } = await query<UserGuardRow>(
-        'SELECT id, role, is_active, is_system_admin FROM users WHERE id = $1',
-        [id]
-    );
-    return rows[0] ?? null;
+class UserMutationRefusal extends Error {
+    constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
+}
+
+async function lockMutationScope(client: PoolClient, req: Request, id: string, managerId: unknown) {
+    if (!req.user?.userId || req.user.role !== 'admin' || req.user.isDemo) {
+        throw new UserMutationRefusal(403, 'User access denied');
+    }
+    // Serialize the last-admin invariant across all user update/delete requests.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('ag:user-admin-mutations:v1'))");
+    const ids = [...new Set([req.user.userId, id, ...(typeof managerId === 'string' && UUID_RE.test(managerId) ? [managerId] : [])])].sort();
+    const { rows } = await txQuery<UserGuardRow>(client,
+        'SELECT id, role, is_active, is_system_admin, tenant_id, is_demo FROM users WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE',
+        [ids]);
+    const actor = rows.find(row => row.id === req.user?.userId);
+    if (!actor || actor.role !== 'admin' || actor.is_active !== true || actor.is_demo) {
+        throw new UserMutationRefusal(403, 'User access denied');
+    }
+    const target = rows.find(row => row.id === id);
+    const system = actor.is_system_admin === true;
+    if (!target || (!system && (!actor.tenant_id || target.tenant_id !== actor.tenant_id || target.is_demo))) {
+        throw new UserMutationRefusal(404, 'User not found');
+    }
+    return { target, system, manager: rows.find(row => row.id === managerId) };
 }
 
 async function actorIsSystemAdmin(req: Request): Promise<boolean> {
@@ -410,7 +429,8 @@ async function manualPlanChangeRefusal(req: Request, body: Record<string, unknow
 async function validateSystemAdminChange(
     target: UserGuardRow,
     safeUpdates: Record<string, unknown>,
-    actorHasFlag: boolean
+    actorHasFlag: boolean,
+    client: PoolClient,
 ): Promise<GuardFailure | null> {
     const requestedRole = typeof safeUpdates.role === 'string' ? safeUpdates.role.toLowerCase() : null;
     const requestedIsActive = typeof safeUpdates.is_active === 'boolean' ? safeUpdates.is_active : null;
@@ -439,7 +459,8 @@ async function validateSystemAdminChange(
     if (!demoting && !deactivating) return null;
     // An already-inactive account cannot take the last seat away.
     if (target.is_active === false) return null;
-    if ((await countActiveSystemAdmins()) <= 1) {
+    const { rows } = await txQuery<{ total: number }>(client, `SELECT COUNT(*)::int AS total FROM users WHERE role = 'admin' AND is_system_admin = true AND is_active = true AND COALESCE(is_demo, false) = false`);
+    if (Number(rows[0]?.total ?? 0) <= 1) {
         return {
             status: 400,
             error: 'The last active system administrator cannot be demoted or deactivated',
@@ -521,36 +542,27 @@ async function executeUserUpdate(
     );
 }
 
-interface ManagerLookupRow {
-    id: string;
-    role: string | null;
-    is_active: boolean | null;
-}
-
-/**
- * A manager link must point at an active regional manager, and only an
- * extension officer can carry one. `null` clears the link.
- */
-async function validateManagerLink(
-    managerId: unknown,
-    targetRole: string | null
-): Promise<string | null> {
-    if (managerId === undefined || managerId === null || managerId === '') return null;
-    if (typeof managerId !== 'string' || !UUID_RE.test(managerId)) {
-        return 'managerId must be a user id or null';
-    }
-    if (targetRole !== 'extension_officer') {
-        return 'Only extension officers report to a regional manager';
-    }
-    const { rows } = await query<ManagerLookupRow>(
-        'SELECT id, role, is_active FROM users WHERE id = $1',
-        [managerId]
-    );
-    const manager = rows[0];
-    if (!manager || manager.role !== 'regional_manager' || manager.is_active === false) {
-        return 'managerId must reference an active regional manager';
+/** Manager assignment cannot grant membership or link across tenants. */
+function validateManagerLink(managerId: unknown, targetRole: string | null, target: UserGuardRow, manager?: UserGuardRow): string | null {
+    if (managerId === undefined || managerId === null) return null;
+    if (typeof managerId !== 'string' || !UUID_RE.test(managerId)) return 'managerId must be a user id or null';
+    if (targetRole !== 'extension_officer') return 'Only extension officers report to a regional manager';
+    if (!manager || manager.role !== 'regional_manager' || manager.is_active !== true || manager.is_demo ||
+        !target.tenant_id || manager.tenant_id !== target.tenant_id || target.is_demo) {
+        return 'managerId must reference an active regional manager in the same organisation';
     }
     return null;
+}
+
+async function enforceMutationPolicy(client: PoolClient, req: Request, id: string, updates: Record<string, unknown>, plan: PlanLookupRow | null): Promise<void> {
+    const { target, system, manager } = await lockMutationScope(client, req, id, updates.manager_id);
+    if (plan && !system) throw new UserMutationRefusal(403, 'Only a system administrator can change a subscription plan manually', SYSTEM_ADMIN_REQUIRED_CODE);
+    const guard = await validateSystemAdminChange(target, updates, system, client);
+    if (guard) throw new UserMutationRefusal(guard.status, guard.error, guard.code);
+    const role = typeof updates.role === 'string' ? updates.role : target.role;
+    const managerError = validateManagerLink(updates.manager_id, role, target, manager);
+    if (managerError) throw new UserMutationRefusal(400, managerError);
+    if (updates.role !== undefined && role !== 'extension_officer') updates.manager_id = null;
 }
 
 async function fetchUserRowForPlanUpdate(client: PoolClient, id: string): Promise<UserPublicRow[]> {
@@ -736,6 +748,7 @@ interface UserUpdateTransactionResult {
 }
 
 async function updateUserInTransaction(
+    req: Request,
     id: string,
     safeUpdates: Record<string, unknown>,
     targetPlan: PlanLookupRow | null,
@@ -749,6 +762,7 @@ async function updateUserInTransaction(
         if (shouldRevokeSessions) {
             await acquireUserSessionLock(client, id);
         }
+        await enforceMutationPolicy(client, req, id, safeUpdates, targetPlan);
         const rows = await applyUserUpdateOrFetch(client, id, safeUpdates);
         if (rows.length === 0) return null;
         const dto = await finalizeUserWithPlan(client, rows[0], targetPlan);
@@ -772,6 +786,9 @@ function handleUserMutationError(
     logContext: string,
     fallbackMessage: string
 ) {
+    if (error instanceof UserMutationRefusal) {
+        return res.status(error.status).json({ success: false, error: error.message, errorCode: error.code });
+    }
     if (error instanceof PlanAssignmentConflictError) {
         return res.status(409).json({ success: false, error: error.message });
     }
@@ -864,30 +881,9 @@ router.put('/:id', authorize(['admin']), async (req: Request, res: Response) => 
             return res.status(400).json({ success: false, error: payloadError });
         }
 
-        const target = await loadUserGuardRow(id);
-        if (!target) {
-            return res.status(404).json({ success: false, error: 'User not found' });
-        }
-        const managerLinkError = await validateManagerLink(
-            safeUpdates.manager_id,
-            typeof safeUpdates.role === 'string' ? safeUpdates.role : target.role
-        );
-        if (managerLinkError) {
-            return res.status(400).json({ success: false, error: managerLinkError });
-        }
-        const guardFailure = await validateSystemAdminChange(
-            target,
-            safeUpdates,
-            await actorIsSystemAdmin(req)
-        );
-        if (guardFailure) {
-            return res
-                .status(guardFailure.status)
-                .json({ success: false, error: guardFailure.error, errorCode: guardFailure.code });
-        }
-
         const shouldRevokeSessions = safeUpdates.is_active !== undefined || safeUpdates.role !== undefined;
         const result = await updateUserInTransaction(
+            req,
             id,
             safeUpdates,
             planResolution.plan,
@@ -924,41 +920,12 @@ router.delete('/:id', authorize(['admin']), async (req: Request, res: Response) 
             return res.status(503).json({ success: false, error: 'Database unavailable' });
         }
 
-        const target = await loadUserGuardRow(id);
-        if (!target) {
-            return res.status(404).json({ success: false, error: 'User not found' });
-        }
-        if (target.is_system_admin === true) {
-            if (!(await actorIsSystemAdmin(req))) {
-                return res.status(403).json({
-                    success: false,
-                    error: 'Only a system administrator can deactivate a system administrator account',
-                    errorCode: SYSTEM_ADMIN_REQUIRED_CODE,
-                });
-            }
-            if (target.is_active !== false && (await countActiveSystemAdmins()) <= 1) {
-                return res.status(400).json({
-                    success: false,
-                    error: 'The last active system administrator cannot be deactivated',
-                    errorCode: LAST_SYSTEM_ADMIN_CODE,
-                });
-            }
-        }
-
-        const { rows } = await query<CountRow>(
-            'UPDATE users SET is_active = false, updated_at = NOW() WHERE id = $1 RETURNING id',
-            [id]
-        );
-
-        if (rows.length === 0) {
-            return res.status(404).json({ success: false, error: 'User not found' });
-        }
-
-        await revokeAllUserSessions(id);
+        const result = await updateUserInTransaction(req, id, { is_active: false }, null, true);
+        if (!result) return res.status(404).json({ success: false, error: 'User not found' });
+        if (result.revokedTokenHashes.length > 0) publishSessionRevocations(result.revokedTokenHashes);
         return res.json({ success: true });
     } catch (error) {
-        logger.error('Failed to deactivate user:', error);
-        return safeError(res, 500, 'Failed to deactivate user');
+        return handleUserMutationError(res, error, 'Failed to deactivate user:', 'Failed to deactivate user');
     }
 });
 
