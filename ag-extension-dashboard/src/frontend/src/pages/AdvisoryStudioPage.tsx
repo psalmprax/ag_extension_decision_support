@@ -36,7 +36,7 @@ function AdvisoryEditor({ actorId, role, tenantId }: { actorId?: string; role?: 
   const writing = useRef(false);
   const [request] = useState(() => createWorkflowRetry(undefined, actorId ? workflowJournal(actorId) : undefined));
   const retry = useRef(request);
-  const [pendingAction, setPendingAction] = useState<WriteAction>(request.action);
+  const [pendingAction, setPendingAction] = useState<WriteAction | undefined>(request.action);
   const [conflict, setConflict] = useState(false);
   const [reviewRequired, setReviewRequired] = useState(false);
   const editorLocked = () => writing.current || retry.current.action !== undefined;

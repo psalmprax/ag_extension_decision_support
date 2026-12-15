@@ -192,6 +192,30 @@ app.use('/workflows', workflows);
       .toEqual({ title: 'Original', version: 1 });
   });
 
+  it('accepts current tenant bindings across filtered lists, receipt reads and versioned writes', async () => {
+    const bound = (r: request.Test) => r.set('x-test-actor', actor)
+      .set('X-Workflow-Actor', actor).set('X-Workflow-Tenant', tenant).set('X-Workflow-Role', 'extension_officer');
+    const created = await bound(request(app).post('/workflows')).send({
+      title: 'Scoped protocol', requestKey: randomUUID(),
+    }).expect(201);
+    const id = created.body.data.id;
+    const listed = await bound(request(app).get('/workflows?status=draft&category=general&limit=10&offset=0')).expect(200);
+    expect(listed.body.data.map((row: { id: string }) => row.id)).toContain(id);
+    expect(listed.body.data.map((row: { id: string }) => row.id)).not.toContain(foreign);
+    await bound(request(app).get('/workflows/' + id)).expect(200);
+    const updateKey = randomUUID();
+    await bound(request(app).put('/workflows/' + id)).send({
+      title: 'Scoped revision', expectedVersion: 1, requestKey: updateKey,
+    }).expect(200);
+    const receipt = await bound(request(app).post('/workflows/write-receipt')).send({ requestKey: updateKey }).expect(200);
+    expect(receipt.body.data).toEqual({ id, version: 2, status: 'draft' });
+    await bound(request(app).post('/workflows/' + id + '/publish')).send({
+      expectedVersion: 2, requestKey: randomUUID(),
+    }).expect(200);
+    await bound(request(app).post('/workflows/write-receipt')).send({ requestKey: updateKey }).expect(404);
+    await bound(request(app).delete('/workflows/' + id)).expect(200);
+  });
+
   it('refuses old tenant and role bindings even for the same actor', async () => {
     const bound = (r: request.Test, tenantId = tenant, role = 'extension_officer') => r.set('x-test-actor', actor)
       .set('X-Workflow-Actor', actor).set('X-Workflow-Tenant', tenantId).set('X-Workflow-Role', role);
