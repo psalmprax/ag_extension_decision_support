@@ -95,3 +95,5 @@ COST-03 candidate (2026-12-15): migration-owned global retention cadence and two
 COST-03 candidate (2026-12-15): content-free backlog age visibility, rollback regression and schema readiness; pending validation.
 
 COST-03 candidate: bounded optional PostgreSQL checkout and statement execution; fresh validation pending.
+
+COST-03 candidate: bounded same-key coalescing and cross-session contention retry; fresh validation pending.

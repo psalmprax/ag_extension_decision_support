@@ -173,6 +173,22 @@ function response(id = article): FinalAnswer {
         expect(await hits()).toBe(2147483647);
     });
 
+    it('recovers a locked eligible row once the competing writer commits', async () => {
+        await seed();
+        await writer.query('BEGIN');
+        try {
+            await writer.query('UPDATE shared_answer_cache SET hit_count=hit_count+1 WHERE scope_key=$1', [key]);
+            mockQuery.mockImplementationOnce(async (sql, params) => {
+                const result = await client.query(sql, params);
+                expect(result.rows[0]?.busy).toBe(true);
+                await writer.query('COMMIT');
+                return { rows: result.rows, rowCount: result.rowCount ?? 0 } as never;
+            });
+            await expect(findSharedAnswer(key)).resolves.toMatchObject({ answer: longAnswer, cached: true });
+            expect(await hits()).toBe(2);
+        } finally { await writer.query('ROLLBACK'); }
+    });
+
     it('does not wait behind an uncommitted replacement or count the old answer', async () => {
         await seed();
         await writer.query('BEGIN');

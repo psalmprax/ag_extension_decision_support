@@ -197,7 +197,8 @@ describe('saving and finding shared answers', () => {
         expect(mockQuery).toHaveBeenCalledTimes(1);
         const [sql, params] = mockQuery.mock.calls[0]!;
         expect(sql).toContain('sources_fingerprint = knowledge_sources_fingerprint(source_ids)');
-        expect(sql).toContain('FOR UPDATE SKIP LOCKED');
+        expect(sql).toContain('FOR UPDATE OF cache SKIP LOCKED');
+        expect(sql).toContain('cache.xmin = eligible.row_version');
         expect(sql).toContain('RETURNING cache.answer');
         expect(params).toEqual(['key-1', 200]);
         expect(mockQuery.mock.calls[0]![2]).toEqual({ acquireTimeoutMs: 350, statementTimeoutMs: 1000 });
@@ -233,6 +234,39 @@ describe('saving and finding shared answers', () => {
         } finally { release(); await Promise.all(outstanding); }
         await expect(findSharedAnswer('after-settlement')).resolves.toBeNull();
         expect(mockQuery).toHaveBeenCalledTimes(9);
+    });
+
+    it('retries eligible contention once with a smaller budget and never retries a true miss', async () => {
+        mockQuery.mockResolvedValueOnce(result([{ answer: null, busy: true }]))
+            .mockResolvedValueOnce(result([{ answer: storedForm(), busy: false }]));
+        await expect(findSharedAnswer('contended')).resolves.toMatchObject({ answer: ANSWER });
+        expect(mockQuery).toHaveBeenCalledTimes(2);
+        expect(mockQuery.mock.calls[1]![2]).toEqual({ acquireTimeoutMs: 200, statementTimeoutMs: 250 });
+        mockQuery.mockResolvedValueOnce(result([{ answer: null, busy: true }]))
+            .mockResolvedValueOnce(result([{ answer: null, busy: true }]));
+        await expect(findSharedAnswer('still-locked')).resolves.toBeNull();
+        expect(mockQuery).toHaveBeenCalledTimes(4);
+        mockQuery.mockResolvedValueOnce(result([]));
+        await expect(findSharedAnswer('absent')).resolves.toBeNull();
+        expect(mockQuery).toHaveBeenCalledTimes(5);
+    });
+
+    it('coalesces exact-key lookups, bounds followers and isolates returned objects', async () => {
+        let release!: () => void;
+        const stalled = new Promise<void>(resolve => { release = resolve; });
+        mockQuery.mockImplementation(async () => { await stalled; return result([{ answer: storedForm() }]); });
+        const leader = findSharedAnswer('same');
+        const followers = Array.from({ length: 32 }, () => findSharedAnswer('same'));
+        try {
+            await expect(findSharedAnswer('same')).resolves.toBeNull();
+            expect(mockQuery).toHaveBeenCalledTimes(1);
+        } finally { release(); }
+        const [first, second] = await Promise.all([leader, ...followers]);
+        expect(first).not.toBe(second);
+        expect(first?.contextUsed).not.toBe(second?.contextUsed);
+        expect(first?.answer).toBe(ANSWER);
+        await findSharedAnswer('same');
+        expect(mockQuery).toHaveBeenCalledTimes(2);
     });
 
     it('finds nothing when there is no stored answer or the database fails', async () => {

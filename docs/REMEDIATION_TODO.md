@@ -332,3 +332,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] COST-03: verify backlog age logging, rollback of maintenance admission and deletion, boot readiness, and load/retention SLO; validate deployment privileges.
 
 - [ ] COST-03: validate optional checkout deadlines, late-client release and statement cancellation under saturation; assess cache-hit contention and actual latency/cost.
+
+- [ ] COST-03: validate bounded contention retry, scope-coalescing and SQL hit-count semantics under actual replica load; measure provider fallbacks and cache cost.

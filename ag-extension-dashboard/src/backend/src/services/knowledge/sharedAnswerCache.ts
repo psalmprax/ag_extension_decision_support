@@ -45,6 +45,9 @@ const MIN_ANSWER_LENGTH = 200;
 const MAX_CACHE_OPERATIONS = 8;
 const CACHE_QUERY_BUDGET = { acquireTimeoutMs: 350, statementTimeoutMs: 1000 } as const;
 let activeOperations = 0;
+const MAX_LOOKUP_FOLLOWERS = 32;
+const lookupFlights = new Map<string, { promise: Promise<FinalAnswer | null>; followers: number }>();
+const RETRY_QUERY_BUDGET = { acquireTimeoutMs: 200, statementTimeoutMs: 250 } as const;
 
 // Hold admission until the database promise actually settles, even if an
 // outer advisory deadline has already returned a fallback to its caller.
@@ -225,18 +228,43 @@ export async function saveSharedAnswer(key: string, response: FinalAnswer, days:
 
 interface SharedAnswerRow {
     answer: unknown;
+    busy?: boolean;
 }
 
+// Coalesce only concurrent lookups for the exact existing scoped key. Never
+// retain a completed answer in process memory or share mutable response objects.
 export async function findSharedAnswer(key: string): Promise<FinalAnswer | null> {
+    const existing = lookupFlights.get(key);
+    if (existing) {
+        if (existing.followers >= MAX_LOOKUP_FOLLOWERS) return null;
+        existing.followers++;
+        try {
+            const hit = await existing.promise;
+            return hit ? structuredClone(hit) : null;
+        } finally { existing.followers--; }
+    }
+    if (activeOperations >= MAX_CACHE_OPERATIONS) return null;
+    const flight = { promise: lookupSharedAnswer(key), followers: 0 };
+    lookupFlights.set(key, flight);
+    try {
+        const hit = await flight.promise;
+        return hit ? structuredClone(hit) : null;
+    } finally {
+        if (lookupFlights.get(key) === flight) lookupFlights.delete(key);
+    }
+}
+
+async function lookupSharedAnswer(key: string): Promise<FinalAnswer | null> {
     return withCacheAdmission<FinalAnswer | null>(null, async () => {
         try {
             // Select, validate and count the very row returned by PostgreSQL. Avoid a
             // second network round trip and never delete a replacement by key alone.
-            // SKIP LOCKED avoids queueing cache readers behind a writer; a busy row
-            // is a miss rather than a reason to block advisory delivery.
-            const result = await query<SharedAnswerRow>(
-                `WITH candidate AS MATERIALIZED (
-                     SELECT scope_key FROM shared_answer_cache
+            // Distinguish an eligible but locked/changed row from a true miss.
+            // Retry once, only within the smaller remaining advisory budget.
+            const started = Date.now();
+            const read = (budget: { acquireTimeoutMs: number; statementTimeoutMs: number }) => query<SharedAnswerRow>(
+                `WITH eligible AS MATERIALIZED (
+                     SELECT scope_key, xmin AS row_version FROM shared_answer_cache
                      WHERE scope_key = $1 AND expires_at > NOW()
                        AND source_ids IS NOT NULL
                        AND sources_fingerprint = knowledge_sources_fingerprint(source_ids)
@@ -250,16 +278,28 @@ export async function findSharedAnswer(key: string): Promise<FinalAnswer | null>
                              OR answer @> '{"deliveryDecision":{"requiresHumanReview":true}}'::jsonb
                              OR answer @> '{"deliveryDecision":{"status":"withhold_prescription"}}'::jsonb
                              OR answer @> '{"deliveryDecision":{"status":"escalate"}}'::jsonb)
-                     FOR UPDATE SKIP LOCKED
+                 ), candidate AS MATERIALIZED (
+                     SELECT cache.scope_key FROM shared_answer_cache AS cache JOIN eligible
+                       ON cache.scope_key = eligible.scope_key AND cache.xmin = eligible.row_version
+                     FOR UPDATE OF cache SKIP LOCKED
+                 ), counted AS (
+                     UPDATE shared_answer_cache AS cache
+                     SET hit_count = LEAST(cache.hit_count::bigint + 1, 2147483647)::int, last_hit_at = NOW()
+                     FROM candidate WHERE cache.scope_key = candidate.scope_key
+                     RETURNING cache.answer
                  )
-                 UPDATE shared_answer_cache AS cache
-                 SET hit_count = LEAST(cache.hit_count::bigint + 1, 2147483647)::int, last_hit_at = NOW()
-                 FROM candidate WHERE cache.scope_key = candidate.scope_key
-                 RETURNING cache.answer`,
+                 SELECT answer, false AS busy FROM counted
+                 UNION ALL
+                 SELECT NULL::jsonb AS answer, true AS busy FROM eligible
+                 WHERE NOT EXISTS (SELECT 1 FROM counted)`,
                 [key, MIN_ANSWER_LENGTH],
-                CACHE_QUERY_BUDGET,
+                budget,
             );
-            const row = result.rows[0];
+            let row = (await read(CACHE_QUERY_BUDGET)).rows[0];
+            if (row?.busy && Date.now() - started < 1000) {
+                await new Promise(resolve => setTimeout(resolve, 25));
+                row = (await read(RETRY_QUERY_BUDGET)).rows[0];
+            }
             // Keep the application-level shape/review checks as defense in depth.
             if (!row || !isStoredAnswer(row.answer) || isReviewBoundAnswer({ ...row.answer, cached: true })) return null;
             return { ...row.answer, cached: true };
