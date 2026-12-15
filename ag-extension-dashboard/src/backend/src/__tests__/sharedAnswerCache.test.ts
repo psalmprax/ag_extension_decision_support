@@ -136,7 +136,7 @@ describe('saving and finding shared answers', () => {
         const revision = await knowledgeSourcesRevision([source(ARTICLE), source('web-0-1'), source(ARTICLE)]);
 
         expect(revision).toEqual({ articleIds: [ARTICLE], fingerprint: 'f1' });
-        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('knowledge_sources_fingerprint($1::uuid[]) AS fingerprint'), [[ARTICLE]]);
+        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('knowledge_sources_fingerprint($1::uuid[]) AS fingerprint'), [[ARTICLE]], { acquireTimeoutMs: 350, statementTimeoutMs: 1000 });
         expect(mockQuery.mock.calls[0]![0]).toContain('FROM knowledge_articles a WHERE a.id = expected.id');
     });
 
@@ -200,6 +200,7 @@ describe('saving and finding shared answers', () => {
         expect(sql).toContain('FOR UPDATE SKIP LOCKED');
         expect(sql).toContain('RETURNING cache.answer');
         expect(params).toEqual(['key-1', 200]);
+        expect(mockQuery.mock.calls[0]![2]).toEqual({ acquireTimeoutMs: 350, statementTimeoutMs: 1000 });
     });
 
     it('ignores a stale, expired or busy answer without deleting a replacement', async () => {

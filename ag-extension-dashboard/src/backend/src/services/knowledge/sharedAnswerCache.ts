@@ -43,6 +43,7 @@ const KNOWLEDGE_ARTICLE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[
 const WEB_RESULT_ID = /^web-/;
 const MIN_ANSWER_LENGTH = 200;
 const MAX_CACHE_OPERATIONS = 8;
+const CACHE_QUERY_BUDGET = { acquireTimeoutMs: 350, statementTimeoutMs: 1000 } as const;
 let activeOperations = 0;
 
 // Hold admission until the database promise actually settles, even if an
@@ -157,6 +158,7 @@ export async function knowledgeSourcesRevision(sources: SearchResult[]): Promise
                  WHERE NOT EXISTS (SELECT 1 FROM unnest($1::uuid[]) AS expected(id)
                      WHERE NOT EXISTS (SELECT 1 FROM knowledge_articles a WHERE a.id = expected.id))`,
                 [articleIds],
+                CACHE_QUERY_BUDGET,
             );
             const fingerprint = result.rows[0]?.fingerprint;
             return fingerprint ? { articleIds, fingerprint } : null;
@@ -210,6 +212,7 @@ export async function saveSharedAnswer(key: string, response: FinalAnswer, days:
                      last_hit_at = NULL,
                      expires_at = EXCLUDED.expires_at`,
                 [key, JSON.stringify(storedAnswer(response)), sourceIds, days, revision.articleIds, revision.fingerprint],
+                CACHE_QUERY_BUDGET,
             );
             if ((saved.rowCount ?? 0) === 0) {
                 logger.info('Not saving the answer for reuse: a source article changed while it was being written.');
@@ -254,6 +257,7 @@ export async function findSharedAnswer(key: string): Promise<FinalAnswer | null>
                  FROM candidate WHERE cache.scope_key = candidate.scope_key
                  RETURNING cache.answer`,
                 [key, MIN_ANSWER_LENGTH],
+                CACHE_QUERY_BUDGET,
             );
             const row = result.rows[0];
             // Keep the application-level shape/review checks as defense in depth.

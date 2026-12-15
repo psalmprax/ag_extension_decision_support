@@ -330,3 +330,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] COST-03: validate durable global retention cadence on migration replay and cross-session execution; verify rollback, required runtime privileges, backlog and retention throughput before acceptance.
 
 - [ ] COST-03: verify backlog age logging, rollback of maintenance admission and deletion, boot readiness, and load/retention SLO; validate deployment privileges.
+
+- [ ] COST-03: validate optional checkout deadlines, late-client release and statement cancellation under saturation; assess cache-hit contention and actual latency/cost.

@@ -37,7 +37,7 @@ export async function pruneExpiredSharedAnswers(): Promise<number> {
                    AND NOT EXISTS (SELECT 1 FROM deleted WHERE deleted.scope_key = cache.scope_key)
                  ORDER BY cache.expires_at LIMIT 1) AS oldest_remaining_age_seconds
          FROM admitted`,
-        [BATCH_SIZE, INTERVAL_MS / 1000], { statementTimeoutMs: 2000 },
+        [BATCH_SIZE, INTERVAL_MS / 1000], { statementTimeoutMs: 2000, acquireTimeoutMs: 350 },
     );
     const batch = result.rows[0];
     if (!batch) return 0;
