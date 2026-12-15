@@ -3,6 +3,7 @@ import { Client } from 'pg';
 import { query } from '@/services/databaseService';
 import { findSharedAnswer, knowledgeSourcesRevision, saveSharedAnswer } from '@/services/knowledge/sharedAnswerCache';
 import type { FinalAnswer } from '@/services/knowledge/types';
+import { pruneExpiredSharedAnswers } from '@/workers/sharedAnswerRetentionWorker';
 
 jest.mock('@/services/databaseService', () => ({ query: jest.fn() }));
 jest.mock('@/utils/logger', () => ({ logger: { info: jest.fn(), warn: jest.fn() } }));
@@ -93,6 +94,27 @@ function response(id = article): FinalAnswer {
         await client.query("UPDATE shared_answer_cache SET answer=answer - 'reviewStatus', expires_at=NOW()-interval '1 second' WHERE scope_key=$1", [key]);
         await expect(findSharedAnswer(key)).resolves.toBeNull();
         expect(await hits()).toBe(0);
+    });
+
+    it('prunes expired rows without advisory writes and preserves a live row', async () => {
+        await seed();
+        const expiredKey = randomBytes(32).toString('hex');
+        await client.query('BEGIN');
+        try {
+            await client.query(`INSERT INTO shared_answer_cache(scope_key,answer,source_ids,sources_fingerprint,expires_at)
+                SELECT $2,answer,source_ids,sources_fingerprint,TIMESTAMP '1900-01-01' FROM shared_answer_cache WHERE scope_key=$1`, [key, expiredKey]);
+            expect(await pruneExpiredSharedAnswers()).toBeGreaterThanOrEqual(1);
+            expect((await client.query('SELECT scope_key FROM shared_answer_cache WHERE scope_key = ANY($1::varchar[])', [[key, expiredKey]])).rows).toEqual([{ scope_key: key }]);
+        } finally { await client.query('ROLLBACK'); }
+    });
+
+    it('skips the maintenance batch while another database session owns its transaction lock', async () => {
+        await seed();
+        await writer.query('BEGIN');
+        try {
+            await writer.query("SELECT pg_advisory_xact_lock(hashtextextended('ag:shared-answer-retention:v1',0))");
+            expect(await pruneExpiredSharedAnswers()).toBe(0);
+        } finally { await writer.query('ROLLBACK'); }
     });
 
     it('saturates the integer hit counter without breaking a valid cache hit', async () => {

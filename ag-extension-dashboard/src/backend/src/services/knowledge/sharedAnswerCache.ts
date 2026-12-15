@@ -43,11 +43,7 @@ const KNOWLEDGE_ARTICLE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[
 const WEB_RESULT_ID = /^web-/;
 const MIN_ANSWER_LENGTH = 200;
 const MAX_CACHE_OPERATIONS = 8;
-const MAX_CLEANUP_BATCH = 200;
-const CLEANUP_INTERVAL_MS = 60_000;
 let activeOperations = 0;
-let cleanupDueAt = 0;
-let cleanupRunning = false;
 
 // Hold admission until the database promise actually settles, even if an
 // outer advisory deadline has already returned a fallback to its caller.
@@ -56,26 +52,6 @@ async function withCacheAdmission<T>(fallback: T, work: () => Promise<T>): Promi
     activeOperations++;
     try { return await work(); }
     finally { activeOperations--; }
-}
-
-// One bounded, opportunistic cleanup batch per process per minute at most.
-// Do not queue behind a locked cache row or sweep the entire table on each save.
-async function cleanupExpiredIfDue(): Promise<void> {
-    if (cleanupRunning || Date.now() < cleanupDueAt) return;
-    cleanupRunning = true;
-    cleanupDueAt = Date.now() + CLEANUP_INTERVAL_MS;
-    try {
-        await query(
-            `WITH expired AS MATERIALIZED (
-                 SELECT scope_key FROM shared_answer_cache WHERE expires_at <= NOW()
-                 ORDER BY expires_at, scope_key LIMIT $1 FOR UPDATE SKIP LOCKED
-             )
-             DELETE FROM shared_answer_cache AS cache USING expired WHERE cache.scope_key = expired.scope_key`,
-            [MAX_CLEANUP_BATCH],
-        );
-    } catch (error) {
-        logger.warn('Shared answer cache cleanup failed:', error);
-    } finally { cleanupRunning = false; }
 }
 
 export interface SharedAnswerScope {
@@ -238,7 +214,6 @@ export async function saveSharedAnswer(key: string, response: FinalAnswer, days:
             if ((saved.rowCount ?? 0) === 0) {
                 logger.info('Not saving the answer for reuse: a source article changed while it was being written.');
             }
-            await cleanupExpiredIfDue();
         } catch (error) {
             logger.warn('Could not save the answer for reuse:', error);
         }

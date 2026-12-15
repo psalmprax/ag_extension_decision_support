@@ -27,6 +27,7 @@ import * as Sentry from '@sentry/node';
 import { withoutRequestData } from './utils/sentryScrub';
 import app from './app';
 import { runIfLeader } from './services/leaderElection';
+import { startSharedAnswerRetention, stopSharedAnswerRetention } from './workers/sharedAnswerRetentionWorker';
 import { validateStartupConfiguration, logStartupWarnings, shouldProceedAtStartup } from './utils/startupValidation';
 
 // Sentry error tracking
@@ -248,6 +249,8 @@ async function bootstrap() {
         logger.error('Fatal: database initialization failed:', error);
         process.exit(1);
     }
+    // Cache expiry is independent of request traffic and Redis availability.
+    startSharedAnswerRetention();
     await initializeStep('cache', () => initializeCache());
 
     // Attach Redis adapter to Socket.IO for multi-instance scaling
@@ -398,6 +401,7 @@ function withTimeout<T>(p: Promise<T>, label: string): Promise<void> {
 
 async function stopIntervalWorkers() {
     // 1. Stop all interval workers first — no new batches/ticks can start.
+    await withTimeout(stopSharedAnswerRetention(), 'shared-answer-retention.stop');
     try {
         const { stopAlertWorker } = await import('./workers/alertWorker');
         stopAlertWorker();

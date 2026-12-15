@@ -145,7 +145,7 @@ describe('saving and finding shared answers', () => {
         await expect(knowledgeSourcesRevision([source(ARTICLE)])).resolves.toBeNull();
     });
 
-    it('stores the answer without audio and performs bounded cleanup no more than once per minute', async () => {
+    it('stores the answer without audio and leaves expiry cleanup to the independent worker', async () => {
         mockQuery.mockResolvedValue(result([], 1));
         const response = answer({ contextUsed: [source(ARTICLE), source(ARTICLE), source(OTHER_ARTICLE), source('web-1-9')] });
 
@@ -160,11 +160,9 @@ describe('saving and finding shared answers', () => {
         expect(stored).not.toHaveProperty('cached');
         expect(params![2]).toEqual([ARTICLE, OTHER_ARTICLE]);
         expect(params![3]).toBe(KNOWLEDGE_BASE_DAYS);
-        expect(mockQuery.mock.calls[1]![0]).toContain('WHERE expires_at <= NOW()');
-        expect(mockQuery.mock.calls[1]![0]).toContain('LIMIT $1 FOR UPDATE SKIP LOCKED');
-        expect(mockQuery.mock.calls[1]![1]).toEqual([200]);
+        expect(mockQuery).toHaveBeenCalledTimes(1);
         await saveSharedAnswer('key-2', response, KNOWLEDGE_BASE_DAYS, REVISION);
-        expect(mockQuery).toHaveBeenCalledTimes(3);
+        expect(mockQuery).toHaveBeenCalledTimes(2);
     });
 
     it('writes only while the sources still match how they were retrieved', async () => {

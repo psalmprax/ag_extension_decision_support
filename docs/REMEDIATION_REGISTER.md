@@ -87,3 +87,5 @@ COST-02/03 candidate (2026-12-15): finite embedding components, successful reuse
 COST-03 candidate (2026-12-15): single guarded SQL cache admission with real PostgreSQL regression coverage and missing-source refusal; validation pending. Cache contention, retention and measured spend remain open.
 
 COST-03 candidate (2026-12-15): bounded process-local database admission and opportunistic expiry cleanup; validation pending. Independent retention, distributed limits and measured cost remain open.
+
+COST-03 candidate (2026-12-15): independently scheduled PostgreSQL retention with bounded batches, transaction lock, cancellation budget and shutdown; validation pending. Global cadence and backlog measurement remain open.
