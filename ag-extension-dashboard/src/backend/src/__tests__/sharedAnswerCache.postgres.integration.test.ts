@@ -148,6 +148,24 @@ function response(id = article): FinalAnswer {
         }
     });
 
+    it('rolls back both maintenance admission and deleted rows', async () => {
+        await seed();
+        const expiredKey = randomBytes(32).toString('hex');
+        const original = (await client.query<{ next_run_at: Date }>('SELECT next_run_at FROM shared_answer_retention_state WHERE id=1')).rows[0]!.next_run_at;
+        await client.query(`INSERT INTO shared_answer_cache(scope_key,answer,source_ids,sources_fingerprint,expires_at)
+            SELECT $2,answer,source_ids,sources_fingerprint,TIMESTAMP '1900-01-01' FROM shared_answer_cache WHERE scope_key=$1`, [key, expiredKey]);
+        try {
+            await client.query('BEGIN');
+            try {
+                await client.query("UPDATE shared_answer_retention_state SET next_run_at=TIMESTAMPTZ '1970-01-01 00:00:00+00' WHERE id=1");
+                expect(await pruneExpiredSharedAnswers()).toBeGreaterThanOrEqual(1);
+                expect((await client.query('SELECT scope_key FROM shared_answer_cache WHERE scope_key=$1', [expiredKey])).rowCount).toBe(0);
+            } finally { await client.query('ROLLBACK'); }
+            expect((await client.query('SELECT scope_key FROM shared_answer_cache WHERE scope_key=$1', [expiredKey])).rowCount).toBe(1);
+            expect((await client.query<{ next_run_at: Date }>('SELECT next_run_at FROM shared_answer_retention_state WHERE id=1')).rows[0]!.next_run_at).toEqual(original);
+        } finally { await client.query('DELETE FROM shared_answer_cache WHERE scope_key=$1', [expiredKey]); }
+    });
+
     it('saturates the integer hit counter without breaking a valid cache hit', async () => {
         await seed();
         await client.query('UPDATE shared_answer_cache SET hit_count=2147483647 WHERE scope_key=$1', [key]);

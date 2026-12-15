@@ -11,12 +11,19 @@ describe('independent shared answer retention', () => {
     afterEach(async () => { await stopSharedAnswerRetention(); jest.useRealTimers(); });
 
     it('bounds the SQL batch, takes a transaction lock and avoids locked rows', async () => {
-        mocked.mockResolvedValue({ rows: [], rowCount: 2 });
+        mocked.mockResolvedValue({ rows: [{ removed: 2, oldest_remaining_age_seconds: null }], rowCount: 1 });
         await expect(pruneExpiredSharedAnswers()).resolves.toBe(2);
         expect(mocked).toHaveBeenCalledWith(expect.stringContaining('pg_try_advisory_xact_lock'), [200, 60], { statementTimeoutMs: 2000 });
         expect(mocked.mock.calls[0]![0]).toContain('FOR UPDATE OF cache SKIP LOCKED');
         expect(mocked.mock.calls[0]![0]).toContain('state.next_run_at <= statement_timestamp()');
         expect(mocked.mock.calls[0]![0]).toContain('CROSS JOIN admitted');
+    });
+
+    it('reports the oldest remaining expired record without logging its contents', async () => {
+        mocked.mockResolvedValue({ rows: [{ removed: 200, oldest_remaining_age_seconds: 900 }], rowCount: 1 });
+        await expect(pruneExpiredSharedAnswers()).resolves.toBe(200);
+        expect(logger.warn).toHaveBeenCalledWith('Shared answer cache expiry backlog remains', { oldestAgeSeconds: 900, removed: 200, batchLimit: 200 });
+        expect(mocked.mock.calls[0]![0]).toContain('NOT EXISTS (SELECT 1 FROM deleted WHERE deleted.scope_key = cache.scope_key)');
     });
 
     it('starts immediately, then runs without any advisory traffic and stops cleanly', async () => {

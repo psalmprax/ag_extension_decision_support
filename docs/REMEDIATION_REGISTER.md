@@ -91,3 +91,5 @@ COST-03 candidate (2026-12-15): bounded process-local database admission and opp
 COST-03 candidate (2026-12-15): independently scheduled PostgreSQL retention with bounded batches, transaction lock, cancellation budget and shutdown; validation pending. Global cadence and backlog measurement remain open.
 
 COST-03 candidate (2026-12-15): migration-owned global retention cadence and two-session regression; exact-head validation pending. Backlog and actual cost evidence remain open.
+
+COST-03 candidate (2026-12-15): content-free backlog age visibility, rollback regression and schema readiness; pending validation.

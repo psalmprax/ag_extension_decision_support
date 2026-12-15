@@ -37,6 +37,8 @@ const REQUIRED_TABLES = [
   'recommendation_reviews',
   'regional_agronomy_skills',
   'reports',
+  'shared_answer_cache',
+  'shared_answer_retention_state',
   'soil_lab_results',
   'telegram_messages',
   'tenant_channel_configs',
