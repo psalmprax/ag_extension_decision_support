@@ -13,7 +13,7 @@ import { PhonePreviewPanel } from './advisoryStudio/PhonePreviewPanel';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { downloadJson } from '@/lib/downloadJson';
 import { useAppStore } from '@/store/useAppStore';
-import { workflowJournal, workflowActorArgs } from './advisoryStudio/workflowRecoveryJournal';
+import { browserWorkflowJournal, withWorkflowLock, workflowActorArgs } from './advisoryStudio/workflowRecoveryJournal';
 import { confirmedVersion, recoverCommittedWorkflow } from './advisoryStudio/workflowWriteReceipt';
 import { WorkflowRecoveryNotice } from './advisoryStudio/WorkflowRecoveryNotice';
 import { createWorkflowRetry, isWorkflowConflict, type WriteAction } from './advisoryStudio/workflowRetry';
@@ -34,7 +34,7 @@ function AdvisoryEditor({ actorId, role, tenantId }: { actorId?: string; role?: 
   const [steps, setSteps] = useState<WorkflowStep[]>(DEFAULT_TEMPLATES.maize_armyworm.steps);
   const [isSaving, setIsSaving] = useState(false);
   const writing = useRef(false);
-  const [request] = useState(() => createWorkflowRetry(undefined, actorId ? workflowJournal(actorId) : undefined));
+  const [request] = useState(() => createWorkflowRetry(undefined, actorId ? browserWorkflowJournal(actorId) : undefined));
   const retry = useRef(request);
   const [pendingAction, setPendingAction] = useState<WriteAction | undefined>(request.action);
   const [conflict, setConflict] = useState(false);
@@ -50,13 +50,13 @@ function AdvisoryEditor({ actorId, role, tenantId }: { actorId?: string; role?: 
     if (reviewRequired) {
       writing.current = true;
       setIsSaving(true);
-      try {
+      try { await withWorkflowLock(actorId, async () => {
         const { data } = await apiClient.get<{ data: SavedProtocol }>(`/workflows/${encodeURIComponent(protocol.id)}`, ...workflowActorArgs(actorId, role, tenantId));
         if (data.data?.id !== protocol.id || !Number.isSafeInteger(data.data.version) || data.data.version < protocol.version
             || !Array.isArray(data.data.stepsJson) || !['draft', 'published'].includes(data.data.status)) throw new Error('Invalid saved protocol');
         protocol = data.data;
         retry.current.confirm();
-      } catch {
+      }); } catch {
         setErrorMsg(t('advisory_saved_error', { defaultValue: 'Saved protocols could not be loaded.' }));
         return;
       } finally { writing.current = false; setIsSaving(false); }
@@ -128,7 +128,7 @@ function AdvisoryEditor({ actorId, role, tenantId }: { actorId?: string; role?: 
     setIsSaving(true);
     setErrorMsg('');
     setSaveSuccess(false);
-    try {
+    try { await withWorkflowLock(actorId, async () => {
       if (workflowId) {
         const endpoint = `/workflows/${workflowId}`;
         const payload = retry.current.prepare('save', endpoint, { title, description, category, status, stepsJson: steps, expectedVersion: version });
@@ -145,7 +145,7 @@ function AdvisoryEditor({ actorId, role, tenantId }: { actorId?: string; role?: 
       setSaveSuccess(true);
       void refreshSaved();
       setTimeout(() => setSaveSuccess(false), 3000);
-    } catch (error) {
+    }); } catch (error) {
       setConflict(isWorkflowConflict(error));
       console.warn('Failed to save workflow');
       setErrorMsg(t('advisory_save_failed', { defaultValue: 'The draft could not be saved. Check your connection and try again.' }));
@@ -161,7 +161,7 @@ function AdvisoryEditor({ actorId, role, tenantId }: { actorId?: string; role?: 
     setIsSaving(true);
     setErrorMsg('');
     setSaveSuccess(false);
-    try {
+    try { await withWorkflowLock(actorId, async () => {
       const snapshot = { title, description, category, stepsJson: steps };
       let activeId = workflowId;
       let expectedVersion = version;
@@ -186,7 +186,7 @@ function AdvisoryEditor({ actorId, role, tenantId }: { actorId?: string; role?: 
       setSaveSuccess(true);
       void refreshSaved();
       setTimeout(() => setSaveSuccess(false), 3000);
-    } catch (error) {
+    }); } catch (error) {
       setConflict(isWorkflowConflict(error));
       console.warn('Failed to publish workflow');
       setErrorMsg(t('advisory_publish_failed', { defaultValue: 'The protocol could not be published. Try again.' }));
@@ -228,15 +228,16 @@ function AdvisoryEditor({ actorId, role, tenantId }: { actorId?: string; role?: 
       {!isSaving && (pendingAction || reviewRequired) && (
         <WorkflowRecoveryNotice reviewing={reviewRequired} conflict={conflict || request.restored} onReview={async () => {
           if (writing.current) return;
+          writing.current = true; setIsSaving(true);
           let recovered: SavedProtocol | undefined;
-          if (!conflict && retry.current.requestKey) {
-            writing.current = true; setIsSaving(true);
-            try { recovered = await recoverCommittedWorkflow(retry.current.requestKey, actorId, role, tenantId); }
-            catch { /* Unavailable is not proof of failure; require manual review. */ }
-            finally { writing.current = false; setIsSaving(false); }
-          }
-          try { if (recovered) retry.current.confirm(); else retry.current.review(); }
-          catch { setErrorMsg(t('advisory_saved_error', { defaultValue: 'Saved protocols could not be loaded.' })); return; }
+          try { await withWorkflowLock(actorId, async () => {
+            if (!conflict && retry.current.requestKey) {
+              try { recovered = await recoverCommittedWorkflow(retry.current.requestKey, actorId, role, tenantId); }
+              catch { /* Unavailable is not proof of failure; require manual review. */ }
+            }
+            if (recovered) retry.current.confirm(); else retry.current.review();
+          }); } catch { setErrorMsg(t('advisory_saved_error', { defaultValue: 'Saved protocols could not be loaded.' })); return; }
+          finally { writing.current = false; setIsSaving(false); }
           setPendingAction(undefined); setConflict(false); setErrorMsg(''); void refreshSaved();
           if (recovered) await handleOpenSaved(recovered); else setReviewRequired(true);
         }} />

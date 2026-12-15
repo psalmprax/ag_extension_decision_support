@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createWorkflowRetry, isWorkflowConflict } from '../pages/advisoryStudio/workflowRetry';
-import { workflowJournal } from '../pages/advisoryStudio/workflowRecoveryJournal';
+import { workflowJournal, sharedWorkflowJournal, withWorkflowLock } from '../pages/advisoryStudio/workflowRecoveryJournal';
 
 describe('workflow request retry identity', () => {
   it('reuses only the same action, endpoint and payload until confirmed', () => {
@@ -77,6 +77,65 @@ describe('workflow request retry identity', () => {
     expect(() => journal.clear('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')).toThrow();
     expect(journal.read()?.requestKey).toBe(key);
     journal.clear(key);
+  });
+
+  it('transfers an old tab marker before advancing a shared journal', () => {
+    const actor = 'shared-transfer', name = 'ag-workflow-recovery-v1:' + actor;
+    localStorage.removeItem(name); sessionStorage.removeItem(name);
+    const first = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', second = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    workflowJournal(actor).reserve({ action: 'publish', requestKey: first });
+    const journal = sharedWorkflowJournal(actor);
+    expect(journal.read()?.requestKey).toBe(first);
+    journal.replace(first, { action: 'publish', requestKey: second });
+    expect(sessionStorage.getItem(name)).toBeNull();
+    expect(sharedWorkflowJournal(actor).read()?.requestKey).toBe(second);
+    journal.clear(second);
+  });
+
+  it('rejects conflicting old and shared markers without deleting either', () => {
+    const actor = 'shared-conflict', name = 'ag-workflow-recovery-v1:' + actor;
+    localStorage.removeItem(name); sessionStorage.removeItem(name);
+    workflowJournal(actor).reserve({ action: 'save', requestKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' });
+    workflowJournal(actor, () => localStorage).reserve({ action: 'save', requestKey: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' });
+    expect(() => sharedWorkflowJournal(actor).read()).toThrow();
+    expect(localStorage.getItem(name)).not.toBeNull();
+    expect(sessionStorage.getItem(name)).not.toBeNull();
+    localStorage.removeItem(name); sessionStorage.removeItem(name);
+  });
+
+  it('adopts an unresolved key created after another editor mounted instead of writing', () => {
+    const actor = 'shared-adopt', name = 'ag-workflow-recovery-v1:' + actor;
+    localStorage.removeItem(name); sessionStorage.removeItem(name);
+    const journal = sharedWorkflowJournal(actor);
+    const first = createWorkflowRetry(() => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', journal);
+    const second = createWorkflowRetry(() => 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', journal);
+    const original = first.prepare('save', '/workflows', { title: 'Private' });
+    expect(() => second.prepare('save', '/workflows', { title: 'Other' })).toThrow();
+    expect(second.restored).toBe(true);
+    expect(second.requestKey).toBe(original.requestKey);
+    first.confirm();
+    expect(() => second.prepare('save', '/workflows', {})).toThrow();
+  });
+
+  it('does not repeat a live pending mutation after another editor cleared its marker', () => {
+    const actor = 'shared-cleared', name = 'ag-workflow-recovery-v1:' + actor;
+    localStorage.removeItem(name); sessionStorage.removeItem(name);
+    const journal = sharedWorkflowJournal(actor);
+    const first = createWorkflowRetry(() => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', journal);
+    const original = first.prepare('save', '/workflows', { title: 'Draft' });
+    journal.clear(original.requestKey);
+    expect(() => first.prepare('save', '/workflows', { title: 'Draft' })).toThrow();
+    expect(first.restored).toBe(true);
+  });
+
+  it('does not queue or execute a mutation when the browser-wide lock is held', async () => {
+    let calls = 0;
+    const locks = { request: async (_name: string, options: LockOptions, callback: LockGrantedCallback) => {
+      expect(options).toEqual({ mode: 'exclusive', ifAvailable: true });
+      return callback(null);
+    } } as unknown as LockManager;
+    await expect(withWorkflowLock('actor', async () => { calls++; }, locks)).rejects.toThrow();
+    expect(calls).toBe(0);
   });
 
   it('identifies HTTP conflicts without assuming network errors are definitive', () => {

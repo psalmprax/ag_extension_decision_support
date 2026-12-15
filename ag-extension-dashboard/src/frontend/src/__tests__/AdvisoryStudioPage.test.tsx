@@ -255,6 +255,7 @@ describe('AdvisoryStudioPage Component', () => {
     await screen.findByText(/could not be saved/i);
     expect(screen.getByText('Save draft').closest('button')).toBeDisabled();
     fireEvent.click(screen.getByText('Review saved protocols'));
+    await screen.findByText(/Select a saved protocol/i);
     expect(screen.getByText('Save draft').closest('button')).toBeDisabled();
     expect(screen.getByText('Publish').closest('button')).toBeDisabled();
   });
@@ -271,6 +272,7 @@ describe('AdvisoryStudioPage Component', () => {
     fireEvent.click(screen.getByText('Save draft'));
     await screen.findByText(/could not be saved/i);
     fireEvent.click(screen.getByText('Review saved protocols'));
+    await screen.findByText(/Select a saved protocol/i);
     fireEvent.click(screen.getByText('Cached protocol'));
     await screen.findByDisplayValue('Current protocol');
     expect(get).toHaveBeenCalledWith('/workflows/wf-test-123');
@@ -294,6 +296,7 @@ describe('AdvisoryStudioPage Component', () => {
     fireEvent.click(screen.getByText('Save draft'));
     await screen.findByText(/could not be saved/i);
     fireEvent.click(screen.getByText('Review saved protocols'));
+    await screen.findByText(/Select a saved protocol/i);
     fireEvent.click(screen.getByText('Cached protocol'));
     await screen.findByText('Saved protocols could not be loaded.');
     expect(screen.getByText('Save draft').closest('button')).toBeDisabled();
