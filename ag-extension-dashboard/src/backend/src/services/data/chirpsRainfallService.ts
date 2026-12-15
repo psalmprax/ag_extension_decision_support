@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
-import { rateLimitedFetch } from '@/services/externalApiGuard';
+import { rateLimitedFetch, rateLimitedUncachedFetch } from '@/services/externalApiGuard';
 import { assessSourceUseWithRegistry } from '@/services/dataSourceRegistryService';
 import { logger } from '@/utils/logger';
 
@@ -60,7 +61,8 @@ function validateMonth(month: string): void {
   if (requested > currentMonth) throw new Error('Future months are not available');
 }
 
-async function extractPixel(url: string, latitude: number, longitude: number): Promise<number> {
+async function extractPixel(url: string, latitude: number, longitude: number, signal: AbortSignal): Promise<number> {
+  signal.throwIfAborted();
   const halfCell = GRID_RESOLUTION_DEGREES / 2;
   const args = [
     '-q',
@@ -82,10 +84,12 @@ async function extractPixel(url: string, latitude: number, longitude: number): P
   const binary = process.env.GDAL_TRANSLATE_BIN || 'gdal_translate';
   const result = await execFileAsync(binary, args, {
     timeout: 45000,
+    signal,
     maxBuffer: 1024 * 1024,
     encoding: 'utf8',
     windowsHide: true,
   });
+  signal.throwIfAborted();
   const stdout = typeof result.stdout === 'string' ? result.stdout : String(result.stdout);
   const stderr = typeof result.stderr === 'string' ? result.stderr : String(result.stderr);
   if (!stdout.trim()) {
@@ -120,12 +124,30 @@ export class ChirpsRainfallService {
     }
 
     const sourceUrl = chirpsMonthlyUrl(month);
-    const cacheKey = `monthly-africa:${month}:${latitude.toFixed(3)}:${longitude.toFixed(3)}`;
+    // Partition cached observations by the reviewed policy, not merely the product URL.
+    const fingerprint = (policy: unknown) => createHash('sha256').update(JSON.stringify(policy)).digest('hex');
+    const policyRevision = fingerprint(rights.policy);
+    const cacheKey = JSON.stringify(['monthly-africa', month, latitude, longitude, policyRevision]);
+    const assertCurrentRights = async () => {
+      const current = await assessSourceUseWithRegistry('chirps3', 'advisory_context', 'regional');
+      if (!current.allowed || fingerprint(current.policy) !== policyRevision) {
+        throw new Error('CHIRPS source rights changed during retrieval');
+      }
+    };
 
     try {
-      const rainfallMm = await rateLimitedFetch<number>('chirps', cacheKey, () =>
-        extractPixel(sourceUrl, latitude, longitude),
-      );
+      const sample = async (signal: AbortSignal) => {
+        const value = await extractPixel(sourceUrl, latitude, longitude, signal);
+        await assertCurrentRights();
+        signal.throwIfAborted();
+        return value;
+      };
+      // Advisory permission alone does not grant storage permission.
+      const rainfallMm = rights.policy?.allowed.persistent_storage === true
+        ? await rateLimitedFetch<number>('chirps', cacheKey, sample)
+        : await rateLimitedUncachedFetch<number>('chirps', sample);
+      // Also revalidate a cache hit before exposing it to the caller.
+      await assertCurrentRights();
       return {
         source: 'CHIRPS v3 monthly Africa',
         dataStatus: 'regional_estimate',
@@ -137,13 +159,9 @@ export class ChirpsRainfallService {
         attribution: rights.attribution ?? '',
         interpretation: 'Estimated accumulated precipitation for the grid cell covering this coordinate. It is not a farm rain-gauge reading or a stand-alone basis for an input prescription.',
       };
-    } catch (error) {
-      logger.warn('CHIRPS monthly raster sample unavailable:', {
-        month,
-        latitude,
-        longitude,
-        error: error instanceof Error ? error.message : 'Unknown error',
-      });
+    } catch {
+      // Coordinates and transport errors may contain private location information.
+      logger.warn('CHIRPS monthly raster sample unavailable', { month });
       return {
         source: 'CHIRPS v3 monthly Africa',
         dataStatus: 'unavailable',
@@ -154,7 +172,7 @@ export class ChirpsRainfallService {
         sourceUrl,
         attribution: rights.attribution ?? '',
         interpretation: 'A gridded monthly rainfall estimate, not a local rain-gauge observation.',
-        reason: 'The requested monthly raster is not published yet or could not be sampled.',
+        reason: 'The requested rainfall observation could not be retrieved or its current source permissions could not be confirmed.',
       };
     }
   }

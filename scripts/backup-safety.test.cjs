@@ -267,3 +267,34 @@ test('the deploy names dumps for what they hold, and the backup service cannot h
   assert.match(PRODUCTION, /timeout 300 docker compose [^\n]* pull --quiet db-backup/);
   assert.match(PRODUCTION, /timeout 60 docker compose [^\n]* up -d --no-deps --force-recreate db-backup/);
 });
+
+test('stage auto-deploy requires a fresh dump before extension DDL and backend recreation', () => {
+  const stage = fs.readFileSync(path.join(WORKFLOWS, 'deploy-stage.yml'), 'utf8');
+  const dump = stage.indexOf('bash ../scripts/pre-deploy-dump.sh ag-dashboard-db');
+  const extensions = stage.indexOf('echo "=== ensure db extensions exist');
+  const cutover = stage.indexOf('up -d --build --force-recreate backend frontend');
+  assert.ok(dump > 0 && extensions > dump && cutover > extensions);
+  assert.match(stage.slice(dump, dump + 240), /\|\| exit 1/);
+  assert.match(stage.slice(dump, dump + 240), /backups\/stage-pre-deploy/);
+});
+
+test('stage auto-deploy refuses a head different from the tested workflow SHA', () => {
+  const stage = fs.readFileSync(path.join(WORKFLOWS, 'deploy-stage.yml'), 'utf8');
+  const fetch = stage.indexOf('git fetch --prune "$AUTH_URL"');
+  const before = stage.indexOf('if [ "$(git rev-parse refs/remotes/origin/stage)" != "${{ github.sha }}" ]');
+  const merge = stage.indexOf('git merge --ff-only refs/remotes/origin/stage');
+  const after = stage.indexOf('if [ "$(git rev-parse HEAD)" != "${{ github.sha }}" ]');
+  const dump = stage.indexOf('bash ../scripts/pre-deploy-dump.sh ag-dashboard-db');
+  assert.ok(fetch > 0 && before > fetch && merge > before && after > merge && dump > after);
+  assert.match(stage.slice(before, merge), /exit 1/);
+  assert.match(stage.slice(after, dump), /exit 1/);
+  assert.match(stage, /github\.ref == 'refs\/heads\/stage' && \(github\.event_name/);
+});
+
+test('manual stage safe deploy also stops before cutover when the dump fails', () => {
+  const stage = fs.readFileSync(path.join(ROOT, 'scripts', 'deploy_stage_safe.sh'), 'utf8');
+  const dump = stage.indexOf('bash ../scripts/pre-deploy-dump.sh ag-dashboard-db');
+  const cutover = stage.indexOf('up -d --build --remove-orphans');
+  assert.ok(dump > 0 && cutover > dump);
+  assert.match(stage.slice(dump, cutover), /\|\| exit 1/);
+});

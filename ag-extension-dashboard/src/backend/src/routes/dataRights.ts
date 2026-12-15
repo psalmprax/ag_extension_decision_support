@@ -5,7 +5,7 @@ import { appendChainedAuditEntry } from '@/services/audit/auditChain';
 import { logger } from '@/utils/logger';
 import { safeError } from '@/utils/safeResponse';
 import { auditDataAction, getFarmerForPrincipal, principalFromRequest } from '@/services/dataGovernanceService';
-import { purgeStoredUpload } from '@/services/uploadService';
+import { reconcileUploadErasure } from '@/services/uploadErasure';
 
 const router = Router();
 router.use(authorize(['admin', 'regional_manager', 'extension_officer', 'farmer']));
@@ -213,6 +213,13 @@ router.delete('/farmers/:farmerId', async (req: Request, res: Response) => {
          RETURNING id, is_active`,
         [farmerId]
       );
+      // Record the purge intent atomically with anonymisation. Also retry
+      // historical logical deletions for which removal was never acknowledged.
+      await client.query(
+        `UPDATE upload_records SET status = 'deletion_pending'
+          WHERE farmer_id = $1 AND (status <> 'deleted' OR purge_confirmed_at IS NULL)`,
+        [farmerId]
+      );
       return anonymised.rows[0] ?? null;
     });
     if (!result) return res.status(404).json({ success: false, error: 'Farmer not found' });
@@ -228,16 +235,16 @@ router.delete('/farmers/:farmerId', async (req: Request, res: Response) => {
          AND content <> '[deleted]'`,
       [farmerId, JSON.stringify({ deletedAt: new Date().toISOString(), deletedBy: user.userId, erasure: true })]
     );
-    const uploads = await query<{ storage_key: string }>(
-      `UPDATE upload_records SET status = 'deleted', deleted_at = COALESCE(deleted_at, NOW())
-       WHERE farmer_id = $1 AND status = 'active' RETURNING storage_key`,
-      [farmerId]
-    );
-    await Promise.all(uploads.rows.map(upload => purgeStoredUpload(upload.storage_key)));
-    await auditDataAction(user, 'farmer_data_deleted', {
-      farmerId, idempotent: farmer.is_active === false, purgedUploads: uploads.rows.length, erasedMessages: erased.rowCount ?? 0,
+    const uploads = await reconcileUploadErasure({ farmerId, budgetMs: 5_000 });
+    const pending = uploads.pending > 0;
+    await auditDataAction(user, pending ? 'farmer_data_deletion_pending' : 'farmer_data_deleted', {
+      farmerId, idempotent: farmer.is_active === false, purgedUploads: uploads.purged,
+      pendingUploads: uploads.pending, erasedMessages: erased.rowCount ?? 0,
     });
 
+    if (pending) {
+      return res.status(202).json({ success: true, data: { farmerId, status: 'deletion_pending', pendingUploads: uploads.pending } });
+    }
     return res.json({ success: true, data: { farmerId, status: 'deleted' } });
   } catch (error) {
     logger.error('Farmer data deletion error:', error);

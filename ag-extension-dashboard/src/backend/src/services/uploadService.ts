@@ -1,8 +1,10 @@
+import { trustedWriteEvidenceSql, assertWriteEvidenceIsolation } from '@/services/uploadWriteEvidencePrivileges';
 import crypto from 'crypto';
 import path from 'path';
-import { query } from '@/services/databaseService';
+import { query, withTransaction } from '@/services/databaseService';
+import type { PoolClient } from 'pg';
 import { logger } from '@/utils/logger';
-import { scanForStorage, type StoredScanStatus } from '@/services/malwareScanService';
+import { scanForStorage } from '@/services/malwareScanService';
 import { objectStorage } from '@/services/objectStorageService';
 import { detectVideoContainer } from '@/services/videoContainer';
 
@@ -156,18 +158,47 @@ function safeOriginalName(name: string): string {
   return basename.slice(0, 255) || 'upload';
 }
 
-async function checkStorageQuota(ownerUserId: string, incomingBytes: number): Promise<void> {
-  const usage = await query<{ used: string | number | null }>(
-    // Only bytes actually stored count: deleted uploads and files lost from storage ('missing') do not.
-    'SELECT COALESCE(SUM(size_bytes), 0) AS used FROM upload_records WHERE owner_user_id = $1 AND status <> ALL($2::text[])',
-    [ownerUserId, ['deleted', 'missing']]
-  );
+async function checkStorageQuota(ownerUserId: string, incomingBytes: number, client?: PoolClient): Promise<void> {
+  const sql = 'SELECT COALESCE(SUM(size_bytes), 0) AS used FROM upload_records WHERE owner_user_id = $1 AND status <> ALL($2::text[])';
+  const params = [ownerUserId, ['deleted', 'missing']];
+  type Usage = { used: string | number | null };
+  const usage = client ? await client.query<Usage>(sql, params) : await query<Usage>(sql, params);
   const used = Number(usage.rows[0]?.used ?? 0);
+  if (!Number.isSafeInteger(used) || used < 0 || !Number.isSafeInteger(USER_QUOTA_BYTES) || USER_QUOTA_BYTES <= 0) {
+    throw new Error('Storage quota could not be verified');
+  }
   if (used + incomingBytes > USER_QUOTA_BYTES) {
     throw new Error(
       `Storage quota exceeded (${Math.round(used / 1024 / 1024)} MB of ${Math.round(USER_QUOTA_BYTES / 1024 / 1024)} MB used). Delete old uploads to free space.`
     );
   }
+}
+
+/** Serialize all application upload-record creation paths for the same owner.
+ * The quota read is a separate READ COMMITTED statement after the owner lock,
+ * so it observes reservations committed by a preceding concurrent writer.
+ * No cloud or scanner calls are performed while the DB lock is held.
+ */
+async function withUploadQuota<T>(
+  ownerUserId: string, incomingBytes: number, quotaExempt: boolean,
+  write: (client: PoolClient) => Promise<T>,
+  farmerId?: string,
+  onCommitAttempt?: () => void,
+): Promise<T> {
+  return withTransaction(async client => {
+    await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    const owner = await client.query('SELECT id FROM users WHERE id = $1 AND is_active IS TRUE FOR UPDATE', [ownerUserId]);
+    if (owner.rowCount !== 1) throw new Error('Upload owner was not found');
+    if (!quotaExempt) await checkStorageQuota(ownerUserId, incomingBytes, client);
+    // Farmer erasure locks this same row. The insert must occur while the
+    // farmer is still active, so a concurrent erasure either sees the new
+    // upload or prevents creation after anonymisation.
+    if (farmerId) {
+      const farmer = await client.query('SELECT id FROM farmers WHERE id = $1 AND is_active IS TRUE FOR UPDATE', [farmerId]);
+      if (farmer.rowCount !== 1) throw new Error('Upload farmer is no longer active');
+    }
+    return write(client);
+  }, onCommitAttempt);
 }
 
 export async function saveUpload(input: UploadInput): Promise<UploadResult> {
@@ -189,54 +220,55 @@ export async function saveUpload(input: UploadInput): Promise<UploadResult> {
   const storageKey = `${crypto.randomUUID()}${UPLOAD_TYPES[mimeType]}`;
   const sha256 = crypto.createHash('sha256').update(input.buffer).digest('hex');
 
-  // Persist to unified object storage (Cloudflare R2, S3, B2, or Local Disk)
-  const stored = await objectStorage.putObject({
-    key: storageKey,
-    buffer: input.buffer,
-    contentType: mimeType,
-    metadata: {
-      ownerUserId: input.ownerUserId,
-      farmerId: input.farmerId || '',
-      originalName: safeOriginalName(input.originalName),
-    },
-  });
-
-  try {
-    const result = await query<{ id: string; tenant_id: string | null }>(
+  // Reserve quota, identity and the independent write intent before any bytes
+  // can reach storage. The non-readable row lets erasure discover this upload.
+  const row = await withUploadQuota(input.ownerUserId, input.buffer.length, Boolean(input.quotaExempt), async client => {
+    const result = await client.query<{ id: string }>(
       `INSERT INTO upload_records
-        (tenant_id, owner_user_id, farmer_id, storage_key, original_name, mime_type, size_bytes, sha256, scan_status)
-       SELECT u.tenant_id, $1, $2, $3, $4, $5, $6, $7, $8
-       FROM users u WHERE u.id = $1
-       RETURNING id, tenant_id`,
-      [
-        input.ownerUserId,
-        input.farmerId ?? null,
-        storageKey,
-        safeOriginalName(input.originalName),
-        mimeType,
-        input.buffer.length,
-        sha256,
-        scanStatus,
-      ]
+        (tenant_id, owner_user_id, farmer_id, storage_key, original_name, mime_type, size_bytes, sha256, scan_status, status)
+       SELECT u.tenant_id, $1, $2, $3, $4, $5, $6, $7, $8, 'server_pending'
+       FROM users u WHERE u.id = $1 AND u.is_active IS TRUE
+       RETURNING id`,
+      [input.ownerUserId, input.farmerId ?? null, storageKey, safeOriginalName(input.originalName),
+        mimeType, input.buffer.length, sha256, scanStatus]
     );
-
-    const row = result.rows[0];
-    if (!row) throw new Error('Upload owner was not found');
-
-    return {
-      id: row.id,
-      storageKey,
-      originalName: safeOriginalName(input.originalName),
-      mimeType,
-      size: input.buffer.length,
-      sha256,
-      url: stored.url,
-    };
-  } catch (error) {
-    await objectStorage.deleteObject(storageKey);
-    logger.error('Upload record creation failed:', error);
-    throw error;
-  }
+    const inserted = result.rows[0];
+    if (!inserted) throw new Error('Upload owner was not found');
+    const intent = await client.query(
+      `INSERT INTO upload_promotion_intents(final_key,upload_id,sha256,kind)
+       VALUES ($1,$2,$3,'standard')`, [storageKey, inserted.id, sha256]);
+    if (intent.rowCount !== 1) throw new Error('Standard upload intent was not recorded');
+    return inserted;
+  }, input.farmerId);
+  // A failure or lost acknowledgement leaves a durable writing intent. A
+  // conditional refusal is not permission to delete a possibly foreign object.
+  const stored = await objectStorage.putObject({
+    key: storageKey, buffer: input.buffer, contentType: mimeType, createOnly: true,
+  });
+  const marked = await query(
+    `UPDATE upload_promotion_intents SET state='written',written_at=NOW()
+      WHERE final_key=$1 AND upload_id=$2 AND kind='standard' AND state='writing'`,
+    [storageKey, row.id]);
+  if (marked.rowCount !== 1) throw new Error('Standard upload write intent ownership lost');
+  const activated = await withTransaction(async client => {
+    const result = await client.query(
+      `UPDATE upload_records ur SET status='active'
+        WHERE ur.id=$1 AND ur.storage_key=$2 AND ur.status='server_pending'
+          AND EXISTS (SELECT 1 FROM users u WHERE u.id=ur.owner_user_id AND u.is_active IS TRUE)
+          AND (ur.farmer_id IS NULL OR EXISTS (SELECT 1 FROM farmers f WHERE f.id=ur.farmer_id AND f.is_active IS TRUE))`,
+      [row.id, storageKey]);
+    const settled = result.rowCount === 1
+      ? await client.query("DELETE FROM upload_promotion_intents WHERE final_key=$1 AND upload_id=$2 AND kind='standard' AND state='written'", [storageKey, row.id])
+      : await client.query("UPDATE upload_promotion_intents SET state='purge_pending' WHERE final_key=$1 AND upload_id=$2 AND kind='standard' AND state='written'", [storageKey, row.id]);
+    if (settled.rowCount !== 1) throw new Error('Standard upload intent ownership lost');
+    return result.rowCount === 1;
+  });
+  if (!activated) throw new Error('Upload no longer authorized for activation');
+  return {
+    id: row.id, storageKey, originalName: safeOriginalName(input.originalName), mimeType,
+    size: input.buffer.length, sha256,
+    url: process.env.NODE_ENV === 'production' ? `/api/v1/upload/file/${storageKey}` : stored.url,
+  };
 }
 
 export async function readStoredUpload(storageKey: string): Promise<Buffer> {
@@ -268,7 +300,48 @@ export async function markUploadMissing(storageKey: string): Promise<void> {
 
 export async function purgeStoredUpload(storageKey: string): Promise<void> {
   const cleanKey = path.basename(storageKey);
-  await objectStorage.deleteObject(cleanKey);
+  await objectStorage.deleteObject(cleanKey, { strict: true });
+}
+
+// Enabling production staging requires explicit operator attestation and no configured
+// public URL. This is not a substitute for actually testing the bucket/CDN policy.
+const STAGING_PREFIX = 'direct-staging-';
+
+// Read the current account and farmer assignment from the database, not the
+// role/tenant snapshot taken when a URL was issued. Only the system admin may
+// access a farmer across organisations; other admins must share its tenant.
+// The SQL fragment only accepts these two internal, fixed expressions.
+function directFarmerScope(farmer: '$2::uuid' | 'ur.farmer_id'): string {
+  return `(${farmer} IS NULL OR EXISTS (
+    SELECT 1 FROM farmers f WHERE f.id = ${farmer}
+      AND f.is_active IS TRUE AND f.is_demo IS NOT TRUE
+      AND ((u.role = 'admin' AND u.is_system_admin IS TRUE)
+        OR (u.tenant_id IS NOT NULL AND u.tenant_id = f.tenant_id AND (
+          u.role = 'admin'
+          OR (u.role IN ('extension_officer', 'agent') AND f.assigned_officer_id = u.id)
+          OR (u.role = 'regional_manager' AND u.region IS NOT NULL AND u.region = f.region)
+          OR (u.role = 'farmer' AND f.user_id = u.id)
+        )))
+  ))`;
+}
+
+const DIRECT_ACCOUNT_SCOPE = `u.is_active IS TRUE AND u.is_demo IS NOT TRUE
+  AND u.role IN ('admin', 'extension_officer', 'agent', 'regional_manager', 'farmer')`;
+const CURRENT_RESERVATION_SCOPE = `EXISTS (
+  SELECT 1 FROM users u WHERE u.id = ur.owner_user_id
+    AND ${DIRECT_ACCOUNT_SCOPE}
+    AND u.tenant_id IS NOT DISTINCT FROM ur.tenant_id
+    AND ${directFarmerScope('ur.farmer_id')}
+)`;
+async function assertDirectUploadAllowed(): Promise<void> {
+  if (process.env.NODE_ENV === 'production' &&
+      (process.env.DIRECT_UPLOAD_STAGING_ENABLED !== 'true' ||
+       process.env.DIRECT_UPLOAD_PRIVATE_BUCKET_VERIFIED !== 'true' ||
+       process.env.DIRECT_UPLOAD_WRITE_BARRIER_WORKFLOW_VERIFIED !== 'true' ||
+       objectStorage.getConfig().publicUrl)) {
+    throw new Error('Direct uploads are temporarily unavailable in production; use the standard upload endpoint.');
+  }
+  await assertWriteEvidenceIsolation();
 }
 
 export async function createDirectUploadPresign(params: {
@@ -278,30 +351,30 @@ export async function createDirectUploadPresign(params: {
   ownerUserId: string;
   farmerId?: string;
 }): Promise<{ uploadUrl: string; storageKey: string; publicUrl?: string | null }> {
-  if (params.sizeBytes <= 0 || params.sizeBytes > MAX_UPLOAD_BYTES) {
+  await assertDirectUploadAllowed();
+  if (!Number.isSafeInteger(params.sizeBytes) || params.sizeBytes <= 0 || params.sizeBytes > MAX_UPLOAD_BYTES) {
     throw new Error(`File size must be between 1 byte and ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB`);
   }
 
   const mimeType = normalizeMimeType(params.mimeType);
   await checkStorageQuota(params.ownerUserId, params.sizeBytes);
 
-  const storageKey = `${crypto.randomUUID()}${UPLOAD_TYPES[mimeType]}`;
+  const storageKey = `${STAGING_PREFIX}${crypto.randomUUID()}${UPLOAD_TYPES[mimeType]}`;
+  if (objectStorage.getConfig().publicUrl) throw new Error('Direct upload staging requires private object storage');
   const uploadUrl = await objectStorage.getPresignedUploadUrl({
     key: storageKey,
     contentType: mimeType,
-    expiresInSeconds: 3600,
-    // Storage refuses a body of any other size: confirming reads the file, so it must stay bounded.
+    expiresInSeconds: 900,
     contentLength: params.sizeBytes,
   });
 
-  const config = objectStorage.getConfig();
-  const publicUrl = config.publicUrl ? `${config.publicUrl.replace(/\/+$/, '')}/${storageKey}` : null;
-
-  await query(
+  const reservation = await withUploadQuota(params.ownerUserId, params.sizeBytes, false, client => client.query(
     `INSERT INTO upload_records
-      (tenant_id, owner_user_id, farmer_id, storage_key, original_name, mime_type, size_bytes, sha256, status)
-     SELECT u.tenant_id, $1, $2, $3, $4, $5, $6, $7, 'pending'
-     FROM users u WHERE u.id = $1`,
+      (tenant_id, owner_user_id, farmer_id, storage_key, direct_staging_key, original_name, mime_type, size_bytes, sha256, status)
+     SELECT u.tenant_id, $1, $2, $3, $3, $4, $5, $6, $7, 'pending'
+     FROM users u WHERE u.id = $1 AND ${DIRECT_ACCOUNT_SCOPE}
+       AND ${directFarmerScope('$2::uuid')}
+     RETURNING id`,
     [
       params.ownerUserId,
       params.farmerId ?? null,
@@ -311,91 +384,187 @@ export async function createDirectUploadPresign(params: {
       params.sizeBytes,
       'pending',
     ]
-  );
+  ), params.farmerId);
+  if (reservation.rowCount !== 1) throw new Error('Direct upload reservation not authorized');
 
-  return { uploadUrl, storageKey, publicUrl };
+  return { uploadUrl, storageKey, publicUrl: null };
 }
 
-/** A direct upload that failed its checks: its file is removed and its record closed. */
-async function discardDirectUpload(storageKey: string, ownerUserId: string): Promise<void> {
-  await objectStorage.deleteObject(storageKey);
-  await query(
-    `UPDATE upload_records SET status = 'deleted', deleted_at = NOW()
-      WHERE storage_key = $1 AND owner_user_id = $2 AND status = 'pending'`,
-    [storageKey, ownerUserId]
-  );
+interface StagedUploadRow {
+  id: string;
+  storage_key: string;
+  original_name: string;
+  mime_type: string;
+  size_bytes: number;
+  sha256: string;
+  status: string;
+  scan_status: string | null;
 }
 
-/**
- * Activates a file the client put in object storage itself. It gets the checks a file sent
- * through the API gets: the declared size and type, and the malware scan. Without them a direct
- * upload would bypass all three.
- */
-export async function confirmDirectUpload(storageKey: string, ownerUserId: string): Promise<UploadResult> {
-  const cleanKey = path.basename(storageKey);
-  const pending = await query<{ mime_type: string; size_bytes: number }>(
-    `SELECT mime_type, size_bytes FROM upload_records
-      WHERE storage_key = $1 AND owner_user_id = $2 AND status = 'pending'`,
-    [cleanKey, ownerUserId]
+async function findStagedUpload(stagingKey: string, ownerUserId: string): Promise<StagedUploadRow | undefined> {
+  const result = await query<StagedUploadRow>(
+    `SELECT id, storage_key, original_name, mime_type, size_bytes, sha256, status, scan_status
+     FROM upload_records ur
+     WHERE direct_staging_key = $1 AND owner_user_id = $2
+       AND (status = 'active' OR (status = 'pending' AND created_at >= NOW() - INTERVAL '1 hour'))
+       AND ${CURRENT_RESERVATION_SCOPE}`,
+    [stagingKey, ownerUserId]
   );
-  const record = pending.rows[0];
-  if (!record) {
-    throw new Error('Upload record not found or not owned by user');
-  }
-  const storedSize = await objectStorage.objectSize(cleanKey);
-  if (storedSize === null) {
-    throw new Error('Object not found in storage. Ensure direct upload finished before confirming.');
-  }
-  // Checked before reading: a client could put far more than it declared.
-  if (storedSize !== Number(record.size_bytes)) {
-    await discardDirectUpload(cleanKey, ownerUserId);
-    throw new Error('File size does not match the declared size');
-  }
+  return result.rows[0];
+}
 
-  const buffer = await objectStorage.getObject(cleanKey);
-  const mimeType = normalizeMimeType(record.mime_type);
-  let scanStatus: StoredScanStatus;
+function stagedResult(row: StagedUploadRow): UploadResult {
+  if (row.status !== 'active' || row.scan_status !== 'clean' || row.storage_key.startsWith(STAGING_PREFIX)) {
+    throw new Error('Direct upload has not been safely activated');
+  }
+  return {
+    id: row.id, storageKey: row.storage_key, originalName: row.original_name,
+    mimeType: normalizeMimeType(row.mime_type), size: Number(row.size_bytes),
+    sha256: row.sha256, url: `/api/v1/upload/file/${row.storage_key}`,
+  };
+}
+
+async function cleanStagingObject(key: string): Promise<void> {
+  // A signed PUT may recreate this staging object until expiry. The bucket must
+  // have a lifecycle rule for the staging prefix; it can never overwrite final data.
+  try { await objectStorage.deleteObject(key, { strict: true }); }
+  catch (error) { logger.warn('Direct upload staging cleanup requires reconciliation:', error); }
+}
+
+/** Allocate a permanent key and durable intent while the scoped reservation is locked. */
+async function reservePromotion(recordId: string, stagingKey: string, ownerUserId: string, finalKey: string, sha256: string): Promise<boolean> {
+  return withTransaction(async client => {
+    const locked = await client.query(
+      `SELECT id FROM upload_records ur
+        WHERE id = $1 AND direct_staging_key = $2 AND owner_user_id = $3
+          AND status = 'pending' AND storage_key = $2
+          AND created_at >= NOW() - INTERVAL '1 hour' AND ${CURRENT_RESERVATION_SCOPE}
+        FOR UPDATE`,
+      [recordId, stagingKey, ownerUserId]
+    );
+    if (locked.rowCount !== 1) return false;
+    await client.query('INSERT INTO upload_object_keys(storage_key) VALUES ($1)', [finalKey]);
+    await client.query(
+      `INSERT INTO upload_promotion_intents(final_key, upload_id, sha256) VALUES ($1,$2,$3)`,
+      [finalKey, recordId, sha256]
+    );
+    return true;
+  });
+}
+
+/** Activation and retirement of the intent are atomic. A losing promotion remains durable. */
+async function activatePromotion(recordId: string, stagingKey: string, ownerUserId: string, finalKey: string, sha256: string): Promise<StagedUploadRow | undefined> {
+  return withTransaction(async client => {
+    const activated = await client.query<StagedUploadRow>(
+      `UPDATE upload_records ur SET storage_key = $3, sha256 = $4, scan_status = 'clean', status = 'active',
+             scan_attempted_at = NOW()
+       WHERE direct_staging_key = $1 AND owner_user_id = $2 AND storage_key = $1
+         AND status = 'pending' AND created_at >= NOW() - INTERVAL '1 hour'
+         AND ${CURRENT_RESERVATION_SCOPE}
+       RETURNING id, storage_key, original_name, mime_type, size_bytes, sha256, status, scan_status`,
+      [stagingKey, ownerUserId, finalKey, sha256]
+    );
+    const settled = activated.rows[0]
+      ? await client.query("DELETE FROM upload_promotion_intents WHERE final_key=$1 AND upload_id=$2 AND state='written'", [finalKey, recordId])
+      : await client.query("UPDATE upload_promotion_intents SET state='purge_pending' WHERE final_key=$1 AND upload_id=$2 AND state='written'", [finalKey, recordId]);
+    if (settled.rowCount !== 1) throw new Error('Promotion intent ownership lost');
+    return activated.rows[0];
+  });
+}
+
+async function promoteScannedBytes(record: StagedUploadRow, stagingKey: string, ownerUserId: string, buffer: Buffer, mimeType: SupportedMimeType): Promise<StagedUploadRow | undefined> {
+  const finalKey = `${crypto.randomUUID()}${UPLOAD_TYPES[mimeType]}`;
+  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+  if (!(await reservePromotion(record.id, stagingKey, ownerUserId, finalKey, sha256))) return undefined;
+  // A crash or uncertain transport acknowledgement leaves the precommitted
+  // writing intent intact. No untracked key may reach the storage provider.
+  await objectStorage.putObject({ key: finalKey, buffer, contentType: mimeType, createOnly: true });
+  const marked = await query(
+    `UPDATE upload_promotion_intents SET state='written', written_at=NOW()
+      WHERE final_key=$1 AND upload_id=$2 AND state='writing'`, [finalKey, record.id]);
+  if (marked.rowCount !== 1) throw new Error('Promotion write intent ownership lost');
   try {
-    if (buffer.length !== Number(record.size_bytes)) throw new Error('File size does not match the declared size');
-    if (!signatureMatches(buffer, mimeType)) throw new Error('File content does not match the declared type');
-    scanStatus = await scanForStorage(buffer);
+    return await activatePromotion(record.id, stagingKey, ownerUserId, finalKey, sha256);
   } catch (error) {
-    // Unless the scanner was only unavailable (the client may confirm again), the file is not kept.
-    const retryable = error instanceof Error && /scanner unavailable/.test(error.message);
-    if (!retryable) await discardDirectUpload(cleanKey, ownerUserId);
+    // The transaction may have committed; never remove a potentially live key.
+    logger.error('Direct upload activation outcome uncertain; durable promotion intent will reconcile', { finalKey, error });
     throw error;
   }
-  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+}
 
-  const result = await query<{
-    id: string;
-    original_name: string;
-    mime_type: string;
-    size_bytes: number;
-    sha256: string;
-  }>(
-    `UPDATE upload_records
-     SET status = 'active', sha256 = $3, scan_status = $4
-     WHERE storage_key = $1 AND owner_user_id = $2 AND status = 'pending'
-     RETURNING id, original_name, mime_type, size_bytes, sha256`,
-    [cleanKey, ownerUserId, sha256, scanStatus]
-  );
-
-  const row = result.rows[0];
-  if (!row) {
-    throw new Error('Upload record not found or not owned by user');
+async function confirmStagedUpload(stagingKey: string, ownerUserId: string): Promise<UploadResult> {
+  const record = await findStagedUpload(stagingKey, ownerUserId);
+  if (!record) throw new Error('Upload record not found, expired or not owned by user');
+  if (record.status === 'active') return stagedResult(record);
+  const bytes = Number(record.size_bytes);
+  if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > MAX_UPLOAD_BYTES) throw new Error('Invalid declared upload size');
+  const mimeType = normalizeMimeType(record.mime_type);
+  const buffer = await objectStorage.readDirectStagingObject(stagingKey, bytes);
+  if (buffer.length !== bytes) throw new Error('File size does not match the declared size');
+  if (!signatureMatches(buffer, mimeType)) throw new Error('File content does not match the declared type');
+  if (await scanForStorage(buffer) !== 'clean') throw new Error('Direct upload requires a clean malware scan');
+  // Never COPY the staging key after scanning. Promote exactly the scanned bytes.
+  const activated = await promoteScannedBytes(record, stagingKey, ownerUserId, buffer, mimeType);
+  if (!activated) {
+    const winner = await findStagedUpload(stagingKey, ownerUserId);
+    if (!winner) throw new Error('Direct upload no longer pending');
+    return stagedResult(winner);
   }
+  await cleanStagingObject(stagingKey);
+  return stagedResult(activated);
+}
 
-  const config = objectStorage.getConfig();
-  const publicUrl = config.publicUrl ? `${config.publicUrl.replace(/\/+$/, '')}/${cleanKey}` : null;
+/** Confirm only staged direct uploads; legacy keys may still be client-writable. */
+export async function confirmDirectUpload(storageKey: string, ownerUserId: string): Promise<UploadResult> {
+  await assertDirectUploadAllowed();
+  if (storageKey !== path.basename(storageKey) || !storageKey.startsWith(STAGING_PREFIX)) {
+    throw new Error('Legacy or invalid direct upload key; request a new staging URL');
+  }
+  if (objectStorage.getConfig().publicUrl) throw new Error('Direct upload staging requires private object storage');
+  return confirmStagedUpload(storageKey, ownerUserId);
+}
 
-  return {
-    id: row.id,
-    storageKey: cleanKey,
-    originalName: row.original_name,
-    mimeType: row.mime_type as SupportedMimeType,
-    size: row.size_bytes,
-    sha256: row.sha256,
-    url: publicUrl || `/api/v1/upload/file/${cleanKey}`,
-  };
+/** Reclaim expired unactivated reservations only after independent write-quiescence evidence. */
+export async function cleanupExpiredStagedUploads(limit = 50): Promise<number> {
+  if (!objectStorage.isCloudConfigured()) return 0;
+  const { rows } = await query<{ id: string; storage_key: string }>(
+    `SELECT id, storage_key FROM upload_records
+     WHERE status = 'pending' AND storage_key = client_write_key
+       AND (direct_staging_key = storage_key OR direct_staging_key IS NULL)
+       AND created_at < NOW() - INTERVAL '1 hour'
+       AND NOT EXISTS (SELECT 1 FROM upload_promotion_intents p WHERE p.upload_id = upload_records.id)
+       AND EXISTS (SELECT 1 FROM upload_client_write_barriers b
+         WHERE b.storage_key = upload_records.client_write_key
+           AND ${trustedWriteEvidenceSql()}
+           AND b.verified_at >= upload_records.created_at + INTERVAL '1 hour'
+           AND b.verified_at <= NOW())
+     ORDER BY purge_attempted_at ASC NULLS FIRST, created_at ASC, id LIMIT $1`,
+    [limit]
+  );
+  let cleaned = 0;
+  for (const row of rows) {
+    try {
+      const attempt = await query(
+        `UPDATE upload_records SET purge_attempted_at = NOW()
+         WHERE id = $1 AND storage_key = $2 AND client_write_key = $2
+           AND status = 'pending' AND created_at < NOW() - INTERVAL '1 hour'
+           AND NOT EXISTS (SELECT 1 FROM upload_promotion_intents p WHERE p.upload_id = upload_records.id)`,
+        [row.id, row.storage_key]
+      );
+      if (!attempt.rowCount) continue;
+      await objectStorage.deleteObject(row.storage_key, { strict: true });
+      const result = await query(
+        `UPDATE upload_records SET status = 'deleted', deleted_at = NOW(), purge_confirmed_at = NOW()
+         WHERE id = $1 AND storage_key = $2 AND client_write_key = $2
+           AND status = 'pending' AND created_at < NOW() - INTERVAL '1 hour'
+           AND NOT EXISTS (SELECT 1 FROM upload_promotion_intents p WHERE p.upload_id = upload_records.id)`,
+        [row.id, row.storage_key]
+      );
+      cleaned += result.rowCount;
+    } catch (error) {
+      // Do not free quota/claim deletion until storage removal is confirmed.
+      logger.warn('Expired direct upload cleanup failed; will retry', { uploadId: row.id, error });
+    }
+  }
+  return cleaned;
 }

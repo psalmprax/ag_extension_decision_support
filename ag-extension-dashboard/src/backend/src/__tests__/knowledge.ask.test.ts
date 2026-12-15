@@ -62,6 +62,29 @@ describe('Knowledge answer availability', () => {
         expect(usageService.recordKnowledgeSearch).not.toHaveBeenCalled();
     });
 
+    it('does not return a successful review-bound answer or a share token when persistence is unconfirmed', async () => {
+        jest.mocked(KnowledgeService.askQuestion).mockResolvedValueOnce({answer:'Safe guidance.',reasoning:'',contextUsed:[],cached:false,answerMode:'generated',reviewStatus:'unavailable'});
+        const res = await request(app).post('/knowledge/ask').send({question:'Maize advice'});
+        expect(res.status).toBe(503);
+        expect(res.body.data).toBeUndefined();
+        expect(usageService.recordKnowledgeSearch).not.toHaveBeenCalled();
+    });
+
+    it('rejects duplicate durable keys without returning an answer or share token', async () => {
+        jest.mocked(KnowledgeService.askQuestion).mockResolvedValueOnce({answer:'not replayed',reasoning:'',contextUsed:[],cached:false,answerMode:'generated',reviewStatus:'unavailable',requestConflict:true});
+        const res=await request(app).post('/knowledge/ask').set('Idempotency-Key','test-key').send({question:'Maize advice'});
+        expect(res.status).toBe(409);
+        expect(res.body).toMatchObject({errorCode:'KNOWLEDGE_REQUEST_ALREADY_COMMITTED'});
+        expect(res.body.data).toBeUndefined();
+        expect(KnowledgeService.askQuestion).toHaveBeenCalledWith('farmer-1','Maize advice',undefined,expect.objectContaining({requestKeyHash:expect.stringMatching(/^[a-f0-9]{64}$/)}));
+    });
+
+    it('rejects conflicting key headers before synthesis', async () => {
+        const res=await request(app).post('/knowledge/ask').set('Idempotency-Key','first').set('X-Idempotency-Key','second').send({question:'Maize advice'});
+        expect(res.status).toBe(400);
+        expect(KnowledgeService.askQuestion).not.toHaveBeenCalled();
+    });
+
     it.each(['generated', 'extractive'] as const)('preserves %s answer mode and quota accounting', async answerMode => {
         jest.mocked(KnowledgeService.askQuestion).mockResolvedValueOnce({
             answer: 'Scout maize fields.', reasoning: '', contextUsed: [], cached: false, answerMode,

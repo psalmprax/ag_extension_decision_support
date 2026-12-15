@@ -5,6 +5,7 @@ import path from 'path';
 const queryMock = jest.fn();
 jest.mock('@/services/databaseService', () => ({
   query: queryMock,
+  withTransaction: (run: (client: { query: typeof queryMock }) => Promise<unknown>) => run({ query: queryMock }),
 }));
 
 import { getFarmerForPrincipal } from '@/services/dataGovernanceService';
@@ -67,10 +68,17 @@ describe('data governance contracts', () => {
   });
 
   it('stores a content-validated upload with an opaque key', async () => {
-    // 1) per-user quota lookup  2) insert of the upload record
+    // Early quota, isolation, owner lock, authoritative quota, reservation and intent, then activation.
     queryMock
       .mockResolvedValueOnce({ rows: [{ used: 0 }] })
-      .mockResolvedValueOnce({ rows: [{ id: 'upload-1', tenant_id: 'tenant-a' }] });
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+      .mockResolvedValueOnce({ rows: [{ id: 'officer-1' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ used: 0 }] })
+      .mockResolvedValueOnce({ rows: [{ id: 'upload-1', tenant_id: 'tenant-a' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // durable intent
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // acknowledged write
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // activation
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // atomic intent retirement
     const result = await saveUpload({
       buffer: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('image')]),
       originalName: '../../field photo.png',
@@ -78,6 +86,11 @@ describe('data governance contracts', () => {
       ownerUserId: 'officer-1',
     });
 
+    expect(queryMock.mock.calls[4][0]).toContain("'server_pending'");
+    expect(queryMock.mock.calls[5][0]).toContain('INSERT INTO upload_promotion_intents');
+    expect(queryMock.mock.calls[6][0]).toContain("state='written'");
+    expect(queryMock.mock.calls[7][0]).toContain("status='active'");
+    expect(queryMock.mock.calls[8][0]).toContain('DELETE FROM upload_promotion_intents');
     expect(result.id).toBe('upload-1');
     expect(result.storageKey).toMatch(/^[a-f0-9-]+\.png$/);
     expect(result.originalName).toBe('field_photo.png');

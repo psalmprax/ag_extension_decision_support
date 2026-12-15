@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { query } from './databaseService';
 import { logger } from '../utils/logger';
 import { AIProviderFactory } from './aiProvider/aiProvider';
@@ -99,7 +98,7 @@ Keep it factual, concise, and immediately applicable to future advisory generati
         try {
             const { region, crop, tenantId, limit = 50 } = options;
             let sql = `SELECT * FROM regional_agronomy_skills WHERE 1=1`;
-            const params: any[] = [];
+            const params: (string | number)[] = [];
 
             if (tenantId) {
                 params.push(tenantId);

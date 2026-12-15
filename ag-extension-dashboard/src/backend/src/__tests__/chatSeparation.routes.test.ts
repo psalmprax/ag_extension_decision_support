@@ -74,6 +74,7 @@ function tokenFor(userId: string, role: string): string {
 
 const sqlCalls = () => mockQuery.mock.calls.filter(c => typeof c[0] === 'string') as Array<[string, unknown[]]>;
 const inserts = () => sqlCalls().filter(([sql]) => sql.includes('INSERT INTO chat_messages'));
+const insertedRole=([sql,params]:[string,unknown[]])=>sql.includes('INSERT INTO advisory_review_intents')?params[9]:params[1];
 
 /** A conversation of the given kind owned by OFFICER_ID about FARMER_RECORD_ID. */
 function conversationOfKind(kind: 'farmer_thread' | 'officer_ai') {
@@ -90,6 +91,9 @@ function conversationOfKind(kind: 'farmer_thread' | 'officer_ai') {
         }
         if (sql.includes('SELECT farmer_id FROM chat_conversations')) {
             return Promise.resolve({ rows: [{ farmer_id: FARMER_RECORD_ID }], rowCount: 1 });
+        }
+        if (sql.includes('INSERT INTO advisory_review_intents')) {
+            return Promise.resolve({rows:[{id:'m2',conversation_id:params?.[0],role:params?.[9],content:params?.[3],metadata:JSON.parse(String(params?.[5])),review_queued:kind==='farmer_thread',created_at:new Date()}],rowCount:1});
         }
         if (sql.includes('INSERT INTO chat_messages')) {
             return Promise.resolve({
@@ -131,7 +135,7 @@ describe('farmer threads vs officers\' private AI chats', () => {
                 .send({ message: 'What causes maize streak?', conversation_id: THREAD_ID });
 
             expect(res.status).toBe(200);
-            expect(inserts().map(([, params]) => params[1])).toEqual(['officer', 'assistant']);
+            expect(inserts().map(insertedRole)).toEqual(['officer', 'assistant']);
         });
 
         it("hides an officer's private AI chat from the farmer it is about", async () => {
@@ -157,6 +161,22 @@ describe('farmer threads vs officers\' private AI chats', () => {
     });
 
     describe('POST /chatbot/messages', () => {
+        it('commits an officer edit and review intent together, without returning the private draft',async()=>{
+            conversationOfKind('farmer_thread');
+            const draft='Check the maize leaves for rust symptoms and call the extension officer.';
+            const sent='Check the maize leaves for rust symptoms and call the extension officer tomorrow.';
+            const res=await request(app).post('/api/chatbot/messages')
+                .set('Authorization',`Bearer ${tokenFor(OFFICER_ID,'extension_officer')}`)
+                .send({conversation_id:THREAD_ID,content:sent,aiDraft:{text:draft}});
+            expect(res.status).toBe(201);
+            const calls=inserts();
+            expect(calls).toHaveLength(1);
+            expect(calls[0][0]).toContain('INSERT INTO advisory_review_intents');
+            expect(insertedRole(calls[0])).toBe('officer');
+            expect(String(calls[0][1][6])).toContain(draft);
+            expect(JSON.stringify(res.body)).not.toContain('AI draft (client-declared)');
+            expect(res.body.data.content).toBe(sent);
+        });
         it.each([
             ['farmer', FARMER_USER_ID, 'user'],
             ['extension_officer', OFFICER_ID, 'officer'],

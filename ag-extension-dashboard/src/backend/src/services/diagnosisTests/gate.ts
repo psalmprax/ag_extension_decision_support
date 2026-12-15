@@ -29,7 +29,7 @@ export interface DiagnosisValidation {
     distinctFarms: number;
 }
 
-interface ClassStatusRow { label: string; samples: number; correct: number; distinct_farmers: number }
+interface ClassStatusRow { label: string; samples: number; correct: number; distinct_farmers: number; correct_farms?: number }
 
 /** diagnosis_eval_runs.model is varchar(200). */
 const MODEL_COLUMN_LENGTH = 200;
@@ -92,7 +92,13 @@ export function validationFor(disease: string, classes: ClassStatusRow[]): Diagn
         return { status: 'not_tested', samples: 0, accuracy: null, wilsonLowerBound: null, distinctFarms };
     }
     const accuracy = correct / samples;
-    const lowerBound = wilsonLowerBound(correct, samples);
+    const photoBound = wilsonLowerBound(correct, samples);
+    // Each farm is one cluster; every photo in a successful cluster must be
+    // correct. Synonym classes may overlap, so use the worst class bound.
+    const farmBounds = rows.map(row => wilsonLowerBound(Number(row.correct_farms), Number(row.distinct_farmers)));
+    const clusterBound = farmBounds.length && farmBounds.every(bound => bound !== null)
+        ? Math.min(...farmBounds.map(bound => bound ?? 0)) : null;
+    const lowerBound = photoBound === null || clusterBound === null ? null : Math.min(photoBound,clusterBound);
     const passed = samples >= MIN_SAMPLES &&
         distinctFarms >= MIN_DISTINCT_FARMS &&
         accuracy >= MIN_ACCURACY &&
@@ -111,12 +117,15 @@ export function validationFor(disease: string, classes: ClassStatusRow[]): Diagn
 export async function withValidation<T extends PlantImageAnalysis>(analysis: T, crop?: string | null): Promise<T & { validation: DiagnosisValidation | null }> {
     let classes: ClassStatusRow[] = [];
     const model = modelIdentity(analysis.provenance);
-    if (crop?.trim() && model) {
+    if (crop?.trim() && model && !model.startsWith('unknown provider/')) {
         try {
             const { rows } = await query<ClassStatusRow>(
-                `SELECT s.label, s.samples, s.correct, s.distinct_farmers
-                   FROM diagnosis_class_status s JOIN diagnosis_eval_runs r ON r.id = s.run_id
-                  WHERE s.crop = $1 AND r.model = $2`,
+                `SELECT s.label,s.samples,s.correct,s.distinct_farmers,s.correct_farms
+                   FROM diagnosis_governed_class_status s
+                  WHERE s.crop=$1 AND s.model=$2 AND s.run_id=(
+                      SELECT r.id FROM diagnosis_eval_runs r
+                       WHERE r.model=$2 AND r.manifest_hash IS NOT NULL AND r.status='finished'
+                       ORDER BY r.finished_at DESC,r.id DESC LIMIT 1)`,
                 [normaliseLabel(crop), model],
             );
             classes = rows;

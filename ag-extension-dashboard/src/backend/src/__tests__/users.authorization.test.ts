@@ -27,7 +27,17 @@ jest.mock('../services/databaseService', () => {
   return {
     getPool: jest.fn(() => ({})),
     query,
-    withTransaction: jest.fn(async (cb: (client: typeof txClient) => Promise<unknown>) => cb(txClient)),
+    withTransaction: jest.fn(async (cb: (client: typeof txClient) => Promise<unknown>) => {
+      const wasActive = targetActive;
+      const snapshot = structuredClone(sessions);
+      try { return await cb(txClient); }
+      catch (error) {
+        targetActive = wasActive;
+        sessions.clear();
+        snapshot.forEach((value, key) => sessions.set(key, value));
+        throw error;
+      }
+    }),
   };
 });
 jest.mock('../services/cacheService', () => ({ getCache: jest.fn(() => null) }));
@@ -68,6 +78,14 @@ const one = (row: unknown): Reply => ({ rows: [row], rowCount: 1 });
 
 /** The fake database: the first route whose SQL fragment matches answers the statement. */
 const SQL_ROUTES: Array<[string, (sql: string, params: unknown[]) => Reply]> = [
+  ['WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', (_sql, params) => {
+    const rows = (params[0] as string[]).map(id => ({
+      id, role: id === 'target' ? 'extension_officer' : 'admin',
+      is_active: id === 'target' ? targetActive : true,
+      is_system_admin: SYSTEM_ADMINS.has(id), tenant_id: 'org-a', is_demo: false,
+    }));
+    return { rows, rowCount: rows.length };
+  }],
   // System-administrator flag, read from the database on every request.
   ['SELECT is_system_admin FROM users', (_sql, params) => one({ is_system_admin: SYSTEM_ADMINS.has(String(params[0])) })],
   // A regional manager's directory is scoped to the region on their own account.
@@ -155,37 +173,40 @@ describe('user management with real authorization and session validation', () =>
     expect((await request(app).get('/protected').set('Authorization', `Bearer ${victim}`)).status).toBe(401);
   });
 
-  it('does not report successful deletion when session revocation fails, and still denies the disabled user', async () => {
+  it('rolls back deactivation when session revocation fails', async () => {
     const victim = token('target', 'extension_officer');
     revocationFails = true;
     expect((await request(app).delete('/users/target').set('Authorization', `Bearer ${token('admin', 'admin')}`)).status).toBe(500);
-    expect((await request(app).get('/protected').set('Authorization', `Bearer ${victim}`)).status).toBe(401);
+    expect(targetActive).toBe(true);
+    expect((await request(app).get('/protected').set('Authorization', `Bearer ${victim}`)).status).toBe(200);
   });
 });
 
 describe('demo accounts in the staff directory', () => {
   const sqlMatching = (needle: string) => mockQuery.mock.calls.map(([sql]) => String(sql)).find(sql => sql.includes(needle));
 
-  it('shows admins demo accounts only in the explicit demo scope, with their origin flagged', async () => {
+  it('shows system admins demo accounts only in the explicit demo scope, with their origin flagged', async () => {
     const base = mockQuery.getMockImplementation()!;
     mockQuery.mockImplementation(async (sql: string, params: unknown[] = []) =>
       sql.includes('AS is_demo')
         ? { rows: [{ id: 'demo-1', email: 'demo@agridemo.com', first_name: 'Demo', last_name: 'User', role: 'extension_officer', is_demo: true }], rowCount: 1 }
         : base(sql, params));
 
-    const res = await request(app).get('/users?dataset=demo').set('Authorization', `Bearer ${token('admin', 'admin')}`);
+    const res = await request(app).get('/users?dataset=demo').set('Authorization', `Bearer ${token('sysadmin', 'admin')}`);
     expect(res.status).toBe(200);
     expect(res.body.data[0]).toMatchObject({ email: 'demo@agridemo.com', isDemo: true });
     expect(sqlMatching('AS is_demo')).toContain('WHERE COALESCE(is_demo, false) = $1');
-    expect(mockQuery.mock.calls.find(([sql]) => String(sql).includes('AS is_demo'))?.[1]).toEqual([true]);
+    expect(mockQuery.mock.calls.find(([sql]) => String(sql).includes('AS is_demo'))?.[1]).toEqual([true, 'sysadmin', 'admin', false]);
+    expect(sqlMatching('AS is_demo')).toContain('directory_actor.is_system_admin = true');
   });
 
   it('hides demo accounts from regional managers and scopes them to their own region', async () => {
     const res = await request(app).get('/users').set('Authorization', `Bearer ${token('manager', 'regional_manager')}`);
     expect(res.status).toBe(200);
-    expect(sqlMatching('AS is_demo')).toContain('WHERE COALESCE(is_demo, false) = $1 AND users.region = $2 AND users.tenant_id = $3');
+    expect(sqlMatching('AS is_demo')).toContain('users.region = directory_actor.region');
+    expect(sqlMatching('AS is_demo')).toContain('users.tenant_id = directory_actor.tenant_id');
     // Real accounts only, and the region and organisation come from the manager's own account, not the request.
-    expect(mockQuery.mock.calls.find(([sql]) => String(sql).includes('AS is_demo'))?.[1]).toEqual([false, 'Rift Valley', 'org-a']);
+    expect(mockQuery.mock.calls.find(([sql]) => String(sql).includes('AS is_demo'))?.[1]).toEqual([false, 'manager', 'regional_manager', false]);
   });
 
   it('never offers demo accounts when picking an officer', async () => {

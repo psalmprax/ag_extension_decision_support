@@ -27,6 +27,7 @@ import * as Sentry from '@sentry/node';
 import { withoutRequestData } from './utils/sentryScrub';
 import app from './app';
 import { runIfLeader } from './services/leaderElection';
+import { startSharedAnswerRetention, stopSharedAnswerRetention } from './workers/sharedAnswerRetentionWorker';
 import { validateStartupConfiguration, logStartupWarnings, shouldProceedAtStartup } from './utils/startupValidation';
 
 // Sentry error tracking
@@ -89,6 +90,7 @@ let pilotTimer: NodeJS.Timeout | null = null;
 let telemetryPruneTimer: NodeJS.Timeout | null = null;
 let partnerTranscribeTimer: NodeJS.Timeout | null = null;
 let uploadRescanTimer: NodeJS.Timeout | null = null;
+let advisoryReviewTimer: NodeJS.Timeout | null = null;
 
 // Runs a startup step with uniform error handling: logs a success line on
 // completion, or a failure line (warn-only for optional services) on error.
@@ -198,12 +200,31 @@ async function startScheduledSms() {
         partnerTranscribeTimer.unref?.();
         // Uploads accepted while the virus scanner was down are scanned once it answers again.
         const { rescanPendingUploads } = await import('./services/uploadRescan');
+        const { cleanupExpiredStagedUploads } = await import('./services/uploadService');
+        const { reconcileUploadErasure } = await import('./services/uploadErasure');
+        const { reconcileDeletedUploads } = await import('./services/uploadDeletionLedger');
+        const { reconcilePromotionIntents } = await import('./services/uploadPromotionIntents');
         uploadRescanTimer = setInterval(() => {
             // Bounded under the interval, so an administrator's "scan now" never waits on an endless run.
             runIfLeader('upload-rescan', () => rescanPendingUploads({ budgetMs: 8 * 60_000 }))
                 .catch(e => logger.warn('Upload rescan tick failed:', e));
+            runIfLeader('direct-upload-cleanup', () => cleanupExpiredStagedUploads())
+                .catch(e => logger.warn('Expired direct upload cleanup tick failed:', e));
+            runIfLeader('upload-erasure', () => reconcileUploadErasure())
+                .catch(e => logger.warn('Upload erasure reconciliation tick failed:', e));
+            runIfLeader('upload-promotion-intents', () => reconcilePromotionIntents())
+                .catch(e => logger.warn('Upload promotion reconciliation tick failed:', e));
+            runIfLeader('upload-deletion-ledger', () => reconcileDeletedUploads())
+                .catch(e => logger.warn('Upload deletion ledger tick failed:', e));
         }, 10 * 60_000);
         uploadRescanTimer.unref?.();
+        const { deliverAdvisoryReviewIntents } = await import('./services/knowledge/advisoryReviewOutbox');
+        advisoryReviewTimer = setInterval(() => {
+            runIfLeader('advisory-review-outbox', () => deliverAdvisoryReviewIntents())
+                .then(result => { if (result?.deadLetters) logger.warn('Advisory review outbox has dead letters', { count: result.deadLetters }); })
+                .catch(() => logger.warn('Advisory review outbox tick failed'));
+        }, 30_000);
+        advisoryReviewTimer.unref?.();
     } catch (error) {
         logger.error('Scheduled SMS polling startup failed:', error);
     }
@@ -228,6 +249,8 @@ async function bootstrap() {
         logger.error('Fatal: database initialization failed:', error);
         process.exit(1);
     }
+    // Cache expiry is independent of request traffic and Redis availability.
+    startSharedAnswerRetention();
     await initializeStep('cache', () => initializeCache());
 
     // Attach Redis adapter to Socket.IO for multi-instance scaling
@@ -378,6 +401,7 @@ function withTimeout<T>(p: Promise<T>, label: string): Promise<void> {
 
 async function stopIntervalWorkers() {
     // 1. Stop all interval workers first — no new batches/ticks can start.
+    await withTimeout(stopSharedAnswerRetention(), 'shared-answer-retention.stop');
     try {
         const { stopAlertWorker } = await import('./workers/alertWorker');
         stopAlertWorker();
@@ -405,6 +429,10 @@ async function stopIntervalWorkers() {
     if (telemetryPruneTimer) {
         clearInterval(telemetryPruneTimer);
         telemetryPruneTimer = null;
+    }
+    if (advisoryReviewTimer) {
+        clearInterval(advisoryReviewTimer);
+        advisoryReviewTimer = null;
     }
     if (uploadRescanTimer) {
         clearInterval(uploadRescanTimer);

@@ -3,15 +3,13 @@
  * Application code that creates or alters tables at runtime drifts from the migrations
  * unseen (and once ran a duplicate-deleting DELETE at every start), so it is not allowed.
  *
- * The one exception is services/db/schema.ts: the development and test boot-time sync,
- * which pool.ts runs only after the migrations and which is off in production
- * (DB_SYNC_ON_BOOT).
+ * Development and test use the same migration chain. No application source
+ * file is exempt from this rule.
  */
 import fs from 'fs';
 import path from 'path';
 
 const SRC = path.resolve(__dirname, '..');
-const BOOT_SYNC = path.join(SRC, 'services', 'db', 'schema.ts');
 // \s+ also spans line breaks, so a statement split over lines is still found. Temporary
 // tables (CREATE TEMP TABLE ... ON COMMIT DROP) live for one transaction and are not schema,
 // so they are not matched. TRUNCATE is matched in capitals only: in lower case it is a word.
@@ -44,10 +42,21 @@ export function runtimeDdl(files: string[]): string[] {
 }
 
 describe('runtime DDL', () => {
-  it('only the development boot-time sync creates or alters tables', () => {
-    const files = sourceFiles(SRC).filter(file => file !== BOOT_SYNC);
+  it('no application source file creates or alters persistent schema objects', () => {
+    const files = sourceFiles(SRC);
     expect(files.length).toBeGreaterThan(100);
     expect(runtimeDdl(files)).toEqual([]);
+  });
+
+  it('boot schema readiness does not rewrite tenant ownership, demo flags or membership', () => {
+    const boot = fs.readFileSync(path.join(SRC, 'services', 'db', 'schema.ts'), 'utf8');
+    expect(boot).not.toMatch(/\b(?:UPDATE\s+(?:users|farmers)|INSERT\s+INTO\s+(?:tenants|tenant_memberships)|DELETE\s+FROM)\b/i);
+  });
+
+  it('database pool startup never seeds synthetic records', () => {
+    const source = fs.readFileSync(path.join(SRC, 'services', 'db', 'pool.ts'), 'utf8');
+    expect(source).not.toMatch(/\bINSERT\s+INTO\b/i);
+    expect(source).not.toMatch(/\bseedInitialData\b/);
   });
 
   it('recognises the statements it forbids', () => {

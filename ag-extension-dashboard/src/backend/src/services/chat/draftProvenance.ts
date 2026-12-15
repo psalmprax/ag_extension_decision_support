@@ -5,8 +5,7 @@
  * sent to the agronomic review queue with both versions, so the people who keep
  * the knowledge base see where the AI needed correcting.
  */
-import { enqueueAdvisoryReview } from '@/services/knowledge/reviewQueue';
-import { logger } from '@/utils/logger';
+import { createHash } from 'crypto';
 
 const MAX_DRAFT_LENGTH = 4000;
 /** Below this word overlap the officer wrote their own reply; the draft is not credited. */
@@ -38,14 +37,12 @@ export function draftProvenance(draft: unknown, sent: string): DraftProvenance |
   return { draft: text, edited: normalise(text) !== normalise(sent) };
 }
 
-/** Queue an officer's correction of an AI draft for review. Never throws or delays the message. */
-export function scheduleDraftCorrectionReview(params: { conversationId: string; officerId: string; draft: string; sent: string }): void {
-  setImmediate(() => {
-    enqueueAdvisoryReview({
-      conversationId: params.conversationId,
-      createdBy: params.officerId,
-      recommendation: `AI draft:\n${params.draft}\n\nThe officer sent instead:\n${params.sent}`,
-      trigger: 'officer_edit',
-    }).catch(error => logger.warn('Could not queue an officer correction for review:', error));
-  });
+/** Evidence prepared for the atomic officer-message/outbox transaction. */
+export function draftCorrectionEvidence(draft:string,sent:string){
+  return {
+    recommendation:`AI draft (client-declared):\n${draft}\n\nThe officer sent instead:\n${sent}`,
+    provenance:{version:1,origin:'client_declared_officer_draft',
+      draftHash:createHash('sha256').update(draft).digest('hex'),
+      sentHash:createHash('sha256').update(sent).digest('hex')},
+  };
 }

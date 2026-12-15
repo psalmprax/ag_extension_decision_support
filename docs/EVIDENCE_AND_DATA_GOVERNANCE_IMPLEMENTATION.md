@@ -1,8 +1,8 @@
 # Evidence, data rights and decision continuity — implementation record
 
-Status: implementation in the feature branch `codex/ag-extension-evidence-decision-layer-20261206`.
-This is not yet a production release. The API and database additions must pass CI and deployment checks
-before activation.
+Status: implementation present on master and stage at the 2026-12-14 review baseline.
+Feature activation, runtime configuration and scientific field validation remain separate
+requirements. See REMEDIATION_REGISTER.md for acceptance gates.
 
 ## What the branch implements
 

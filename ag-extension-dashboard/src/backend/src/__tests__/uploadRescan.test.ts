@@ -12,7 +12,7 @@ jest.mock('@/services/uploadService', () => ({ readStoredUpload: jest.fn(), mark
 import { query } from '@/services/databaseService';
 import { ObjectNotFoundError } from '@/services/objectStorageService';
 import { markUploadMissing, purgeStoredUpload, readStoredUpload } from '@/services/uploadService';
-import { MAX_SCAN_ATTEMPTS, rescanPendingUploads, uploadScanSummary } from '@/services/uploadRescan';
+import { MAX_SCAN_ATTEMPTS, requeueFailedUploads, rescanPendingUploads, uploadScanSummary } from '@/services/uploadRescan';
 
 /** A stand-in clamd: answers PING, and each file by its content (EICAR infected, HUGE over its limit). */
 async function fakeClamd(): Promise<{ port: number; close: () => Promise<void> }> {
@@ -74,9 +74,9 @@ describe('scanning uploads that were not scanned yet', () => {
             await clamd.close();
         }
         expect(updates()).toEqual([
-            ['UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3, scan_detail = $4 WHERE id = $1', ['too-big', 1, 'pending', 'INSTREAM size limit exceeded. ERROR']],
-            ["UPDATE upload_records SET scan_status = 'clean', scan_attempted_at = NOW() WHERE id = $1", ['clean-photo']],
-            ["UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_detail = $2, scan_attempted_at = NOW() WHERE id = $1", ['infected-doc', 'Eicar-Test-Signature']],
+            ['UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3, scan_detail = $4 WHERE id = $1 AND status = \'active\'', ['too-big', 1, 'pending', 'INSTREAM size limit exceeded. ERROR']],
+            ["UPDATE upload_records SET scan_status = 'clean', scan_attempted_at = NOW() WHERE id = $1 AND status = 'active'", ['clean-photo']],
+            ["UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_detail = $2, scan_attempted_at = NOW() WHERE id = $1 AND status = 'active'", ['infected-doc', 'Eicar-Test-Signature']],
         ]);
         // Removed from storage too: a public storage address would otherwise still serve it.
         expect(purgeStoredUpload).toHaveBeenCalledWith('b.pdf');
@@ -93,7 +93,7 @@ describe('scanning uploads that were not scanned yet', () => {
             await clamd.close();
         }
         expect(updates()).toEqual([
-            ['UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3, scan_detail = $4 WHERE id = $1', ['too-big', MAX_SCAN_ATTEMPTS, 'scan_failed', 'INSTREAM size limit exceeded. ERROR']],
+            ['UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3, scan_detail = $4 WHERE id = $1 AND status = \'active\'', ['too-big', MAX_SCAN_ATTEMPTS, 'scan_failed', 'INSTREAM size limit exceeded. ERROR']],
         ]);
     });
 
@@ -109,9 +109,9 @@ describe('scanning uploads that were not scanned yet', () => {
         }
         const marked = jest.mocked(query).mock.invocationCallOrder.at(-2)!;
         expect(updates()).toEqual([
-            ["UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_detail = $2, scan_attempted_at = NOW() WHERE id = $1", ['infected-doc', 'Eicar-Test-Signature']],
+            ["UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_detail = $2, scan_attempted_at = NOW() WHERE id = $1 AND status = 'active'", ['infected-doc', 'Eicar-Test-Signature']],
             // The file is still in storage: System health says to remove it by hand.
-            ["UPDATE upload_records SET scan_status = 'infected_unremoved' WHERE id = $1", ['infected-doc']],
+            ["UPDATE upload_records SET scan_status = 'infected_unremoved' WHERE id = $1 AND status = 'quarantined'", ['infected-doc']],
         ]);
         expect(marked).toBeLessThan(jest.mocked(purgeStoredUpload).mock.invocationCallOrder[0]!);
     });
@@ -163,6 +163,20 @@ describe('scanning uploads that were not scanned yet', () => {
         delete process.env.CLAMD_HOST;
         expect(await rescanPendingUploads()).toEqual({ scanned: 0, infected: 0, failed: 0, scannerUnavailable: false });
         expect(query).not.toHaveBeenCalled();
+    });
+});
+
+describe('failed historical upload recovery', () => {
+    it('requeues at most 20 active failed records without approving or replacing their media', async () => {
+        jest.mocked(query).mockResolvedValueOnce({ rows: [], rowCount: 2 });
+        await expect(requeueFailedUploads()).resolves.toBe(2);
+        const sql = String(jest.mocked(query).mock.calls[0][0]);
+        expect(sql).toContain("status = 'active' AND scan_status = 'scan_failed'");
+        expect(sql).toContain('LIMIT 20 FOR UPDATE SKIP LOCKED');
+        expect(sql).toContain("scan_status = 'pending', scan_attempts = 0");
+        expect(sql).not.toContain("scan_status = 'clean'");
+        expect(readStoredUpload).not.toHaveBeenCalled();
+        expect(purgeStoredUpload).not.toHaveBeenCalled();
     });
 });
 

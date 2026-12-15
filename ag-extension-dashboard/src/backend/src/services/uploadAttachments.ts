@@ -51,6 +51,7 @@ export async function assertAttachableImages(ids: string[], ownerUserId: string,
             AND owner_user_id = $2
             AND farmer_id = $3
             AND status = 'active'
+            ${process.env.NODE_ENV === 'production' ? "AND scan_status = 'clean'" : ''}
             AND mime_type LIKE 'image/%'`,
         [ids, ownerUserId, farmerId]
     );
@@ -79,6 +80,7 @@ export async function listAttachments(link: AttachmentLink, parentIds: string[])
            FROM ${table} a
            JOIN upload_records u ON u.id = a.upload_id
           WHERE a.${parent}::text = ANY($1::text[]) AND u.status = 'active'
+            ${process.env.NODE_ENV === 'production' ? "AND u.scan_status = 'clean'" : ''}
           ORDER BY a.created_at ASC, u.created_at ASC`,
         [parentIds]
     );

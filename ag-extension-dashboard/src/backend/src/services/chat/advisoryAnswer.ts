@@ -15,7 +15,9 @@ import { mapChatMessageRow } from '@/types/dtos';
 import { logger } from '@/utils/logger';
 import { retrieveAdvisoryEvidence } from '@/services/knowledge/advisoryRetrieval';
 import { buildAdvisoryDirective, resolveAdvisoryCountry, validateAdvisoryCitations } from '@/services/knowledge/advisoryPolicy';
-import { enqueueAdvisoryReview, reviewTriggerFor, type ReviewTrigger } from '@/services/knowledge/reviewQueue';
+import { reviewTriggerFor, type ReviewTrigger } from '@/services/knowledge/reviewQueue';
+import { persistAdvisoryReviewIntent } from '@/services/knowledge/advisoryReviewOutbox';
+import { createHash } from 'crypto';
 import { answerSourceMetadata } from '@/services/chat/answerSources';
 import { resolveUserContext } from '@/services/knowledge/userContext';
 import { callAdvisoryTool, getAdvisoryTools } from '@/services/knowledge/advisoryTools';
@@ -162,13 +164,15 @@ function formatToolCall(tc: ToolCall, fallbackId: string) {
  * final answer is required. Providers that ignore `tools` simply return text on
  * the first pass, so this degrades gracefully.
  */
-const runAssistantTurn = async (systemPrompt: string, message: string, tools: ChatToolDefinition[]): Promise<{ text: string; usedToolNames: string[] }> => {
+const runAssistantTurn = async (systemPrompt: string, message: string, tools: ChatToolDefinition[]): Promise<{ text: string; usedToolNames: string[]; reportedModel: string | null; reportedProvider: string | null }> => {
   const messages: Array<Record<string, unknown>> = [
     { role: 'system', content: systemPrompt },
     { role: 'user', content: message },
   ];
   const usedToolNames: string[] = [];
   let assistantText = '';
+  let reportedModel: string | null = null;
+  let reportedProvider: string | null = null;
   const deadline = Date.now() + ADVISORY_TURN_TIMEOUT_MS;
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
@@ -183,6 +187,8 @@ const runAssistantTurn = async (systemPrompt: string, message: string, tools: Ch
     }), getRemainingTimeout(deadline, 'Chat inference', ADVISORY_INFERENCE_TIMEOUT_MS), 'Chat inference');
 
     assistantText = (response?.text ?? '').toString().trim();
+    reportedModel = typeof response?.modelUsed === 'string' ? response.modelUsed.slice(0, 200) : null;
+    reportedProvider = typeof response?.providerUsed === 'string' ? response.providerUsed.slice(0, 100) : null;
     const toolCalls = (response?.toolCalls ?? []) as ToolCall[];
     if (toolCalls.length === 0 || !allowTools) break;
 
@@ -211,6 +217,7 @@ const runAssistantTurn = async (systemPrompt: string, message: string, tools: Ch
   return {
     text: assistantText,
     usedToolNames: [...new Set(usedToolNames)],
+    reportedModel, reportedProvider,
   };
 };
 
@@ -245,25 +252,6 @@ export async function loadAdvisoryContext(
       return null;
     }),
   };
-}
-
-/**
- * Queues a farmer conversation's answer for agronomic review after the
- * response is sent, so the farmer never waits on it. Returns the trigger
- * when a review was scheduled, otherwise null.
- */
-function scheduleAdvisoryReview(
-  conversationId: string | null | undefined,
-  createdBy: string,
-  recommendation: string,
-  trigger: ReviewTrigger | null,
-): ReviewTrigger | null {
-  if (!conversationId || !trigger) return null;
-  setImmediate(() => {
-    enqueueAdvisoryReview({ conversationId, createdBy, recommendation, trigger })
-      .catch(error => logger.warn('Could not schedule AI recommendation review:', error));
-  });
-  return trigger;
 }
 
 export interface AdvisoryAnswerRequest {
@@ -309,6 +297,29 @@ const SMS_BREVITY =
   '\nThis answer is sent by SMS: reply in plain text (no markdown, no lists), in at most 300 characters. ' +
   'If more detail is needed, say the officer will follow up.';
 
+async function persistAdvisoryAnswer(
+  req: AdvisoryAnswerRequest,
+  input: Omit<Parameters<typeof persistAdvisoryReviewIntent>[0], 'conversationId' | 'createdBy' | 'trigger'>,
+  trigger: ReviewTrigger | null,
+): Promise<{stored:ChatMessageRow|null;reviewTrigger:ReviewTrigger|null}> {
+  const conversationId=req.storeIn;
+  if (!conversationId || !trigger || req.requester.isDemo) {
+    return {stored:await persistTurnMessage(req.storeIn,'assistant',input.deliveredText,req.language,{metadata:input.metadata}),reviewTrigger:null};
+  }
+  // Do not retry an ambiguous transaction or put private evidence in message metadata.
+  try {
+    const result=await withAdvisoryTimeout(
+      ()=>persistAdvisoryReviewIntent({...input,conversationId,createdBy:req.requester.userId,trigger}),
+      2_000,'Advisory message and review persistence');
+    if(!result)return {stored:null,reviewTrigger:null};
+    fanoutMessage(conversationId,result.message);
+    return {stored:result.message,reviewTrigger:result.queued?trigger:null};
+  } catch {
+    logger.warn('Advisory message/review transaction was not confirmed; safe response remains in force');
+    return {stored:null,reviewTrigger:null};
+  }
+}
+
 export async function generateAdvisoryAnswer(req: AdvisoryAnswerRequest): Promise<AdvisoryAnswer> {
   const { requester } = req;
   const advisoryContext = await loadAdvisoryContext(
@@ -328,7 +339,7 @@ export async function generateAdvisoryAnswer(req: AdvisoryAnswerRequest): Promis
   const brevityClause = req.brevity === 'sms' ? SMS_BREVITY : '';
   const systemPrompt = `${buildAdvisoryDirective(advisoryContext)}${toolsClause}${brevityClause}\n${historyBlock}${ragResult.context}`;
 
-  const { text: assistantText, usedToolNames } = await runAssistantTurn(systemPrompt, req.message, tools);
+  const { text: assistantText, usedToolNames, reportedModel, reportedProvider } = await runAssistantTurn(systemPrompt, req.message, tools);
 
   const { text: guardedText, boundaryCheck } = agronomicSafetyGuard.guardAndEnrichAdvice(assistantText, req.language);
   const validated = validateAdvisoryCitations(guardedText, ragResult.citations, req.language);
@@ -359,18 +370,30 @@ export async function generateAdvisoryAnswer(req: AdvisoryAnswerRequest): Promis
   // is stored or pushed, and is queued under its own review reason.
   const trigger = reviewTriggerFor(validated.evidence, boundaryCheck.safe) ??
     (deliveryDecision.requiresHumanReview ? 'claim_not_adjudicated' as ReviewTrigger : null);
-  const stored = await persistTurnMessage(req.storeIn, 'assistant', text, req.language, {
-    metadata: {
-      ...answerSourceMetadata(ragResult.citations, validated.evidence, req.storeIn ? trigger : null),
-      preDelivery: {
-        status: deliveryDecision.status,
-        decisionHash: deliveryDecision.decisionHash,
-        rationale: deliveryDecision.rationale,
-        nextObservations: deliveryDecision.nextObservations,
-      },
+  // Only the staff review queue receives the withheld candidate. Never put it
+  // in the farmer's chat message or its metadata.
+  const reviewText = shouldWithhold
+    ? `WITHHELD CANDIDATE — NOT APPROVED FOR DELIVERY\nReason: ${deliveryDecision.rationale.join('; ')}\n\n${assistantText}\n\nDelivered response:\n${deliveredAnswer}`
+    : deliveredAnswer;
+  const metadata = {
+    ...answerSourceMetadata(ragResult.citations, validated.evidence, null),
+    preDelivery: {
+      status: deliveryDecision.status,
+      decisionHash: deliveryDecision.decisionHash,
+      rationale: deliveryDecision.rationale,
+      nextObservations: deliveryDecision.nextObservations,
     },
-  });
-  const reviewTrigger = scheduleAdvisoryReview(req.storeIn, requester.userId, deliveredAnswer, trigger);
+  };
+  const {stored,reviewTrigger}=await persistAdvisoryAnswer(req,{
+    tenantId:advisoryContext.tenantId,deliveredText:text,language:req.language,metadata,recommendation:reviewText,
+    provenance:{
+      version:1,reportedModel,reportedProvider,usedToolNames,
+      decisionHash:deliveryDecision.decisionHash,evidenceStatus:validated.evidence.status,
+      candidateHash:createHash('sha256').update(assistantText).digest('hex'),
+      sources:ragResult.citations.map(c=>({sourceId:c.sourceId,category:c.category,
+        excerptHash:createHash('sha256').update(c.excerpt).digest('hex')})),
+    },
+  },trigger);
   // No vetted guide behind the answer: note the question for the content team's gap report.
   if (validated.evidence.status === 'general_guidance_only' && !requester.isDemo) {
     void recordContentGap({

@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { cacheGet, cacheSet, getCache } from '@/services/cacheService';
-import { incrWindow } from '@/services/sharedState';
+import { withExternalCacheLease } from './externalCacheLease';
+import { acquireExternalQuota } from './externalQuota';
 import { logger } from '@/utils/logger';
 
 // ─── Cross-replica Rate Limiter (fixed window per external API domain) ──
@@ -7,12 +9,11 @@ import { logger } from '@/utils/logger';
 // The token-bucket parameters (maxTokens, refillRate) are mapped to an
 // equivalent fixed window: `maxTokens` requests per `maxTokens / refillRate`
 // seconds. Counters live in Redis (sharedState) so N replicas share the same
-// upstream quota; in-memory fallback applies when Redis is unavailable.
+// upstream quota; local fallback is used only when no Redis client exists.
 
-async function tryAcquireToken(domain: string, maxTokens: number, refillRate: number): Promise<boolean> {
+async function tryAcquireToken(domain: string, maxTokens: number, refillRate: number, signal: AbortSignal): Promise<boolean> {
   const windowMs = Math.max(1000, Math.round((maxTokens / Math.max(refillRate, 0.001)) * 1000));
-  const { count } = await incrWindow(`ext-api:${domain}`, windowMs);
-  return count <= maxTokens;
+  return acquireExternalQuota(`ext-api:${domain}`, windowMs, maxTokens, signal);
 }
 
 // ─── Rate-Limit Config per External API ────────────────────────────────
@@ -100,79 +101,168 @@ const API_CONFIGS: Record<string, ExternalApiConfig> = {
 
 // ─── Public API ────────────────────────────────────────────────────────
 
+const MAX_IN_FLIGHT = 128;
+const CALLER_DEADLINE_MS = 60_000;
+
+// A caller deadline does not cancel the underlying transport. Keep its slot until it settles.
+async function awaitExternalResult<T>(pending: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([pending, new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('External API response deadline exceeded')), CALLER_DEADLINE_MS);
+    })]);
+  } finally { if (timer !== undefined) clearTimeout(timer); }
+}
+const inFlight = new Map<string, Promise<unknown>>();
+let uncachedInFlight = 0;
+
+function operationDeadline() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new Error('External API response deadline exceeded'));
+  }, CALLER_DEADLINE_MS);
+  return { signal: controller.signal, finish: () => clearTimeout(timer) };
+}
+const stats = { requests: 0, cachedRequests: 0, uncachedRequests: 0, hits: 0, coalesced: 0,
+  successfulCoalesced: 0, upstreamStarts: 0, uncachedUpstreamStarts: 0, failures: 0, rateLimited: 0, capacityRejected: 0 };
+
+export function getExternalApiEfficiencyStats() {
+  return { ...stats, inFlight: inFlight.size + uncachedInFlight, maxInFlight: MAX_IN_FLIGHT,
+    avoidedFetches: stats.hits + stats.successfulCoalesced };
+}
+
 /**
- * Fetch an external URL with rate limiting + optional Redis caching.
- *
- * - If the request would exceed the rate limit for the target domain,
- *   returns stale cached data (if available), otherwise throws rate-limit error.
- * - On cache hit, returns cached data immediately (no external call).
- * - On cache miss, fetches externally, caches the result, and returns it.
- * - Cache TTL is configured per API in API_CONFIGS.
+ * Public-data fetches only. Callers must supply a key for the complete
+ * response-affecting parameters and enforce source permissions outside this guard.
+ * Uncached ingestion deliberately does not join these requests.
  */
 export async function rateLimitedFetch<T>(
   apiName: keyof typeof API_CONFIGS,
   cacheKey: string,
-  fetchFn: () => Promise<T>,
+  fetchFn: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const config = API_CONFIGS[apiName];
-
-  // 1. Try cache first
-  const fullCacheKey = `${config.cacheKeyPrefix}${cacheKey}`;
-  try {
-    const cached = await cacheGet(fullCacheKey);
+  // The cache and its :lease suffix must hash to the same Redis Cluster slot.
+  // Rotate v3 rather than mixing untagged and tagged ownership namespaces.
+  const digest = createHash('sha256').update(config.cacheKeyPrefix).update(cacheKey).digest('hex');
+  const fullCacheKey = config.cacheKeyPrefix + 'v4:{' + digest + '}';
+  stats.requests++;
+  stats.cachedRequests++;
+  const existing = inFlight.get(fullCacheKey);
+  if (existing) {
+    stats.coalesced++;
+    const result = structuredClone(await awaitExternalResult(existing)) as T;
+    stats.successfulCoalesced++;
+    return result;
+  }
+  if (inFlight.size + uncachedInFlight >= MAX_IN_FLIGHT) {
+    stats.capacityRejected++;
+    throw new Error('External API fetch capacity exhausted');
+  }
+  const deadline = operationDeadline();
+  const load = async () => {
+    deadline.signal.throwIfAborted();
+    if (!(await tryAcquireToken(config.domain, config.maxTokens, config.refillRate, deadline.signal))) {
+      stats.rateLimited++;
+      throw new Error(`External API rate limit exceeded for ${apiName}`);
+    }
+    deadline.signal.throwIfAborted();
+    stats.upstreamStarts++;
+    try {
+      const data = await fetchFn(deadline.signal);
+      deadline.signal.throwIfAborted();
+      return data;
+    } catch (error) {
+      stats.failures++;
+      throw error;
+    }
+  };
+  const local = async () => {
+    const cached = await readExternalCache<T>(fullCacheKey);
+    deadline.signal.throwIfAborted();
     if (cached !== null) {
-      logger.debug(`[ext-api] cache hit: ${fullCacheKey}`);
-      return JSON.parse(cached) as T;
+      stats.hits++;
+      return cached.value;
     }
-  } catch {
-    // cacheGet error → proceed to live fetch
-  }
-
-  // 2. Check rate limit
-  if (!(await tryAcquireToken(config.domain, config.maxTokens, config.refillRate))) {
-    // Rate limited — try stale cache one more time
+    let data: T;
+    try { data = await load(); }
+    catch (error) {
+      deadline.signal.throwIfAborted();
+      const retry = await readExternalCache<T>(fullCacheKey);
+      deadline.signal.throwIfAborted();
+      if (retry !== null) { stats.hits++; return retry.value; }
+      throw error;
+    }
+    deadline.signal.throwIfAborted();
+    // Keep the slot until the cache write settles: otherwise a late-arriving
+    // request could miss Redis and start another upstream call.
     try {
-      const staleCached = await cacheGet(fullCacheKey);
-      if (staleCached !== null) {
-        logger.warn(`[ext-api] rate-limited (${apiName}), serving stale cache: ${fullCacheKey}`);
-        return JSON.parse(staleCached) as T;
-      }
-    } catch (cacheErr) {
-      logger.debug('[ext-api] Stale cache lookup failed during rate limit:', cacheErr);
+      const serialized = JSON.stringify(data);
+      if (!deadline.signal.aborted && serialized !== undefined) await cacheSet(fullCacheKey, serialized, config.cacheTtlSeconds);
+    } catch {
+      logger.warn('[ext-api] Failed to cache response');
     }
-    logger.warn(`[ext-api] rate-limited (${apiName}), no cache available: ${fullCacheKey}`);
-    throw new Error(`External API rate limit exceeded for ${apiName}`);
-  }
-
-  // 3. Live fetch
-  try {
-    const data = await fetchFn();
-    // Cache the result (fire-and-forget — log failure without blocking caller)
-    cacheSet(fullCacheKey, JSON.stringify(data), config.cacheTtlSeconds).catch((err) => {
-      logger.warn('[ext-api] Failed to cache response:', err);
-    });
+    deadline.signal.throwIfAborted();
     return data;
-  } catch (err) {
-    // 4. On fetch failure, try stale cache as fallback
-    try {
-      const staleCached = await cacheGet(fullCacheKey);
-      if (staleCached !== null) {
-        logger.warn(`[ext-api] fetch failed (${apiName}), serving stale cache: ${fullCacheKey}`);
-        return JSON.parse(staleCached) as T;
-      }
-    } catch (cacheErr) {
-      logger.debug('[ext-api] Stale cache lookup failed after fetch error:', cacheErr);
-    }
-    throw err;
+  };
+  const pending = Promise.resolve().then(() => withExternalCacheLease(
+    fullCacheKey, config.cacheTtlSeconds, deadline.signal, load, local, () => { stats.hits++; },
+  ));
+  inFlight.set(fullCacheKey, pending);
+  const release = () => { deadline.finish(); if (inFlight.get(fullCacheKey) === pending) inFlight.delete(fullCacheKey); };
+  void pending.then(release, release);
+  return structuredClone(await awaitExternalResult(pending));
+}
+
+async function readExternalCache<T>(key: string): Promise<{ value: T } | null> {
+  try {
+    const cached = await cacheGet(key);
+    return cached === null ? null : { value: JSON.parse(cached) as T };
+  } catch {
+    return null;
   }
+}
+
+/** Fresh bounded retrieval for an explicitly authorized ingestion. No cache or stale fallback. */
+export async function rateLimitedUncachedFetch<T>(apiName: keyof typeof API_CONFIGS, fetchFn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const config = API_CONFIGS[apiName];
+  stats.requests++;
+  stats.uncachedRequests++;
+  if (inFlight.size + uncachedInFlight >= MAX_IN_FLIGHT) {
+    stats.capacityRejected++;
+    throw new Error('External API fetch capacity exhausted');
+  }
+  uncachedInFlight++;
+  const deadline = operationDeadline();
+  const pending = Promise.resolve().then(async () => {
+    if (!(await tryAcquireToken(config.domain, config.maxTokens, config.refillRate, deadline.signal))) {
+      stats.rateLimited++;
+      throw new Error('External source request limit exceeded');
+    }
+    deadline.signal.throwIfAborted();
+    stats.upstreamStarts++;
+    stats.uncachedUpstreamStarts++;
+    try {
+      const data = await fetchFn(deadline.signal);
+      deadline.signal.throwIfAborted();
+      return data;
+    } catch (error) {
+      stats.failures++;
+      throw error;
+    }
+  });
+  const release = () => { deadline.finish(); uncachedInFlight--; };
+  void pending.then(release, release);
+  return awaitExternalResult(pending);
 }
 
 /**
  * Returns a safe subset of API config for diagnostics / health checks.
  */
-export function getExternalApiStatus(): Record<string, { maxRequests: number; windowSeconds: number; store: 'redis' | 'process-local' }> {
-  const store = getCache()?.isOpen ? 'redis' : 'process-local';
-  const status: Record<string, { maxRequests: number; windowSeconds: number; store: 'redis' | 'process-local' }> = {};
+export function getExternalApiStatus(): Record<string, { maxRequests: number; windowSeconds: number; store: 'redis' | 'process-local' | 'unavailable' }> {
+  const redis = getCache();
+  const store = redis ? (redis.isReady ? 'redis' : 'unavailable') : 'process-local';
+  const status: Record<string, { maxRequests: number; windowSeconds: number; store: 'redis' | 'process-local' | 'unavailable' }> = {};
   for (const [name, cfg] of Object.entries(API_CONFIGS)) {
     status[name] = {
       maxRequests: cfg.maxTokens,

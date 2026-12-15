@@ -78,8 +78,8 @@ function toPolicy(row: RegisteredPolicyRow): SourcePolicy {
 
 /**
  * Prefer the latest administrator-reviewed publisher/product licence record. If the
- * registry table is not deployed or the database is unavailable, fall back to the
- * immutable built-in source catalogue, which itself fails closed for unknown sources.
+ * registry cannot be queried, refuse use in production. The built-in catalogue
+ * is available without a pool only to explicit development and test processes.
  */
 export async function assessSourceUseWithRegistry(
   sourceId: string,
@@ -89,7 +89,10 @@ export async function assessSourceUseWithRegistry(
   const rawId = sourceId.trim().toLowerCase();
   const canonicalId = resolveSourcePolicy(rawId)?.id ?? rawId;
   const fallback = assessSourceUse(canonicalId, use, scale);
-  if (!getPool()) return fallback;
+  if (!getPool()) {
+    if (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'development') return fallback;
+    return denied(canonicalId, use, fallback.policy, 'The source rights registry could not be checked: database pool unavailable.');
+  }
 
   let row: RegisteredPolicyRow | undefined;
   try {

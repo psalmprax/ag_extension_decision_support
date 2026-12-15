@@ -1,9 +1,9 @@
 # Decision case: design and implementation record
 
 Proposed 6 December 2026, revised the same day after two rounds of independent review (6/10 with
-two blockers, then 8.5/10; every finding is addressed below). **Not built.** It adds database tables, which cannot be cleanly
-undone once real data is in them, so it waits for a second review and the owner's approval. No
-code or migration is written before both.
+two blockers, then 8.5/10; every finding is addressed below). **Historical design.** The migration, feature-gated routes and frontend case
+components are now present on master. Deployment activation and field validation are separate
+gates; see EVIDENCE_AND_DATA_GOVERNANCE_IMPLEMENTATION.md and REMEDIATION_REGISTER.md.
 
 ## The problem it solves
 

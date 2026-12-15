@@ -125,7 +125,7 @@ jobs:
     name: Git pull + recreate app containers
     needs: ci-checks
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/stage' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     env:
       # One value for the backend's .env, the pre-pull, the Ollama entrypoint
       # (docker-compose.staging.yml) and both smoke gates. When these disagreed
@@ -278,12 +278,21 @@ jobs:
             git log -1 --oneline
             echo "=== fetch + fast-forward origin/stage ==="
             git fetch --prune "$AUTH_URL" '+refs/heads/stage:refs/remotes/origin/stage'
+            # Never deploy a newer, untested head that arrived while this run was testing.
+            if [ "$(git rev-parse refs/remotes/origin/stage)" != "${{ github.sha }}" ]; then
+              echo "::error::Stage moved after this workflow was queued; refusing to deploy a different revision."
+              exit 1
+            fi
             if git show-ref --verify --quiet refs/heads/stage; then
               git checkout stage
             else
               git checkout -B stage refs/remotes/origin/stage
             fi
             git merge --ff-only refs/remotes/origin/stage
+            if [ "$(git rev-parse HEAD)" != "${{ github.sha }}" ]; then
+              echo "::error::Checked-out stage does not match the tested revision."
+              exit 1
+            fi
             echo
             echo "=== after: new commit ==="
             git log -1 --oneline
@@ -374,6 +383,10 @@ jobs:
               echo "❌ docker-compose.staging.yml not found in repo!" >&2
               exit 1
             fi
+
+            # Existing staging data needs the same fail-closed backup as production.
+            # Missing/unavailable DB is an operator recovery/bootstrap case, not a bypass.
+            bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" || exit 1
 
             echo "=== ensure db extensions exist (idempotent) ==="
             docker exec ag-dashboard-db psql \

@@ -25,6 +25,8 @@ ssh "${SSH_OPTS[@]}" "${DEPLOY_STAGE_USER}@${DEPLOY_STAGE_HOST}" <<'EOS'
   # Fast-forward only: never clobber host-side state blindly.
   git merge --ff-only origin/stage
   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-recreate app-db redis
+  # Refuse the migration-capable cutover if a fresh private dump cannot be made.
+  bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" || exit 1
   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --remove-orphans
 
   # ── Post-deploy health gate (Node fetch: slim images may lack wget/curl).

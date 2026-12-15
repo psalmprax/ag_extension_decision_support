@@ -60,12 +60,12 @@ export class NasaPowerService {
     const startRaw = startDate.replace(/-/g, '');
     const endRaw = endDate.replace(/-/g, '');
     const params = parameters.join(',');
-    const cacheKey = `power:${lat.toFixed(2)}:${lng.toFixed(2)}:${startRaw}:${endRaw}:${params}`;
+    const cacheKey = JSON.stringify(['power', lat, lng, startRaw, endRaw, params]);
 
     try {
-      return await rateLimitedFetch<DailyPoint[]>('nasaPower', cacheKey, async () => {
+      return await rateLimitedFetch<DailyPoint[]>('nasaPower', cacheKey, async (signal) => {
       const url = `${POWER_BASE}?parameters=${params}&community=${COMMUNITY}&longitude=${lng}&latitude=${lat}&start=${startRaw}&end=${endRaw}&format=JSON`;
-      const response = await axios.get<PowerResponse>(url, { timeout: 15000 });
+      const response = await axios.get<PowerResponse>(url, { timeout: 15000, ...(signal ? { signal } : {}) });
       const result = this.parsePowerResponse(response.data, parameters);
       logger.info(`NASA POWER: ${result.length} days fetched for (${lat}, ${lng})`);
       return result;

@@ -129,9 +129,9 @@ function createProvenance(
   };
 }
 
-function resolveVisionProvider(provider?: string | null): string {
-  if (!provider || provider === 'multimodal_vision_router') {
-    return 'AIMixHub';
+function resolveVisionProvider(provider?: string | null): string | null {
+  if (!provider?.trim() || provider === 'multimodal_vision_router') {
+    return null;
   }
   if (provider.toLowerCase() === 'aihubmix' || provider.toLowerCase() === 'aimixhub') {
     return 'AIMixHub';
@@ -410,7 +410,7 @@ IMPORTANT GUIDELINES:
       const generatedAt = new Date().toISOString();
       const providerName = resolveVisionProvider(result?.provider);
       const modelName = result?.model || null;
-      const provenance = createProvenance(`AI vision analysis via ${providerName}`, generatedAt, {
+      const provenance = createProvenance(`AI vision analysis via ${providerName ?? 'unidentified provider'}`, generatedAt, {
         provider: providerName,
         model: modelName,
       });
@@ -474,7 +474,7 @@ IMPORTANT: Return ONLY the JSON object, surrounded by \`\`\`json and \`\`\`. Do 
       const generatedAt = new Date().toISOString();
       const providerName = resolveVisionProvider(result?.provider);
       const modelName = result?.model || null;
-      const provenance = createProvenance(`AI soil image analysis via ${providerName}`, generatedAt, {
+      const provenance = createProvenance(`AI soil image analysis via ${providerName ?? 'unidentified provider'}`, generatedAt, {
         provider: providerName,
         model: modelName,
       });

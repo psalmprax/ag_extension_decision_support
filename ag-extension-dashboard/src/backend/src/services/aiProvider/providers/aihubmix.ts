@@ -644,7 +644,8 @@ export class AIHubMixProvider extends BaseAIProvider {
       const choice = response.data?.choices?.[0];
       return {
         analysis: choice?.message?.content || 'Unable to analyze image',
-        model,
+        // Do not attribute a routed response to the requested model unless the provider reports it.
+        model: response.data?.model?.trim() || '',
         provider: 'AIMixHub',
         usage: response.data?.usage ? {
           promptTokens: response.data.usage.prompt_tokens || 0,

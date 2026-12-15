@@ -16,6 +16,7 @@ export interface User {
   lastName: string;
   email: string;
   role: 'admin' | 'regional_manager' | 'extension_officer' | 'farmer';
+  tenantId?: string | null;
   region?: string;
   /** Country the account works in (English name, as in the country profiles). */
   country?: string | null;
