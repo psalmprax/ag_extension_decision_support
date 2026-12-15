@@ -302,3 +302,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify explicit abort-reason lifecycle and all guarded weather/market/USDA Axios cancellation paths, including late result refusal and existing caller contract tests. Audit CHIRPS and remaining unguarded/uncached transports separately.
 
 - [ ] Verify CHIRPS cancellation, policy-scoped cache identity, storage permission and revocation tests; validate real GDAL cancellation/descendants and physical cache erasure. No claim of atomic revocation across services.
+
+- [ ] Verify updated provider-artifact callback contract and combined ingestion deadlines against exact-head backend typecheck and cancellation regressions; retain all external approval gates.

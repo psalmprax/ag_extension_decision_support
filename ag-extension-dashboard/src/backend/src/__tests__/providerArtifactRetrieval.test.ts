@@ -5,7 +5,7 @@ import { providerRetrievalSchema, normalizeWeatherResponse, normalizeSoilRespons
 import { preflightRegionalRetrieval, ingestRegionalArtifact } from '@/services/data/regionalArtifactIngestion';
 
 jest.mock('axios');
-jest.mock('@/services/externalApiGuard',()=>({rateLimitedUncachedFetch:jest.fn(async(_name:string,work:()=>Promise<unknown>)=>work())}));
+jest.mock('@/services/externalApiGuard',()=>({rateLimitedUncachedFetch:jest.fn()}));
 jest.mock('@/services/data/regionalArtifactIngestion',()=>{
   const actual=jest.requireActual('@/services/data/regionalArtifactIngestion');
   return {...actual,preflightRegionalRetrieval:jest.fn(),ingestRegionalArtifact:jest.fn()};
@@ -20,9 +20,11 @@ const soil={properties:{layers:[
   ['phh2o',10,65],['soc',10,180],['nitrogen',100,125],['sand',10,400],['silt',10,350],['clay',10,250],
 ].map(([name,d_factor,mean])=>({name,unit_measure:{d_factor},depths:[{label:'0-5cm',values:{mean}}]}))}};
 const prior=process.env.AG_DATA_NASA_POWER_FETCH_ENABLED;
+let operation: AbortController;
 beforeEach(()=>{
   jest.resetAllMocks();
-  jest.mocked(rateLimitedUncachedFetch).mockImplementation(async<T>(_name:string,work:()=>Promise<T>):Promise<T>=>work());
+  operation=new AbortController();
+  jest.mocked(rateLimitedUncachedFetch).mockImplementation(async<T>(_name:string,work:(signal:AbortSignal)=>Promise<T>):Promise<T>=>work(operation.signal));
   process.env.AG_DATA_NASA_POWER_FETCH_ENABLED='true';
 });
 afterEach(()=>{
@@ -73,4 +75,23 @@ it('hashes the actual response bytes and binds persistence to the preflight poli
     upstreamArtifactHash:createHash('sha256').update(bytes).digest('hex'),
     productVersion:'reviewed-release',sourceReference:'https://power.larc.nasa.gov/api/temporal/daily/point',
   }),expect.objectContaining({policyId:'policy-id',requestMetadata:expect.objectContaining({sampling:'modelled_point_not_regional_average'})}));
+});
+
+it('does not persist or normalize an upstream response after the operation is aborted',async()=>{
+  jest.mocked(preflightRegionalRetrieval).mockResolvedValueOnce('policy-id');
+  jest.mocked(axios.get).mockImplementationOnce(async(_url,options)=>{
+    expect(options?.signal?.aborted).toBe(false);
+    operation.abort(new Error('operation cancelled'));
+    expect(options?.signal?.aborted).toBe(true);
+    return {data:Buffer.from(JSON.stringify(weather))};
+  });
+  await expect(retrieveRegionalArtifact('admin',request)).rejects.toThrow('operation cancelled');
+  expect(ingestRegionalArtifact).not.toHaveBeenCalled();
+});
+it('does not contact the provider when the shared operation deadline has already expired',async()=>{
+  jest.mocked(preflightRegionalRetrieval).mockResolvedValueOnce('policy-id');
+  operation.abort(new Error('operation cancelled'));
+  await expect(retrieveRegionalArtifact('admin',request)).rejects.toThrow('operation cancelled');
+  expect(axios.get).not.toHaveBeenCalled();
+  expect(ingestRegionalArtifact).not.toHaveBeenCalled();
 });

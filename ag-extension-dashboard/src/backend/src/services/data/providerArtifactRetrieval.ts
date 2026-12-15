@@ -106,11 +106,14 @@ function requireEnabled(sourceId:Retrieval['sourceId']){
   if(enabled!=='true')throw new ArtifactIngestionError('Provider fetching is disabled pending operator verification',503);
 }
 async function retrieveBytes(url:URL,sourceId:Retrieval['sourceId']):Promise<Buffer>{
-  return rateLimitedUncachedFetch(sourceId==='nasa-power'?'nasaPower':'soilGrids',async()=>{
+  return rateLimitedUncachedFetch(sourceId==='nasa-power'?'nasaPower':'soilGrids',async(signal)=>{
+    const transportSignal=AbortSignal.any([signal,AbortSignal.timeout(20_000)]);
+    transportSignal.throwIfAborted();
     const result=await axios.get<ArrayBuffer>(url.toString(),{
-      responseType:'arraybuffer',timeout:15_000,signal:AbortSignal.timeout(20_000),
+      responseType:'arraybuffer',timeout:15_000,signal:transportSignal,
       maxRedirects:0,maxContentLength:MAX_BYTES,headers:{Accept:'application/json'},
     });
+    transportSignal.throwIfAborted();
     const data=Buffer.from(result.data);
     if(!data.length||data.length>MAX_BYTES)throw new ArtifactIngestionError('Provider response size invalid',502);
     return data;
