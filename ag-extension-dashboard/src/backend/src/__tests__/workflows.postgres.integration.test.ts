@@ -176,6 +176,57 @@ app.use('/workflows', workflows);
     await lookup(actor).expect(404);
   });
 
+  it('retires an unknown key before a delayed write and keeps retirement idempotent', async () => {
+    const requestKey = randomUUID();
+    const settle = () => request(app).post('/workflows/write-receipt').set('x-test-actor', actor)
+      .send({ requestKey, settle: true });
+    expect((await settle().expect(200)).body.data).toEqual({ resolution: 'settled' });
+    await request(app).post('/workflows').set('x-test-actor', actor).send({ title: 'Late create', requestKey }).expect(409);
+    expect((await settle().expect(200)).body.data).toEqual({ resolution: 'settled' });
+    expect((await pool.query("SELECT count(*)::int AS n FROM advisory_workflows WHERE title='Late create'")).rows[0].n).toBe(0);
+  });
+
+  it('serializes competing settlement and creation using the same request identity', async () => {
+    const requestKey = randomUUID();
+    const [write, settlement] = await Promise.all([
+      request(app).post('/workflows').set('x-test-actor', actor).send({ title: 'Racing create', requestKey }),
+      request(app).post('/workflows/write-receipt').set('x-test-actor', actor).send({ requestKey, settle: true }),
+    ]);
+    expect(settlement.status).toBe(200);
+    expect([201, 409]).toContain(write.status);
+    if (write.status === 201) {
+      expect(settlement.body.data).toEqual({ id: write.body.data.id, version: 1, status: 'draft' });
+    } else {
+      expect(settlement.body.data).toEqual({ resolution: 'settled' });
+    }
+    const count = (await pool.query("SELECT count(*)::int AS n FROM advisory_workflows WHERE title='Racing create'")).rows[0].n;
+    expect(count).toBe(write.status === 201 ? 1 : 0);
+  });
+
+  it('settles an obsolete committed key without exposing a different revision or allowing replay', async () => {
+    const requestKey = randomUUID();
+    const created = await request(app).post('/workflows').set('x-test-actor', actor)
+      .send({ title: 'Committed create', requestKey }).expect(201);
+    await request(app).put('/workflows/' + created.body.data.id).set('x-test-actor', actor)
+      .send({ title: 'New revision', expectedVersion: 1 }).expect(200);
+    const settled = await request(app).post('/workflows/write-receipt').set('x-test-actor', actor)
+      .send({ requestKey, settle: true }).expect(200);
+    expect(settled.body.data).toEqual({ resolution: 'settled' });
+    await request(app).post('/workflows').set('x-test-actor', actor).send({ title: 'Committed create', requestKey }).expect(409);
+  });
+
+  it('does not retire a key under an inactive or stale tenant binding', async () => {
+    const requestKey = randomUUID();
+    const settle = () => request(app).post('/workflows/write-receipt').set('x-test-actor', actor)
+      .set('X-Workflow-Tenant', tenant).send({ requestKey, settle: true });
+    await pool.query('UPDATE users SET is_active=false WHERE id=$1', [actor]);
+    await settle().expect(404);
+    await pool.query('UPDATE users SET is_active=true,tenant_id=$2 WHERE id=$1', [actor, otherTenant]);
+    try { await settle().expect(409); }
+    finally { await pool.query('UPDATE users SET tenant_id=$2 WHERE id=$1', [actor, tenant]); }
+    await request(app).post('/workflows').set('x-test-actor', actor).send({ title: 'Authorized create', requestKey }).expect(201);
+  });
+
   it('withholds committed receipt metadata after revocation, tenant change or deletion', async () => {
     const requestKey = randomUUID();
     const lookup = () => request(app).post('/workflows/write-receipt').set('x-test-actor', actor).send({ requestKey });

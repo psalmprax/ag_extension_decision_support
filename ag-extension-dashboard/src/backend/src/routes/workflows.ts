@@ -5,7 +5,7 @@ import { validate } from '@/middleware/validate';
 import { authorize } from '@/middleware/authorize';
 import { getBearerToken } from '@/middleware/authCookie';
 import { query } from '@/services/databaseService';
-import { executeWorkflowWrite } from '@/services/workflowWriteIdentity';
+import { executeWorkflowWrite, settleWorkflowWrite } from '@/services/workflowWriteIdentity';
 import { logger } from '@/utils/logger';
 import { safeError } from '@/utils/safeResponse';
 import type { AuthenticatedRequestUser } from '@/types/rowTypes';
@@ -231,13 +231,20 @@ router.post(
 /**
  * POST /api/v1/workflows/write-receipt — Read a current committed receipt.
  * Keep the opaque key out of URLs; never return historical protocol content.
- * An absent receipt does not prove that the original request failed.
+ * An absent read-only receipt does not prove failure. Explicit settle:true
+ * atomically retires an unknown key or recovers its committed revision.
  */
 router.post('/write-receipt',
-  validate({ body: z.object({ requestKey: z.string().uuid() }).strict() }),
+  validate({ body: z.object({ requestKey: z.string().uuid(), settle: z.literal(true).optional() }).strict() }),
   async (req: AuthedRequest, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
+      if (req.body.settle === true) {
+        const result = await settleWorkflowWrite(req.user, req.body.requestKey, expectedTenant(req), workflowTokenHash(req));
+        if (result.kind === 'conflict') return safeError(res, 409, 'Workflow account changed; reopen the editor');
+        if (result.kind !== 'ok') return safeError(res, 404, 'Current workflow receipt unavailable');
+        return res.json({ success: true, data: result.row });
+      }
       const keyHash = createHash('sha256').update(req.body.requestKey).digest('hex');
       const scope = accountScope(req, 2, true);
       const { rows } = await query<{ id: string; version: number; status: string }>(

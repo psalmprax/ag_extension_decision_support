@@ -310,3 +310,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify actual Redis separate-connection lease and atomic quota tests in both hosted suites; exercise cluster/failover and multi-process behavior before distributed production acceptance.
 
 - [ ] Verify v4 tagged cache namespace, real follower contention/cancellation isolation, and publication handoff identity failure controls. Coordinate mixed-version rollout and validate actual Redis Cluster/failover separately.
+
+- [ ] Verify explicit workflow settlement and cancellation tombstone in PostgreSQL and frontend recovery tests; complete empty-list recovery UX, safe tombstone retention and mixed-client rollout before acceptance.

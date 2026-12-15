@@ -249,7 +249,8 @@ describe('AdvisoryStudioPage Component', () => {
   });
 
   it('blocks new writes on a conflict until the user reviews saved protocols', async () => {
-    mockedPost.mockRejectedValueOnce({ response: { status: 409 } });
+    mockedPost.mockRejectedValueOnce({ response: { status: 409 } })
+      .mockResolvedValueOnce({ data: { data: { resolution: 'settled' } } });
     render(<AdvisoryStudioPage />);
     fireEvent.click(screen.getByText('Save draft'));
     await screen.findByText(/could not be saved/i);
@@ -266,7 +267,8 @@ describe('AdvisoryStudioPage Component', () => {
     const current = { ...listed, title: 'Current protocol', version: 3 };
     const get = vi.mocked(apiClient.get);
     get.mockImplementation(async url => ({ data: { data: url === '/workflows' ? [listed] : current } }));
-    mockedPost.mockRejectedValueOnce({ response: { status: 409 } });
+    mockedPost.mockRejectedValueOnce({ response: { status: 409 } })
+      .mockResolvedValueOnce({ data: { data: { resolution: 'settled' } } });
     render(<AdvisoryStudioPage />);
     await screen.findByText('Cached protocol');
     fireEvent.click(screen.getByText('Save draft'));
@@ -290,7 +292,8 @@ describe('AdvisoryStudioPage Component', () => {
       if (url === '/workflows') return { data: { data: [listed] } };
       return { data: { data: { ...listed, version: 1 } } };
     });
-    mockedPost.mockRejectedValueOnce({ response: { status: 409 } });
+    mockedPost.mockRejectedValueOnce({ response: { status: 409 } })
+      .mockResolvedValueOnce({ data: { data: { resolution: 'settled' } } });
     render(<AdvisoryStudioPage />);
     await screen.findByText('Cached protocol');
     fireEvent.click(screen.getByText('Save draft'));
@@ -302,7 +305,26 @@ describe('AdvisoryStudioPage Component', () => {
     expect(screen.getByText('Save draft').closest('button')).toBeDisabled();
     expect(screen.getByText('Publish').closest('button')).toBeDisabled();
     expect(screen.getByDisplayValue('Maize and fall armyworm protocol')).toBeInTheDocument();
-    expect(mockedPost).toHaveBeenCalledTimes(1);
+    expect(mockedPost).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not unlock an ambiguous mutation when server settlement fails', async () => {
+    auth.actorId = 'actor-one';
+    mockedPost.mockRejectedValueOnce(new Error('acknowledgement lost'))
+      .mockRejectedValueOnce(new Error('settlement unavailable'))
+      .mockResolvedValueOnce({ data: { data: { resolution: 'settled' } } });
+    render(<AdvisoryStudioPage />);
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/could not be saved/i);
+    const key = mockedPost.mock.calls[0]?.[1].requestKey;
+    fireEvent.click(screen.getByText('Review saved protocols'));
+    await screen.findByText('Saved protocols could not be loaded.');
+    expect(screen.queryByText(/Select a saved protocol/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Publish').closest('button')).toBeDisabled();
+    expect(JSON.parse(sessionStorage.getItem('ag-workflow-recovery-v1:actor-one')!).requestKey).toBe(key);
+    fireEvent.click(screen.getByText('Review saved protocols'));
+    await screen.findByText(/Select a saved protocol/i);
+    expect(mockedPost.mock.calls[2]?.[1]).toEqual({ requestKey: key, settle: true });
   });
 
   it('recovers a committed request by receipt without sending a second mutation', async () => {
@@ -317,7 +339,7 @@ describe('AdvisoryStudioPage Component', () => {
     const original = mockedPost.mock.calls[0]?.[1];
     fireEvent.click(screen.getByText('Review saved protocols'));
     await screen.findByDisplayValue('Recovered protocol');
-    expect(mockedPost).toHaveBeenLastCalledWith('/workflows/write-receipt', { requestKey: original.requestKey });
+    expect(mockedPost).toHaveBeenLastCalledWith('/workflows/write-receipt', { requestKey: original.requestKey, settle: true });
     expect(mockedPost).toHaveBeenCalledTimes(2);
     expect(screen.getByText('Save draft').closest('button')).not.toBeDisabled();
   });
@@ -355,7 +377,7 @@ describe('AdvisoryStudioPage Component', () => {
     expect(screen.getByText('Save draft').closest('button')).toBeDisabled();
     fireEvent.click(screen.getByText('Review saved protocols'));
     await screen.findByDisplayValue('Recovered protocol');
-    expect(mockedPost).toHaveBeenLastCalledWith('/workflows/write-receipt', { requestKey: originalKey },
+    expect(mockedPost).toHaveBeenLastCalledWith('/workflows/write-receipt', { requestKey: originalKey, settle: true },
       { headers: { 'X-Workflow-Actor': 'actor-one' } });
     expect(mockedPost).toHaveBeenCalledTimes(2);
     expect(sessionStorage.getItem('ag-workflow-recovery-v1:actor-one')).toBeNull();
@@ -396,7 +418,7 @@ describe('AdvisoryStudioPage Component', () => {
     expect(screen.getByText('Publish').closest('button')).toBeDisabled();
     fireEvent.click(screen.getByText('Review saved protocols'));
     await screen.findByDisplayValue('Recovered publication');
-    expect(mockedPost).toHaveBeenLastCalledWith('/workflows/write-receipt', { requestKey: publishKey },
+    expect(mockedPost).toHaveBeenLastCalledWith('/workflows/write-receipt', { requestKey: publishKey, settle: true },
       { headers: { 'X-Workflow-Actor': 'actor-one' } });
     expect(mockedPost).toHaveBeenCalledTimes(3);
   });

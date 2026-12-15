@@ -215,10 +215,9 @@ function AdvisoryEditor({ actorId, role, tenantId }: { actorId?: string; role?: 
           writing.current = true; setIsSaving(true);
           let recovered: SavedProtocol | undefined;
           try { await withWorkflowLock(actorId, async () => {
-            if (!conflict && retry.current.requestKey) {
-              try { recovered = await recoverCommittedWorkflow(retry.current.requestKey, actorId, role, tenantId); }
-              catch { /* Unavailable is not proof of failure; require manual review. */ }
-            }
+            const key = retry.current.requestKey;
+            if (!key) throw new Error('Unresolved workflow request key unavailable');
+            recovered = await recoverCommittedWorkflow(key, actorId, role, tenantId);
             if (recovered) retry.current.confirm(); else retry.current.review();
           }); } catch { setErrorMsg(t('advisory_saved_error', { defaultValue: 'Saved protocols could not be loaded.' })); return; }
           finally { writing.current = false; setIsSaving(false); }

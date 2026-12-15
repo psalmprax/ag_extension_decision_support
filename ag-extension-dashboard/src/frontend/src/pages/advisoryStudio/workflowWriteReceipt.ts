@@ -13,15 +13,18 @@ export function confirmedVersion(value: unknown, id: string | undefined, expecte
   return row.version;
 }
 
-/** Read an acknowledged revision without resubmitting any mutation or trusting a cached list. */
-export async function recoverCommittedWorkflow(requestKey: string, actorId?: string, role?: string, tenantId?: string | null): Promise<SavedProtocol> {
-  const { data: receiptResponse } = await apiClient.post<{ data: { id: string; version: number; status: string } }>(
-    '/workflows/write-receipt', { requestKey }, ...workflowActorArgs(actorId, role, tenantId),
+/** Explicit recovery settles the key before allowing another write. A returned
+ * current receipt may become obsolete during the subsequent detail lookup. */
+export async function recoverCommittedWorkflow(requestKey: string, actorId?: string, role?: string, tenantId?: string | null): Promise<SavedProtocol | undefined> {
+  const { data: receiptResponse } = await apiClient.post<{ data: { resolution: 'settled' } | { id: string; version: number; status: string } }>(
+    '/workflows/write-receipt', { requestKey, settle: true }, ...workflowActorArgs(actorId, role, tenantId),
   );
   const receipt = receiptResponse?.data;
-  if (!receipt || typeof receipt.id !== 'string' || !receipt.id
+  if (receipt && 'resolution' in receipt && receipt.resolution === 'settled') return undefined;
+  if (!receipt || !('id' in receipt) || typeof receipt.id !== 'string' || !receipt.id
       || !Number.isSafeInteger(receipt.version) || receipt.version < 1
       || !['draft', 'published'].includes(receipt.status)) throw new Error('Current workflow receipt unavailable');
+  try {
   const { data: response } = await apiClient.get<{ data: SavedProtocol }>(`/workflows/${encodeURIComponent(receipt.id)}`, ...workflowActorArgs(actorId, role, tenantId));
   const protocol = response?.data;
   confirmedVersion(protocol, receipt.id, receipt.version);
@@ -31,4 +34,5 @@ export async function recoverCommittedWorkflow(requestKey: string, actorId?: str
     throw new Error('Current workflow receipt unavailable');
   }
   return protocol;
+  } catch { return undefined; } // Key is already terminal; review the current saved revision.
 }

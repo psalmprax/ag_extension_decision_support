@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { query, withTransaction } from '@/services/databaseService';
 import type { AuthenticatedRequestUser } from '@/types/rowTypes';
+import type { PoolClient } from 'pg';
 
 type Execute = <T>(sql: string, params: unknown[]) => Promise<{ rows: T[] }>;
 type Revision = { id: string; version: number };
@@ -15,6 +16,31 @@ function canonical(value: unknown): string {
     item && typeof item === 'object' && !Array.isArray(item)
       ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
       : item);
+}
+
+async function lockWorkflowAccount(client: PoolClient, actor: AuthenticatedRequestUser, expectedTenant?: string | null, presentedTokenHash?: string) {
+    // Hold the current account snapshot until the receipt/write commits.
+    const current = await client.query<{ role: string; tenant_id: string | null }>(
+      `SELECT role, tenant_id FROM users WHERE id = $1 AND is_active IS TRUE AND is_demo IS FALSE
+        AND (CASE WHEN role = 'agent' THEN 'extension_officer' ELSE role END) = $2
+        AND role IN ('admin', 'regional_manager', 'extension_officer', 'agent')
+        AND (role = 'admin' OR tenant_id IS NOT NULL) FOR SHARE`,
+      [actor.userId, actor.role],
+    );
+    const account = current.rows[0];
+    if (!account) return { kind: 'unavailable' } as const;
+    if (expectedTenant !== undefined && account.tenant_id !== expectedTenant) return { kind: 'conflict' } as const;
+    // Lock the presented session row after the account row. A committed DB
+    // revocation must win before a later keyed mutation or wait for this one.
+    if (presentedTokenHash) {
+      const session = await client.query(
+        `SELECT id FROM user_sessions WHERE token_hash = $1 AND user_id = $2
+           AND is_revoked IS FALSE AND expires_at > clock_timestamp() FOR SHARE`,
+        [presentedTokenHash, actor.userId],
+      );
+      if (!session.rows.length) return { kind: 'unavailable' } as const;
+    }
+    return { kind: 'ok', account } as const;
 }
 
 /**
@@ -44,27 +70,9 @@ export async function executeWorkflowWrite<T extends Revision>(
       return { rows: result.rows as R[] };
     };
     await client.query("SET LOCAL statement_timeout = '10s'");
-    // Hold the current account snapshot until the receipt/write commits.
-    const current = await client.query<{ role: string; tenant_id: string | null }>(
-      `SELECT role, tenant_id FROM users WHERE id = $1 AND is_active IS TRUE AND is_demo IS FALSE
-        AND (CASE WHEN role = 'agent' THEN 'extension_officer' ELSE role END) = $2
-        AND role IN ('admin', 'regional_manager', 'extension_officer', 'agent')
-        AND (role = 'admin' OR tenant_id IS NOT NULL) FOR SHARE`,
-      [actor.userId, actor.role],
-    );
-    const account = current.rows[0];
-    if (!account) return { kind: 'unavailable' };
-    if (expectedTenant !== undefined && account.tenant_id !== expectedTenant) return { kind: 'conflict' };
-    // Lock the presented session row after the account row. A committed DB
-    // revocation must win before a later keyed mutation or wait for this one.
-    if (presentedTokenHash) {
-      const session = await client.query(
-        `SELECT id FROM user_sessions WHERE token_hash = $1 AND user_id = $2
-           AND is_revoked IS FALSE AND expires_at > clock_timestamp() FOR SHARE`,
-        [presentedTokenHash, actor.userId],
-      );
-      if (!session.rows.length) return { kind: 'unavailable' };
-    }
+    const authorization = await lockWorkflowAccount(client, actor, expectedTenant, presentedTokenHash);
+    if (authorization.kind !== 'ok') return { kind: authorization.kind };
+    const account = authorization.account;
     const reservation = await client.query(
       `INSERT INTO advisory_workflow_write_identities (created_by, request_key_hash, request_hash)
        VALUES ($1, $2, $3) ON CONFLICT (created_by, request_key_hash) DO NOTHING RETURNING created_by`,
@@ -103,5 +111,41 @@ export async function executeWorkflowWrite<T extends Revision>(
     );
     if (recorded.rowCount !== 1) throw new Error('Workflow receipt was not recorded');
     return { kind: 'ok', row };
+  });
+}
+
+type Settlement = { kind: 'ok'; row: { resolution: 'settled' } | { id: string; version: number; status: string } }
+  | { kind: 'conflict' | 'unavailable' };
+
+/** Explicitly retire an unknown key or recover a committed key. The unique
+ * reservation serializes with the original writer, including a delayed retry.
+ * Tombstones retain no protocol contents, and cannot match a write digest.
+ */
+export async function settleWorkflowWrite(actor: AuthenticatedRequestUser | undefined, requestKey: string,
+  expectedTenant?: string | null, presentedTokenHash?: string): Promise<Settlement> {
+  if (!actor || actor.isDemo) return { kind: 'unavailable' };
+  const keyHash = digest(requestKey);
+  const cancellationHash = digest('workflow-recovery-cancel-v1');
+  return withTransaction(async client => {
+    await client.query("SET LOCAL statement_timeout = '10s'");
+    const authorization = await lockWorkflowAccount(client, actor, expectedTenant, presentedTokenHash);
+    if (authorization.kind !== 'ok') return { kind: authorization.kind };
+    const account = authorization.account;
+    await client.query(
+      `INSERT INTO advisory_workflow_write_identities (created_by, request_key_hash, request_hash)
+       VALUES ($1, $2, $3) ON CONFLICT (created_by, request_key_hash) DO NOTHING`,
+      [actor.userId, keyHash, cancellationHash],
+    );
+    const result = await client.query<{ id: string; version: number; status: string }>(
+      `SELECT workflow.id, workflow.version, workflow.status
+         FROM advisory_workflow_write_identities AS receipt
+         JOIN advisory_workflows AS workflow ON workflow.id = receipt.workflow_id
+           AND workflow.version = receipt.workflow_version
+        WHERE receipt.created_by = $1 AND receipt.request_key_hash = $2
+          AND ($3::boolean OR workflow.tenant_id = $4::uuid)
+          AND workflow.status IN ('draft', 'published') FOR SHARE OF workflow`,
+      [actor.userId, keyHash, account.role === 'admin', account.tenant_id],
+    );
+    return { kind: 'ok', row: result.rows[0] ?? { resolution: 'settled' } };
   });
 }
