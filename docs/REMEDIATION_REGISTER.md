@@ -103,3 +103,5 @@ COST-03 candidate: opt-in best-effort scoped cross-replica generation coordinati
 COST-03 candidate: bounded follower takeover, token-checked renewal and real Redis two-connection regression; hosted validation pending.
 
 COST-03 candidate: durable per-entry monotonic publication ordering; strict lease fencing is not claimed; exact-head validation pending.
+
+2026-12-15: COST workstream deferred by user direction, see [cost register](COST_REMEDIATION_REGISTER.md). AG-011/022 resumed: organisation configuration scope candidate; tests pending and broader route/onboarding audit remains open.

@@ -340,3 +340,8 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] COST-03: validate renewed lease lifecycle and bounded follower takeover on Redis and combined PostgreSQL/provider workloads; measure duplicate starts and latency before rollout.
 
 - [ ] COST-03: verify publication ordering migration, sequence grants, cross-session replay and older-generation rejection; assess whether strict ownership fencing is required separately from cache availability semantics.
+
+### User-directed workstream switch (2026-12-15)
+
+- [ ] COST-01–07 deferred, not closed: see [consolidated cost register](COST_REMEDIATION_REGISTER.md). Preserve all acceptance gates.
+- [ ] AG-011/022 active: verify organisation configuration tenant boundaries, current role/revocation, demo exclusions, migrated PostgreSQL and real session behavior. Next audit user provisioning, tenant membership and admin route inventory; distinguish platform and tenant roles.
