@@ -11,9 +11,11 @@ const fresh: FinalAnswer = { ...cached, cached: false };
 describe('best-effort scoped generation lease', () => {
     beforeEach(() => {
         jest.resetAllMocks();
+        jest.useFakeTimers();
         redis.withCommandOptions.mockReturnValue({ eval: evaluate });
         jest.mocked(getCache).mockReturnValue(redis as unknown as ReturnType<typeof getCache>);
     });
+    afterEach(() => jest.useRealTimers());
     function execute() {
         const reuse = jest.fn<Promise<FinalAnswer | null>, []>().mockResolvedValue(null);
         const deliver = jest.fn(async (_answer: FinalAnswer) => cached);
@@ -36,19 +38,58 @@ describe('best-effort scoped generation lease', () => {
         expect(x.deliver).toHaveBeenCalledWith(cached);
         expect(x.generate).not.toHaveBeenCalled();
     });
-    it('uses a published follower hit without writing or releasing another lease', async () => {
-        evaluate.mockResolvedValueOnce(0);
+    it('takes ownership after release and reuses the newly published answer', async () => {
+        evaluate.mockResolvedValueOnce(0).mockResolvedValueOnce(0).mockResolvedValueOnce(1).mockResolvedValueOnce(1);
         const x = execute(); x.reuse.mockResolvedValueOnce(cached);
-        await expect(x.run()).resolves.toEqual(cached);
+        const result = x.run();
+        await jest.advanceTimersByTimeAsync(1000);
+        await expect(result).resolves.toEqual(cached);
+        expect(x.reuse).toHaveBeenCalledTimes(1);
         expect(x.generate).not.toHaveBeenCalled();
-        expect(evaluate).toHaveBeenCalledTimes(1);
+        expect(evaluate).toHaveBeenCalledTimes(4);
     });
-    it('falls back after a busy miss and preserves availability during Redis failure', async () => {
-        evaluate.mockResolvedValueOnce(0).mockRejectedValueOnce(new Error('redis down'));
+    it('bounds busy waiting, reads the database once, and preserves availability', async () => {
+        evaluate.mockResolvedValue(0);
+        const x = execute(); const result = x.run();
+        await jest.advanceTimersByTimeAsync(4000);
+        await expect(result).resolves.toEqual(fresh);
+        expect(x.reuse).toHaveBeenCalledTimes(1);
+        expect(x.generate).toHaveBeenCalledWith(false);
+        expect(evaluate.mock.calls.length).toBeLessThanOrEqual(8);
+    });
+    it('preserves availability during Redis failure', async () => {
+        evaluate.mockRejectedValueOnce(new Error('redis down'));
         const x = execute();
         await expect(x.run()).resolves.toEqual(fresh);
-        await expect(x.run()).resolves.toEqual(fresh);
-        expect(x.generate.mock.calls).toEqual([[false], [false]]);
+        expect(x.generate).toHaveBeenCalledWith(false);
+    });
+    it('renews only the owner token and stops after completion', async () => {
+        evaluate.mockResolvedValue(1);
+        const x = execute();
+        let finish!: (value: FinalAnswer) => void;
+        x.generate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        const result = x.run();
+        await jest.advanceTimersByTimeAsync(30_000);
+        expect(evaluate.mock.calls.filter(call => String(call[0]).includes('PEXPIRE'))).toHaveLength(2);
+        const token = evaluate.mock.calls[0][1].arguments[0];
+        expect(evaluate.mock.calls[1][1].arguments).toEqual([token, '45000']);
+        finish(fresh);
+        await expect(result).resolves.toEqual(fresh);
+        const count = evaluate.mock.calls.length;
+        await jest.advanceTimersByTimeAsync(60_000);
+        expect(evaluate).toHaveBeenCalledTimes(count);
+    });
+    it('stops renewing after ownership loss and never deletes the successor token', async () => {
+        evaluate.mockResolvedValueOnce(1).mockResolvedValueOnce(0).mockResolvedValueOnce(0);
+        const x = execute();
+        let finish!: (value: FinalAnswer) => void;
+        x.generate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        const result = x.run();
+        await jest.advanceTimersByTimeAsync(60_000);
+        expect(evaluate).toHaveBeenCalledTimes(2);
+        finish(fresh);
+        await expect(result).resolves.toEqual(fresh);
+        expect(evaluate.mock.calls[2][1].arguments).toEqual([evaluate.mock.calls[0][1].arguments[0]]);
     });
     it('releases ownership even when generation rejects without repeating generation', async () => {
         evaluate.mockResolvedValueOnce(1).mockResolvedValueOnce(1);

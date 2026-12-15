@@ -99,3 +99,5 @@ COST-03 candidate: bounded optional PostgreSQL checkout and statement execution;
 COST-03 candidate: bounded same-key coalescing and cross-session contention retry; fresh validation pending.
 
 COST-03 candidate: opt-in best-effort scoped cross-replica generation coordination; exact-head and real Redis validation pending.
+
+COST-03 candidate: bounded follower takeover, token-checked renewal and real Redis two-connection regression; hosted validation pending.
