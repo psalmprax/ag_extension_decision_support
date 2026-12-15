@@ -1323,6 +1323,14 @@ model SharedAnswerCache {
   @@map("shared_answer_cache")
 }
 
+// Durable, content-free singleton for shared-answer expiry maintenance.
+model SharedAnswerRetentionState {
+  id        Int      @id
+  nextRunAt DateTime @map("next_run_at") @db.Timestamptz(6)
+
+  @@map("shared_answer_retention_state")
+}
+
 model WebRTCRoom {
   id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   hostId       String    @map("host_id") @db.Uuid

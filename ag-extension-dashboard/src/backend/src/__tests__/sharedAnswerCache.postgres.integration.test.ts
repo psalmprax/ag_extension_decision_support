@@ -101,6 +101,7 @@ function response(id = article): FinalAnswer {
         const expiredKey = randomBytes(32).toString('hex');
         await client.query('BEGIN');
         try {
+            await client.query("UPDATE shared_answer_retention_state SET next_run_at=TIMESTAMPTZ '1970-01-01 00:00:00+00' WHERE id=1");
             await client.query(`INSERT INTO shared_answer_cache(scope_key,answer,source_ids,sources_fingerprint,expires_at)
                 SELECT $2,answer,source_ids,sources_fingerprint,TIMESTAMP '1900-01-01' FROM shared_answer_cache WHERE scope_key=$1`, [key, expiredKey]);
             expect(await pruneExpiredSharedAnswers()).toBeGreaterThanOrEqual(1);
@@ -115,6 +116,36 @@ function response(id = article): FinalAnswer {
             await writer.query("SELECT pg_advisory_xact_lock(hashtextextended('ag:shared-answer-retention:v1',0))");
             expect(await pruneExpiredSharedAnswers()).toBe(0);
         } finally { await writer.query('ROLLBACK'); }
+    });
+
+    it('enforces the persisted cadence across two committed database sessions and permits the next due batch', async () => {
+        await seed();
+        const original = (await client.query<{next_run_at: Date}>('SELECT next_run_at FROM shared_answer_retention_state WHERE id=1')).rows[0]!.next_run_at;
+        const expiredKey = randomBytes(32).toString('hex');
+        const insertExpired = () => client.query(`INSERT INTO shared_answer_cache(scope_key,answer,source_ids,sources_fingerprint,expires_at)
+            SELECT $2,answer,source_ids,sources_fingerprint,TIMESTAMP '1900-01-01' FROM shared_answer_cache WHERE scope_key=$1`, [key, expiredKey]);
+        const runOnWriter = () => {
+            mockQuery.mockImplementationOnce(async (sql, params) => {
+                const result = await writer.query(sql, params);
+                return { rows: result.rows, rowCount: result.rowCount ?? 0 } as never;
+            });
+            return pruneExpiredSharedAnswers();
+        };
+        try {
+            await client.query("UPDATE shared_answer_retention_state SET next_run_at=TIMESTAMPTZ '1970-01-01 00:00:00+00' WHERE id=1");
+            await insertExpired();
+            expect(await pruneExpiredSharedAnswers()).toBeGreaterThanOrEqual(1);
+            expect((await client.query('SELECT scope_key FROM shared_answer_cache WHERE scope_key=$1', [expiredKey])).rowCount).toBe(0);
+            await insertExpired();
+            expect(await runOnWriter()).toBe(0);
+            expect((await client.query('SELECT scope_key FROM shared_answer_cache WHERE scope_key=$1', [expiredKey])).rowCount).toBe(1);
+            await client.query("UPDATE shared_answer_retention_state SET next_run_at=TIMESTAMPTZ '1970-01-01 00:00:00+00' WHERE id=1");
+            expect(await runOnWriter()).toBeGreaterThanOrEqual(1);
+            expect((await client.query('SELECT scope_key FROM shared_answer_cache WHERE scope_key=$1', [expiredKey])).rowCount).toBe(0);
+        } finally {
+            await client.query('DELETE FROM shared_answer_cache WHERE scope_key=$1', [expiredKey]);
+            await client.query('UPDATE shared_answer_retention_state SET next_run_at=$1 WHERE id=1', [original]);
+        }
     });
 
     it('saturates the integer hit counter without breaking a valid cache hit', async () => {

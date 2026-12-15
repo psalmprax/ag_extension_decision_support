@@ -13,8 +13,10 @@ describe('independent shared answer retention', () => {
     it('bounds the SQL batch, takes a transaction lock and avoids locked rows', async () => {
         mocked.mockResolvedValue({ rows: [], rowCount: 2 });
         await expect(pruneExpiredSharedAnswers()).resolves.toBe(2);
-        expect(mocked).toHaveBeenCalledWith(expect.stringContaining('pg_try_advisory_xact_lock'), [200], { statementTimeoutMs: 2000 });
+        expect(mocked).toHaveBeenCalledWith(expect.stringContaining('pg_try_advisory_xact_lock'), [200, 60], { statementTimeoutMs: 2000 });
         expect(mocked.mock.calls[0]![0]).toContain('FOR UPDATE OF cache SKIP LOCKED');
+        expect(mocked.mock.calls[0]![0]).toContain('state.next_run_at <= statement_timestamp()');
+        expect(mocked.mock.calls[0]![0]).toContain('CROSS JOIN admitted');
     });
 
     it('starts immediately, then runs without any advisory traffic and stops cleanly', async () => {
