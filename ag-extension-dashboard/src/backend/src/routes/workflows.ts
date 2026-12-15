@@ -5,7 +5,7 @@ import { validate } from '@/middleware/validate';
 import { authorize } from '@/middleware/authorize';
 import { getBearerToken } from '@/middleware/authCookie';
 import { query } from '@/services/databaseService';
-import { executeWorkflowWrite, settleWorkflowWrite } from '@/services/workflowWriteIdentity';
+import { executeWorkflowOperation, executeWorkflowWrite, settleWorkflowWrite } from '@/services/workflowWriteIdentity';
 import { logger } from '@/utils/logger';
 import { safeError } from '@/utils/safeResponse';
 import type { AuthenticatedRequestUser } from '@/types/rowTypes';
@@ -247,17 +247,20 @@ router.post('/write-receipt',
       }
       const keyHash = createHash('sha256').update(req.body.requestKey).digest('hex');
       const scope = accountScope(req, 2, true);
-      const { rows } = await query<{ id: string; version: number; status: string }>(
-        `SELECT advisory_workflows.id, advisory_workflows.version, advisory_workflows.status
-         FROM advisory_workflow_write_identities AS receipt
-         JOIN advisory_workflows ON advisory_workflows.id = receipt.workflow_id
-           AND advisory_workflows.version = receipt.workflow_version
-         WHERE receipt.request_key_hash = $1 AND receipt.created_by = $2 AND ${scope.sql}`,
-        [keyHash, ...scope.params]
-      );
-      const row = rows[0];
-      if (!row) return safeError(res, 404, 'Current workflow receipt unavailable');
-      return res.json({ success: true, data: row });
+      const result = await executeWorkflowOperation(req.user, async execute => {
+        const { rows } = await execute<{ id: string; version: number; status: string }>(
+          `SELECT advisory_workflows.id, advisory_workflows.version, advisory_workflows.status
+           FROM advisory_workflow_write_identities AS receipt
+           JOIN advisory_workflows ON advisory_workflows.id = receipt.workflow_id
+             AND advisory_workflows.version = receipt.workflow_version
+           WHERE receipt.request_key_hash = $1 AND receipt.created_by = $2 AND ${scope.sql}
+           FOR SHARE OF advisory_workflows`,
+          [keyHash, ...scope.params],
+        );
+        return rows[0];
+      }, expectedTenant(req), workflowTokenHash(req));
+      if (result.kind !== 'ok') return safeError(res, 404, 'Current workflow receipt unavailable');
+      return res.json({ success: true, data: result.row });
     } catch {
       logger.error('Failed to retrieve current workflow receipt');
       return safeError(res, 500, 'Failed to retrieve workflow receipt');
@@ -403,12 +406,15 @@ router.delete(
     try {
       const { id } = req.params;
       const scope = accountScope(req, 2, true);
-      const { rowCount } = await query(
-        `DELETE FROM advisory_workflows WHERE id = $1 AND ${scope.sql}`,
-        [id, ...scope.params]
-      );
+      const result = await executeWorkflowOperation(req.user, async execute => {
+        const { rows } = await execute<{ id: string }>(
+          `DELETE FROM advisory_workflows WHERE id = $1 AND ${scope.sql} RETURNING id`,
+          [id, ...scope.params],
+        );
+        return rows[0];
+      }, expectedTenant(req), workflowTokenHash(req));
 
-      if (rowCount === 0) {
+      if (result.kind !== 'ok') {
         return res.status(404).json({ success: false, error: 'Advisory workflow not found' });
       }
 

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { query, withTransaction } from '@/services/databaseService';
+import { withTransaction } from '@/services/databaseService';
 import type { AuthenticatedRequestUser } from '@/types/rowTypes';
 import type { PoolClient } from 'pg';
 
@@ -43,6 +43,29 @@ async function lockWorkflowAccount(client: PoolClient, actor: AuthenticatedReque
     return { kind: 'ok', account } as const;
 }
 
+/** Legacy operations still require the same current account and session
+ * authorization. Keep their response contract but hold the locks until commit.
+ */
+export async function executeWorkflowOperation<T>(
+  actor: AuthenticatedRequestUser | undefined,
+  operation: (execute: Execute) => Promise<T | undefined>,
+  expectedTenant?: string | null,
+  presentedTokenHash?: string,
+): Promise<Outcome<T>> {
+  if (!actor || actor.isDemo) return { kind: 'unavailable' };
+  return withTransaction(async client => {
+    await client.query("SET LOCAL statement_timeout = '10s'");
+    const authorization = await lockWorkflowAccount(client, actor, expectedTenant, presentedTokenHash);
+    if (authorization.kind !== 'ok') return { kind: authorization.kind };
+    const execute: Execute = async <R>(sql: string, params: unknown[]) => {
+      const result = await client.query(sql, params);
+      return { rows: result.rows as R[] };
+    };
+    const row = await operation(execute);
+    return row === undefined ? { kind: 'unavailable' } : { kind: 'ok', row };
+  });
+}
+
 /**
  * A keyed write commits its receipt and mutation in the same transaction.
  * Replay only a still-current revision, under current authorization. Never
@@ -57,10 +80,7 @@ export async function executeWorkflowWrite<T extends Revision>(
   expectedTenant?: string | null,
   presentedTokenHash?: string,
 ): Promise<Outcome<T>> {
-  if (!requestKey) {
-    const row = await write(query);
-    return row ? { kind: 'ok', row } : { kind: 'unavailable' };
-  }
+  if (!requestKey) return executeWorkflowOperation(actor, write, expectedTenant, presentedTokenHash);
   if (!actor || actor.isDemo) return { kind: 'unavailable' };
   const keyHash = digest(requestKey);
   const requestHash = digest(canonical({ operation, payload }));

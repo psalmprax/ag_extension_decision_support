@@ -314,3 +314,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify explicit workflow settlement and cancellation tombstone in PostgreSQL and frontend recovery tests; complete empty-list recovery UX, safe tombstone retention and mixed-client rollout before acceptance.
 
 - [ ] Verify explicit fresh-canvas recovery after terminal settlement, including empty saved list and journal-clear failure; native translation review remains pending.
+
+- [ ] Verify transaction-bound legacy mutations, deletion and read-only receipts in exact-head CI; complete universal revision policy, legacy client migration and receipt retention separately.

@@ -131,6 +131,40 @@ app.use('/workflows', workflows);
     expect((await pool.query("SELECT count(*)::int AS n FROM advisory_workflows WHERE title='Session-bound protocol'")).rows[0].n).toBe(1);
   });
 
+  it('rechecks sessions for legacy writes, deletion and read-only receipts', async () => {
+    const token = randomUUID();
+    const hash = createHash('sha256').update(token).digest('hex');
+    const key = randomUUID();
+    await request(app).post('/workflows').set('x-test-actor', actor)
+      .send({ title: 'Receipt protocol', requestKey: key }).expect(201);
+    const bound = (r: request.Test) => r.set('x-test-actor', actor).set('Authorization', 'Bearer ' + token);
+    const create = () => bound(request(app).post('/workflows')).send({ title: 'Legacy protocol' });
+    const update = () => bound(request(app).put('/workflows/' + workflow)).send({ title: 'Legacy edit', expectedVersion: 1 });
+    const publish = () => bound(request(app).post('/workflows/' + workflow + '/publish')).send({ expectedVersion: 2 });
+    const remove = () => bound(request(app).delete('/workflows/' + workflow));
+    const receipt = () => bound(request(app).post('/workflows/write-receipt')).send({ requestKey: key });
+    await create().expect(403);
+    await update().expect(409);
+    await publish().expect(409);
+    await remove().expect(404);
+    await receipt().expect(404);
+    await pool.query(`INSERT INTO user_sessions (user_id, token_hash, expires_at, is_revoked)
+      VALUES ($1,$2,NOW()+INTERVAL '1 hour',false)`, [actor, hash]);
+    await create().expect(201);
+    await update().expect(200);
+    await receipt().expect(200);
+    await pool.query('UPDATE user_sessions SET is_revoked=true WHERE token_hash=$1', [hash]);
+    await create().expect(403);
+    await publish().expect(409);
+    await remove().expect(404);
+    await receipt().expect(404);
+    const row = (await pool.query('SELECT title,version,status FROM advisory_workflows WHERE id=$1', [workflow])).rows[0];
+    expect(row).toEqual({ title: 'Legacy edit', version: 2, status: 'draft' });
+    await pool.query('UPDATE user_sessions SET is_revoked=false WHERE token_hash=$1', [hash]);
+    await publish().expect(200);
+    await remove().expect(200);
+  });
+
   it('replays a concurrent keyed creation once and refuses different content or deleted receipts', async () => {
     const requestKey = randomUUID();
     const send = (title: string) => request(app).post('/workflows').set('x-test-actor', actor).send({ title, requestKey });

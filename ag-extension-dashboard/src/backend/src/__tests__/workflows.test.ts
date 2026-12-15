@@ -7,6 +7,7 @@ jest.mock('../services/databaseService', () => ({
   initializeDatabase: jest.fn(),
   getPool: jest.fn(() => ({ query: jest.fn() })),
   query: jest.fn(),
+  withTransaction: jest.fn(),
 }));
 
 jest.mock('../services/cacheService', () => ({
@@ -37,7 +38,8 @@ jest.mock('../middleware/authorize', () => ({
   UserRole: ['admin', 'regional_manager', 'extension_officer', 'farmer'],
 }));
 
-import { query } from '../services/databaseService';
+import { query, withTransaction } from '../services/databaseService';
+import type { PoolClient } from 'pg';
 const mockQuery = query as jest.Mock;
 
 describe('Advisory Workflows API (/api/v1/workflows)', () => {
@@ -49,6 +51,20 @@ describe('Advisory Workflows API (/api/v1/workflows)', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    // Model account and session authorization separately from the domain SQL.
+    (withTransaction as jest.Mock).mockImplementation(async (fn: (client: PoolClient) => Promise<unknown>) => {
+      const client = {
+        query: async (sql: string, params?: unknown[]) => {
+          if (sql.startsWith('SET LOCAL')) return { rows: [] };
+          if (sql.includes('SELECT role, tenant_id FROM users')) {
+            return { rows: [{ role: 'extension_officer', tenant_id: 'tenant-1' }] };
+          }
+          if (sql.includes('SELECT id FROM user_sessions')) return { rows: [{ id: 'session-1' }] };
+          return mockQuery(sql, params);
+        },
+      } as unknown as PoolClient;
+      return fn(client);
+    });
   });
 
   it('GET /api/v1/workflows lists workflows with status filter and pagination', async () => {
