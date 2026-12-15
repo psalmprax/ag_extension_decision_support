@@ -76,7 +76,7 @@ function userRow(overrides: Partial<StoredUser> = {}): StoredUser {
  */
 function scopedUsers(sql: string, values: unknown[], users: StoredUser[]): StoredUser[] {
   const bound = (pattern: RegExp) => {
-    const match = sql.match(pattern);
+    const match = sql.split('AND EXISTS (')[0]!.match(pattern);
     return match ? { value: values[Number(match[1]) - 1] } : null;
   };
   const role = bound(/\brole = \$(\d+)/);

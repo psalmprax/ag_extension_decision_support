@@ -349,3 +349,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] AG-011/022: validate unassigned public registration and creator-only placement, implement explicit approved membership lifecycle and atomic scoped user provisioning; audit historical geographic auto-assignment and directory/mutation authorization.
 
 - [ ] AG-011: verify current-actor tenant directory predicates across list/detail/role picker and legacy fallback; next bind write authorization to transactional actor/target scope and validate manager links.
+
+- [ ] Repair verification: rerun exact-head backend lint, typecheck, unit and actual dependency integration suites after lease helper extraction; do not inherit migration success for code tests.

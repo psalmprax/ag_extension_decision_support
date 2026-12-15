@@ -109,3 +109,5 @@ COST-03 candidate: durable per-entry monotonic publication ordering; strict leas
 AG-011/022 candidate: remove geography-derived automatic tenant and manager assignment; explicit membership approval, atomic provisioning and directory scope remain open.
 
 AG-011 candidate: current-actor database-scoped directory reads; write and membership lifecycle remain open.
+
+2026-12-15 validation correction: previous head backend lint failed; lease refactor candidate prepared. No lint suppression or cost workstream expansion.
