@@ -127,16 +127,16 @@ describe('which answers may be shared', () => {
 });
 
 describe('saving and finding shared answers', () => {
-    const REVISION = { articleIds: [ARTICLE, OTHER_ARTICLE], fingerprint: 'fingerprint-at-retrieval' };
+    const REVISION = { articleIds: [ARTICLE, OTHER_ARTICLE], fingerprint: 'fingerprint-at-retrieval', publicationOrder: '42' };
 
     beforeEach(() => jest.clearAllMocks());
 
     it('fingerprints the knowledge-base sources when they are retrieved', async () => {
-        mockQuery.mockResolvedValueOnce(result([{ fingerprint: 'f1' }]));
+        mockQuery.mockResolvedValueOnce(result([{ fingerprint: 'f1', publication_order: '42' }]));
 
         const revision = await knowledgeSourcesRevision([source(ARTICLE), source('web-0-1'), source(ARTICLE)]);
 
-        expect(revision).toEqual({ articleIds: [ARTICLE], fingerprint: 'f1' });
+        expect(revision).toEqual({ articleIds: [ARTICLE], fingerprint: 'f1', publicationOrder: '42' });
         expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('knowledge_sources_fingerprint($1::uuid[]) AS fingerprint'), [[ARTICLE]], { acquireTimeoutMs: 350, statementTimeoutMs: 1000 });
         expect(mockQuery.mock.calls[0]![0]).toContain('FROM knowledge_articles a WHERE a.id = expected.id');
     });
@@ -174,14 +174,24 @@ describe('saving and finding shared answers', () => {
         const [sql, params] = mockQuery.mock.calls[0]!;
         expect(sql).toContain('WHERE knowledge_sources_fingerprint($5::uuid[]) = $6');
         expect(sql).toContain('FROM unnest($3::uuid[]) AS expected(id)');
-        expect(params!.slice(4)).toEqual([REVISION.articleIds, REVISION.fingerprint]);
-        expect(logger.info).toHaveBeenCalledWith('Not saving the answer for reuse: a source article changed while it was being written.');
+        expect(params!.slice(4)).toEqual([REVISION.articleIds, REVISION.fingerprint, REVISION.publicationOrder]);
+        expect(logger.info).toHaveBeenCalledWith('Not saving the answer for reuse: sources changed or a newer publication already exists.');
     });
 
     it('rejects missing or extra revision sources before any database write', async () => {
         await saveSharedAnswer('key-1', answer(), 30, REVISION);
-        await saveSharedAnswer('key-1', answer({ contextUsed: [source(ARTICLE), source(OTHER_ARTICLE)] }), 30, { articleIds: [ARTICLE], fingerprint: 'subset' });
+        await saveSharedAnswer('key-1', answer({ contextUsed: [source(ARTICLE), source(OTHER_ARTICLE)] }), 30, { articleIds: [ARTICLE], fingerprint: 'subset', publicationOrder: '43' });
         expect(mockQuery).not.toHaveBeenCalled();
+    });
+
+    it('rejects invalid publication orders and guards replacements in SQL', async () => {
+        const response = answer({ contextUsed: [source(ARTICLE), source(OTHER_ARTICLE)] });
+        await saveSharedAnswer('key-1', response, 30, { ...REVISION, publicationOrder: '0' });
+        await saveSharedAnswer('key-1', response, 30, { ...REVISION, publicationOrder: 'not-an-order' });
+        expect(mockQuery).not.toHaveBeenCalled();
+        mockQuery.mockResolvedValueOnce(result([], 1));
+        await saveSharedAnswer('key-1', response, 30, REVISION);
+        expect(mockQuery.mock.calls[0]![0]).toContain('shared_answer_cache.publication_order < EXCLUDED.publication_order');
     });
 
     it('never fails the answer when the cache cannot be written', async () => {

@@ -56,7 +56,7 @@ jest.mock('@/utils/logger', () => ({
 }));
 
 const QUESTION = 'How do I control fall armyworm in maize?';
-const REVISION = { articleIds: [ARTICLE], fingerprint: 'as-retrieved' };
+const REVISION = { articleIds: [ARTICLE], fingerprint: 'as-retrieved', publicationOrder: '1' };
 const mockQuery = jest.mocked(query);
 const TENANT = 'a1000000-0000-4000-8000-000000000001';
 

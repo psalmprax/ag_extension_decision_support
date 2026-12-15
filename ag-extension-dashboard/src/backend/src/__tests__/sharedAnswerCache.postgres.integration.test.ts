@@ -76,7 +76,7 @@ function response(id = article): FinalAnswer {
     it('does not certify or store missing articles even with a matching empty fingerprint', async () => {
         await expect(knowledgeSourcesRevision(response(missing).contextUsed)).resolves.toBeNull();
         const raw = await client.query<{fingerprint:string}>('SELECT knowledge_sources_fingerprint($1::uuid[]) AS fingerprint', [[missing]]);
-        await saveSharedAnswer(key, response(missing), 7, { articleIds: [missing], fingerprint: raw.rows[0]!.fingerprint });
+        await saveSharedAnswer(key, response(missing), 7, { articleIds: [missing], fingerprint: raw.rows[0]!.fingerprint, publicationOrder: '1' });
         expect(await hits()).toBeUndefined();
         await client.query(
             'INSERT INTO shared_answer_cache(scope_key,answer,source_ids,sources_fingerprint,expires_at) VALUES($1,$2::jsonb,$3,$4,NOW()+interval \'1 hour\')',
@@ -164,6 +164,23 @@ function response(id = article): FinalAnswer {
             expect((await client.query('SELECT scope_key FROM shared_answer_cache WHERE scope_key=$1', [expiredKey])).rowCount).toBe(1);
             expect((await client.query<{ next_run_at: Date }>('SELECT next_run_at FROM shared_answer_retention_state WHERE id=1')).rows[0]!.next_run_at).toEqual(original);
         } finally { await client.query('DELETE FROM shared_answer_cache WHERE scope_key=$1', [expiredKey]); }
+    });
+
+    it('prevents an older generation from overwriting a newer publication across sessions', async () => {
+        const older = await knowledgeSourcesRevision(response().contextUsed);
+        const newer = await knowledgeSourcesRevision(response().contextUsed);
+        if (!older || !newer) throw new Error('Missing publication revision');
+        expect(BigInt(newer.publicationOrder)).toBeGreaterThan(BigInt(older.publicationOrder));
+        mockQuery.mockImplementationOnce(async (sql, params) => {
+            const result = await writer.query(sql, params);
+            return { rows: result.rows, rowCount: result.rowCount ?? 0 } as never;
+        });
+        await saveSharedAnswer(key, { ...response(), answer: longAnswer + 'Newer.' }, 7, newer);
+        await saveSharedAnswer(key, { ...response(), answer: longAnswer + 'Older.' }, 7, older);
+        expect(await findSharedAnswer(key)).toMatchObject({ answer: longAnswer + 'Newer.', cached: true });
+        await saveSharedAnswer(key, { ...response(), answer: longAnswer + 'Replay.' }, 7, newer);
+        expect(await findSharedAnswer(key)).toMatchObject({ answer: longAnswer + 'Newer.', cached: true });
+        expect(await hits()).toBe(2);
     });
 
     it('saturates the integer hit counter without breaking a valid cache hit', async () => {

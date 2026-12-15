@@ -338,3 +338,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] COST-03: validate opt-in generation coordination against actual Redis replicas, long-running generation, provider costs and per-request audit behavior; decide rollout after measurement.
 
 - [ ] COST-03: validate renewed lease lifecycle and bounded follower takeover on Redis and combined PostgreSQL/provider workloads; measure duplicate starts and latency before rollout.
+
+- [ ] COST-03: verify publication ordering migration, sequence grants, cross-session replay and older-generation rejection; assess whether strict ownership fencing is required separately from cache availability semantics.

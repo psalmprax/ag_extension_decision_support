@@ -150,21 +150,25 @@ function knowledgeArticleIds(sources: SearchResult[]): string[] {
 export interface SourcesRevision {
     articleIds: string[];
     fingerprint: string;
+    /** Database-assigned order at source capture, not provider completion. */
+    publicationOrder: string;
 }
 
 export async function knowledgeSourcesRevision(sources: SearchResult[]): Promise<SourcesRevision | null> {
     const articleIds = knowledgeArticleIds(sources);
     return withCacheAdmission<SourcesRevision | null>(null, async () => {
         try {
-            const result = await query<{ fingerprint: string }>(
-                `SELECT knowledge_sources_fingerprint($1::uuid[]) AS fingerprint
+            const result = await query<{ fingerprint: string; publication_order: string }>(
+                `SELECT knowledge_sources_fingerprint($1::uuid[]) AS fingerprint,
+                        nextval('shared_answer_publication_order_seq')::text AS publication_order
                  WHERE NOT EXISTS (SELECT 1 FROM unnest($1::uuid[]) AS expected(id)
                      WHERE NOT EXISTS (SELECT 1 FROM knowledge_articles a WHERE a.id = expected.id))`,
                 [articleIds],
                 CACHE_QUERY_BUDGET,
             );
-            const fingerprint = result.rows[0]?.fingerprint;
-            return fingerprint ? { articleIds, fingerprint } : null;
+            const row = result.rows[0];
+            return row?.fingerprint && /^[1-9][0-9]{0,18}$/.test(row.publication_order)
+                ? { articleIds, fingerprint: row.fingerprint, publicationOrder: row.publication_order } : null;
         } catch (error) {
             logger.warn('Could not fingerprint the answer sources; the answer will not be shared:', error);
             return null;
@@ -192,7 +196,7 @@ function isStoredAnswer(value: unknown): value is Omit<FinalAnswer, 'cached'> {
  * with the new article's fingerprint and an answer written from the old one.
  */
 export async function saveSharedAnswer(key: string, response: FinalAnswer, days: number, revision: SourcesRevision): Promise<void> {
-    if (isReviewBoundAnswer(response)) return;
+    if (isReviewBoundAnswer(response) || !/^[1-9][0-9]{0,18}$/.test(revision.publicationOrder)) return;
     const sourceIds = knowledgeArticleIds(response.contextUsed);
     // A revision for a subset (or a different set) cannot certify this answer.
     const expected = [...new Set(revision.articleIds.map(id => id.toLowerCase()))].sort();
@@ -201,8 +205,8 @@ export async function saveSharedAnswer(key: string, response: FinalAnswer, days:
     return withCacheAdmission<void>(undefined, async () => {
         try {
             const saved = await query(
-                `INSERT INTO shared_answer_cache (scope_key, answer, source_ids, sources_fingerprint, expires_at)
-                 SELECT $1, $2::jsonb, $3::uuid[], knowledge_sources_fingerprint($3::uuid[]), NOW() + make_interval(days => $4::int)
+                `INSERT INTO shared_answer_cache (scope_key, answer, source_ids, sources_fingerprint, expires_at, publication_order)
+                 SELECT $1, $2::jsonb, $3::uuid[], knowledge_sources_fingerprint($3::uuid[]), NOW() + make_interval(days => $4::int), $7::bigint
                  WHERE knowledge_sources_fingerprint($5::uuid[]) = $6
                    AND NOT EXISTS (SELECT 1 FROM unnest($3::uuid[]) AS expected(id)
                        WHERE NOT EXISTS (SELECT 1 FROM knowledge_articles a WHERE a.id = expected.id))
@@ -213,12 +217,14 @@ export async function saveSharedAnswer(key: string, response: FinalAnswer, days:
                      hit_count = 0,
                      created_at = NOW(),
                      last_hit_at = NULL,
-                     expires_at = EXCLUDED.expires_at`,
-                [key, JSON.stringify(storedAnswer(response)), sourceIds, days, revision.articleIds, revision.fingerprint],
+                     expires_at = EXCLUDED.expires_at,
+                     publication_order = EXCLUDED.publication_order
+                 WHERE shared_answer_cache.publication_order < EXCLUDED.publication_order`,
+                [key, JSON.stringify(storedAnswer(response)), sourceIds, days, revision.articleIds, revision.fingerprint, revision.publicationOrder],
                 CACHE_QUERY_BUDGET,
             );
             if ((saved.rowCount ?? 0) === 0) {
-                logger.info('Not saving the answer for reuse: a source article changed while it was being written.');
+                logger.info('Not saving the answer for reuse: sources changed or a newer publication already exists.');
             }
         } catch (error) {
             logger.warn('Could not save the answer for reuse:', error);

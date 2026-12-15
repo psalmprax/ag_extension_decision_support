@@ -101,3 +101,5 @@ COST-03 candidate: bounded same-key coalescing and cross-session contention retr
 COST-03 candidate: opt-in best-effort scoped cross-replica generation coordination; exact-head and real Redis validation pending.
 
 COST-03 candidate: bounded follower takeover, token-checked renewal and real Redis two-connection regression; hosted validation pending.
+
+COST-03 candidate: durable per-entry monotonic publication ordering; strict lease fencing is not claimed; exact-head validation pending.
