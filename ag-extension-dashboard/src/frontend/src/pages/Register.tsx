@@ -111,7 +111,7 @@ export function Register() {
       return;
     }
     if (name === 'country') {
-      // Regions are country-specific; keeping the old one would assign the wrong manager.
+      // Regions are country-specific; keep self-reported geography consistent.
       setFormData((prev) => ({ ...prev, country: value, region: '' }));
       return;
     }
@@ -160,14 +160,9 @@ export function Register() {
         throw new Error(t('register_failed_no_token'));
       }
 
-      // The account exists, but this region has no regional manager yet. Say so
-      // instead of dropping the officer into a dashboard with no manager.
+      // Self-reported geography does not grant organisation access.
       if (formData.role === 'extension_officer' && data.data?.managerAssigned === false) {
-        setManagerNotice(
-          formData.region
-            ? `Your account is created. No regional manager covers ${formData.region} yet, so an administrator will link your account.`
-            : 'Your account is created. An administrator will link your account to a regional manager.'
-        );
+        setManagerNotice('Your account is created. Organisation access requires administrator approval. Contact your organisation administrator to request onboarding.');
         return;
       }
 
@@ -188,7 +183,7 @@ export function Register() {
     <AuthLayout
       label="Registration page"
       headline={t('ui_register_panel_headline', { defaultValue: 'Officers, managers and farmers each get their own workspace.' })}
-      body={t('ui_register_panel_body', { defaultValue: 'Your regional manager is assigned from the region you choose.' })}
+      body={t('register_subtitle')}
       wide
     >
       <motion.div

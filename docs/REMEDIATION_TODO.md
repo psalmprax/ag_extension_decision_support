@@ -345,3 +345,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 
 - [ ] COST-01–07 deferred, not closed: see [consolidated cost register](COST_REMEDIATION_REGISTER.md). Preserve all acceptance gates.
 - [ ] AG-011/022 active: verify organisation configuration tenant boundaries, current role/revocation, demo exclusions, migrated PostgreSQL and real session behavior. Next audit user provisioning, tenant membership and admin route inventory; distinguish platform and tenant roles.
+
+- [ ] AG-011/022: validate unassigned public registration and creator-only placement, implement explicit approved membership lifecycle and atomic scoped user provisioning; audit historical geographic auto-assignment and directory/mutation authorization.

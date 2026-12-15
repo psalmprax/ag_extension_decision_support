@@ -14,8 +14,6 @@ import { createSession } from '@/services/sessionService';
 import { resolveLocationFromHeaders } from '@/services/loginHistoryService';
 import { setAuthCookie } from '@/middleware/authCookie';
 import { buildUserProfileColumns } from '@/services/userQueryBuilder';
-import { resolveRegionalManager } from '@/services/regionalManagerResolver';
-import { joinNewUserTenant } from '@/services/newUserTenant';
 import { signSessionToken } from '@/utils/sessionToken';
 import { findCountry } from '@/shared-api/countries';
 import { toE164 } from '@/services/country/phone';
@@ -119,23 +117,9 @@ router.post('/register', [registerIpRateLimit, signupHumanCheck, auditMiddleware
             });
         }
 
-        // An officer is linked to the regional manager who owns their region.
-        // Farmers are enrolled by an officer later, so they carry no manager.
-        const managerResolution = accountRole === 'extension_officer'
-            ? await resolveRegionalManager(accountRegion, accountCountry)
-            : { managerId: null, matchedBy: 'none' as const, matchedRegion: null };
-
-        // Store the manager's own region spelling. Region-scoped queries compare
-        // exact strings, so an officer who signed up with the country-list
-        // spelling must not end up outside their manager's scope. Unmatched
-        // regions keep what the form sent and an administrator links them later.
-        const storedRegion = managerResolution.matchedRegion ?? accountRegion;
-
-        if (accountRole === 'extension_officer' && !managerResolution.managerId) {
-            logger.info(
-                `Registration for ${email}: no regional manager matched region "${accountRegion ?? 'unspecified'}" in ${accountCountry ?? 'unspecified country'}; the account needs an administrator to link it.`
-            );
-        }
+        // Geography is self-asserted, not proof of employment or tenant membership.
+        // Public accounts must remain unassigned until authorised onboarding.
+        const storedRegion = accountRegion;
 
         // Hash password
         const passwordHash = await bcrypt.hash(password, 12);
@@ -147,7 +131,7 @@ router.post('/register', [registerIpRateLimit, signupHumanCheck, auditMiddleware
             RETURNING ${buildUserProfileColumns()}
         `, [
             email, passwordHash, firstName, lastName, accountRole, storedRegion, accountCountry,
-            accountPhone, managerResolution.managerId,
+            accountPhone, null,
         ]);
 
         const newUser = result.rows[0];
@@ -175,12 +159,6 @@ router.post('/register', [registerIpRateLimit, signupHumanCheck, auditMiddleware
             location: resolveLocationFromHeaders(req.headers, clientIp, newUser.region),
         }).catch(err => logger.warn(`Session for new user ${newUser.id} could not be persisted:`, err));
 
-        // An officer works in their regional manager's organisation; without one they could
-        // not open any farmer, even those their manager assigns to them.
-        await joinNewUserTenant((text, params) => query<{ tenant_id: string | null }>(text, params), newUser.id, {
-            managerId: managerResolution.managerId,
-        });
-
         setAuthCookie(res, token);
 
         res.status(201).json({
@@ -198,7 +176,7 @@ router.post('/register', [registerIpRateLimit, signupHumanCheck, auditMiddleware
                     phone: newUser.phone ?? accountPhone,
                     emailVerified: false,
                 },
-                managerAssigned: managerResolution.managerId !== null,
+                managerAssigned: false,
             },
             message: 'Account created. Check your inbox to verify your email address.',
         });
