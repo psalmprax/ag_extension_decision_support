@@ -165,7 +165,7 @@ describe('saving and finding shared answers', () => {
     it('writes only while the sources still match how they were retrieved', async () => {
         mockQuery.mockResolvedValue(result([], 0));
 
-        await saveSharedAnswer('key-1', answer(), KNOWLEDGE_BASE_DAYS, REVISION);
+        await saveSharedAnswer('key-1', answer({ contextUsed: [source(ARTICLE), source(OTHER_ARTICLE)] }), KNOWLEDGE_BASE_DAYS, REVISION);
 
         const [sql, params] = mockQuery.mock.calls[0]!;
         expect(sql).toContain('WHERE knowledge_sources_fingerprint($5::uuid[]) = $6');
@@ -173,9 +173,15 @@ describe('saving and finding shared answers', () => {
         expect(logger.info).toHaveBeenCalledWith('Not saving the answer for reuse: a source article changed while it was being written.');
     });
 
+    it('rejects missing or extra revision sources before any database write', async () => {
+        await saveSharedAnswer('key-1', answer(), 30, REVISION);
+        await saveSharedAnswer('key-1', answer({ contextUsed: [source(ARTICLE), source(OTHER_ARTICLE)] }), 30, { articleIds: [ARTICLE], fingerprint: 'subset' });
+        expect(mockQuery).not.toHaveBeenCalled();
+    });
+
     it('never fails the answer when the cache cannot be written', async () => {
         mockQuery.mockRejectedValueOnce(new Error('database down'));
-        await expect(saveSharedAnswer('key-1', answer(), 30, REVISION)).resolves.toBeUndefined();
+        await expect(saveSharedAnswer('key-1', answer({ contextUsed: [source(ARTICLE), source(OTHER_ARTICLE)] }), 30, REVISION)).resolves.toBeUndefined();
         expect(logger.warn).toHaveBeenCalled();
     });
 
@@ -189,15 +195,27 @@ describe('saving and finding shared answers', () => {
         expect(hit?.answer).toBe(ANSWER);
         expect(hit?.cached).toBe(true);
         expect(mockQuery.mock.calls[1]![0]).toContain('hit_count = hit_count + 1');
+        expect(mockQuery.mock.calls[1]![0]).toContain('sources_fingerprint = knowledge_sources_fingerprint(source_ids)');
+        expect(mockQuery.mock.calls[1]![0]).toContain('answer = $2::jsonb');
+        expect(mockQuery.mock.calls[1]![1]).toEqual(['key-1', JSON.stringify(storedForm())]);
     });
 
-    it('drops an answer whose knowledge-base sources were edited, re-tagged or deleted', async () => {
-        mockQuery
-            .mockResolvedValueOnce(result([{ answer: storedForm(), sources_unchanged: false }]))
-            .mockResolvedValueOnce(result([], 1));
-
+    it('ignores a stale answer without deleting a potentially newer replacement', async () => {
+        mockQuery.mockResolvedValueOnce(result([{ answer: storedForm(), sources_unchanged: false }]));
         await expect(findSharedAnswer('key-1')).resolves.toBeNull();
-        expect(mockQuery.mock.calls[1]).toEqual(['DELETE FROM shared_answer_cache WHERE scope_key = $1', ['key-1']]);
+        expect(mockQuery).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses reuse if the exact answer expired, changed or lost source validity before hit accounting', async () => {
+        mockQuery.mockResolvedValueOnce(result([{ answer: storedForm(), sources_unchanged: true }]))
+            .mockResolvedValueOnce(result([], 0));
+        await expect(findSharedAnswer('key-1')).resolves.toBeNull();
+    });
+
+    it('refuses reuse if the second source check cannot be completed', async () => {
+        mockQuery.mockResolvedValueOnce(result([{ answer: storedForm(), sources_unchanged: true }]))
+            .mockRejectedValueOnce(new Error('database unavailable'));
+        await expect(findSharedAnswer('key-1')).resolves.toBeNull();
     });
 
     it('finds nothing when there is no stored answer or the database fails', async () => {

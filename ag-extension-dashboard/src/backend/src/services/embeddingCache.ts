@@ -31,7 +31,7 @@ const MAX_ENTRIES = 1000;
 const MAX_IN_FLIGHT = 128;
 const DEADLINE_MS = 3500;
 const inFlight = new Map<string, Promise<number[]>>();
-const counters = { requests: 0, hits: 0, coalesced: 0, providerStarts: 0, failures: 0, capacityRejected: 0 };
+const counters = { requests: 0, hits: 0, coalesced: 0, successfulCoalesced: 0, providerStarts: 0, failures: 0, capacityRejected: 0 };
 const TTL_MS = 10 * 60 * 1000; // 10 minutes
 const EVICT_COUNT = Math.floor(MAX_ENTRIES * 0.2); // Remove 20% on eviction
 
@@ -61,6 +61,10 @@ export function assertEmbeddingDimensions(embedding: number[]): void {
     if (!Array.isArray(embedding) || embedding.length !== EMBEDDING_DIMENSIONS) {
         throw new EmbeddingDimensionError(Array.isArray(embedding) ? embedding.length : 0);
     }
+    // for...of also visits holes in sparse arrays; Array.every would skip them.
+    for (const value of embedding) {
+        if (!Number.isFinite(value)) throw new Error('Embedding contains a non-finite numeric component');
+    }
 }
 
 /**
@@ -84,7 +88,9 @@ export async function getEmbedding(text: string): Promise<number[]> {
     const existing = inFlight.get(key);
     if (existing) {
         counters.coalesced++;
-        return (await existing).slice();
+        const result = (await existing).slice();
+        counters.successfulCoalesced++;
+        return result;
     }
     if (inFlight.size >= MAX_IN_FLIGHT) {
         counters.capacityRejected++;
@@ -137,6 +143,6 @@ export function getEmbeddingCacheStats() {
         inFlight: inFlight.size, maxInFlight: MAX_IN_FLIGHT,
         ...counters,
         hitRate: counters.requests ? counters.hits / counters.requests : 0,
-        avoidedRouterCalls: counters.hits + counters.coalesced,
+        avoidedRouterCalls: counters.hits + counters.successfulCoalesced,
     };
 }

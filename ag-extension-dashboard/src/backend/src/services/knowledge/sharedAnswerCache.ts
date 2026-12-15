@@ -173,6 +173,11 @@ function isStoredAnswer(value: unknown): value is Omit<FinalAnswer, 'cached'> {
  */
 export async function saveSharedAnswer(key: string, response: FinalAnswer, days: number, revision: SourcesRevision): Promise<void> {
     if (isReviewBoundAnswer(response)) return;
+    const sourceIds = knowledgeArticleIds(response.contextUsed);
+    // A revision for a subset (or a different set) cannot certify this answer.
+    const expected = [...new Set(revision.articleIds.map(id => id.toLowerCase()))].sort();
+    const actual = [...new Set(sourceIds.map(id => id.toLowerCase()))].sort();
+    if (JSON.stringify(expected) !== JSON.stringify(actual)) return;
     try {
         const saved = await query(
             `INSERT INTO shared_answer_cache (scope_key, answer, source_ids, sources_fingerprint, expires_at)
@@ -186,7 +191,7 @@ export async function saveSharedAnswer(key: string, response: FinalAnswer, days:
                  created_at = NOW(),
                  last_hit_at = NULL,
                  expires_at = EXCLUDED.expires_at`,
-            [key, JSON.stringify(storedAnswer(response)), knowledgeArticleIds(response.contextUsed), days, revision.articleIds, revision.fingerprint],
+            [key, JSON.stringify(storedAnswer(response)), sourceIds, days, revision.articleIds, revision.fingerprint],
         );
         if ((saved.rowCount ?? 0) === 0) {
             logger.info('Not saving the answer for reuse: a source article changed while it was being written.');
@@ -213,12 +218,21 @@ export async function findSharedAnswer(key: string): Promise<FinalAnswer | null>
         const row = result.rows[0];
         if (!row) return null;
         if (!row.sources_unchanged || !isStoredAnswer(row.answer) || isReviewBoundAnswer({ ...row.answer, cached: true })) {
-            logger.info('Dropping a shared answer: its knowledge-base sources changed since it was saved.');
-            await query('DELETE FROM shared_answer_cache WHERE scope_key = $1', [key]);
+            // A concurrent writer may already have replaced this row. Do not delete
+            // by key alone; a fresh generation can replace it or TTL cleanup removes it.
+            logger.info('Ignoring an invalid or stale shared answer.');
             return null;
         }
-        query('UPDATE shared_answer_cache SET hit_count = hit_count + 1, last_hit_at = NOW() WHERE scope_key = $1', [key])
-            .catch(error => logger.warn('Could not count a shared answer reuse:', error));
+        // Revalidate the exact answer and its current sources at hit accounting.
+        // If a concurrent write, expiry or source change wins, use a fresh answer.
+        const hit = await query(
+            `UPDATE shared_answer_cache SET hit_count = hit_count + 1, last_hit_at = NOW()
+             WHERE scope_key = $1 AND expires_at > NOW()
+               AND sources_fingerprint = knowledge_sources_fingerprint(source_ids)
+               AND answer = $2::jsonb`,
+            [key, JSON.stringify(row.answer)],
+        );
+        if ((hit.rowCount ?? 0) !== 1) return null;
         return { ...row.answer, cached: true };
     } catch (error) {
         logger.warn('Shared answer lookup failed; making a new answer:', error);
