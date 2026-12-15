@@ -16,6 +16,13 @@ jest.mock('../services/databaseService', () => {
             ) {
                 return Promise.resolve({ rows: [], rowCount: 0 });
             }
+            if (sql.includes('WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE')) {
+                const rows = (params?.[0] as string[]).map(id => ({
+                    id, role: id === 'admin-1' ? 'admin' : 'extension_officer',
+                    is_active: true, is_system_admin: false, tenant_id: 'test-org', is_demo: false,
+                }));
+                return Promise.resolve({ rows, rowCount: rows.length });
+            }
             return query(sql, params);
         }),
     };
@@ -271,9 +278,11 @@ describe('Users Route — Mapper-before-response: mapUserPublicRows + mapUserPub
         expect(response.body.data.lastName).toBe('Hopper');
         const inserts = mockQuery.mock.calls.filter(([sql]) => String(sql).includes('INSERT INTO users'));
         expect(inserts).toHaveLength(2);
-        // The new account is then placed in an organisation (here the creating administrator's).
-        const joined = mockQuery.mock.calls.find(([sql]) => String(sql).includes('SET tenant_id = source.tenant_id'));
-        expect(joined?.[1]?.[0]).toBe('user-fallback');
+        // Both insert variants include the creator's tenant in the same transaction.
+        for (const [sql, params] of inserts) {
+            expect(sql).toContain('tenant_id');
+            expect(params[params.length - 1]).toBe('test-org');
+        }
     });
 
     it('GET / gracefully falls back if country column does not exist (code 42703)', async () => {
@@ -460,6 +469,8 @@ describe('Users Route — role changes are validated and revoke sessions', () =>
             .delete('/api/users/user-2')
             .set('Authorization', `Bearer ${adminToken}`);
         expect(res.status).toBe(200);
-        expect(mockRevokeAllUserSessions).toHaveBeenCalledWith('user-2');
+        expect(mockRevokeAllUserSessionsInTransaction).toHaveBeenCalledWith(expect.anything(), 'user-2');
+        expect(mockPublishSessionRevocations).toHaveBeenCalledWith(['hash-user-2']);
+        expect(mockRevokeAllUserSessions).not.toHaveBeenCalled();
     });
 });

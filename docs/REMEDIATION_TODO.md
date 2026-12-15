@@ -359,3 +359,6 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] AG-022: validate explicit officer approval on migrated PostgreSQL and real sessions; implement audited membership revocation/transfer and historical reconciliation; address durable audit chain and membership consistency.
 
 - [ ] AG-022: verify transactional chained approval audit, rollback and concurrent duplicate rejection on migrated PostgreSQL; then implement reviewed revocation and transfer.
+
+
+- 2026-12-15 user-requested handover: [IMPLEMENTATION_HANDOVER.md](IMPLEMENTATION_HANDOVER.md) consolidates all 31 original requirements, implemented subtasks, remaining work, acceptance and external dependencies; COST remains deferred. f050ff22 CI failed 39 tests in three suites. Corrected locked-user test fixtures, atomic DELETE rollback expectation, legacy create tenant assertion, and route inventory. Includes 400ea624 prepared audit candidate. Publish to existing PR and recheck exact head; no stage merge or continuation branch until required gates satisfied. Planned sole continuation branch codex/ag-remediation-continuation from actual merged stage SHA.
