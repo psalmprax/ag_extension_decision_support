@@ -327,6 +327,29 @@ describe('AdvisoryStudioPage Component', () => {
     expect(mockedPost.mock.calls[2]?.[1]).toEqual({ requestKey: key, settle: true });
   });
 
+  it('allows an explicit fresh canvas after terminal settlement with no saved protocols', async () => {
+    auth.actorId = 'actor-one';
+    mockedPost.mockRejectedValueOnce(new Error('acknowledgement lost'))
+      .mockResolvedValueOnce({ data: { data: { resolution: 'settled' } } })
+      .mockResolvedValueOnce({ data: { data: { id: 'fresh-protocol', version: 1 } } });
+    render(<AdvisoryStudioPage />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Protocol name' }), { target: { value: 'Unconfirmed edit' } });
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/could not be saved/i);
+    const key = mockedPost.mock.calls[0]?.[1].requestKey;
+    expect(screen.queryByText('Discard current edits and start a new protocol')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Review saved protocols'));
+    await screen.findByText(/Select a saved protocol/i);
+    expect(screen.getByText('Save draft').closest('button')).toBeDisabled();
+    fireEvent.click(screen.getByText('Discard current edits and start a new protocol'));
+    await screen.findByDisplayValue('Maize and fall armyworm protocol');
+    expect(sessionStorage.getItem('ag-workflow-recovery-v1:actor-one')).toBeNull();
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/Draft saved/i);
+    expect(mockedPost.mock.calls[2]?.[0]).toBe('/workflows');
+    expect(mockedPost.mock.calls[2]?.[1].requestKey).not.toBe(key);
+  });
+
   it('recovers a committed request by receipt without sending a second mutation', async () => {
     const saved = { id: 'wf-test-123', title: 'Recovered protocol', description: '', category: 'general',
       status: 'draft', version: 1, stepsJson: [], updatedAt: '2026-01-01' };

@@ -312,3 +312,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify v4 tagged cache namespace, real follower contention/cancellation isolation, and publication handoff identity failure controls. Coordinate mixed-version rollout and validate actual Redis Cluster/failover separately.
 
 - [ ] Verify explicit workflow settlement and cancellation tombstone in PostgreSQL and frontend recovery tests; complete empty-list recovery UX, safe tombstone retention and mixed-client rollout before acceptance.
+
+- [ ] Verify explicit fresh-canvas recovery after terminal settlement, including empty saved list and journal-clear failure; native translation review remains pending.

@@ -73,8 +73,7 @@ function AdvisoryEditor({ actorId, role, tenantId }: { actorId?: string; role?: 
     setVersion(protocol.version);
     setSteps(protocol.stepsJson as WorkflowStep[]);
   };
-  const handleSelectTemplate = (key: string) => {
-    if (editorLocked() || reviewRequired) return;
+  const resetCanvas = (key: string) => {
     const tpl = DEFAULT_TEMPLATES[key];
     if (!tpl) return;
     setTitle(tpl.title);
@@ -84,6 +83,19 @@ function AdvisoryEditor({ actorId, role, tenantId }: { actorId?: string; role?: 
     setStatus('draft');
     setWorkflowId(null);
     setVersion(1);
+  };
+  const handleSelectTemplate = (key: string) => {
+    if (!editorLocked() && !reviewRequired) resetCanvas(key);
+  };
+  const handleStartFresh = async () => {
+    if (editorLocked() || !reviewRequired) return;
+    writing.current = true; setIsSaving(true);
+    try { await withWorkflowLock(actorId, async () => {
+      retry.current.confirm();
+      resetCanvas('maize_armyworm');
+      setReviewRequired(false); setConflict(false); setPendingAction(undefined); setErrorMsg(''); setSaveSuccess(false);
+    }); } catch { setErrorMsg(t('advisory_saved_error', { defaultValue: 'Saved protocols could not be loaded.' })); }
+    finally { writing.current = false; setIsSaving(false); }
   };
   const handleAddBlock = (item: PaletteItem) => {
     if (editorLocked() || reviewRequired) return;
@@ -210,7 +222,7 @@ function AdvisoryEditor({ actorId, role, tenantId }: { actorId?: string; role?: 
       <AdvisoryRatesNotice />
       <WorkflowFeedback saveSuccess={saveSuccess} status={status} errorMsg={errorMsg} onDismiss={() => setSaveSuccess(false)} />
       {!isSaving && (pendingAction || reviewRequired) && (
-        <WorkflowRecoveryNotice reviewing={reviewRequired} conflict={conflict || request.restored} onReview={async () => {
+        <WorkflowRecoveryNotice reviewing={reviewRequired} conflict={conflict || request.restored} onStartFresh={handleStartFresh} onReview={async () => {
           if (writing.current) return;
           writing.current = true; setIsSaving(true);
           let recovered: SavedProtocol | undefined;
