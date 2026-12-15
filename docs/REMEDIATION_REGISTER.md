@@ -97,3 +97,5 @@ COST-03 candidate (2026-12-15): content-free backlog age visibility, rollback re
 COST-03 candidate: bounded optional PostgreSQL checkout and statement execution; fresh validation pending.
 
 COST-03 candidate: bounded same-key coalescing and cross-session contention retry; fresh validation pending.
+
+COST-03 candidate: opt-in best-effort scoped cross-replica generation coordination; exact-head and real Redis validation pending.

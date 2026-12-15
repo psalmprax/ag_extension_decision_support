@@ -30,7 +30,7 @@ export const ADVISORY_CACHE_VERSION = 'advisory-v9';
 
 /** Never cache advice whose original candidate is needed for human review. */
 export function isReviewBoundAnswer(response: FinalAnswer): boolean {
-    return response.reviewStatus === 'pending' || response.reviewStatus === 'unavailable' ||
+    return response.requestConflict === true || response.reviewStatus === 'pending' || response.reviewStatus === 'unavailable' ||
         response.deliveryDecision?.requiresHumanReview === true ||
         response.deliveryDecision?.status === 'withhold_prescription' || response.deliveryDecision?.status === 'escalate';
 }
@@ -273,7 +273,8 @@ async function lookupSharedAnswer(key: string): Promise<FinalAnswer | null> {
                        AND jsonb_typeof(answer->'answer') = 'string'
                        AND char_length(answer->>'answer') >= $2
                        AND jsonb_typeof(answer->'contextUsed') = 'array'
-                       AND NOT (answer @> '{"reviewStatus":"pending"}'::jsonb
+                       AND NOT (answer @> '{"requestConflict":true}'::jsonb
+                             OR answer @> '{"reviewStatus":"pending"}'::jsonb
                              OR answer @> '{"reviewStatus":"unavailable"}'::jsonb
                              OR answer @> '{"deliveryDecision":{"requiresHumanReview":true}}'::jsonb
                              OR answer @> '{"deliveryDecision":{"status":"withhold_prescription"}}'::jsonb

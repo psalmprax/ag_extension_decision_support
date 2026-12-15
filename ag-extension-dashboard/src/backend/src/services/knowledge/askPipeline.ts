@@ -29,6 +29,7 @@ import {
 import type { AskOptions, FinalAnswer, KnowledgeAttachment, ReasonOptions } from '@/services/knowledge/types';
 import { AdvisoryTimeoutError, withAdvisoryTimeout } from './advisoryRuntime';
 import { selectEvidence } from './relevanceGate';
+import { coordinateSharedGeneration } from './sharedGenerationLease';
 import { getCurrentArticleRevisions, getCurrentContentOrigins, isArticleId } from './contentOrigin';
 import {
     ADVISORY_CACHE_VERSION,
@@ -287,10 +288,11 @@ interface AnswerCacheKeys {
 }
 
 /** Keep the answer for other people who ask the same thing, when it is safe to share. */
-function shareIfSafe(keys: AnswerCacheKeys, candidate: SharedAnswerCandidate): void {
+function shareIfSafe(keys: AnswerCacheKeys, candidate: SharedAnswerCandidate): Promise<void> | undefined {
     if (!keys.sourcesRevision || !hasArticleRevisions(candidate.response.contextUsed)) return;
     const days = sharedAnswerDays(candidate);
-    if (days !== null) void saveSharedAnswer(keys.sharedKey, candidate.response, days, keys.sourcesRevision);
+    if (days !== null) return saveSharedAnswer(keys.sharedKey, candidate.response, days, keys.sourcesRevision);
+    return undefined;
 }
 
 /** Post-process, attach context, cache-and-log, and return the final answer payload. */
@@ -302,7 +304,8 @@ async function finalizeAnswer(
     contextResults: SearchResult[],
     reasoningResult: ReasoningResult,
     attachments: KnowledgeAttachment[] | undefined,
-    options?: ReasonOptions
+    options?: ReasonOptions,
+    awaitSharedPublication = false,
 ): Promise<FinalAnswer> {
     const evidence = await buildAdvisoryEvidence(contextResults, options);
     if (typeof reasoningResult?.answer !== 'string' || !reasoningResult.answer.trim()) {
@@ -353,7 +356,11 @@ async function finalizeAnswer(
     if (review.requestConflict) response.requestConflict = true;
 
     await cacheAndLogResponse(userId, queryText, attachments, keys.redisKey, queryCategories, response, review.historyHandled);
-    shareIfSafe(keys, { response, categories: queryCategories, attachments, toolsUsed: reasoningResult.toolsUsed });
+    const publication = shareIfSafe(keys, { response, categories: queryCategories, attachments, toolsUsed: reasoningResult.toolsUsed });
+    if (awaitSharedPublication && publication) {
+        try { await withAdvisoryTimeout(() => publication, 1500, 'Shared answer publication'); }
+        catch { logger.warn('Shared answer publication exceeded its coordination budget'); }
+    }
     return response;
 }
 
@@ -654,11 +661,25 @@ export async function runAskQuestion(
     // An answer whose language was not set is never handed to someone else: it may be in any language.
     const sourcesRevision = sharedEligible && mayBeShared(queryCategories, attachments) ? await knowledgeSourcesRevision(contextResults) : null;
 
-    try {
-        const reasoningResult = await callReasoningAgentic(contextText, cleanQueryText, attachments, reasonOptions, queryCategories);
-        return await finalizeAnswer(userId, cleanQueryText, { redisKey, sharedKey, sourcesRevision }, queryCategories, contextResults, reasoningResult, attachments, reasonOptions);
-    } catch (error) {
-        const fallback = handleAskQuestionFallback(cleanQueryText, contextResults, error);
-        return await buildFallbackResponse(userId, cleanQueryText, queryCategories, fallback, reasonOptions);
+    const generate = async (awaitPublication = false): Promise<FinalAnswer> => {
+        try {
+            const reasoningResult = await callReasoningAgentic(contextText, cleanQueryText, attachments, reasonOptions, queryCategories);
+            return await finalizeAnswer(userId, cleanQueryText, { redisKey, sharedKey, sourcesRevision }, queryCategories, contextResults, reasoningResult, attachments, reasonOptions, awaitPublication);
+        } catch (error) {
+            const fallback = handleAskQuestionFallback(cleanQueryText, contextResults, error);
+            return await buildFallbackResponse(userId, cleanQueryText, queryCategories, fallback, reasonOptions);
+        }
+    };
+    // Opt-in coordination for broadly scoped, knowledge-only requests. Never
+    // share raw provider outputs or request-specific review/history operations.
+    if (process.env.SHARED_GENERATION_COORDINATION_ENABLED !== 'true' || options?.bypassCache ||
+        !sharedEligible || !sourcesRevision || !contextResults.length || !contextResults.every(source => isArticleId(String(source.id)))) {
+        return generate();
     }
+    return coordinateSharedGeneration(sharedKey, async () => {
+        const cached = await lookupCachedAnswer(() => findSharedAnswer(sharedKey), 'Shared generation cache', attachments, options);
+        if (!cached) return null;
+        const currentSources = await revalidateCachedSources(cached, reasonOptions);
+        return currentSources ? { ...cached, contextUsed: currentSources } : null;
+    }, cached => buildFallbackResponse(userId, cleanQueryText, queryCategories, cached, reasonOptions), generate);
 }

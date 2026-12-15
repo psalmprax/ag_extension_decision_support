@@ -2,6 +2,7 @@ import { runAskQuestion } from '@/services/knowledge/askPipeline';
 import { query } from '@/services/databaseService';
 import { resolveUserContext } from '@/services/knowledge/userContext';
 import { cacheSet } from '@/services/cacheService';
+import { coordinateSharedGeneration } from '@/services/knowledge/sharedGenerationLease';
 import { checkExactCachesOnly } from '@/services/knowledge/cacheLookup';
 import { callReasoningAgentic } from '@/services/knowledge/reasoning';
 import { logSearch } from '@/services/knowledge/searchLog';
@@ -18,6 +19,7 @@ const ANSWER = 'Scout 20 plants in a W pattern each week and record the share wi
     + 'Hand-pick egg masses where practical and keep field margins free of grassy weeds [1]. Ask your local extension office to confirm the action threshold for your maize growth stage.';
 
 jest.mock('@/services/cacheService', () => ({ cacheSet: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('@/services/knowledge/sharedGenerationLease', () => ({ coordinateSharedGeneration: jest.fn() }));
 jest.mock('@/services/databaseService', () => ({ query: jest.fn() }));
 jest.mock('@/services/knowledge/cacheLookup', () => ({ checkExactCachesOnly: jest.fn().mockResolvedValue(null) }));
 jest.mock('@/services/knowledge/sharedAnswerCache', () => ({
@@ -258,6 +260,28 @@ describe('answers shared between users', () => {
         expect(findSharedAnswer).not.toHaveBeenCalled();
         expect(callReasoningAgentic).toHaveBeenCalledTimes(1);
         expect(saveSharedAnswer).toHaveBeenCalledTimes(1);
+    });
+
+    it('revalidates and records a coordinated follower answer independently', async () => {
+        const previous = process.env.SHARED_GENERATION_COORDINATION_ENABLED;
+        process.env.SHARED_GENERATION_COORDINATION_ENABLED = 'true';
+        try {
+            const stored: FinalAnswer = { answer: ANSWER, reasoning: 'From the guide.', answerMode: 'generated', cached: true,
+                contextUsed: [{ id: ARTICLE, content: 'Guide', metadata: { title: 'Guide', contentOrigin: 'internal', articleRevision: ARTICLE_REVISION }, score: 0.9 }] };
+            jest.mocked(findSharedAnswer).mockResolvedValueOnce(null).mockResolvedValueOnce(stored);
+            jest.mocked(coordinateSharedGeneration).mockImplementationOnce(async (_key, reuse, deliver, generate) => {
+                const hit = await reuse();
+                return hit ? deliver(hit) : generate(false);
+            });
+            const result = await runAskQuestion('user-2', QUESTION, undefined, { language: 'en' });
+            expect(coordinateSharedGeneration).toHaveBeenCalledTimes(1);
+            expect(result.cached).toBe(true);
+            expect(callReasoningAgentic).not.toHaveBeenCalled();
+            expect(logSearch).toHaveBeenCalledTimes(1);
+        } finally {
+            if (previous === undefined) delete process.env.SHARED_GENERATION_COORDINATION_ENABLED;
+            else process.env.SHARED_GENERATION_COORDINATION_ENABLED = previous;
+        }
     });
 
     it('does not share an answer written from tool output such as a weather forecast', async () => {

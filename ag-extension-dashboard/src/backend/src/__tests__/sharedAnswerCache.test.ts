@@ -110,6 +110,7 @@ describe('which answers may be shared', () => {
         ['live weather or prices went into it', { response: answer({ contextUsed: [source(ARTICLE), source('live-weather-1')] }) }],
         ['a source of unknown origin went into it', { response: answer({ contextUsed: [source('stealth-0-1')] }) }],
         ['a tool was used', { toolsUsed: ['get_weather_forecast'] }],
+        ['the request conflicts with an existing review', { response: answer({ requestConflict: true }) }],
         ['a photo was attached', { attachments: [{ type: 'image' as const, data: 'x' }] }],
         ['it is about prices', { categories: ['market_prices'] }],
         ['it is about the weather', { categories: ['pest_and_disease', 'climate_and_weather'] }],
