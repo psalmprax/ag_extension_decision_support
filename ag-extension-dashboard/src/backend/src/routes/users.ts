@@ -356,25 +356,35 @@ async function actorIsSystemAdmin(req: Request): Promise<boolean> {
     return userId ? isSystemAdminUser(userId) : false;
 }
 
-interface ManagerScope {
-    region: string;
-    /** The manager's organisation; null matches no one (a region name is not unique to one organisation). */
-    tenantId: string | null;
-}
-
-/**
- * A regional manager's directory is their own region. The region is read from
- * their own account, never from a query parameter, so it cannot be widened by
- * the caller. `null` means the caller is not a regional manager; a manager with
- * no region recorded gets an empty region, which matches no rows.
+/** Current account and target scope are evaluated in the same SQL snapshot.
+ * Platform-wide visibility is reserved for active non-demo system admins.
+ * Tenant admins cannot see orphan accounts or staff of another organisation.
  */
-async function regionalManagerScope(req: Request): Promise<ManagerScope | null> {
-    if (req.user?.role !== 'regional_manager' || !req.user.userId) return null;
-    const { rows } = await query<{ region: string | null; tenant_id: string | null }>(
-        'SELECT region, tenant_id FROM users WHERE id = $1',
-        [req.user.userId]
-    );
-    return { region: rows[0]?.region ?? '', tenantId: rows[0]?.tenant_id ?? null };
+function directoryScope(req: Request): { sql: string; params: unknown[] } {
+    return {
+        sql: `EXISTS (
+            SELECT 1 FROM users directory_actor
+            WHERE directory_actor.id = $2
+              AND directory_actor.role = $3
+              AND directory_actor.is_active = true
+              AND COALESCE(directory_actor.is_demo, false) = false
+              AND $4::boolean = false
+              AND (
+                (directory_actor.role = 'admin' AND directory_actor.is_system_admin = true)
+                OR (
+                    users.tenant_id = directory_actor.tenant_id
+                    AND COALESCE(users.is_demo, false) = false
+                    AND (
+                        directory_actor.role = 'admin'
+                        OR (directory_actor.role = 'regional_manager' AND
+                            directory_actor.region IS NOT NULL AND directory_actor.region <> '' AND
+                            users.region = directory_actor.region)
+                    )
+                )
+              )
+        )`,
+        params: [req.user?.userId ?? null, req.user?.role ?? null, Boolean(req.user?.isDemo)],
+    };
 }
 
 /**
@@ -572,17 +582,13 @@ router.get('/', validateRecordScope, async (req: Request, res: Response) => {
 
         let rows: UserPublicRow[] = [];
         const dataset = req.query.dataset === 'demo';
-        // A regional manager lists only staff in their own region. Region is a
-        // column on every schema version, so the legacy fallback query can keep
-        // the same predicate.
-        const managerScope = await regionalManagerScope(req);
-        const scopeClause = managerScope ? ' AND users.region = $2 AND users.tenant_id = $3' : '';
-        const listParams = managerScope ? [dataset, managerScope.region, managerScope.tenantId] : [dataset];
+        const scope = directoryScope(req);
+        const listParams = [dataset, ...scope.params];
         const listQuery = (legacySchema: boolean) =>
             buildUserSubscriptionSelect({
                 source: 'users',
                 legacySchema,
-                where: `COALESCE(is_demo, false) = $1${scopeClause}`,
+                where: `COALESCE(is_demo, false) = $1 AND ${scope.sql}`,
                 orderBy: 'users.created_at DESC',
             });
 
@@ -610,8 +616,6 @@ router.get('/', validateRecordScope, async (req: Request, res: Response) => {
  */
 router.get('/:id', async (req: Request, res: Response) => {
     try {
-        // Admins see demo accounts (flagged) so they can manage them; nobody else does.
-        const demoAccountsFilter = req.user?.role === 'admin' ? '' : `WHERE ${demoSql('users')}`;
         const id = req.params.id;
         if (!id) {
             return res.status(400).json({ success: false, error: 'User id is required' });
@@ -623,11 +627,10 @@ router.get('/:id', async (req: Request, res: Response) => {
         }
 
         let rows: UserPublicRow[] = [];
-        // Out-of-scope staff are reported as absent rather than forbidden: a manager
-        // has no business learning that the account exists.
-        const managerScope = await regionalManagerScope(req);
-        const detailWhere = `users.id = $1 ${demoAccountsFilter.replace('WHERE', 'AND')}${managerScope ? ' AND users.region = $2 AND users.tenant_id = $3' : ''}`;
-        const detailParams = managerScope ? [id, managerScope.region, managerScope.tenantId] : [id];
+        // Report out-of-scope staff as absent, without disclosing existence.
+        const scope = directoryScope(req);
+        const detailWhere = `users.id = $1 AND ${scope.sql}`;
+        const detailParams = [id, ...scope.params];
         const detailQuery = (legacySchema: boolean) =>
             buildUserSubscriptionSelect({ source: 'users', legacySchema, where: detailWhere });
 
@@ -976,13 +979,13 @@ router.get('/role/:role', async (req: Request, res: Response) => {
 
         // Officer pickers for a regional manager must not offer staff from
         // another region.
-        const managerScope = await regionalManagerScope(req);
+        const scope = directoryScope(req);
         const { rows } = await query<UserRow>(
             // Pickers (e.g. assigning a farmer to an officer) never offer demo accounts:
             // a real farmer assigned to the demo officer would be visible to the public demo session.
             `SELECT * FROM users WHERE role = $1 AND is_active = true AND ${demoSql('users')}
-             ${managerScope ? 'AND region = $2 AND tenant_id = $3' : ''} ORDER BY first_name`,
-            managerScope ? [role, managerScope.region, managerScope.tenantId] : [role]
+             AND ${scope.sql} ORDER BY first_name`,
+            [role, ...scope.params]
         );
 
         return res.json({ success: true, data: mapUserRows(rows) });

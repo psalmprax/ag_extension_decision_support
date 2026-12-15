@@ -82,7 +82,16 @@ function scopedUsers(sql: string, values: unknown[], users: StoredUser[]): Store
   const role = bound(/\brole = \$(\d+)/);
   const region = bound(/region = \$(\d+)/);
   const tenant = bound(/tenant_id = \$(\d+)/);
+  const actor = sql.includes('users directory_actor') ? state.users.get(String(values[1])) : undefined;
+  const visible = (user: StoredUser) => {
+    if (!sql.includes('users directory_actor')) return true;
+    if (!actor || actor.role !== values[2] || actor.is_active !== true || actor.is_demo || values[3]) return false;
+    if (actor.role === 'admin' && actor.is_system_admin) return true;
+    return actor.tenant_id != null && user.tenant_id === actor.tenant_id && !user.is_demo &&
+      (actor.role === 'admin' || (actor.role === 'regional_manager' && Boolean(actor.region) && user.region === actor.region));
+  };
   return users
+    .filter(visible)
     .filter(user => !role || user.role === role.value)
     .filter(user => !region || user.region === region.value)
     .filter(user => !tenant || (user.tenant_id != null && user.tenant_id === tenant.value));
@@ -399,6 +408,29 @@ describe('System administrator gate on user management', () => {
     delete legacyRow.is_system_admin;
 
     expect(mapUserPublicRow(legacyRow).isSystemAdmin).toBe(false);
+  });
+});
+
+describe('Tenant administrator directory scoping', () => {
+  it('limits list, detail and picker to the current tenant and fails closed on role revocation', async () => {
+    const token = plainAdmin();
+    const auth = { Authorization: `Bearer ${token}` };
+    state.users.set('mine', userRow({ id: 'mine', role: 'extension_officer' }));
+    state.users.set('other', userRow({ id: 'other', role: 'extension_officer', tenant_id: 'org-b' }));
+    state.users.set('orphan', userRow({ id: 'orphan', role: 'extension_officer', tenant_id: null }));
+    expect((await request(app).get('/users').set(auth)).body.data.map((u: {id:string}) => u.id).sort()).toEqual(['mine','plain-admin']);
+    expect((await request(app).get('/users/role/extension_officer').set(auth)).body.data.map((u: {id:string}) => u.id)).toEqual(['mine']);
+    expect((await request(app).get('/users/other').set(auth)).status).toBe(404);
+    expect((await request(app).get('/users/orphan').set(auth)).status).toBe(404);
+    state.users.get('plain-admin')!.role = 'farmer';
+    expect((await request(app).get('/users').set(auth)).body.data).toEqual([]);
+  });
+  it('preserves system administrator cross-tenant directory access', async () => {
+    const auth = { Authorization: `Bearer ${systemAdmin()}` };
+    state.users.set('other', userRow({ id: 'other', role: 'extension_officer', tenant_id: 'org-b' }));
+    expect((await request(app).get('/users/other').set(auth)).status).toBe(200);
+    state.users.get('root')!.is_system_admin = false;
+    expect((await request(app).get('/users/other').set(auth)).status).toBe(404);
   });
 });
 

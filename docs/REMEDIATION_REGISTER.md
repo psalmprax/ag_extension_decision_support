@@ -107,3 +107,5 @@ COST-03 candidate: durable per-entry monotonic publication ordering; strict leas
 2026-12-15: COST workstream deferred by user direction, see [cost register](COST_REMEDIATION_REGISTER.md). AG-011/022 resumed: organisation configuration scope candidate; tests pending and broader route/onboarding audit remains open.
 
 AG-011/022 candidate: remove geography-derived automatic tenant and manager assignment; explicit membership approval, atomic provisioning and directory scope remain open.
+
+AG-011 candidate: current-actor database-scoped directory reads; write and membership lifecycle remain open.

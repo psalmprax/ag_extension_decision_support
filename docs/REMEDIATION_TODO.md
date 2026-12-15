@@ -347,3 +347,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] AG-011/022 active: verify organisation configuration tenant boundaries, current role/revocation, demo exclusions, migrated PostgreSQL and real session behavior. Next audit user provisioning, tenant membership and admin route inventory; distinguish platform and tenant roles.
 
 - [ ] AG-011/022: validate unassigned public registration and creator-only placement, implement explicit approved membership lifecycle and atomic scoped user provisioning; audit historical geographic auto-assignment and directory/mutation authorization.
+
+- [ ] AG-011: verify current-actor tenant directory predicates across list/detail/role picker and legacy fallback; next bind write authorization to transactional actor/target scope and validate manager links.
