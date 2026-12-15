@@ -119,3 +119,5 @@ AG-011 candidate: transactional PUT/DELETE tenant scope and manager-link restric
 AG-022 candidate: platform-admin explicit officer onboarding with transactional membership, governance event and session invalidation; acceptance pending.
 
 2026-12-15: baad6366 TS2345 mock fixture inference correction prepared; no security policy change or lint suppression.
+
+AG-022 candidate: chained audit and PostgreSQL transactional approval regression coverage, explicit migration-replay wiring; unexecuted at commit creation.

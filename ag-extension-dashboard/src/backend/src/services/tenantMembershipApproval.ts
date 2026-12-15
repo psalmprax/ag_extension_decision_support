@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { appendChainedAuditEntry } from '@/services/audit/auditChain';
 import { withTransaction } from '@/services/databaseService';
 import { acquireUserSessionLock, revokeAllUserSessionsInTransaction, publishSessionRevocations } from '@/services/sessionService';
 
@@ -74,6 +75,11 @@ async function approveInTransaction(client: PoolClient, actorId: string, input: 
         'INSERT INTO analytics_events (event_type, user_id, metadata, created_at) VALUES ($1, $2, $3::jsonb, NOW())',
         ['tenant_membership_approved', actorId, JSON.stringify({ governance: true, subjectUserId: input.userId, tenantId: input.tenantId, managerId: input.managerId, membershipId })],
     );
+    await appendChainedAuditEntry([
+        actorId, 'admin', 'tenant_membership_approved', 'POST', '/api/v1/organizations/memberships/approve',
+        'tenant_membership', membershipId, 201, null, null,
+        JSON.stringify({ subjectUserId: input.userId, tenantId: input.tenantId, managerId: input.managerId }),
+    ], client);
     const revoked = await revokeAllUserSessionsInTransaction(client, input.userId);
     return { membershipId, ...input, region: manager.region, tokenHashes: revoked.tokenHashes };
 }

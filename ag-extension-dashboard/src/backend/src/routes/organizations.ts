@@ -98,7 +98,7 @@ router.post('/memberships/approve', authorize(['admin']), async (req: Request, r
     if (![userId, tenantId, managerId].every(value => typeof value === 'string' && UUID.test(value))) {
       return res.status(400).json({ success: false, error: 'Valid userId, tenantId and managerId are required' });
     }
-    const result = await approveOfficerMembership(req.user.userId, { userId, tenantId, managerId });
+    const result = await approveOfficerMembership(req.user.userId.toLowerCase(), { userId: userId.toLowerCase(), tenantId: tenantId.toLowerCase(), managerId: managerId.toLowerCase() });
     return res.status(201).json({ success: true, data: result });
   } catch (error) {
     if (error instanceof MembershipApprovalError) return res.status(error.status).json({ success: false, error: error.message });

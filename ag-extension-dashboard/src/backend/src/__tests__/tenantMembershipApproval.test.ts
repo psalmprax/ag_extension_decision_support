@@ -1,8 +1,10 @@
 import { approveOfficerMembership, MembershipApprovalError } from '@/services/tenantMembershipApproval';
 import { withTransaction } from '@/services/databaseService';
+import { appendChainedAuditEntry } from '@/services/audit/auditChain';
 import { acquireUserSessionLock, revokeAllUserSessionsInTransaction, publishSessionRevocations } from '@/services/sessionService';
 
 jest.mock('@/services/databaseService', () => ({ withTransaction: jest.fn() }));
+jest.mock('@/services/audit/auditChain', () => ({ appendChainedAuditEntry: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('@/services/sessionService', () => ({
     acquireUserSessionLock: jest.fn().mockResolvedValue(undefined),
     revokeAllUserSessionsInTransaction: jest.fn().mockResolvedValue({ tokenHashes: ['hash'], revokedCount: 1 }),
@@ -36,6 +38,7 @@ it('approves explicitly, records governance evidence and revokes sessions before
     expect(query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO tenant_memberships'), ['tenant', 'officer', 'extension_officer']);
     expect(query).toHaveBeenCalledWith(expect.stringContaining('UPDATE users SET tenant_id'), ['officer', 'tenant', 'manager', 'Central']);
     expect(query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO analytics_events'), ['tenant_membership_approved', 'root', expect.stringContaining('"subjectUserId":"officer"')]);
+    expect(appendChainedAuditEntry).toHaveBeenCalledWith(expect.arrayContaining(['root', 'tenant_membership_approved', 'new']), expect.anything());
     expect(revokeAllUserSessionsInTransaction).toHaveBeenCalledWith(expect.anything(), 'officer');
     expect(publishSessionRevocations).toHaveBeenCalledWith(['hash']);
 });
@@ -67,6 +70,13 @@ it('does not publish session revocation after audit write failure', async () => 
         return original(sql);
     });
     await expect(approveOfficerMembership('root', input)).rejects.toThrow('audit unavailable');
+    expect(revokeAllUserSessionsInTransaction).not.toHaveBeenCalled();
+    expect(publishSessionRevocations).not.toHaveBeenCalled();
+});
+
+it('fails closed when the hash-chain append fails', async () => {
+    jest.mocked(appendChainedAuditEntry).mockRejectedValueOnce(new Error('chain unavailable'));
+    await expect(approveOfficerMembership('root', input)).rejects.toThrow('chain unavailable');
     expect(revokeAllUserSessionsInTransaction).not.toHaveBeenCalled();
     expect(publishSessionRevocations).not.toHaveBeenCalled();
 });

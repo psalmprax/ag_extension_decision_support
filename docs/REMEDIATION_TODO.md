@@ -357,3 +357,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] AG-011: verify directory CI test corrections, atomic creator-bound provisioning and rollback with actual PostgreSQL; membership approval remains next within AG-022.
 
 - [ ] AG-022: validate explicit officer approval on migrated PostgreSQL and real sessions; implement audited membership revocation/transfer and historical reconciliation; address durable audit chain and membership consistency.
+
+- [ ] AG-022: verify transactional chained approval audit, rollback and concurrent duplicate rejection on migrated PostgreSQL; then implement reviewed revocation and transfer.
