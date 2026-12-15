@@ -83,3 +83,5 @@ Automatic stored advisory answers now have a candidate atomic message/outbox tra
 COST-01/03 candidate (2026-12-15): correct uncached and successful-coalescing accounting and report unavailable Redis explicitly; validation pending. AG-023 actual spend and unit economics remain open.
 
 COST-02/03 candidate (2026-12-15): finite embedding components, successful reuse counters, exact source revision set and guarded shared-cache hit; validation pending. Cross-replica embedding reuse, cache lifecycle and actual cost evidence remain open.
+
+COST-03 candidate (2026-12-15): single guarded SQL cache admission with real PostgreSQL regression coverage and missing-source refusal; validation pending. Cache contention, retention and measured spend remain open.

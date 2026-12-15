@@ -136,7 +136,8 @@ describe('saving and finding shared answers', () => {
         const revision = await knowledgeSourcesRevision([source(ARTICLE), source('web-0-1'), source(ARTICLE)]);
 
         expect(revision).toEqual({ articleIds: [ARTICLE], fingerprint: 'f1' });
-        expect(mockQuery).toHaveBeenCalledWith('SELECT knowledge_sources_fingerprint($1::uuid[]) AS fingerprint', [[ARTICLE]]);
+        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('knowledge_sources_fingerprint($1::uuid[]) AS fingerprint'), [[ARTICLE]]);
+        expect(mockQuery.mock.calls[0]![0]).toContain('FROM knowledge_articles a WHERE a.id = expected.id');
     });
 
     it('gives no revision (so nothing is shared) when the fingerprint cannot be read', async () => {
@@ -169,6 +170,7 @@ describe('saving and finding shared answers', () => {
 
         const [sql, params] = mockQuery.mock.calls[0]!;
         expect(sql).toContain('WHERE knowledge_sources_fingerprint($5::uuid[]) = $6');
+        expect(sql).toContain('FROM unnest($3::uuid[]) AS expected(id)');
         expect(params!.slice(4)).toEqual([REVISION.articleIds, REVISION.fingerprint]);
         expect(logger.info).toHaveBeenCalledWith('Not saving the answer for reuse: a source article changed while it was being written.');
     });
@@ -185,37 +187,34 @@ describe('saving and finding shared answers', () => {
         expect(logger.warn).toHaveBeenCalled();
     });
 
-    it('returns a stored answer whose sources are unchanged, marked as cached, and counts the reuse', async () => {
-        mockQuery
-            .mockResolvedValueOnce(result([{ answer: storedForm(), sources_unchanged: true }]))
-            .mockResolvedValueOnce(result([], 1));
-
+    it('validates, counts and returns a cache hit in one SQL statement', async () => {
+        mockQuery.mockResolvedValueOnce(result([{ answer: storedForm() }]));
         const hit = await findSharedAnswer('key-1');
-
         expect(hit?.answer).toBe(ANSWER);
         expect(hit?.cached).toBe(true);
-        expect(mockQuery.mock.calls[1]![0]).toContain('hit_count = hit_count + 1');
-        expect(mockQuery.mock.calls[1]![0]).toContain('sources_fingerprint = knowledge_sources_fingerprint(source_ids)');
-        expect(mockQuery.mock.calls[1]![0]).toContain('answer = $2::jsonb');
-        expect(mockQuery.mock.calls[1]![1]).toEqual(['key-1', JSON.stringify(storedForm())]);
+        expect(mockQuery).toHaveBeenCalledTimes(1);
+        const [sql, params] = mockQuery.mock.calls[0]!;
+        expect(sql).toContain('sources_fingerprint = knowledge_sources_fingerprint(source_ids)');
+        expect(sql).toContain('FOR UPDATE SKIP LOCKED');
+        expect(sql).toContain('RETURNING cache.answer');
+        expect(params).toEqual(['key-1', 200]);
     });
 
-    it('ignores a stale answer without deleting a potentially newer replacement', async () => {
-        mockQuery.mockResolvedValueOnce(result([{ answer: storedForm(), sources_unchanged: false }]));
+    it('ignores a stale, expired or busy answer without deleting a replacement', async () => {
+        mockQuery.mockResolvedValueOnce(result([]));
         await expect(findSharedAnswer('key-1')).resolves.toBeNull();
         expect(mockQuery).toHaveBeenCalledTimes(1);
+        expect(mockQuery.mock.calls[0]![0]).not.toContain('DELETE');
     });
 
-    it('refuses reuse if the exact answer expired, changed or lost source validity before hit accounting', async () => {
-        mockQuery.mockResolvedValueOnce(result([{ answer: storedForm(), sources_unchanged: true }]))
-            .mockResolvedValueOnce(result([], 0));
+    it('retains the application-level review guard even for unexpected returned rows', async () => {
+        mockQuery.mockResolvedValueOnce(result([{ answer: { ...storedForm(), reviewStatus: 'pending' } }]));
         await expect(findSharedAnswer('key-1')).resolves.toBeNull();
     });
 
-    it('refuses reuse if the second source check cannot be completed', async () => {
-        mockQuery.mockResolvedValueOnce(result([{ answer: storedForm(), sources_unchanged: true }]))
-            .mockRejectedValueOnce(new Error('database unavailable'));
-        await expect(findSharedAnswer('key-1')).resolves.toBeNull();
+    it('returns no revision if a referenced article is missing', async () => {
+        mockQuery.mockResolvedValueOnce(result([]));
+        await expect(knowledgeSourcesRevision([source(ARTICLE)])).resolves.toBeNull();
     });
 
     it('finds nothing when there is no stored answer or the database fails', async () => {

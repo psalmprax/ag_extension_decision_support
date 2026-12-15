@@ -320,3 +320,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] COST-01/03: verify external retrieval accounting candidate on exact head; aggregate across replicas and reconcile provider spend before asserting cost savings. See the progress log.
 
 - [ ] COST-02/03: verify finite embedding and successful reuse counters, exact shared source-set validation and guarded hit accounting; exercise actual PostgreSQL concurrent replacement/source invalidation and review cache maintenance and latency before acceptance.
+
+- [ ] COST-03: verify single-statement shared cache admission, missing article refusal and lock-contention behavior against migrated PostgreSQL; measure contention-driven misses and latency before acceptance.

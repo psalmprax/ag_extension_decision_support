@@ -1,0 +1,113 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { Client } from 'pg';
+import { query } from '@/services/databaseService';
+import { findSharedAnswer, knowledgeSourcesRevision, saveSharedAnswer } from '@/services/knowledge/sharedAnswerCache';
+import type { FinalAnswer } from '@/services/knowledge/types';
+
+jest.mock('@/services/databaseService', () => ({ query: jest.fn() }));
+jest.mock('@/utils/logger', () => ({ logger: { info: jest.fn(), warn: jest.fn() } }));
+
+const url = process.env.DIRECT_UPLOAD_TEST_DATABASE_URL;
+const mockQuery = jest.mocked(query);
+const article = randomUUID();
+const missing = randomUUID();
+const key = randomBytes(32).toString('hex');
+const longAnswer = 'Synthetic cache fixture. '.repeat(12);
+
+function response(id = article): FinalAnswer {
+    return {
+        answer: longAnswer, reasoning: 'Synthetic fixture', answerMode: 'generated', cached: false,
+        contextUsed: [{ id, content: 'Synthetic source', metadata: { title: 'Synthetic' }, score: 1 }],
+    };
+}
+
+(url ? describe : describe.skip)('shared answer cache on migrated PostgreSQL', () => {
+    let client: Client;
+    let writer: Client;
+    beforeAll(async () => {
+        client = new Client({ connectionString: url, connectionTimeoutMillis: 5000, statement_timeout: 4000 });
+        writer = new Client({ connectionString: url, connectionTimeoutMillis: 5000, statement_timeout: 4000 });
+        await client.connect();
+        await writer.connect();
+        mockQuery.mockImplementation(async (sql, params) => {
+            const result = await client.query(sql, params);
+            return { rows: result.rows, rowCount: result.rowCount ?? 0 } as never;
+        });
+        await client.query(
+            'INSERT INTO knowledge_articles (id,title,content,tags,crops,regions) VALUES ($1,$2,$3,ARRAY[]::text[],ARRAY[]::text[],ARRAY[]::text[])',
+            [article, 'Synthetic cache fixture', 'Original content'],
+        );
+    });
+    beforeEach(async () => {
+        await client.query('DELETE FROM shared_answer_cache WHERE scope_key=$1', [key]);
+        await client.query('UPDATE knowledge_articles SET content=$2 WHERE id=$1', [article, 'Original content']);
+    });
+    afterAll(async () => {
+        if (writer) await writer.end();
+        if (client) {
+            try {
+                await client.query('DELETE FROM shared_answer_cache WHERE scope_key=$1', [key]);
+                await client.query('DELETE FROM knowledge_articles WHERE id=$1', [article]);
+            } finally { await client.end(); }
+        }
+    });
+    async function seed() {
+        const revision = await knowledgeSourcesRevision(response().contextUsed);
+        expect(revision).not.toBeNull();
+        if (!revision) throw new Error('Missing fixture revision');
+        await saveSharedAnswer(key, response(), 7, revision);
+        expect((await client.query('SELECT scope_key FROM shared_answer_cache WHERE scope_key=$1', [key])).rowCount).toBe(1);
+        return revision;
+    }
+    async function hits() {
+        return (await client.query<{hit_count:number}>('SELECT hit_count FROM shared_answer_cache WHERE scope_key=$1', [key])).rows[0]?.hit_count;
+    }
+
+    it('returns a valid answer and counts only successful SQL admission', async () => {
+        await seed();
+        expect(await findSharedAnswer(key)).toMatchObject({ answer: longAnswer, cached: true });
+        expect(await hits()).toBe(1);
+        await client.query('UPDATE knowledge_articles SET content=$2 WHERE id=$1', [article, 'Edited content']);
+        await expect(findSharedAnswer(key)).resolves.toBeNull();
+        expect(await hits()).toBe(1);
+    });
+
+    it('does not certify or store missing articles even with a matching empty fingerprint', async () => {
+        await expect(knowledgeSourcesRevision(response(missing).contextUsed)).resolves.toBeNull();
+        const raw = await client.query<{fingerprint:string}>('SELECT knowledge_sources_fingerprint($1::uuid[]) AS fingerprint', [[missing]]);
+        await saveSharedAnswer(key, response(missing), 7, { articleIds: [missing], fingerprint: raw.rows[0]!.fingerprint });
+        expect(await hits()).toBeUndefined();
+        await client.query(
+            'INSERT INTO shared_answer_cache(scope_key,answer,source_ids,sources_fingerprint,expires_at) VALUES($1,$2::jsonb,$3,$4,NOW()+interval \'1 hour\')',
+            [key, JSON.stringify(response(missing)), [missing], raw.rows[0]!.fingerprint],
+        );
+        await expect(findSharedAnswer(key)).resolves.toBeNull();
+        expect(await hits()).toBe(0);
+    });
+
+    it('rejects review-bound and expired rows without incrementing hits', async () => {
+        await seed();
+        await client.query('UPDATE shared_answer_cache SET answer=answer || $2::jsonb WHERE scope_key=$1', [key, JSON.stringify({ reviewStatus: 'pending' })]);
+        await expect(findSharedAnswer(key)).resolves.toBeNull();
+        expect(await hits()).toBe(0);
+        await client.query("UPDATE shared_answer_cache SET answer=answer - 'reviewStatus', expires_at=NOW()-interval '1 second' WHERE scope_key=$1", [key]);
+        await expect(findSharedAnswer(key)).resolves.toBeNull();
+        expect(await hits()).toBe(0);
+    });
+
+    it('does not wait behind an uncommitted replacement or count the old answer', async () => {
+        await seed();
+        await writer.query('BEGIN');
+        try {
+            await writer.query('UPDATE shared_answer_cache SET answer=$2::jsonb WHERE scope_key=$1', [key, JSON.stringify({ ...response(), answer: longAnswer + 'Replacement.' })]);
+            await expect(findSharedAnswer(key)).resolves.toBeNull();
+            expect(await hits()).toBe(0);
+            await writer.query('COMMIT');
+        } catch (error) {
+            await writer.query('ROLLBACK');
+            throw error;
+        }
+        expect(await findSharedAnswer(key)).toMatchObject({ answer: longAnswer + 'Replacement.', cached: true });
+        expect(await hits()).toBe(1);
+    });
+});
