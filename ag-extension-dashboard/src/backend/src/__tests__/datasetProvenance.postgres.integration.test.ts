@@ -178,7 +178,7 @@ const schema=`dataset_admission_test_${process.pid}`;
         const previous=process.env.DIAGNOSIS_TRAINING_MANIFEST_VERIFIED;
         try{
             delete process.env.DIAGNOSIS_TRAINING_MANIFEST_VERIFIED;
-            await expect(trainingCandidateManifest(submitter)).rejects.toMatchObject({status:503});
+            await expect(trainingCandidateManifest(submitter)).rejects.toMatchObject({status:503,message:expect.stringContaining('is not available')});
             process.env.DIAGNOSIS_TRAINING_MANIFEST_VERIFIED='true';
             await expect(trainingCandidateManifest(tenantAdmin)).rejects.toMatchObject({status:403});
             const manifest=await trainingCandidateManifest(submitter);

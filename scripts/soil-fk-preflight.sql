@@ -1,11 +1,44 @@
--- Read-only preflight for 20270106100000_reconcile_soil_foreign_keys.
--- The guard below is kept in sync by scripts/soil-fk-preflight.test.cjs.
--- Run with psql -X -v ON_ERROR_STOP=1 against the operator-confirmed stage DB.
+-- Read-only preflight for 20270106090000_adopt_legacy_soil_farmer_key and
+-- 20270106100000_reconcile_soil_foreign_keys, which run in that order.
+-- Each guard below is kept in sync with its migration by scripts/soil-fk-preflight.test.cjs.
+-- Run with psql -X -v ON_ERROR_STOP=1 against the operator-confirmed database, before deploying.
 -- This is point-in-time catalog evidence, not migration execution or approval.
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL search_path = public, pg_catalog;
 SET LOCAL statement_timeout = '10s';
 SET LOCAL lock_timeout = '5s';
+
+DO $$
+DECLARE
+    farmer_fk pg_constraint%ROWTYPE;
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint
+               WHERE conrelid = 'soil_lab_results'::regclass
+                 AND conname = 'soil_lab_results_farmer_fkey') THEN
+        RETURN;
+    END IF;
+
+    SELECT * INTO farmer_fk FROM pg_constraint
+    WHERE conrelid = 'soil_lab_results'::regclass
+      AND conname = 'soil_lab_results_farmer_id_fkey';
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'No soil farmer constraint; reconcile manually';
+    END IF;
+
+    IF farmer_fk.contype <> 'f' OR NOT farmer_fk.convalidated
+       OR farmer_fk.condeferrable OR farmer_fk.confupdtype <> 'a'
+       OR farmer_fk.confdeltype <> 'n' OR farmer_fk.confmatchtype <> 's'
+       OR farmer_fk.confrelid <> 'farmers'::regclass
+       OR farmer_fk.conkey IS DISTINCT FROM ARRAY[
+         (SELECT attnum FROM pg_attribute WHERE attrelid = 'soil_lab_results'::regclass AND attname = 'farmer_id' AND NOT attisdropped)]
+       OR farmer_fk.confkey IS DISTINCT FROM ARRAY[
+         (SELECT attnum FROM pg_attribute WHERE attrelid = 'farmers'::regclass AND attname = 'id' AND NOT attisdropped)]
+    THEN
+        RAISE EXCEPTION 'Unexpected legacy soil farmer constraint; reconcile manually';
+    END IF;
+
+    RAISE NOTICE 'Legacy soil farmer constraint found; migration will rename it';
+END $$;
 
 DO $$
 DECLARE
@@ -15,7 +48,11 @@ DECLARE
 BEGIN
     SELECT * INTO STRICT farmer_fk FROM pg_constraint
     WHERE conrelid = 'soil_lab_results'::regclass
-      AND conname = 'soil_lab_results_farmer_fkey';
+      AND conname = CASE WHEN EXISTS (SELECT 1 FROM pg_constraint
+                                      WHERE conrelid = 'soil_lab_results'::regclass
+                                        AND conname = 'soil_lab_results_farmer_fkey')
+                         THEN 'soil_lab_results_farmer_fkey'
+                         ELSE 'soil_lab_results_farmer_id_fkey' END;
 
     IF farmer_fk.contype <> 'f' OR NOT farmer_fk.convalidated
        OR farmer_fk.condeferrable OR farmer_fk.confupdtype <> 'a'
@@ -61,6 +98,20 @@ END $$;
 SELECT current_database() AS database_name,
        current_setting('server_version') AS server_version,
        transaction_timestamp() AS checked_at,
+       NOT EXISTS (
+           SELECT 1 FROM pg_constraint
+           WHERE conrelid = 'soil_lab_results'::regclass
+             AND conname = 'soil_lab_results_farmer_fkey'
+       ) AS legacy_farmer_key_to_rename,
+       EXISTS (
+           SELECT 1 FROM pg_constraint
+           WHERE conrelid = 'soil_lab_results'::regclass
+             AND conname = 'soil_lab_results_farmer_fkey'
+       ) AND EXISTS (
+           SELECT 1 FROM pg_constraint
+           WHERE conrelid = 'soil_lab_results'::regclass
+             AND conname = 'soil_lab_results_farmer_id_fkey'
+       ) AS second_farmer_key_present,
        EXISTS (
            SELECT 1 FROM pg_constraint
            WHERE conrelid = 'soil_lab_results'::regclass

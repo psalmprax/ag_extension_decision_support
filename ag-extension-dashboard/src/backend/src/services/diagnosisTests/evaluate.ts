@@ -24,7 +24,7 @@ function requireProcessorVerification(): void {
     // All configured vision routes (including fallbacks) must be covered by
     // operator-verified processing terms. Never infer this from a public licence.
     if (process.env.DIAGNOSIS_EXTERNAL_EVALUATION_VERIFIED !== 'true') {
-        throw new TestSetError('External evaluation is disabled pending processor verification',503);
+        throw new TestSetError('External evaluation is not available until processor verification is complete',503);
     }
 }
 async function livePhoto(runId:string,photo:ManifestPhoto):Promise<LivePhoto> {

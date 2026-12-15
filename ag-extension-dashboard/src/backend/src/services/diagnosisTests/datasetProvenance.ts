@@ -210,7 +210,7 @@ interface TrainingCandidate { asset_id:string; content_hash:string; crop:string;
 /** A bounded, current metadata-only selection, never an export of media or an authorization to train. */
 export async function trainingCandidateManifest(principal:string) {
     if(process.env.DIAGNOSIS_TRAINING_MANIFEST_VERIFIED!=='true') {
-        throw new DatasetAssetError('Training manifest is disabled pending training and retention review',503);
+        throw new DatasetAssetError('Training manifest is not available until the training and retention review is complete',503);
     }
     return withTransaction(async client=>{
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');

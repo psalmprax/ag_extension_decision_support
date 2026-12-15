@@ -52,7 +52,7 @@ it('requires the exact requested soil depth and documented conversion factors',(
 });
 it('blocks all retrieval without the flag and rejects missing rights before network access',async()=>{
   delete process.env.AG_DATA_NASA_POWER_FETCH_ENABLED;
-  await expect(retrieveRegionalArtifact('admin',request)).rejects.toMatchObject({status:503});
+  await expect(retrieveRegionalArtifact('admin',request)).rejects.toMatchObject({status:503,message:expect.stringContaining('is not available')});
   expect(preflightRegionalRetrieval).not.toHaveBeenCalled();
   process.env.AG_DATA_NASA_POWER_FETCH_ENABLED='true';
   jest.mocked(preflightRegionalRetrieval).mockRejectedValueOnce(new Error('rights denied'));

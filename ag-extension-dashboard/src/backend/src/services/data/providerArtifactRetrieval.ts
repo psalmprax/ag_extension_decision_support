@@ -103,7 +103,7 @@ function soilUrl(input:SoilRequest){
 }
 function requireEnabled(sourceId:Retrieval['sourceId']){
   const enabled=sourceId==='nasa-power'?process.env.AG_DATA_NASA_POWER_FETCH_ENABLED:process.env.AG_DATA_SOILGRIDS_FETCH_ENABLED;
-  if(enabled!=='true')throw new ArtifactIngestionError('Provider fetching is disabled pending operator verification',503);
+  if(enabled!=='true')throw new ArtifactIngestionError('Provider fetching is not available until operator verification is complete',503);
 }
 async function retrieveBytes(url:URL,sourceId:Retrieval['sourceId']):Promise<Buffer>{
   return rateLimitedUncachedFetch(sourceId==='nasa-power'?'nasaPower':'soilGrids',async(signal)=>{

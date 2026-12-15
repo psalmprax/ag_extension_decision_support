@@ -260,7 +260,7 @@ describe('a governed test run', () => {
 
     it('refuses to start external evaluation without verified processor configuration',async()=>{
         delete process.env.DIAGNOSIS_EXTERNAL_EVALUATION_VERIFIED;
-        await expect(startEvaluation('admin')).rejects.toMatchObject({status:503});
+        await expect(startEvaluation('admin')).rejects.toMatchObject({status:503,message:expect.stringContaining('is not available')});
         expect(mockQuery).not.toHaveBeenCalled();
     });
 
