@@ -355,3 +355,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] AG-011: validate transactional user mutation scope, same-tenant manager link, last-admin concurrency and atomic deactivation/session revocation on migrated PostgreSQL; address creation and remaining membership lifecycle.
 
 - [ ] AG-011: verify directory CI test corrections, atomic creator-bound provisioning and rollback with actual PostgreSQL; membership approval remains next within AG-022.
+
+- [ ] AG-022: validate explicit officer approval on migrated PostgreSQL and real sessions; implement audited membership revocation/transfer and historical reconciliation; address durable audit chain and membership consistency.

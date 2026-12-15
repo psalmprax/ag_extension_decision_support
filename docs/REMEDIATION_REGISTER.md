@@ -115,3 +115,5 @@ AG-011 candidate: current-actor database-scoped directory reads; write and membe
 AG-011 candidate: transactional PUT/DELETE tenant scope and manager-link restrictions; exact-head and concurrent PostgreSQL validation pending.
 
 2026-12-15: f6233b85 backend test failure (two outdated directory assertions) addressed in candidate; atomic creator tenant insert implemented; validation pending.
+
+AG-022 candidate: platform-admin explicit officer onboarding with transactional membership, governance event and session invalidation; acceptance pending.

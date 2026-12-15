@@ -3,6 +3,7 @@ import { authorize } from '@/middleware/authorize';
 import { query } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
 import { safeError } from '@/utils/safeResponse';
+import { approveOfficerMembership, MembershipApprovalError } from '@/services/tenantMembershipApproval';
 
 const router = Router();
 router.use(authorize(['admin', 'regional_manager', 'extension_officer', 'farmer']));
@@ -86,6 +87,23 @@ router.patch('/config', authorize(['admin']), async (req: Request, res: Response
   } catch (error) {
     logger.error('Update organization config error:', error);
     return safeError(res, 500, 'Failed to update organization configuration');
+  }
+});
+
+// Explicit onboarding only. Geography and public signup never grant membership.
+router.post('/memberships/approve', authorize(['admin']), async (req: Request, res: Response) => {
+  try {
+    if (!req.user?.userId || req.user.isDemo) return res.status(403).json({ success: false, error: 'Membership approval denied' });
+    const { userId, tenantId, managerId } = req.body ?? {};
+    if (![userId, tenantId, managerId].every(value => typeof value === 'string' && UUID.test(value))) {
+      return res.status(400).json({ success: false, error: 'Valid userId, tenantId and managerId are required' });
+    }
+    const result = await approveOfficerMembership(req.user.userId, { userId, tenantId, managerId });
+    return res.status(201).json({ success: true, data: result });
+  } catch (error) {
+    if (error instanceof MembershipApprovalError) return res.status(error.status).json({ success: false, error: error.message });
+    logger.error('Membership approval failed:', error);
+    return safeError(res, 500, 'Membership approval failed');
   }
 });
 
