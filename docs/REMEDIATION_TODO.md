@@ -306,3 +306,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify updated provider-artifact callback contract and combined ingestion deadlines against exact-head backend typecheck and cancellation regressions; retain all external approval gates.
 
 - [ ] Verify owner-fenced cross-replica external cache coordination, real Redis multi-process concurrency/failure tests, Redis command timeout behavior and operational lease tuning; ensure no unverified cost savings claim.
+
+- [ ] Verify actual Redis separate-connection lease and atomic quota tests in both hosted suites; exercise cluster/failover and multi-process behavior before distributed production acceptance.

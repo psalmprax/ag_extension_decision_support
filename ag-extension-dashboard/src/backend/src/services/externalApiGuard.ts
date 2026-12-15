@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { cacheGet, cacheSet, getCache } from '@/services/cacheService';
-import { incrWindow } from '@/services/sharedState';
 import { withExternalCacheLease } from './externalCacheLease';
+import { acquireExternalQuota } from './externalQuota';
 import { logger } from '@/utils/logger';
 
 // ─── Cross-replica Rate Limiter (fixed window per external API domain) ──
@@ -11,10 +11,9 @@ import { logger } from '@/utils/logger';
 // seconds. Counters live in Redis (sharedState) so N replicas share the same
 // upstream quota; in-memory fallback applies when Redis is unavailable.
 
-async function tryAcquireToken(domain: string, maxTokens: number, refillRate: number): Promise<boolean> {
+async function tryAcquireToken(domain: string, maxTokens: number, refillRate: number, signal: AbortSignal): Promise<boolean> {
   const windowMs = Math.max(1000, Math.round((maxTokens / Math.max(refillRate, 0.001)) * 1000));
-  const { count } = await incrWindow(`ext-api:${domain}`, windowMs);
-  return count <= maxTokens;
+  return acquireExternalQuota(`ext-api:${domain}`, windowMs, maxTokens, signal);
 }
 
 // ─── Rate-Limit Config per External API ────────────────────────────────
@@ -158,7 +157,7 @@ export async function rateLimitedFetch<T>(
   const deadline = operationDeadline();
   const load = async () => {
     deadline.signal.throwIfAborted();
-    if (!(await tryAcquireToken(config.domain, config.maxTokens, config.refillRate))) {
+    if (!(await tryAcquireToken(config.domain, config.maxTokens, config.refillRate, deadline.signal))) {
       stats.rateLimited++;
       throw new Error(`External API rate limit exceeded for ${apiName}`);
     }
@@ -229,7 +228,7 @@ export async function rateLimitedUncachedFetch<T>(apiName: keyof typeof API_CONF
   uncachedInFlight++;
   const deadline = operationDeadline();
   const pending = Promise.resolve().then(async () => {
-    if (!(await tryAcquireToken(config.domain, config.maxTokens, config.refillRate))) {
+    if (!(await tryAcquireToken(config.domain, config.maxTokens, config.refillRate, deadline.signal))) {
       throw new Error('External source request limit exceeded');
     }
     deadline.signal.throwIfAborted();

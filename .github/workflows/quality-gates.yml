@@ -94,6 +94,7 @@ jobs:
         env:
           DATABASE_URL: postgres://psalmprax:password@localhost:5432/ag_extension
           REDIS_URL: redis://localhost:6379
+          EXTERNAL_CACHE_TEST_REDIS_URL: redis://localhost:6379
           NODE_ENV: test
 
       - name: Test frontend
