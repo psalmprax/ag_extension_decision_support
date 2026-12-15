@@ -353,3 +353,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Repair verification: rerun exact-head backend lint, typecheck, unit and actual dependency integration suites after lease helper extraction; do not inherit migration success for code tests.
 
 - [ ] AG-011: validate transactional user mutation scope, same-tenant manager link, last-admin concurrency and atomic deactivation/session revocation on migrated PostgreSQL; address creation and remaining membership lifecycle.
+
+- [ ] AG-011: verify directory CI test corrections, atomic creator-bound provisioning and rollback with actual PostgreSQL; membership approval remains next within AG-022.

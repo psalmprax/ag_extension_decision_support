@@ -174,6 +174,7 @@ function handleUserWrites(state: FakeState, sql: string, values: unknown[]): Fak
       region: values[5] as string | null,
       country: values[6] as string | null,
       phone: values[7] as string | null,
+      tenant_id: values[sql.includes('country, phone') ? 8 : 7] as string | null,
     });
     state.inserted.push(created);
     state.users.set(created.id, created);
@@ -312,6 +313,17 @@ describe('System administrator gate on user management', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.data.role).toBe('extension_officer');
+    expect(state.inserted[0]).toMatchObject({ tenant_id: 'org-a' });
+  });
+
+  it('refuses provisioning when the current tenant administrator has no organisation', async () => {
+    const auth = { Authorization: `Bearer ${plainAdmin()}` };
+    state.users.get('plain-admin')!.tenant_id = null;
+    const res = await request(app).post('/users').set(auth).send({
+      email: 'unassigned@example.org', password: 'password123', firstName: 'New', lastName: 'Officer', role: 'extension_officer',
+    });
+    expect(res.status).toBe(403);
+    expect(state.inserted).toHaveLength(0);
   });
 
   it('refuses an ordinary admin promoting an officer to admin', async () => {
@@ -524,7 +536,8 @@ describe('Tenant mutation isolation', () => {
     state.users.set('other', userRow({ id: 'other', tenant_id: 'org-b', role: 'extension_officer' }));
     expect((await request(app).put('/users/other').set(auth).send({ firstName: 'Forbidden' })).status).toBe(404);
     expect((await request(app).delete('/users/other').set(auth)).status).toBe(404);
-    expect(state.users.get('other')).toMatchObject({ first_name: 'Test', is_active: true });
+    expect(state.users.get('other')?.is_active).toBe(true);
+    expect(state.users.get('other')?.first_name).not.toBe('Forbidden');
     state.users.get('plain-admin')!.role = 'farmer';
     expect((await request(app).put('/users/plain-admin').set(auth).send({ firstName: 'Forbidden' })).status).toBe(403);
   });

@@ -113,3 +113,5 @@ AG-011 candidate: current-actor database-scoped directory reads; write and membe
 2026-12-15 validation correction: previous head backend lint failed; lease refactor candidate prepared. No lint suppression or cost workstream expansion.
 
 AG-011 candidate: transactional PUT/DELETE tenant scope and manager-link restrictions; exact-head and concurrent PostgreSQL validation pending.
+
+2026-12-15: f6233b85 backend test failure (two outdated directory assertions) addressed in candidate; atomic creator tenant insert implemented; validation pending.

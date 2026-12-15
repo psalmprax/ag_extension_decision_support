@@ -5,7 +5,6 @@ import { query, getPool, withTransaction, type TypedQueryResult } from '@/servic
 import type { UserRow, UserPublicRow } from '@/types/rowTypes';
 import { mapUserPublicRows, mapUserPublicRow, mapUserRows } from '@/types/dtos';
 import { logger } from '@/utils/logger';
-import { joinNewUserTenant } from '@/services/newUserTenant';
 import { authorize } from '@/middleware/authorize';
 import { safeError } from '@/utils/safeResponse';
 import { isSystemAdminUser } from '@/services/systemAdminService';
@@ -678,38 +677,57 @@ function hasRequiredCreateFields(data: ReturnType<typeof extractCreateUserData>)
 async function insertUserWithFallback(
     client: PoolClient,
     data: ReturnType<typeof extractCreateUserData>,
-    passwordHash: string
+    passwordHash: string,
+    tenantId: string | null,
 ): Promise<UserPublicRow[]> {
     return runWithColumnFallback(
         client,
         () =>
             txQuery<UserPublicRow>(
                 client,
-                `INSERT INTO users (email, password_hash, first_name, last_name, role, region, country, phone, is_active)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true)
+                `INSERT INTO users (email, password_hash, first_name, last_name, role, region, country, phone, is_active, tenant_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, $9)
                  ON CONFLICT (email) DO NOTHING
                  RETURNING ${buildUserColumns({ includeDemoFlag: false })}`,
-                [data.email, passwordHash, data.firstName, data.lastName, data.normalizedRole, data.region, data.country, data.phone]
+                [data.email, passwordHash, data.firstName, data.lastName, data.normalizedRole, data.region, data.country, data.phone, tenantId]
             ),
         () =>
             txQuery<UserPublicRow>(
                 client,
-                `INSERT INTO users (email, password_hash, first_name, last_name, role, region, phone, is_active)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, true)
+                `INSERT INTO users (email, password_hash, first_name, last_name, role, region, phone, is_active, tenant_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8)
                  ON CONFLICT (email) DO NOTHING
                  RETURNING ${buildUserColumns({ includeDemoFlag: false, legacySchema: true })}`,
-                [data.email, passwordHash, data.firstName, data.lastName, data.normalizedRole, data.region, data.phone]
+                [data.email, passwordHash, data.firstName, data.lastName, data.normalizedRole, data.region, data.phone, tenantId]
             )
     );
 }
 
 async function createUserInTransaction(
+    req: Request,
     data: ReturnType<typeof extractCreateUserData>,
     passwordHash: string,
     targetPlan: PlanLookupRow | null
 ) {
     return withTransaction(async client => {
-        const rows = await insertUserWithFallback(client, data, passwordHash);
+        const actorId = req.user?.userId;
+        if (!actorId || req.user?.role !== 'admin' || req.user.isDemo) {
+            throw new UserMutationRefusal(403, 'User access denied');
+        }
+        const { rows: actors } = await txQuery<UserGuardRow>(client,
+            'SELECT id, role, is_active, is_system_admin, tenant_id, is_demo FROM users WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE',
+            [[actorId]]);
+        const actor = actors[0];
+        if (!actor || actor.role !== 'admin' || actor.is_active !== true || actor.is_demo) {
+            throw new UserMutationRefusal(403, 'User access denied');
+        }
+        if ((data.normalizedRole === 'admin' || targetPlan) && actor.is_system_admin !== true) {
+            throw new UserMutationRefusal(403, 'Only a system administrator can perform this provisioning operation', SYSTEM_ADMIN_REQUIRED_CODE);
+        }
+        if (!actor.tenant_id && actor.is_system_admin !== true) {
+            throw new UserMutationRefusal(403, 'Organisation membership required');
+        }
+        const rows = await insertUserWithFallback(client, data, passwordHash, actor.tenant_id);
         if (rows.length === 0) return null;
         return finalizeUserWithPlan(client, rows[0], targetPlan);
     });
@@ -836,17 +854,10 @@ router.post('/', authorize(['admin']), async (req: Request, res: Response) => {
         }
 
         const passwordHash = await bcrypt.hash(data.password, 10);
-        const dto = await createUserInTransaction(data, passwordHash, planResolution.plan);
+        const dto = await createUserInTransaction(req, data, passwordHash, planResolution.plan);
         if (!dto) {
             return res.status(409).json({ success: false, error: 'Email already registered' });
         }
-        // Never infer another tenant from geography. Provisioning inherits only
-        // the authenticated creator's organisation; an unassigned account needs
-        // an explicit authorised onboarding operation.
-        await joinNewUserTenant((text, params) => query<{ tenant_id: string | null }>(text, params), dto.id, {
-            creatorId: req.user?.userId,
-        });
-
         return res.status(201).json({ success: true, data: dto });
     } catch (error) {
         return handleUserMutationError(res, error, 'Failed to create user:', 'Failed to create user');
