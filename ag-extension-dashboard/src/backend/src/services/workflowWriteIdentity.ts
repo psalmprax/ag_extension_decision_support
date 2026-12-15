@@ -28,6 +28,7 @@ export async function executeWorkflowWrite<T extends Revision>(
   operation: string,
   payload: unknown,
   write: (execute: Execute) => Promise<T | undefined>,
+  expectedTenant?: string | null,
 ): Promise<Outcome<T>> {
   if (!requestKey) {
     const row = await write(query);
@@ -52,6 +53,7 @@ export async function executeWorkflowWrite<T extends Revision>(
     );
     const account = current.rows[0];
     if (!account) return { kind: 'unavailable' };
+    if (expectedTenant !== undefined && account.tenant_id !== expectedTenant) return { kind: 'conflict' };
     const reservation = await client.query(
       `INSERT INTO advisory_workflow_write_identities (created_by, request_key_hash, request_hash)
        VALUES ($1, $2, $3) ON CONFLICT (created_by, request_key_hash) DO NOTHING RETURNING created_by`,

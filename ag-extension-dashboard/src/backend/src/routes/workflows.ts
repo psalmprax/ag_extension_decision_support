@@ -19,13 +19,22 @@ router.use(authorize(['admin', 'regional_manager', 'extension_officer']));
 router.use((req: Request, res: Response, next) => {
   res.setHeader('Cache-Control', 'no-store');
   const expectedActor = req.get('X-Workflow-Actor');
-  if (expectedActor !== undefined && expectedActor !== req.user?.userId) {
+  const expectedRole = req.get('X-Workflow-Role');
+  if ((expectedActor !== undefined && expectedActor !== req.user?.userId)
+      || (expectedRole !== undefined && expectedRole !== req.user?.role)) {
     return safeError(res, 409, 'Workflow account changed; reopen the editor');
   }
   return next();
 });
 
 type AuthedRequest = Request & { user?: AuthenticatedRequestUser };
+function expectedTenant(req: Request): string | null | undefined {
+  const tenant = req.get('X-Workflow-Tenant');
+  return tenant === 'none' ? null : tenant;
+}
+function boundBrowser(req: Request): boolean {
+  return req.get('X-Workflow-Actor') !== undefined;
+}
 
 /** Check the current account and organization in the actual statement. */
 function accountScope(req: AuthedRequest, index: number, mutation: boolean) {
@@ -33,13 +42,16 @@ function accountScope(req: AuthedRequest, index: number, mutation: boolean) {
   const actorId = '$' + index;
   const actorRole = '$' + (index + 1);
   const writable = mutation ? 'AND actor.is_demo IS FALSE' : '';
+  const tenant = expectedTenant(req);
+  const tenantPredicate = tenant === undefined ? '' : `AND actor.tenant_id::text IS NOT DISTINCT FROM ${index + 2}::text`;
   return {
     sql: `EXISTS (SELECT 1 FROM users AS actor
-      WHERE actor.id = ${actorId} AND actor.is_active IS TRUE ${writable}
+      WHERE actor.id = ${actorId} AND actor.is_active IS TRUE ${writable} ${tenantPredicate}
         AND (CASE WHEN actor.role = 'agent' THEN 'extension_officer' ELSE actor.role END) = ${actorRole}
         AND actor.role IN ('admin', 'regional_manager', 'extension_officer', 'agent')
         AND (actor.role = 'admin' OR (actor.tenant_id IS NOT NULL AND actor.tenant_id = advisory_workflows.tenant_id)))`,
-    params: [user?.userId ?? null, mutation && user?.isDemo ? null : user?.role ?? null],
+    params: [user?.userId ?? null, mutation && user?.isDemo ? null : user?.role ?? null,
+      ...(tenant === undefined ? [] : [tenant])],
   };
 }
 
@@ -174,6 +186,7 @@ router.post(
       const user = req.user;
       const { requestKey, ...payload } = req.body as z.infer<typeof createWorkflowSchema>;
       const { title, description, category, status, stepsJson } = payload;
+      if ((boundBrowser(req) || expectedTenant(req) !== undefined) && !requestKey) return safeError(res, 400, 'Workflow request key required');
 
       const result = await executeWorkflowWrite<AdvisoryWorkflowRow>(user, requestKey, 'create', payload, async execute => {
       const { rows } = await execute<AdvisoryWorkflowRow>(
@@ -190,7 +203,7 @@ router.post(
       );
 
       return rows[0];
-      });
+      }, expectedTenant(req));
       if (result.kind === 'conflict') return safeError(res, 409, 'Workflow request already used or no longer current');
       if (result.kind !== 'ok') {
         return safeError(res, 403, 'Advisory workflow creation unavailable');
@@ -278,6 +291,7 @@ router.put(
       const { id } = req.params;
       const { requestKey, ...payload } = req.body as z.infer<typeof updateWorkflowSchema>;
       const { title, description, category, status, stepsJson, expectedVersion } = payload;
+      if ((boundBrowser(req) || expectedTenant(req) !== undefined) && !requestKey) return safeError(res, 400, 'Workflow request key required');
       if (requestKey && expectedVersion === undefined) return safeError(res, 400, 'Expected version required for keyed writes');
       const scope = accountScope(req, 8, true);
       // One row-level update: omitted fields stay unchanged, even after another
@@ -299,7 +313,7 @@ router.put(
       );
 
       return rows[0];
-      });
+      }, expectedTenant(req));
       if (result.kind === 'conflict') return safeError(res, 409, 'Workflow request already used or no longer current');
       if (result.kind !== 'ok') return unavailable(res, expectedVersion);
       return res.json({ success: true, data: mapAdvisoryWorkflow(result.row) });
@@ -322,6 +336,7 @@ router.post(
       const { id } = req.params;
       const { requestKey, ...snapshot } = (req.body as z.infer<typeof publishSnapshotSchema>) ?? {};
       const expectedVersion = snapshot.expectedVersion;
+      if ((boundBrowser(req) || expectedTenant(req) !== undefined) && !requestKey) return safeError(res, 400, 'Workflow request key required');
       if (requestKey && expectedVersion === undefined) return safeError(res, 400, 'Expected version required for keyed writes');
       const hasSnapshot = snapshot !== undefined && Object.keys(snapshot).some(key => key !== 'expectedVersion');
       if (snapshot && hasSnapshot && (snapshot.title === undefined || snapshot.description === undefined
@@ -348,7 +363,7 @@ router.post(
       );
 
       return rows[0];
-      });
+      }, expectedTenant(req));
       if (result.kind === 'conflict') return safeError(res, 409, 'Workflow request already used or no longer current');
       if (result.kind !== 'ok') return unavailable(res, expectedVersion);
       const published = result.row;

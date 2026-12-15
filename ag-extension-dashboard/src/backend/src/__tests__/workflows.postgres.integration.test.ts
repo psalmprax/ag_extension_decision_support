@@ -183,6 +183,31 @@ app.use('/workflows', workflows);
     await request(app).get('/workflows').set('x-test-actor', actor).set('X-Workflow-Actor', actor).expect(200);
   });
 
+  it('requires keys and revisions from bound browser writers before mutation', async () => {
+    const bound = (r: request.Test) => r.set('x-test-actor', actor).set('X-Workflow-Actor', actor);
+    await bound(request(app).post('/workflows')).send({ title: 'Unkeyed' }).expect(400);
+    await bound(request(app).put('/workflows/' + workflow)).send({ title: 'Unkeyed', expectedVersion: 1 }).expect(400);
+    await bound(request(app).post('/workflows/' + workflow + '/publish')).send({ requestKey: randomUUID() }).expect(400);
+    expect((await pool.query('SELECT title,version FROM advisory_workflows WHERE id=$1', [workflow])).rows[0])
+      .toEqual({ title: 'Original', version: 1 });
+  });
+
+  it('refuses old tenant and role bindings even for the same actor', async () => {
+    const bound = (r: request.Test, tenantId = tenant, role = 'extension_officer') => r.set('x-test-actor', actor)
+      .set('X-Workflow-Actor', actor).set('X-Workflow-Tenant', tenantId).set('X-Workflow-Role', role);
+    await bound(request(app).get('/workflows'), tenant, 'admin').expect(409);
+    await pool.query('UPDATE users SET tenant_id=$2 WHERE id=$1', [actor, otherTenant]);
+    try {
+      await bound(request(app).post('/workflows')).send({ title: 'Wrong tenant', requestKey: randomUUID() }).expect(409);
+      const list = await bound(request(app).get('/workflows')).expect(200);
+      expect(list.body.data).toEqual([]);
+      await bound(request(app).get('/workflows/' + foreign)).expect(404);
+      await bound(request(app).put('/workflows/' + foreign))
+        .send({ title: 'Wrong tenant', requestKey: randomUUID(), expectedVersion: 1 }).expect(409);
+      expect((await pool.query("SELECT count(*)::int AS n FROM advisory_workflows WHERE title='Wrong tenant'")).rows[0].n).toBe(0);
+    } finally { await pool.query('UPDATE users SET tenant_id=$2 WHERE id=$1', [actor, tenant]); }
+  });
+
   it.each(['inactive', 'changed-role', 'demo', 'foreign-tenant'] as const)('rejects unauthorized writes: %s', async mode => {
     if (mode === 'inactive') await pool.query('UPDATE users SET is_active=false WHERE id=$1', [actor]);
     if (mode === 'changed-role') await pool.query("UPDATE users SET role='farmer' WHERE id=$1", [actor]);

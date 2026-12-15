@@ -3,10 +3,10 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AdvisoryStudioPage as Page } from '../pages/AdvisoryStudioPage';
-const auth = vi.hoisted(() => ({ actorId: undefined as string | undefined }));
+const auth = vi.hoisted(() => ({ actorId: undefined as string | undefined, role: undefined as string | undefined, tenantId: undefined as string | null | undefined }));
 vi.mock('@/store/useAppStore', () => ({
-  useAppStore: (selector: (state: { user: { id: string } | null }) => unknown) =>
-    selector({ user: auth.actorId ? { id: auth.actorId } : null }),
+  useAppStore: (selector: (state: { user: { id: string; role?: string; tenantId?: string | null } | null }) => unknown) =>
+    selector({ user: auth.actorId ? { id: auth.actorId, role: auth.role, tenantId: auth.tenantId } : null }),
 }));
 
 /** The page with a fresh query cache (it lists saved protocols). */
@@ -34,7 +34,7 @@ const mockedPut = apiClient.put as unknown as ReturnType<typeof vi.fn>;
 describe('AdvisoryStudioPage Component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    auth.actorId = undefined;
+    auth.actorId = undefined; auth.role = undefined; auth.tenantId = undefined;
     sessionStorage.clear();
     (apiClient.get as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { success: true, data: [] } });
     mockedPost.mockResolvedValue({
@@ -396,6 +396,19 @@ describe('AdvisoryStudioPage Component', () => {
     expect(mockedPost).toHaveBeenLastCalledWith('/workflows/write-receipt', { requestKey: publishKey },
       { headers: { 'X-Workflow-Actor': 'actor-one' } });
     expect(mockedPost).toHaveBeenCalledTimes(3);
+  });
+
+  it('resets the canvas and binds subsequent workflow requests after a same-account tenant change', async () => {
+    auth.actorId = 'actor-one'; auth.role = 'extension_officer'; auth.tenantId = 'tenant-one';
+    const view = render(<AdvisoryStudioPage />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Protocol name' }), { target: { value: 'Previous tenant edit' } });
+    auth.tenantId = 'tenant-two';
+    view.rerender(<AdvisoryStudioPage />);
+    expect(screen.getByDisplayValue('Maize and fall armyworm protocol')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Save draft'));
+    await screen.findByText(/Draft saved/i);
+    expect(mockedPost).toHaveBeenLastCalledWith('/workflows', expect.objectContaining({ requestKey: expect.any(String) }),
+      { headers: { 'X-Workflow-Actor': 'actor-one', 'X-Workflow-Role': 'extension_officer', 'X-Workflow-Tenant': 'tenant-two' } });
   });
 
   it('allows clearing canvas steps', () => {

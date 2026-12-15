@@ -14,15 +14,15 @@ export function confirmedVersion(value: unknown, id: string | undefined, expecte
 }
 
 /** Read an acknowledged revision without resubmitting any mutation or trusting a cached list. */
-export async function recoverCommittedWorkflow(requestKey: string, actorId?: string): Promise<SavedProtocol> {
+export async function recoverCommittedWorkflow(requestKey: string, actorId?: string, role?: string, tenantId?: string | null): Promise<SavedProtocol> {
   const { data: receiptResponse } = await apiClient.post<{ data: { id: string; version: number; status: string } }>(
-    '/workflows/write-receipt', { requestKey }, ...workflowActorArgs(actorId),
+    '/workflows/write-receipt', { requestKey }, ...workflowActorArgs(actorId, role, tenantId),
   );
   const receipt = receiptResponse?.data;
   if (!receipt || typeof receipt.id !== 'string' || !receipt.id
       || !Number.isSafeInteger(receipt.version) || receipt.version < 1
       || !['draft', 'published'].includes(receipt.status)) throw new Error('Current workflow receipt unavailable');
-  const { data: response } = await apiClient.get<{ data: SavedProtocol }>(`/workflows/${encodeURIComponent(receipt.id)}`, ...workflowActorArgs(actorId));
+  const { data: response } = await apiClient.get<{ data: SavedProtocol }>(`/workflows/${encodeURIComponent(receipt.id)}`, ...workflowActorArgs(actorId, role, tenantId));
   const protocol = response?.data;
   confirmedVersion(protocol, receipt.id, receipt.version);
   if (!protocol || protocol.status !== receipt.status || !Array.isArray(protocol.stepsJson)

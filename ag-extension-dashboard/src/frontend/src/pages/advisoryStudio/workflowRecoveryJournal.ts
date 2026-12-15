@@ -40,6 +40,11 @@ export function workflowJournal(actorId: string, storage: () => Storage = () => 
 }
 
 /** Explicit binding travels with Axios retries; the server checks it against authenticated identity. */
-export function workflowActorArgs(actorId: string | undefined): [] | [{ headers: { 'X-Workflow-Actor': string } }] {
-  return actorId ? [{ headers: { 'X-Workflow-Actor': actorId } }] : [];
+export function workflowActorArgs(actorId: string | undefined, role?: string, tenantId?: string | null): [] | [{ headers: Record<string, string> }] {
+  if (!actorId) return [];
+  return [{ headers: {
+    'X-Workflow-Actor': actorId,
+    ...(role ? { 'X-Workflow-Role': role === 'agent' ? 'extension_officer' : role } : {}),
+    ...(tenantId !== undefined ? { 'X-Workflow-Tenant': tenantId ?? 'none' } : {}),
+  } }];
 }

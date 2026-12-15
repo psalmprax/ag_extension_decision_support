@@ -288,3 +288,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Validate account-bound tab-local workflow recovery candidate on exact head: remount and account switch, storage failure, manual review and PostgreSQL actor mismatch. Complete same-account tenant/role lifecycle, cross-tab coordination, receipt retention, legacy writer policy and uncommitted draft handling before acceptance.
 
 - [ ] Verify atomic create-to-publication journal handoff, failed replacement/clear, remount recovery and private workflow no-store response controls on exact head; complete remaining authenticated scope and cross-tab lifecycle before acceptance.
+
+- [ ] Verify scope-bound workflow browser writes, same-account role/tenant reset, profile tenant contract and PostgreSQL scope checks; audit older clients and DELETE before mandatory revision policy, and complete cross-tab/session lifecycle.

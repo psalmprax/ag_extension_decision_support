@@ -20,9 +20,10 @@ import { createWorkflowRetry, isWorkflowConflict, type WriteAction } from './adv
 
 export function AdvisoryStudioPage() {
   const actorId = useAppStore(state => state.user?.id);
-  return <AdvisoryEditor key={actorId ?? 'anonymous'} actorId={actorId} />;
+  const role = useAppStore(state => state.user?.role), tenantId = useAppStore(state => state.user?.tenantId);
+  return <AdvisoryEditor key={JSON.stringify([actorId, role, tenantId === undefined ? 'unknown' : tenantId])} actorId={actorId} role={role} tenantId={tenantId} />;
 }
-function AdvisoryEditor({ actorId }: { actorId?: string }) {
+function AdvisoryEditor({ actorId, role, tenantId }: { actorId?: string; role?: string; tenantId?: string | null }) {
   const { t } = useLanguage();
   const [workflowId, setWorkflowId] = useState<string | null>(null);
   const [title, setTitle] = useState(DEFAULT_TEMPLATES.maize_armyworm.title);
@@ -50,7 +51,7 @@ function AdvisoryEditor({ actorId }: { actorId?: string }) {
       writing.current = true;
       setIsSaving(true);
       try {
-        const { data } = await apiClient.get<{ data: SavedProtocol }>(`/workflows/${encodeURIComponent(protocol.id)}`, ...workflowActorArgs(actorId));
+        const { data } = await apiClient.get<{ data: SavedProtocol }>(`/workflows/${encodeURIComponent(protocol.id)}`, ...workflowActorArgs(actorId, role, tenantId));
         if (data.data?.id !== protocol.id || !Number.isSafeInteger(data.data.version) || data.data.version < protocol.version
             || !Array.isArray(data.data.stepsJson) || !['draft', 'published'].includes(data.data.status)) throw new Error('Invalid saved protocol');
         protocol = data.data;
@@ -131,12 +132,12 @@ function AdvisoryEditor({ actorId }: { actorId?: string }) {
       if (workflowId) {
         const endpoint = `/workflows/${workflowId}`;
         const payload = retry.current.prepare('save', endpoint, { title, description, category, status, stepsJson: steps, expectedVersion: version });
-        const res = await apiClient.put(endpoint, payload, ...workflowActorArgs(actorId));
+        const res = await apiClient.put(endpoint, payload, ...workflowActorArgs(actorId, role, tenantId));
         const nextVersion = confirmedVersion(res.data?.data, workflowId, version + 1);
         retry.current.confirm(); setVersion(nextVersion);
       } else {
         const payload = retry.current.prepare('save', '/workflows', { title, description, category, status: 'draft', stepsJson: steps });
-        const res = await apiClient.post('/workflows', payload, ...workflowActorArgs(actorId));
+        const res = await apiClient.post('/workflows', payload, ...workflowActorArgs(actorId, role, tenantId));
         const created = res.data?.data;
         const createdVersion = confirmedVersion(created, undefined, 1);
         retry.current.confirm(); setWorkflowId(created.id); setVersion(createdVersion);
@@ -167,7 +168,7 @@ function AdvisoryEditor({ actorId }: { actorId?: string }) {
       const creating = !activeId;
       if (!activeId) {
         const createPayload = retry.current.prepare('publish', '/workflows', { ...snapshot, status: 'draft' });
-        const createRes = await apiClient.post('/workflows', createPayload, ...workflowActorArgs(actorId));
+        const createRes = await apiClient.post('/workflows', createPayload, ...workflowActorArgs(actorId, role, tenantId));
         const created = createRes.data?.data;
         expectedVersion = confirmedVersion(created, undefined, 1);
         activeId = created.id as string;
@@ -177,7 +178,7 @@ function AdvisoryEditor({ actorId }: { actorId?: string }) {
       const payload = creating
         ? retry.current.advancePublication(endpoint, { ...snapshot, expectedVersion })
         : retry.current.prepare('publish', endpoint, { ...snapshot, expectedVersion });
-      const publishRes = await apiClient.post(endpoint, payload, ...workflowActorArgs(actorId));
+      const publishRes = await apiClient.post(endpoint, payload, ...workflowActorArgs(actorId, role, tenantId));
       const published = publishRes.data?.data;
       if (published?.status !== 'published') throw new Error('Workflow publication was not confirmed');
       const nextVersion = confirmedVersion(published, activeId, expectedVersion + 1);
@@ -218,21 +219,19 @@ function AdvisoryEditor({ actorId }: { actorId?: string }) {
           </button>
         </div>
       )}
-
       {errorMsg && (
         <div className="bg-slate-50 dark:bg-white/[0.04] border-b border-rose-500/30 px-6 py-2 text-xs text-rose-300 font-normal flex items-center gap-1.5">
           <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
           <span role="alert">{errorMsg}</span>
         </div>
       )}
-
       {!isSaving && (pendingAction || reviewRequired) && (
         <WorkflowRecoveryNotice reviewing={reviewRequired} conflict={conflict || request.restored} onReview={async () => {
           if (writing.current) return;
           let recovered: SavedProtocol | undefined;
           if (!conflict && retry.current.requestKey) {
             writing.current = true; setIsSaving(true);
-            try { recovered = await recoverCommittedWorkflow(retry.current.requestKey, actorId); }
+            try { recovered = await recoverCommittedWorkflow(retry.current.requestKey, actorId, role, tenantId); }
             catch { /* Unavailable is not proof of failure; require manual review. */ }
             finally { writing.current = false; setIsSaving(false); }
           }
