@@ -87,11 +87,13 @@ async function state(id: string) {
         expect(addToSet).not.toHaveBeenCalledWith('session:revoked', hash, expect.any(Number));
     }, 15000);
     it('serializes competing approvals on separate pooled connections', async () => {
-        const { hash: _hash, ...input } = await seedOfficer();
+        const { hash, ...input } = await seedOfficer();
         const results = await Promise.allSettled([approveOfficerMembership(root, input), approveOfficerMembership(root, input)]);
         expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
         const rejected = results.find(result => result.status === 'rejected');
         expect(rejected).toMatchObject({ status: 'rejected', reason: { status: 409 } });
         expect(await state(input.userId)).toMatchObject({ memberships: 1, events: 1, audit_entries: 1, revoked: 1 });
+        expect(addToSet).toHaveBeenCalledTimes(1);
+        expect(addToSet).toHaveBeenCalledWith('session:revoked', hash, expect.any(Number));
     }, 15000);
 });

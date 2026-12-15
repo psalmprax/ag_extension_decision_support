@@ -390,6 +390,11 @@ jobs:
         env:
           DATABASE_URL: postgres://migration_gate:gate@localhost:5432/migration_gate
 
+      # Route-based regressions import the generated shared API contract.
+      - name: Generate vendored shared API contract for migrated database tests
+        working-directory: ag-extension-dashboard/src/backend
+        run: npm run shared:sync
+
       - name: Validate raw SQL table contracts on the migrated database
         working-directory: ag-extension-dashboard/src/backend
         run: npx --no-install jest --runInBand src/__tests__/rawSchemaContracts.postgres.integration.test.ts src/__tests__/workflows.postgres.integration.test.ts src/__tests__/sharedAnswerCache.postgres.integration.test.ts src/__tests__/organizations.scope.postgres.integration.test.ts src/__tests__/users.directory.postgres.integration.test.ts src/__tests__/tenantMembershipApproval.postgres.integration.test.ts
