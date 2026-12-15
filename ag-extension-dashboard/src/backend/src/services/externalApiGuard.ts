@@ -9,7 +9,7 @@ import { logger } from '@/utils/logger';
 // The token-bucket parameters (maxTokens, refillRate) are mapped to an
 // equivalent fixed window: `maxTokens` requests per `maxTokens / refillRate`
 // seconds. Counters live in Redis (sharedState) so N replicas share the same
-// upstream quota; in-memory fallback applies when Redis is unavailable.
+// upstream quota; local fallback is used only when no Redis client exists.
 
 async function tryAcquireToken(domain: string, maxTokens: number, refillRate: number, signal: AbortSignal): Promise<boolean> {
   const windowMs = Math.max(1000, Math.round((maxTokens / Math.max(refillRate, 0.001)) * 1000));
@@ -123,11 +123,12 @@ function operationDeadline() {
   }, CALLER_DEADLINE_MS);
   return { signal: controller.signal, finish: () => clearTimeout(timer) };
 }
-const stats = { requests: 0, hits: 0, coalesced: 0, upstreamStarts: 0, failures: 0, rateLimited: 0, capacityRejected: 0 };
+const stats = { requests: 0, cachedRequests: 0, uncachedRequests: 0, hits: 0, coalesced: 0,
+  successfulCoalesced: 0, upstreamStarts: 0, uncachedUpstreamStarts: 0, failures: 0, rateLimited: 0, capacityRejected: 0 };
 
 export function getExternalApiEfficiencyStats() {
   return { ...stats, inFlight: inFlight.size + uncachedInFlight, maxInFlight: MAX_IN_FLIGHT,
-    avoidedFetches: stats.hits + stats.coalesced };
+    avoidedFetches: stats.hits + stats.successfulCoalesced };
 }
 
 /**
@@ -146,10 +147,13 @@ export async function rateLimitedFetch<T>(
   const digest = createHash('sha256').update(config.cacheKeyPrefix).update(cacheKey).digest('hex');
   const fullCacheKey = config.cacheKeyPrefix + 'v4:{' + digest + '}';
   stats.requests++;
+  stats.cachedRequests++;
   const existing = inFlight.get(fullCacheKey);
   if (existing) {
     stats.coalesced++;
-    return structuredClone(await awaitExternalResult(existing)) as T;
+    const result = structuredClone(await awaitExternalResult(existing)) as T;
+    stats.successfulCoalesced++;
+    return result;
   }
   if (inFlight.size + uncachedInFlight >= MAX_IN_FLIGHT) {
     stats.capacityRejected++;
@@ -222,6 +226,8 @@ async function readExternalCache<T>(key: string): Promise<{ value: T } | null> {
 /** Fresh bounded retrieval for an explicitly authorized ingestion. No cache or stale fallback. */
 export async function rateLimitedUncachedFetch<T>(apiName: keyof typeof API_CONFIGS, fetchFn: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const config = API_CONFIGS[apiName];
+  stats.requests++;
+  stats.uncachedRequests++;
   if (inFlight.size + uncachedInFlight >= MAX_IN_FLIGHT) {
     stats.capacityRejected++;
     throw new Error('External API fetch capacity exhausted');
@@ -230,12 +236,20 @@ export async function rateLimitedUncachedFetch<T>(apiName: keyof typeof API_CONF
   const deadline = operationDeadline();
   const pending = Promise.resolve().then(async () => {
     if (!(await tryAcquireToken(config.domain, config.maxTokens, config.refillRate, deadline.signal))) {
+      stats.rateLimited++;
       throw new Error('External source request limit exceeded');
     }
     deadline.signal.throwIfAborted();
-    const data = await fetchFn(deadline.signal);
-    deadline.signal.throwIfAborted();
-    return data;
+    stats.upstreamStarts++;
+    stats.uncachedUpstreamStarts++;
+    try {
+      const data = await fetchFn(deadline.signal);
+      deadline.signal.throwIfAborted();
+      return data;
+    } catch (error) {
+      stats.failures++;
+      throw error;
+    }
   });
   const release = () => { deadline.finish(); uncachedInFlight--; };
   void pending.then(release, release);
@@ -245,9 +259,10 @@ export async function rateLimitedUncachedFetch<T>(apiName: keyof typeof API_CONF
 /**
  * Returns a safe subset of API config for diagnostics / health checks.
  */
-export function getExternalApiStatus(): Record<string, { maxRequests: number; windowSeconds: number; store: 'redis' | 'process-local' }> {
-  const store = getCache()?.isOpen ? 'redis' : 'process-local';
-  const status: Record<string, { maxRequests: number; windowSeconds: number; store: 'redis' | 'process-local' }> = {};
+export function getExternalApiStatus(): Record<string, { maxRequests: number; windowSeconds: number; store: 'redis' | 'process-local' | 'unavailable' }> {
+  const redis = getCache();
+  const store = redis ? (redis.isReady ? 'redis' : 'unavailable') : 'process-local';
+  const status: Record<string, { maxRequests: number; windowSeconds: number; store: 'redis' | 'process-local' | 'unavailable' }> = {};
   for (const [name, cfg] of Object.entries(API_CONFIGS)) {
     status[name] = {
       maxRequests: cfg.maxTokens,

@@ -1,5 +1,5 @@
-import { rateLimitedFetch, rateLimitedUncachedFetch, getExternalApiEfficiencyStats } from '@/services/externalApiGuard';
-import { cacheGet, cacheSet } from '@/services/cacheService';
+import { rateLimitedFetch, rateLimitedUncachedFetch, getExternalApiEfficiencyStats, getExternalApiStatus } from '@/services/externalApiGuard';
+import { cacheGet, cacheSet, getCache } from '@/services/cacheService';
 import { incrWindow } from '@/services/sharedState';
 
 jest.mock('@/services/cacheService', () => ({ cacheGet: jest.fn(), cacheSet: jest.fn(), getCache: jest.fn() }));
@@ -34,6 +34,8 @@ describe('public external API request efficiency', () => {
     expect(set.mock.calls[0]![0]).toMatch(/:v4:\{[a-f0-9]{64}\}$/);
     const after = getExternalApiEfficiencyStats();
     expect(after.coalesced - before.coalesced).toBe(1);
+    expect(after.successfulCoalesced - before.successfulCoalesced).toBe(1);
+    expect(after.avoidedFetches - before.avoidedFetches).toBe(1);
     expect(after.upstreamStarts - before.upstreamStarts).toBe(1);
   });
 
@@ -56,6 +58,7 @@ describe('public external API request efficiency', () => {
   });
 
   it('shares failures and permits a fresh retry without caching errors', async () => {
+    const before = getExternalApiEfficiencyStats();
     const fetch = jest.fn<Promise<number>, []>().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(7);
     const results = await Promise.allSettled([
       rateLimitedFetch('openMeteo', 'failure', fetch),
@@ -64,6 +67,9 @@ describe('public external API request efficiency', () => {
     expect(results.map(x => x.status)).toEqual(['rejected', 'rejected']);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(set).not.toHaveBeenCalled();
+    const after = getExternalApiEfficiencyStats();
+    expect(after.coalesced - before.coalesced).toBe(1);
+    expect(after.avoidedFetches - before.avoidedFetches).toBe(0);
     await expect(rateLimitedFetch('openMeteo', 'failure', fetch)).resolves.toBe(7);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
@@ -129,11 +135,42 @@ describe('public external API request efficiency', () => {
   });
 
   it('never joins or caches explicitly uncached ingestion', async () => {
+    const before = getExternalApiEfficiencyStats();
     const fetch = jest.fn(async () => 1);
     await Promise.all([rateLimitedUncachedFetch('nasaPower', fetch), rateLimitedUncachedFetch('nasaPower', fetch)]);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(quota).toHaveBeenCalledTimes(2);
     expect(get).not.toHaveBeenCalled();
     expect(set).not.toHaveBeenCalled();
+    const after = getExternalApiEfficiencyStats();
+    expect(after.requests - before.requests).toBe(2);
+    expect(after.uncachedRequests - before.uncachedRequests).toBe(2);
+    expect(after.upstreamStarts - before.upstreamStarts).toBe(2);
+    expect(after.uncachedUpstreamStarts - before.uncachedUpstreamStarts).toBe(2);
+    expect(after.avoidedFetches - before.avoidedFetches).toBe(0);
+  });
+
+  it('counts uncached quota denial and upstream failure separately', async () => {
+    const before = getExternalApiEfficiencyStats();
+    quota.mockResolvedValueOnce({ count: 1000 } as Awaited<ReturnType<typeof incrWindow>>);
+    const denied = jest.fn(async () => 1);
+    await expect(rateLimitedUncachedFetch('nasaPower', denied)).rejects.toThrow('request limit exceeded');
+    expect(denied).not.toHaveBeenCalled();
+    await expect(rateLimitedUncachedFetch('nasaPower', async () => { throw new Error('offline'); })).rejects.toThrow('offline');
+    const after = getExternalApiEfficiencyStats();
+    expect(after.uncachedRequests - before.uncachedRequests).toBe(2);
+    expect(after.uncachedUpstreamStarts - before.uncachedUpstreamStarts).toBe(1);
+    expect(after.rateLimited - before.rateLimited).toBe(1);
+    expect(after.failures - before.failures).toBe(1);
+  });
+
+  it('reports configured but unready Redis as unavailable, not local fallback', () => {
+    const cache = jest.mocked(getCache);
+    cache.mockReturnValue({ isOpen: true, isReady: false } as unknown as ReturnType<typeof getCache>);
+    expect(getExternalApiStatus().nasaPower?.store).toBe('unavailable');
+    cache.mockReturnValue({ isOpen: true, isReady: true } as unknown as ReturnType<typeof getCache>);
+    expect(getExternalApiStatus().nasaPower?.store).toBe('redis');
+    cache.mockReturnValue(null);
+    expect(getExternalApiStatus().nasaPower?.store).toBe('process-local');
   });
 });

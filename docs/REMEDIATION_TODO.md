@@ -316,3 +316,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify explicit fresh-canvas recovery after terminal settlement, including empty saved list and journal-clear failure; native translation review remains pending.
 
 - [ ] Verify transaction-bound legacy mutations, deletion and read-only receipts in exact-head CI; complete universal revision policy, legacy client migration and receipt retention separately.
+
+- [ ] COST-01/03: verify external retrieval accounting candidate on exact head; aggregate across replicas and reconcile provider spend before asserting cost savings. See the progress log.

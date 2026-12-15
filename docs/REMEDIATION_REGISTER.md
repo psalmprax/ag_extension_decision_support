@@ -79,3 +79,5 @@ New standard upload and staged-promotion final objects now request create-only s
 ### AG-006/007 continuation
 
 Automatic stored advisory answers now have a candidate atomic message/outbox transaction, independent source-message identity, staff-only provenance, worker retries and dead-letter tracking. Current review access is tenant-scoped and rechecked for decisions and promotion. Current-head CI required; standalone knowledge/manual/officer-edit paths, retention and operational recovery remain open. Report records are tenant-linked, not authoritatively farmer-linked: validate report ownership and tenant, do not claim a case-specific relationship. AG-R1 remains active.
+
+COST-01/03 candidate (2026-12-15): correct uncached and successful-coalescing accounting and report unavailable Redis explicitly; validation pending. AG-023 actual spend and unit economics remain open.
