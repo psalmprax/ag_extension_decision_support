@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { cacheGet, cacheSet, getCache } from '@/services/cacheService';
 import { incrWindow } from '@/services/sharedState';
+import { withExternalCacheLease } from './externalCacheLease';
 import { logger } from '@/utils/logger';
 
 // ─── Cross-replica Rate Limiter (fixed window per external API domain) ──
@@ -155,28 +156,36 @@ export async function rateLimitedFetch<T>(
     throw new Error('External API fetch capacity exhausted');
   }
   const deadline = operationDeadline();
-  const pending = Promise.resolve().then(async () => {
-    const cached = await readExternalCache<T>(fullCacheKey);
-    if (cached !== null) {
-      stats.hits++;
-      return cached.value;
-    }
+  const load = async () => {
     deadline.signal.throwIfAborted();
     if (!(await tryAcquireToken(config.domain, config.maxTokens, config.refillRate))) {
       stats.rateLimited++;
-      const retry = await readExternalCache<T>(fullCacheKey);
-      if (retry !== null) { stats.hits++; return retry.value; }
       throw new Error(`External API rate limit exceeded for ${apiName}`);
     }
     deadline.signal.throwIfAborted();
     stats.upstreamStarts++;
-    let data: T;
     try {
-      data = await fetchFn(deadline.signal);
+      const data = await fetchFn(deadline.signal);
+      deadline.signal.throwIfAborted();
+      return data;
     } catch (error) {
       stats.failures++;
+      throw error;
+    }
+  };
+  const local = async () => {
+    const cached = await readExternalCache<T>(fullCacheKey);
+    deadline.signal.throwIfAborted();
+    if (cached !== null) {
+      stats.hits++;
+      return cached.value;
+    }
+    let data: T;
+    try { data = await load(); }
+    catch (error) {
       deadline.signal.throwIfAborted();
       const retry = await readExternalCache<T>(fullCacheKey);
+      deadline.signal.throwIfAborted();
       if (retry !== null) { stats.hits++; return retry.value; }
       throw error;
     }
@@ -191,7 +200,10 @@ export async function rateLimitedFetch<T>(
     }
     deadline.signal.throwIfAborted();
     return data;
-  });
+  };
+  const pending = Promise.resolve().then(() => withExternalCacheLease(
+    fullCacheKey, config.cacheTtlSeconds, deadline.signal, load, local, () => { stats.hits++; },
+  ));
   inFlight.set(fullCacheKey, pending);
   const release = () => { deadline.finish(); if (inFlight.get(fullCacheKey) === pending) inFlight.delete(fullCacheKey); };
   void pending.then(release, release);

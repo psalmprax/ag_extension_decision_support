@@ -304,3 +304,5 @@ Shared per-owner transaction lock and fresh quota check for standard upload reco
 - [ ] Verify CHIRPS cancellation, policy-scoped cache identity, storage permission and revocation tests; validate real GDAL cancellation/descendants and physical cache erasure. No claim of atomic revocation across services.
 
 - [ ] Verify updated provider-artifact callback contract and combined ingestion deadlines against exact-head backend typecheck and cancellation regressions; retain all external approval gates.
+
+- [ ] Verify owner-fenced cross-replica external cache coordination, real Redis multi-process concurrency/failure tests, Redis command timeout behavior and operational lease tuning; ensure no unverified cost savings claim.
