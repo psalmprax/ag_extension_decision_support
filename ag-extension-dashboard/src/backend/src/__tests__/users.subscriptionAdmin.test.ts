@@ -198,7 +198,7 @@ function writeSubscription(state: FakeState, values: unknown[], reply: ReplyFn):
 
 function handleUserStatement(state: FakeState, sql: string, values: unknown[], reply: ReplyFn): FakeReply {
   if (sql.includes('WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE')) {
-    return reply((values[0] as string[]).flatMap(id => {
+    return reply((values[0] as string[]).flatMap<unknown>(id => {
       if (id === 'admin-1' || id === 'admin-2') return [{ id, role: 'admin', is_active: true, is_system_admin: state.systemAdmins.has(id), tenant_id: 'test-org', is_demo: false }];
       const row = state.users.get(id);
       return row ? [{ ...row, tenant_id: 'test-org' }] : [];

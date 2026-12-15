@@ -117,3 +117,5 @@ AG-011 candidate: transactional PUT/DELETE tenant scope and manager-link restric
 2026-12-15: f6233b85 backend test failure (two outdated directory assertions) addressed in candidate; atomic creator tenant insert implemented; validation pending.
 
 AG-022 candidate: platform-admin explicit officer onboarding with transactional membership, governance event and session invalidation; acceptance pending.
+
+2026-12-15: baad6366 TS2345 mock fixture inference correction prepared; no security policy change or lint suppression.
