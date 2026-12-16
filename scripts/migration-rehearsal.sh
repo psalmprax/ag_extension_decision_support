@@ -55,7 +55,7 @@ cleanup() {
     if [ -z "${RUNNING_BACKEND_IMAGE:-}" ]; then
       notes+=("::warning::No backend was running, so $BUILT_BACKEND_IMAGE still points at the image that was not rehearsed; do not run docker compose up for the backend until a deploy passes.")
     elif docker tag "$RUNNING_BACKEND_IMAGE" "$BUILT_BACKEND_IMAGE" >/dev/null 2>&1; then
-      notes+=("$BUILT_BACKEND_IMAGE points at the running backend's image again.")
+      notes+=("$BUILT_BACKEND_IMAGE points at the backend image from before this deploy again.")
     else
       notes+=("::warning::$BUILT_BACKEND_IMAGE still points at the image that was not rehearsed; do not run docker compose up for the backend until a deploy passes.")
     fi

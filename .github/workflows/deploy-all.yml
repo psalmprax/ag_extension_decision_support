@@ -831,9 +831,12 @@ jobs:
             # The bake below retags the backend's :latest; until the migration rehearsal passes, a stop
             # must put the tag back on the image that was running, or a later `docker compose up` would
             # start an image that was never rehearsed and migrate the live database with it. (The
-            # rehearsal does the same for its own stops; the trap is cleared once it passes.)
+            # rehearsal does the same for its own stops; the traps are cleared once it passes.) A signal
+            # ends the step only once the command running then has finished, so a build that was
+            # still running cannot retag after the tag went back.
             BACKEND_AT_START=$(docker inspect -f '{{.Image}}' ag-dashboard-backend 2>/dev/null || true)
             trap '[ -z "$BACKEND_AT_START" ] || docker tag "$BACKEND_AT_START" ag-extension-dashboard-backend:latest >/dev/null 2>&1 || true' EXIT
+            trap 'exit 1' HUP INT TERM
             export DOCKER_CACHE_DIR="${HOME:?}/docker-cache"  # read by docker-bake.hcl
             # Pin Docker daemon DNS to Cloudflare+Google so BuildKit + compose pulls
             # bypass Contabo's flaky default resolver (209.126.15.53). The earlier
@@ -999,6 +1002,8 @@ jobs:
               docker tag "$PREV_BACKEND_ID" ag-extension-dashboard-backend:prev-stable
               echo "$PREV_BACKEND_ID" > .deploy/prev-backend-image
               echo "Rollback snapshot: $PREV_BACKEND_ID tagged as :prev-stable"
+              # If the backend could not be read at the start of this step, the tag goes back to this.
+              BACKEND_AT_START="${BACKEND_AT_START:-$PREV_BACKEND_ID}"
             else
               rm -f .deploy/prev-backend-image
               echo "No running backend — fresh install, no rollback snapshot."
@@ -1022,7 +1027,7 @@ jobs:
             BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$BACKEND_AT_START" \
               bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)" \
               docker-compose.yml docker-compose.prod.yml docker-compose.agents.yml || exit 1
-            trap - EXIT # the rehearsed image keeps the :latest tag from here on
+            trap - EXIT HUP INT TERM # the rehearsed image keeps the :latest tag from here on
             # The agent containers are recreated with the backend below; remove them only now, so a
             # deploy the rehearsal stops leaves them running.
             docker rm -f ag-discovery-scraper ag-agent-zero ag-crew-ai 2>/dev/null || true

@@ -266,7 +266,6 @@ test('points the backend\'s tag back at the running image when it stops a deploy
     const failed = rehearse({ ...images, FAKE_FAIL: 'migrate' });
     assert.equal(failed.status, 1);
     assert.ok(failed.calls.includes('tag sha256:running ag-extension-dashboard-backend:latest'));
-    assert.match(failed.stderr, /ag-extension-dashboard-backend:latest points at the running backend's image again/);
     const refused = rehearse({ ...images, FAKE_FREE_KB: '1' });
     assert.equal(refused.status, 1);
     assert.ok(refused.calls.includes('tag sha256:running ag-extension-dashboard-backend:latest'), 'a refusal before the copy left the failed image tagged');
@@ -278,6 +277,7 @@ test('points the backend\'s tag back at the running image when it stops a deploy
     const unknown = rehearse({ BUILT_BACKEND_IMAGE: images.BUILT_BACKEND_IMAGE, RUNNING_BACKEND_IMAGE: '', FAKE_FAIL: 'migrate' });
     assert.equal(unknown.status, 1);
     assert.ok(!unknown.calls.some(call => call.startsWith('tag ')), 'tagged without knowing the running image');
+    assert.match(failed.stderr, /ag-extension-dashboard-backend:latest points at the backend image from before this deploy again/);
     assert.match(unknown.stderr, /::warning::No backend was running, so ag-extension-dashboard-backend:latest still points at the image that was not rehearsed; do not run docker compose up for the backend until a deploy passes\./);
     const stuck = rehearse({ ...images, FAKE_TAG_FAIL: '1', FAKE_FAIL: 'migrate' });
     assert.match(stuck.stderr, /::warning::ag-extension-dashboard-backend:latest still points at the image that was not rehearsed/);
@@ -415,7 +415,7 @@ test('both deploys rehearse after their dump and before the database password or
         'BACKEND_AT_START=$(docker inspect -f \'{{.Image}}\' ag-dashboard-backend 2>/dev/null || true)\n',
         'docker buildx bake --allow=fs="${HOME:?}" --load -f docker-bake.hcl backend frontend',
         'bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)"',
-        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$BACKEND_AT_START" \\\n              bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n              docker-compose.yml docker-compose.prod.yml docker-compose.agents.yml || exit 1\n            trap - EXIT',
+        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$BACKEND_AT_START" \\\n              bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n              docker-compose.yml docker-compose.prod.yml docker-compose.agents.yml || exit 1\n            trap - EXIT HUP INT TERM',
         'docker rm -f ag-discovery-scraper ag-agent-zero ag-crew-ai',
         'ALTER ROLE CURRENT_USER WITH PASSWORD',
         '--force-recreate --remove-orphans --no-build backend frontend agent-zero crew-ai discovery-scraper',
@@ -440,7 +440,7 @@ test('both deploys rehearse after their dump and before the database password or
         'RUNNING_BACKEND_IMAGE=$(docker inspect -f \'{{.Image}}\' ag-dashboard-backend 2>/dev/null || true)\n',
         'trap \'[ -z "$RUNNING_BACKEND_IMAGE" ] || docker tag "$RUNNING_BACKEND_IMAGE" ag-extension-dashboard-backend:latest >/dev/null 2>&1 || true\' EXIT\n',
         'docker compose -f docker-compose.yml -f docker-compose.staging.yml build backend frontend\n',
-        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$RUNNING_BACKEND_IMAGE" \\\n              bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n              docker-compose.yml docker-compose.staging.yml || exit 1\n            trap - EXIT',
+        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$RUNNING_BACKEND_IMAGE" \\\n              bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n              docker-compose.yml docker-compose.staging.yml || exit 1\n            trap - EXIT HUP INT TERM',
         'bash ../scripts/preserve-uploads.sh save',
         'up -d --no-build --force-recreate backend frontend ettametta-ollama redis-queue',
     ]);
@@ -454,7 +454,7 @@ test('both deploys rehearse after their dump and before the database password or
         'RUNNING_BACKEND_IMAGE=$(docker inspect -f \'{{.Image}}\' ag-dashboard-backend 2>/dev/null || true)\n',
         'trap \'[ -z "$RUNNING_BACKEND_IMAGE" ] || docker tag "$RUNNING_BACKEND_IMAGE" ag-extension-dashboard-backend:latest >/dev/null 2>&1 || true\' EXIT\n',
         'docker compose -f docker-compose.yml -f docker-compose.prod.yml build backend frontend\n',
-        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$RUNNING_BACKEND_IMAGE" \\\n    bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n    docker-compose.yml docker-compose.prod.yml || exit 1\n  trap - EXIT',
+        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$RUNNING_BACKEND_IMAGE" \\\n    bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n    docker-compose.yml docker-compose.prod.yml || exit 1\n  trap - EXIT HUP INT TERM',
         'up -d --no-build --remove-orphans',
     ]);
     assert.deepEqual([...manualOrder].sort((a, b) => a - b), manualOrder);
@@ -500,16 +500,41 @@ test('a deploy that stops before its rehearsal passes puts the backend tag back 
     try {
         for (const [file, variable] of sources) {
             const text = fs.readFileSync(path.join(root, file), 'utf8');
-            const trap = text.split('\n').map(line => line.trim()).find(line => line.startsWith(`trap '[ -z "$${variable}" ]`) && line.endsWith("' EXIT"));
-            assert.ok(trap, `${file} sets no tag-back trap`);
-            const run = (value, body) => {
+            const lines = text.split('\n').map(line => line.trim());
+            const at = lines.findIndex(line => line.startsWith(`trap '[ -z "$${variable}" ]`) && line.endsWith("' EXIT"));
+            assert.ok(at >= 0, `${file} sets no tag-back trap`);
+            assert.equal(lines[at + 1], "trap 'exit 1' HUP INT TERM", `${file}: a signal would not wait for the running command`);
+            let traps = `${lines[at]}\n${lines[at + 1]}`;
+            const run = (value, body, signal = false) => {
                 fs.writeFileSync(log, '');
-                spawnSync('bash', ['-c', `set -e\n${variable}=${value}\n${trap}\n${body}`], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+                const shell = `set -e\n${variable}=${value}\n${traps}\n${body}`;
+                if (signal) {
+                    // The shell is signalled while a build (its own process, which retags at its end) is
+                    // still running; the build outlives a shell that exits at once, so wait for it too.
+                    const started = path.join(dir, 'build-started');
+                    fs.rmSync(started, { force: true });
+                    spawnSync('bash', ['-c', 'bash -c "$1" & pid=$!; for _ in $(seq 1 600); do [ -e "$2" ] && break; sleep 0.05; done; kill -TERM "$pid"; wait "$pid"; sleep 1.5', 'deploy', shell, started],
+                        { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, BUILD_STARTED: started } });
+                } else {
+                    spawnSync('bash', ['-c', shell], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+                }
                 return fs.readFileSync(log, 'utf8').trim();
             };
-            assert.equal(run('sha256:running', 'false'), 'docker tag sha256:running ag-extension-dashboard-backend:latest', `${file}: a stop left the new image tagged`);
-            assert.equal(run('sha256:running', 'trap - EXIT\nfalse'), '', `${file}: a stop after the rehearsal moved the tag`);
+            const restored = 'docker tag sha256:running ag-extension-dashboard-backend:latest';
+            assert.equal(run('sha256:running', 'false'), restored, `${file}: a stop left the new image tagged`);
+            assert.equal(run('sha256:running', 'trap - EXIT HUP INT TERM\nfalse'), '', `${file}: a stop after the rehearsal moved the tag`);
             assert.equal(run('', 'false'), '', `${file}: tagged without a running image`);
+            const build = 'bash -c "touch \\"\\$BUILD_STARTED\\"; sleep 1; docker tag sha256:new ag-extension-dashboard-backend:latest"';
+            assert.equal(run('sha256:running', build, true).split('\n').at(-1), restored,
+                `${file}: a signal during the build left the unrehearsed image tagged`);
+            if (file === sources[0][0]) {
+                // Control: with the EXIT trap alone, the same signal lets the build retag afterwards,
+                // so the case above does test the signal trap.
+                const exitOnly = traps;
+                traps = lines[at];
+                assert.equal(run('sha256:running', build, true).split('\n').at(-1), 'docker tag sha256:new ag-extension-dashboard-backend:latest');
+                traps = exitOnly;
+            }
         }
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
