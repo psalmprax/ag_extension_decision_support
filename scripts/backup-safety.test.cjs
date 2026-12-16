@@ -296,5 +296,6 @@ test('manual stage safe deploy also stops before cutover when the dump fails', (
   const dump = stage.indexOf('bash ../scripts/pre-deploy-dump.sh ag-dashboard-db');
   const cutover = stage.indexOf('up -d --no-build --remove-orphans');
   assert.ok(dump > 0 && cutover > dump);
-  assert.match(stage.slice(dump, cutover), /\|\| exit 1/);
+  // The dump's own line stops the deploy (the rehearsal after it has its own `|| exit 1`).
+  assert.match(stage.slice(dump, stage.indexOf('\n', dump)), /\|\| exit 1$/);
 });

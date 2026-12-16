@@ -68,8 +68,11 @@ case "$1" in
     [ "$2" != rm ] || rm -f "$FAKE_STATE/volume" ;;
   logs)
     echo "database system is ready to accept connections"
-    [ "\${FAKE_FAIL:-}" != restore-oom ] || echo "LOG:  server process (PID 77) was terminated by signal 9: Killed" ;;
-  tag) echo "tag \${*:2}" >> "$FAKE_LOG" ;;
+    if [ "\${FAKE_FAIL:-}" = restore-oom ] || [ -n "\${FAKE_OOM_LOG:-}" ]; then
+      echo "LOG:  server process (PID 77) was terminated by signal 9: Killed"
+      echo "DETAIL:  Failed process was running: INSERT INTO farmers VALUES ('${secret}')"
+    fi ;;
+  tag) echo "tag \${*:2}" >> "$FAKE_LOG"; [ -z "\${FAKE_TAG_FAIL:-}" ] ;;
   inspect) echo "inspect \${*:2}" >> "$FAKE_LOG"; echo sha256:dbimage ;;
   info) echo /var/lib/docker ;;
   compose)
@@ -126,6 +129,7 @@ printf '%s\\n' 'CREATE ROLE appuser;' 'CREATE ROLE reader;'
 `;
 const fakePgIsready = `#!/usr/bin/env bash
 echo "pg_isready[$FAKE_CONTAINER] $*" >> "$FAKE_LOG"
+[ -z "\${FAKE_SLOW_READY:-}" ] || sleep 2
 `;
 const fakeDf = `#!/usr/bin/env bash
 echo "df $*" >> "$FAKE_LOG"
@@ -134,7 +138,7 @@ echo "/dev/sda1 100000000 50000000 \${FAKE_FREE_KB:-10000000} 50% /"
 `;
 const dumpText = 'SET statement_timeout = 0;\nCREATE TABLE farmers (id uuid);\n--\n-- PostgreSQL database dump complete\n--\n';
 
-function rehearse(env = {}, newestDump = dumpText, { leftover = false, keptLogs = [] } = {}) {
+function rehearse(env = {}, newestDump = dumpText, { leftover = false, keptLogs = [], terminate = false } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rehearsal-'));
     const bin = path.join(dir, 'bin');
     const dumps = path.join(dir, 'dumps');
@@ -150,7 +154,10 @@ function rehearse(env = {}, newestDump = dumpText, { leftover = false, keptLogs 
     if (leftover) for (const name of ['running', 'volume']) fs.writeFileSync(path.join(state, name), '');
     const log = path.join(dir, 'calls.log');
     fs.writeFileSync(log, '');
-    const result = spawnSync('bash', [script, live, dumps, label, 'docker-compose.yml', 'docker-compose.prod.yml'], {
+    const args = [script, live, dumps, label, 'docker-compose.yml', 'docker-compose.prod.yml'];
+    // Terminated: the deploy's session or the step's time limit ended the rehearsal a second in.
+    const command = terminate ? ['-c', 'bash "$@" & pid=$!; sleep 1; kill -TERM "$pid"; wait "$pid"', 'deploy', ...args] : args;
+    const result = spawnSync('bash', command, {
         cwd: dir,
         encoding: 'utf8',
         input: 'echo the rest of the deploy script\n',
@@ -263,10 +270,19 @@ test('points the backend\'s tag back at the running image when it stops a deploy
     const passed = rehearse(images);
     assert.equal(passed.status, 0, passed.stderr);
     assert.ok(!passed.calls.some(call => call.startsWith('tag ')));
-    // A fresh install has no running backend: production then passes an empty image ID.
+    // A fresh install, or a backend that was not running, leaves no running image: production
+    // then passes an empty ID, and the rehearsal warns instead of tagging.
     const unknown = rehearse({ BUILT_BACKEND_IMAGE: images.BUILT_BACKEND_IMAGE, RUNNING_BACKEND_IMAGE: '', FAKE_FAIL: 'migrate' });
     assert.equal(unknown.status, 1);
     assert.ok(!unknown.calls.some(call => call.startsWith('tag ')), 'tagged without knowing the running image');
+    assert.match(unknown.stderr, /::warning::No backend was running, so ag-extension-dashboard-backend:latest still points at the image that was not rehearsed; do not run docker compose up for the backend until a deploy passes\./);
+    const stuck = rehearse({ ...images, FAKE_TAG_FAIL: '1', FAKE_FAIL: 'migrate' });
+    assert.match(stuck.stderr, /::warning::ag-extension-dashboard-backend:latest still points at the image that was not rehearsed/);
+    // Ended by a signal (the session went away, or the step's time limit): the tag still moves back.
+    const ended = rehearse({ ...images, FAKE_SLOW_READY: '1' }, dumpText, { terminate: true });
+    assert.equal(ended.status, 1);
+    assert.ok(ended.calls.includes('tag sha256:running ag-extension-dashboard-backend:latest'), 'a terminated rehearsal left the image that was never rehearsed tagged');
+    assert.ok(removedAtEnd(ended));
 });
 
 test('blames memory, not the dump, when the copy\'s own server is killed during the restore', () => {
@@ -275,6 +291,10 @@ test('blames memory, not the dump, when the copy\'s own server is killed during 
     assert.match(result.stderr, /could not be restored into the copy \(psql stopped at line 9 of the dump; [^)]*\)\. The copy's database server was killed, most likely because the server ran short of memory\./);
     assert.ok(removedAtEnd(result));
     assert.ok(!/server was killed/.test(rehearse({ FAKE_FAIL: 'restore' }).stderr));
+    assert.ok(!`${result.stdout}${result.stderr}`.includes(secret), 'the copy\'s log reached the public log');
+    const check = rehearse({ FAKE_FAIL: 'readiness', FAKE_OOM_LOG: '1' });
+    assert.match(check.stderr, /the new backend would refuse to start on the migrated database \(the reason is above\)\. The copy's database server was killed/);
+    assert.ok(!`${check.stdout}${check.stderr}`.includes(secret), 'the copy\'s log reached the public log');
 });
 
 test('puts the copy on the image\'s volume around its PGDATA, whatever other volumes the image declares', () => {
@@ -394,6 +414,7 @@ test('both deploys rehearse after their dump and before the database password or
         '--force-recreate --remove-orphans --no-build backend frontend agent-zero crew-ai discovery-scraper',
     ]);
     assert.deepEqual([...productionOrder].sort((a, b) => a - b), productionOrder);
+    assert.ok(!/\n {6}- name:/.test(job.slice(productionOrder[1], productionOrder[3])), 'the running image is read in another step than the rehearsal');
     // Between the build and the rehearsal, only containers that are not running are removed.
     const rehearsal = productionOrder[3];
     const removals = job.slice(productionOrder[0], rehearsal).split('\n')
@@ -419,10 +440,32 @@ test('both deploys rehearse after their dump and before the database password or
     const manualOrder = order(manual, [
         'bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" || exit 1',
         'RUNNING_BACKEND_IMAGE=$(docker inspect -f \'{{.Image}}\' ag-dashboard-backend 2>/dev/null || true)\n',
-        'docker compose -f docker-compose.yml -f docker-compose.prod.yml build\n',
+        'docker compose -f docker-compose.yml -f docker-compose.prod.yml build backend frontend\n',
         'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$RUNNING_BACKEND_IMAGE" \\\n    bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n    docker-compose.yml docker-compose.prod.yml || exit 1',
         'up -d --no-build --remove-orphans',
     ]);
     assert.deepEqual([...manualOrder].sort((a, b) => a - b), manualOrder);
     assert.ok(!/up -d --build/.test(manual));
+});
+
+test('a failed batch of the production bake fails the build, so no deploy takes the previous image for the one it built', () => {
+    const production = fs.readFileSync(path.join(root, '.github/workflows/deploy-all.yml'), 'utf8');
+    const job = production.slice(production.indexOf('\n  deploy-production:'));
+    const start = job.indexOf('run_bake() {');
+    const body = job.slice(start, job.indexOf('\n              }\n', start) + '\n              }\n'.length);
+    assert.ok(start >= 0 && body.includes('docker-bake.hcl backend frontend') && body.includes('agent-zero crew-ai discovery-scraper'));
+    // The deploy calls it as a condition (`if ! BAKE_OUTPUT=$(run_bake 2>&1)`), where `set -e` is off.
+    assert.match(job, /if ! BAKE_OUTPUT=\$\(run_bake 2>&1\); then/);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bake-'));
+    fs.writeFileSync(path.join(dir, 'docker'), '#!/usr/bin/env bash\ncase "$*" in *"$FAILING"*) exit 1 ;; esac\n', { mode: 0o755 });
+    const run = failing => spawnSync('bash', ['-c', `set -e\n${body}\nif ! out=$(run_bake 2>&1); then echo bake-failed; else echo bake-passed; fi`], {
+        encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, HOME: dir, FAILING: failing },
+    }).stdout.trim();
+    try {
+        assert.equal(run('docker-bake.hcl backend frontend'), 'bake-failed', 'a failed backend build passed');
+        assert.equal(run('agent-zero crew-ai'), 'bake-failed');
+        assert.equal(run('no batch fails'), 'bake-passed');
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 });

@@ -772,11 +772,13 @@ A failure stops the deploy before the database password is aligned and before th
 or agent containers are replaced, so the database's data, the running backend, frontend and agents,
 and `_prisma_migrations` are as they were: there is nothing to roll back and nothing to resolve.
 (Earlier infrastructure steps may already have restarted the database or Redis to apply their own
-changed settings, as on any deploy.) The deploy built its images before the rehearsal, so the
-rehearsal points `ag-extension-dashboard-backend:latest` back at the running backend's image: a later
-`docker compose up` then starts the backend that was running, not the image that failed (whose
-start-up would migrate the live database). If the message says that tag could not be moved, do not
-run `docker compose up` for the backend until a deploy passes. What the message says:
+changed settings, as on any deploy.) The deploy built its images before the rehearsal, so whenever
+the rehearsal ends without passing (a failure, or a signal such as the step's time limit) it points
+`ag-extension-dashboard-backend:latest` back at the running backend's image: a later
+`docker compose up` then starts the backend that was running, not an image that was not rehearsed
+(whose start-up would migrate the live database). If it warns that the tag could not be moved, or
+that no backend was running, do not run `docker compose up` for the backend until a deploy passes.
+What the message says:
 
 - *the new migrations failed on a copy*: Prisma's error code and the migration are printed. The
   database's own error text can quote data and the deploy logs are public, so it is not printed: it

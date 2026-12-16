@@ -352,11 +352,14 @@ jobs:
 
               # Batched bake: build web apps (backend + frontend) first, then background agents & scraper.
               # This cuts peak memory and concurrent layer extraction in half, preventing buildkitd OOM / transport drops.
+              # Called as a condition, where `set -e` does not apply: each batch's failure must be
+              # returned, or a failed backend build would leave the previous image as :latest and
+              # the deploy would ship it.
               run_bake() {
                 echo "==> [Bake 1/2] Building web services (backend, frontend)..."
-                docker buildx bake --allow=fs="${HOME:?}" --load -f docker-bake.hcl backend frontend
+                docker buildx bake --allow=fs="${HOME:?}" --load -f docker-bake.hcl backend frontend || return 1
                 echo "==> [Bake 2/2] Building agent & scraper services (agent-zero, crew-ai, discovery-scraper)..."
-                docker buildx bake --allow=fs="${HOME:?}" --load -f docker-bake.hcl agent-zero crew-ai discovery-scraper
+                docker buildx bake --allow=fs="${HOME:?}" --load -f docker-bake.hcl agent-zero crew-ai discovery-scraper || return 1
               }
 
               echo "Building with remote cache (GHCR)..."
@@ -916,11 +919,14 @@ jobs:
 
               # Batched bake: build web apps (backend + frontend) first, then background agents & scraper.
               # This cuts peak memory and concurrent layer extraction in half, preventing buildkitd OOM / transport drops.
+              # Called as a condition, where `set -e` does not apply: each batch's failure must be
+              # returned, or a failed backend build would leave the previous image as :latest and
+              # the deploy would ship it.
               run_bake() {
                 echo "==> [Bake 1/2] Building web services (backend, frontend)..."
-                docker buildx bake --allow=fs="${HOME:?}" --load -f docker-bake.hcl backend frontend
+                docker buildx bake --allow=fs="${HOME:?}" --load -f docker-bake.hcl backend frontend || return 1
                 echo "==> [Bake 2/2] Building agent & scraper services (agent-zero, crew-ai, discovery-scraper)..."
-                docker buildx bake --allow=fs="${HOME:?}" --load -f docker-bake.hcl agent-zero crew-ai discovery-scraper
+                docker buildx bake --allow=fs="${HOME:?}" --load -f docker-bake.hcl agent-zero crew-ai discovery-scraper || return 1
               }
 
               echo "Building with remote cache (GHCR)..."

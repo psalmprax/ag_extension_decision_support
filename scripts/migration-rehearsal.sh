@@ -26,7 +26,8 @@
 # dumps so) with the backend image the compose files resolve. With BUILT_BACKEND_IMAGE set, that must
 # be the image this deploy built: a BACKEND_IMAGE_ID left in .env would otherwise start, and be
 # rehearsed with, an older image. With RUNNING_BACKEND_IMAGE (the running backend's image) set too,
-# a failure points BUILT_BACKEND_IMAGE's tag back at it.
+# any end other than a pass (a failure, or a signal) points BUILT_BACKEND_IMAGE's tag back at it;
+# when it is empty (no backend running), the rehearsal warns instead.
 # shellcheck disable=SC2016 # the single-quoted scripts run inside containers, where they expand
 set -euo pipefail
 exec </dev/null # nothing here reads the caller's input, which may be the rest of a deploy script
@@ -52,16 +53,6 @@ oom=(--oom-score-adj 500)
 
 fail() {
   echo "::error::Migration rehearsal failed: $1 The live database's data and the running backend are unchanged, so there is nothing to roll back; the deploy stops here." >&2
-  # The deploy built (and tagged) its images before the rehearsal; point the backend's tag back at
-  # the running image, so a later `docker compose up` cannot start, and migrate live with, the
-  # image that failed.
-  if [ -n "${BUILT_BACKEND_IMAGE:-}" ] && [ -n "${RUNNING_BACKEND_IMAGE:-}" ]; then
-    if docker tag "$RUNNING_BACKEND_IMAGE" "$BUILT_BACKEND_IMAGE" >/dev/null 2>&1; then
-      echo "$BUILT_BACKEND_IMAGE points at the running backend's image again." >&2
-    else
-      echo "::warning::$BUILT_BACKEND_IMAGE still points at the image that failed; do not run docker compose up for the backend until a deploy passes." >&2
-    fi
-  fi
   exit 1
 }
 # Appended to a failure when `timeout` ended the step (124), or something killed it (137).
@@ -81,20 +72,36 @@ copy_killed() {
 umask 077
 work=$(mktemp -d)
 started=0
+passed=0
 remove_copy() {
   docker rm -f "$isolated_backend" >/dev/null 2>&1 || true
   if docker container inspect "$isolated" >/dev/null 2>&1; then docker rm -fv "$isolated" >/dev/null 2>&1 || return 1; fi
   if docker volume inspect "$data_volume" >/dev/null 2>&1; then docker volume rm "$data_volume" >/dev/null 2>&1 || return 1; fi
 }
+# On every exit: unless the rehearsal passed, point the backend's tag back at the running image (the
+# deploy built and tagged its images first, and a later `docker compose up` must not start, and
+# migrate the live database with, an image that failed or was never rehearsed); remove the copy;
+# only then print, since the log may be gone with the deploy's session.
 cleanup() {
+  local notes=()
+  if [ "$passed" != 1 ] && [ -n "${BUILT_BACKEND_IMAGE:-}" ]; then
+    if [ -z "${RUNNING_BACKEND_IMAGE:-}" ]; then
+      notes+=("::warning::No backend was running, so $BUILT_BACKEND_IMAGE still points at the image that was not rehearsed; do not run docker compose up for the backend until a deploy passes.")
+    elif docker tag "$RUNNING_BACKEND_IMAGE" "$BUILT_BACKEND_IMAGE" >/dev/null 2>&1; then
+      notes+=("$BUILT_BACKEND_IMAGE points at the running backend's image again.")
+    else
+      notes+=("::warning::$BUILT_BACKEND_IMAGE still points at the image that was not rehearsed; do not run docker compose up for the backend until a deploy passes.")
+    fi
+  fi
   if [ "$started" = 1 ] && ! remove_copy; then
-    echo "::warning::The rehearsal's copy could not be removed; remove it with: docker rm -fv $isolated; docker volume rm $data_volume" >&2
+    notes+=("::warning::The rehearsal's copy could not be removed; remove it with: docker rm -fv $isolated; docker volume rm $data_volume")
   fi
   rm -rf "$work"
+  [ "${#notes[@]}" -eq 0 ] || printf '%s\n' "${notes[@]}" >&2 || true
 }
 trap cleanup EXIT
-# A signal ends the rehearsal through the EXIT trap, so the copy is removed; PIPE covers a deploy
-# session that went away while the rehearsal was still writing its log.
+# A signal ends the rehearsal through the EXIT trap, so the copy is removed and the tag moved back;
+# PIPE covers a deploy session that went away while the rehearsal was still writing its log.
 trap 'exit 1' HUP INT TERM PIPE
 
 # Dump names start with a UTC timestamp, so the last match in glob order is the newest.
@@ -234,4 +241,5 @@ status=0
 timeout -k 30 300 "${backend[@]}" node dist/scripts/checkSchemaReadiness.js || status=$?
 [ "$status" -eq 0 ] || fail "the new backend would refuse to start on the migrated database (the reason is above).$(over_limit "$status" 5-minute)$(copy_killed)"
 
+passed=1
 echo "Migration rehearsal passed: the new migrations apply to a copy of the live database and the new backend's start-up check passes on it."
