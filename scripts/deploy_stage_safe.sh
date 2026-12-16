@@ -32,10 +32,13 @@ ssh "${SSH_OPTS[@]}" "${DEPLOY_STAGE_USER}@${DEPLOY_STAGE_HOST}" <<'EOS'
   # so the backend that starts is the one rehearsed; a failure points its tag back at the
   # running image. The database image is not rebuilt, as in the deploy workflows.
   RUNNING_BACKEND_IMAGE=$(docker inspect -f '{{.Image}}' ag-dashboard-backend 2>/dev/null || true)
+  # A stop before the rehearsal passes (a failed build included) puts the tag back too.
+  trap '[ -z "$RUNNING_BACKEND_IMAGE" ] || docker tag "$RUNNING_BACKEND_IMAGE" ag-extension-dashboard-backend:latest >/dev/null 2>&1 || true' EXIT
   docker compose -f docker-compose.yml -f docker-compose.prod.yml build backend frontend
   BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$RUNNING_BACKEND_IMAGE" \
     bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \
     docker-compose.yml docker-compose.prod.yml || exit 1
+  trap - EXIT # the rehearsed image keeps the :latest tag from here on
   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build --remove-orphans
 
   # ── Post-deploy health gate (Node fetch: slim images may lack wget/curl).

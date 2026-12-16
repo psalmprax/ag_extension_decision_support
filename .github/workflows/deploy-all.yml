@@ -828,6 +828,12 @@ jobs:
           script: |
             set -e
             cd ${HOME:?}/ag_extension_decision_support/ag-extension-dashboard
+            # The bake below retags the backend's :latest; until the migration rehearsal passes, a stop
+            # must put the tag back on the image that was running, or a later `docker compose up` would
+            # start an image that was never rehearsed and migrate the live database with it. (The
+            # rehearsal does the same for its own stops; the trap is cleared once it passes.)
+            BACKEND_AT_START=$(docker inspect -f '{{.Image}}' ag-dashboard-backend 2>/dev/null || true)
+            trap '[ -z "$BACKEND_AT_START" ] || docker tag "$BACKEND_AT_START" ag-extension-dashboard-backend:latest >/dev/null 2>&1 || true' EXIT
             export DOCKER_CACHE_DIR="${HOME:?}/docker-cache"  # read by docker-bake.hcl
             # Pin Docker daemon DNS to Cloudflare+Google so BuildKit + compose pulls
             # bypass Contabo's flaky default resolver (209.126.15.53). The earlier
@@ -1013,9 +1019,10 @@ jobs:
             # points the backend's :latest tag back at the running image. It also stops when a
             # BACKEND_IMAGE_ID left in .env would start another image than the one just baked (see
             # scripts/migration-rehearsal.sh).
-            BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$PREV_BACKEND_ID" \
+            BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$BACKEND_AT_START" \
               bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)" \
               docker-compose.yml docker-compose.prod.yml docker-compose.agents.yml || exit 1
+            trap - EXIT # the rehearsed image keeps the :latest tag from here on
             # The agent containers are recreated with the backend below; remove them only now, so a
             # deploy the rehearsal stops leaves them running.
             docker rm -f ag-discovery-scraper ag-agent-zero ag-crew-ai 2>/dev/null || true

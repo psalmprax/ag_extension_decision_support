@@ -32,6 +32,44 @@
 set -euo pipefail
 exec </dev/null # nothing here reads the caller's input, which may be the rest of a deploy script
 
+isolated=ag-migration-rehearsal-db
+isolated_backend=ag-migration-rehearsal-backend
+data_volume=ag-migration-rehearsal-data
+work=""
+started=0
+passed=0
+remove_copy() {
+  docker rm -f "$isolated_backend" >/dev/null 2>&1 || true
+  if docker container inspect "$isolated" >/dev/null 2>&1; then docker rm -fv "$isolated" >/dev/null 2>&1 || return 1; fi
+  if docker volume inspect "$data_volume" >/dev/null 2>&1; then docker volume rm "$data_volume" >/dev/null 2>&1 || return 1; fi
+}
+# On every exit, set before anything can stop the rehearsal: unless it passed, point the backend's
+# tag back at the running image (the deploy built and tagged its images first, and a later
+# `docker compose up` must not start, and migrate the live database with, an image that failed or
+# was never rehearsed); remove the copy; only then print, since the log may be gone with the
+# deploy's session. A signal is handled once the step running then has ended (each has a time
+# limit); only a kill -9 skips this, and the next rehearsal removes what it left.
+cleanup() {
+  local notes=()
+  if [ "$passed" != 1 ] && [ -n "${BUILT_BACKEND_IMAGE:-}" ]; then
+    if [ -z "${RUNNING_BACKEND_IMAGE:-}" ]; then
+      notes+=("::warning::No backend was running, so $BUILT_BACKEND_IMAGE still points at the image that was not rehearsed; do not run docker compose up for the backend until a deploy passes.")
+    elif docker tag "$RUNNING_BACKEND_IMAGE" "$BUILT_BACKEND_IMAGE" >/dev/null 2>&1; then
+      notes+=("$BUILT_BACKEND_IMAGE points at the running backend's image again.")
+    else
+      notes+=("::warning::$BUILT_BACKEND_IMAGE still points at the image that was not rehearsed; do not run docker compose up for the backend until a deploy passes.")
+    fi
+  fi
+  if [ "$started" = 1 ] && ! remove_copy; then
+    notes+=("::warning::The rehearsal's copy could not be removed; remove it with: docker rm -fv $isolated; docker volume rm $data_volume")
+  fi
+  [ -z "$work" ] || rm -rf "$work"
+  [ "${#notes[@]}" -eq 0 ] || printf '%s\n' "${notes[@]}" >&2 || true
+}
+trap cleanup EXIT
+# PIPE covers a deploy session that went away while the rehearsal was still writing its log.
+trap 'exit 1' HUP INT TERM PIPE
+
 usage='usage: [BUILT_BACKEND_IMAGE=<image> [RUNNING_BACKEND_IMAGE=<image id>]] migration-rehearsal.sh <database container> <dump directory> <dump label> <compose file>...'
 container="${1:?$usage}"
 dir="${2:?$usage}"
@@ -42,9 +80,6 @@ shift 3
 compose=(docker compose)
 for file in "$@"; do compose+=(-f "$file"); done
 scratch=migration_rehearsal
-isolated=ag-migration-rehearsal-db
-isolated_backend=ag-migration-rehearsal-backend
-data_volume=ag-migration-rehearsal-data
 # The extensions both deploys create before migrating (deploy-all.yml and deploy-stage.yml).
 extensions=(vector postgis)
 roles_sql="SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_'"
@@ -71,38 +106,6 @@ copy_killed() {
 
 umask 077
 work=$(mktemp -d)
-started=0
-passed=0
-remove_copy() {
-  docker rm -f "$isolated_backend" >/dev/null 2>&1 || true
-  if docker container inspect "$isolated" >/dev/null 2>&1; then docker rm -fv "$isolated" >/dev/null 2>&1 || return 1; fi
-  if docker volume inspect "$data_volume" >/dev/null 2>&1; then docker volume rm "$data_volume" >/dev/null 2>&1 || return 1; fi
-}
-# On every exit: unless the rehearsal passed, point the backend's tag back at the running image (the
-# deploy built and tagged its images first, and a later `docker compose up` must not start, and
-# migrate the live database with, an image that failed or was never rehearsed); remove the copy;
-# only then print, since the log may be gone with the deploy's session.
-cleanup() {
-  local notes=()
-  if [ "$passed" != 1 ] && [ -n "${BUILT_BACKEND_IMAGE:-}" ]; then
-    if [ -z "${RUNNING_BACKEND_IMAGE:-}" ]; then
-      notes+=("::warning::No backend was running, so $BUILT_BACKEND_IMAGE still points at the image that was not rehearsed; do not run docker compose up for the backend until a deploy passes.")
-    elif docker tag "$RUNNING_BACKEND_IMAGE" "$BUILT_BACKEND_IMAGE" >/dev/null 2>&1; then
-      notes+=("$BUILT_BACKEND_IMAGE points at the running backend's image again.")
-    else
-      notes+=("::warning::$BUILT_BACKEND_IMAGE still points at the image that was not rehearsed; do not run docker compose up for the backend until a deploy passes.")
-    fi
-  fi
-  if [ "$started" = 1 ] && ! remove_copy; then
-    notes+=("::warning::The rehearsal's copy could not be removed; remove it with: docker rm -fv $isolated; docker volume rm $data_volume")
-  fi
-  rm -rf "$work"
-  [ "${#notes[@]}" -eq 0 ] || printf '%s\n' "${notes[@]}" >&2 || true
-}
-trap cleanup EXIT
-# A signal ends the rehearsal through the EXIT trap, so the copy is removed and the tag moved back;
-# PIPE covers a deploy session that went away while the rehearsal was still writing its log.
-trap 'exit 1' HUP INT TERM PIPE
 
 # Dump names start with a UTC timestamp, so the last match in glob order is the newest.
 dumps=("$dir"/*_"$label".sql.gz)

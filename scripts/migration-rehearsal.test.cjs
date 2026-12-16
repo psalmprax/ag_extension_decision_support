@@ -129,7 +129,7 @@ printf '%s\\n' 'CREATE ROLE appuser;' 'CREATE ROLE reader;'
 `;
 const fakePgIsready = `#!/usr/bin/env bash
 echo "pg_isready[$FAKE_CONTAINER] $*" >> "$FAKE_LOG"
-[ -z "\${FAKE_SLOW_READY:-}" ] || sleep 2
+[ -z "\${FAKE_SLOW_READY:-}" ] || { touch "$FAKE_STATE/waiting"; sleep 2; }
 `;
 const fakeDf = `#!/usr/bin/env bash
 echo "df $*" >> "$FAKE_LOG"
@@ -138,7 +138,7 @@ echo "/dev/sda1 100000000 50000000 \${FAKE_FREE_KB:-10000000} 50% /"
 `;
 const dumpText = 'SET statement_timeout = 0;\nCREATE TABLE farmers (id uuid);\n--\n-- PostgreSQL database dump complete\n--\n';
 
-function rehearse(env = {}, newestDump = dumpText, { leftover = false, keptLogs = [], terminate = false } = {}) {
+function rehearse(env = {}, newestDump = dumpText, { leftover = false, keptLogs = [], terminate = false, composeFiles = ['docker-compose.yml', 'docker-compose.prod.yml'] } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rehearsal-'));
     const bin = path.join(dir, 'bin');
     const dumps = path.join(dir, 'dumps');
@@ -154,9 +154,12 @@ function rehearse(env = {}, newestDump = dumpText, { leftover = false, keptLogs 
     if (leftover) for (const name of ['running', 'volume']) fs.writeFileSync(path.join(state, name), '');
     const log = path.join(dir, 'calls.log');
     fs.writeFileSync(log, '');
-    const args = [script, live, dumps, label, 'docker-compose.yml', 'docker-compose.prod.yml'];
-    // Terminated: the deploy's session or the step's time limit ended the rehearsal a second in.
-    const command = terminate ? ['-c', 'bash "$@" & pid=$!; sleep 1; kill -TERM "$pid"; wait "$pid"', 'deploy', ...args] : args;
+    const args = [script, live, dumps, label, ...composeFiles];
+    // Terminated: the deploy's session or the step's time limit ended the rehearsal while its copy
+    // was starting (the fake pg_isready marks that moment, however slow the machine).
+    const command = terminate
+        ? ['-c', 'bash "$@" & pid=$!; for _ in $(seq 1 600); do [ -e "$FAKE_STATE/waiting" ] && break; sleep 0.05; done; kill -TERM "$pid"; wait "$pid"', 'deploy', ...args]
+        : args;
     const result = spawnSync('bash', command, {
         cwd: dir,
         encoding: 'utf8',
@@ -278,6 +281,10 @@ test('points the backend\'s tag back at the running image when it stops a deploy
     assert.match(unknown.stderr, /::warning::No backend was running, so ag-extension-dashboard-backend:latest still points at the image that was not rehearsed; do not run docker compose up for the backend until a deploy passes\./);
     const stuck = rehearse({ ...images, FAKE_TAG_FAIL: '1', FAKE_FAIL: 'migrate' });
     assert.match(stuck.stderr, /::warning::ag-extension-dashboard-backend:latest still points at the image that was not rehearsed/);
+    // Even a call the rehearsal refuses outright moves the tag back.
+    const misused = rehearse(images, dumpText, { composeFiles: [] });
+    assert.equal(misused.status, 2);
+    assert.ok(misused.calls.includes('tag sha256:running ag-extension-dashboard-backend:latest'));
     // Ended by a signal (the session went away, or the step's time limit): the tag still moves back.
     const ended = rehearse({ ...images, FAKE_SLOW_READY: '1' }, dumpText, { terminate: true });
     assert.equal(ended.status, 1);
@@ -405,43 +412,49 @@ test('both deploys rehearse after their dump and before the database password or
     const production = fs.readFileSync(path.join(root, '.github/workflows/deploy-all.yml'), 'utf8');
     const job = production.slice(production.indexOf('\n  deploy-production:'));
     const productionOrder = order(job, [
+        'BACKEND_AT_START=$(docker inspect -f \'{{.Image}}\' ag-dashboard-backend 2>/dev/null || true)\n',
         'docker buildx bake --allow=fs="${HOME:?}" --load -f docker-bake.hcl backend frontend',
-        'PREV_BACKEND_ID=$(docker inspect -f \'{{.Image}}\' ag-dashboard-backend 2>/dev/null || true)',
         'bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)"',
-        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$PREV_BACKEND_ID" \\\n              bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n              docker-compose.yml docker-compose.prod.yml docker-compose.agents.yml || exit 1',
+        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$BACKEND_AT_START" \\\n              bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n              docker-compose.yml docker-compose.prod.yml docker-compose.agents.yml || exit 1\n            trap - EXIT',
         'docker rm -f ag-discovery-scraper ag-agent-zero ag-crew-ai',
         'ALTER ROLE CURRENT_USER WITH PASSWORD',
         '--force-recreate --remove-orphans --no-build backend frontend agent-zero crew-ai discovery-scraper',
     ]);
     assert.deepEqual([...productionOrder].sort((a, b) => a - b), productionOrder);
-    assert.ok(!/\n {6}- name:/.test(job.slice(productionOrder[1], productionOrder[3])), 'the running image is read in another step than the rehearsal');
+    assert.ok(!/\n {6}- name:/.test(job.slice(productionOrder[0], productionOrder[3])), 'the running image is read in another step than the rehearsal');
+    // Until the rehearsal passes, a stop of the step puts the backend's tag back on the running image.
+    const stepStart = job.lastIndexOf('script: |', productionOrder[0]);
+    const tagBack = '\n            trap \'[ -z "$BACKEND_AT_START" ] || docker tag "$BACKEND_AT_START" ag-extension-dashboard-backend:latest >/dev/null 2>&1 || true\' EXIT\n';
+    assert.ok(job.indexOf(tagBack, stepStart) > productionOrder[0] && job.indexOf(tagBack, stepStart) < productionOrder[1], 'the tag is not guarded from the start of the build step');
     // Between the build and the rehearsal, only containers that are not running are removed.
     const rehearsal = productionOrder[3];
-    const removals = job.slice(productionOrder[0], rehearsal).split('\n')
+    const removals = job.slice(productionOrder[1], rehearsal).split('\n')
         .filter(line => /docker (rm|stop|kill|restart)\b|compose\b.*\b(up|down|stop|restart)\b/.test(line) && !line.trim().startsWith('#'));
     assert.deepEqual(removals.map(line => line.trim()), ['docker rm -f "$c" 2>/dev/null || true']);
-    assert.match(job.slice(productionOrder[0], rehearsal), /if \[ "\$\(docker inspect -f '\{\{\.State\.Status\}\}' "\$c" 2>\/dev\/null\)" != "running" \]; then\n\s+docker rm -f "\$c"/);
+    assert.match(job.slice(productionOrder[1], rehearsal), /if \[ "\$\(docker inspect -f '\{\{\.State\.Status\}\}' "\$c" 2>\/dev\/null\)" != "running" \]; then\n\s+docker rm -f "\$c"/);
     const bake = fs.readFileSync(path.join(root, 'ag-extension-dashboard/docker-bake.hcl'), 'utf8');
     assert.match(bake, /target "backend" \{[^}]*tags\s*=\s*\["ag-extension-dashboard-backend:latest"\]/);
     const stage = fs.readFileSync(path.join(root, '.github/workflows/deploy-stage.yml'), 'utf8');
     const stageOrder = order(stage, [
         'bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)"',
         'RUNNING_BACKEND_IMAGE=$(docker inspect -f \'{{.Image}}\' ag-dashboard-backend 2>/dev/null || true)\n',
+        'trap \'[ -z "$RUNNING_BACKEND_IMAGE" ] || docker tag "$RUNNING_BACKEND_IMAGE" ag-extension-dashboard-backend:latest >/dev/null 2>&1 || true\' EXIT\n',
         'docker compose -f docker-compose.yml -f docker-compose.staging.yml build backend frontend\n',
-        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$RUNNING_BACKEND_IMAGE" \\\n              bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n              docker-compose.yml docker-compose.staging.yml || exit 1',
+        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$RUNNING_BACKEND_IMAGE" \\\n              bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n              docker-compose.yml docker-compose.staging.yml || exit 1\n            trap - EXIT',
         'bash ../scripts/preserve-uploads.sh save',
         'up -d --no-build --force-recreate backend frontend ettametta-ollama redis-queue',
     ]);
     assert.deepEqual([...stageOrder].sort((a, b) => a - b), stageOrder);
     // Stage starts the images it built and rehearsed; it never rebuilds them on the way up.
-    assert.ok(!/up -d --build|compose[^\n]* build /.test(stage.slice(stageOrder[3])), 'stage builds again after the rehearsal');
+    assert.ok(!/up -d --build|compose[^\n]* build /.test(stage.slice(stageOrder[4])), 'stage builds again after the rehearsal');
     // The manual stage deploy follows the same order.
     const manual = fs.readFileSync(path.join(root, 'scripts/deploy_stage_safe.sh'), 'utf8');
     const manualOrder = order(manual, [
         'bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" || exit 1',
         'RUNNING_BACKEND_IMAGE=$(docker inspect -f \'{{.Image}}\' ag-dashboard-backend 2>/dev/null || true)\n',
+        'trap \'[ -z "$RUNNING_BACKEND_IMAGE" ] || docker tag "$RUNNING_BACKEND_IMAGE" ag-extension-dashboard-backend:latest >/dev/null 2>&1 || true\' EXIT\n',
         'docker compose -f docker-compose.yml -f docker-compose.prod.yml build backend frontend\n',
-        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$RUNNING_BACKEND_IMAGE" \\\n    bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n    docker-compose.yml docker-compose.prod.yml || exit 1',
+        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$RUNNING_BACKEND_IMAGE" \\\n    bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n    docker-compose.yml docker-compose.prod.yml || exit 1\n  trap - EXIT',
         'up -d --no-build --remove-orphans',
     ]);
     assert.deepEqual([...manualOrder].sort((a, b) => a - b), manualOrder);
@@ -449,22 +462,55 @@ test('both deploys rehearse after their dump and before the database password or
 });
 
 test('a failed batch of the production bake fails the build, so no deploy takes the previous image for the one it built', () => {
-    const production = fs.readFileSync(path.join(root, '.github/workflows/deploy-all.yml'), 'utf8');
-    const job = production.slice(production.indexOf('\n  deploy-production:'));
-    const start = job.indexOf('run_bake() {');
-    const body = job.slice(start, job.indexOf('\n              }\n', start) + '\n              }\n'.length);
-    assert.ok(start >= 0 && body.includes('docker-bake.hcl backend frontend') && body.includes('agent-zero crew-ai discovery-scraper'));
+    const workflow = fs.readFileSync(path.join(root, '.github/workflows/deploy-all.yml'), 'utf8');
+    // Every job's copy (production's, and the disabled testing job's).
+    const bodies = [];
+    for (let start = workflow.indexOf('run_bake() {'); start >= 0; start = workflow.indexOf('run_bake() {', start + 1)) {
+        bodies.push(workflow.slice(start, workflow.indexOf('\n              }\n', start) + '\n              }\n'.length));
+    }
+    assert.ok(bodies.length >= 2 && workflow.slice(workflow.indexOf('\n  deploy-production:')).includes('run_bake() {'));
     // The deploy calls it as a condition (`if ! BAKE_OUTPUT=$(run_bake 2>&1)`), where `set -e` is off.
-    assert.match(job, /if ! BAKE_OUTPUT=\$\(run_bake 2>&1\); then/);
+    assert.match(workflow, /if ! BAKE_OUTPUT=\$\(run_bake 2>&1\); then/);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bake-'));
     fs.writeFileSync(path.join(dir, 'docker'), '#!/usr/bin/env bash\ncase "$*" in *"$FAILING"*) exit 1 ;; esac\n', { mode: 0o755 });
-    const run = failing => spawnSync('bash', ['-c', `set -e\n${body}\nif ! out=$(run_bake 2>&1); then echo bake-failed; else echo bake-passed; fi`], {
+    const run = (body, failing) => spawnSync('bash', ['-c', `set -e\n${body}\nif ! out=$(run_bake 2>&1); then echo bake-failed; else echo bake-passed; fi`], {
         encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, HOME: dir, FAILING: failing },
     }).stdout.trim();
     try {
-        assert.equal(run('docker-bake.hcl backend frontend'), 'bake-failed', 'a failed backend build passed');
-        assert.equal(run('agent-zero crew-ai'), 'bake-failed');
-        assert.equal(run('no batch fails'), 'bake-passed');
+        for (const body of bodies) {
+            assert.ok(body.includes('docker-bake.hcl backend frontend') && body.includes('agent-zero crew-ai discovery-scraper'));
+            assert.equal(run(body, 'docker-bake.hcl backend frontend'), 'bake-failed', 'a failed backend build passed');
+            assert.equal(run(body, 'agent-zero crew-ai'), 'bake-failed');
+            assert.equal(run(body, 'no batch fails'), 'bake-passed');
+        }
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('a deploy that stops before its rehearsal passes puts the backend tag back on the running image; one past it does not', () => {
+    const sources = [
+        ['.github/workflows/deploy-all.yml', 'BACKEND_AT_START'],
+        ['.github/workflows/deploy-stage.yml', 'RUNNING_BACKEND_IMAGE'],
+        ['scripts/deploy_stage_safe.sh', 'RUNNING_BACKEND_IMAGE'],
+    ];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tagback-'));
+    const log = path.join(dir, 'calls.log');
+    fs.writeFileSync(path.join(dir, 'docker'), `#!/usr/bin/env bash\necho "docker $*" >> "${log}"\n`, { mode: 0o755 });
+    try {
+        for (const [file, variable] of sources) {
+            const text = fs.readFileSync(path.join(root, file), 'utf8');
+            const trap = text.split('\n').map(line => line.trim()).find(line => line.startsWith(`trap '[ -z "$${variable}" ]`) && line.endsWith("' EXIT"));
+            assert.ok(trap, `${file} sets no tag-back trap`);
+            const run = (value, body) => {
+                fs.writeFileSync(log, '');
+                spawnSync('bash', ['-c', `set -e\n${variable}=${value}\n${trap}\n${body}`], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+                return fs.readFileSync(log, 'utf8').trim();
+            };
+            assert.equal(run('sha256:running', 'false'), 'docker tag sha256:running ag-extension-dashboard-backend:latest', `${file}: a stop left the new image tagged`);
+            assert.equal(run('sha256:running', 'trap - EXIT\nfalse'), '', `${file}: a stop after the rehearsal moved the tag`);
+            assert.equal(run('', 'false'), '', `${file}: tagged without a running image`);
+        }
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
