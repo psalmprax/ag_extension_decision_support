@@ -20,16 +20,18 @@
 # that dump is kept.
 #
 # Usage, from ag-extension-dashboard/:
-#   [BUILT_BACKEND_IMAGE=<image>] migration-rehearsal.sh <database container> <dump directory> <dump label> <compose file>...
+#   [BUILT_BACKEND_IMAGE=<image> [RUNNING_BACKEND_IMAGE=<image id>]] \
+#     migration-rehearsal.sh <database container> <dump directory> <dump label> <compose file>...
 # It rehearses the newest <dump directory>/*_<dump label>.sql.gz (scripts/pre-deploy-dump.sh names
 # dumps so) with the backend image the compose files resolve. With BUILT_BACKEND_IMAGE set, that must
 # be the image this deploy built: a BACKEND_IMAGE_ID left in .env would otherwise start, and be
-# rehearsed with, an older image.
+# rehearsed with, an older image. With RUNNING_BACKEND_IMAGE (the running backend's image) set too,
+# a failure points BUILT_BACKEND_IMAGE's tag back at it.
 # shellcheck disable=SC2016 # the single-quoted scripts run inside containers, where they expand
 set -euo pipefail
 exec </dev/null # nothing here reads the caller's input, which may be the rest of a deploy script
 
-usage='usage: [BUILT_BACKEND_IMAGE=<image>] migration-rehearsal.sh <database container> <dump directory> <dump label> <compose file>...'
+usage='usage: [BUILT_BACKEND_IMAGE=<image> [RUNNING_BACKEND_IMAGE=<image id>]] migration-rehearsal.sh <database container> <dump directory> <dump label> <compose file>...'
 container="${1:?$usage}"
 dir="${2:?$usage}"
 label="${3:?$usage}"
@@ -50,6 +52,16 @@ oom=(--oom-score-adj 500)
 
 fail() {
   echo "::error::Migration rehearsal failed: $1 The live database's data and the running backend are unchanged, so there is nothing to roll back; the deploy stops here." >&2
+  # The deploy built (and tagged) its images before the rehearsal; point the backend's tag back at
+  # the running image, so a later `docker compose up` cannot start, and migrate live with, the
+  # image that failed.
+  if [ -n "${BUILT_BACKEND_IMAGE:-}" ] && [ -n "${RUNNING_BACKEND_IMAGE:-}" ]; then
+    if docker tag "$RUNNING_BACKEND_IMAGE" "$BUILT_BACKEND_IMAGE" >/dev/null 2>&1; then
+      echo "$BUILT_BACKEND_IMAGE points at the running backend's image again." >&2
+    else
+      echo "::warning::$BUILT_BACKEND_IMAGE still points at the image that failed; do not run docker compose up for the backend until a deploy passes." >&2
+    fi
+  fi
   exit 1
 }
 # Appended to a failure when `timeout` ended the step (124), or something killed it (137).
@@ -58,6 +70,12 @@ over_limit() {
     124) printf ' It ran past its %s limit.' "$2" ;;
     137) printf ' It was killed: it ran past its %s limit, or the server ran short of memory.' "$2" ;;
   esac
+}
+# Appended to a failure when the copy's own database server was killed (its log names no data).
+copy_killed() {
+  if [ "$(docker logs "$isolated" 2>&1 | grep -c 'terminated by signal 9' || true)" -gt 0 ]; then
+    printf '%s' " The copy's database server was killed, most likely because the server ran short of memory."
+  fi
 }
 
 umask 077
@@ -101,10 +119,17 @@ db_user=$(docker exec "$container" sh -c 'printf %s "${POSTGRES_USER:-postgres}"
 live() { docker exec "$container" sh -c 'psql -X -At -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-postgres}" -c "$1"' sh "$1"; }
 db_image=$(docker inspect --format '{{.Image}}' "$container" 2>/dev/null || true)
 [ -n "$db_image" ] || fail "the image of $container could not be read."
-# The copy goes on a named volume at the image's own data directory, so no anonymous volume is left
-# behind if something else removes a leftover container.
-data_dir=$(docker image inspect --format '{{range $path, $v := .Config.Volumes}}{{println $path}}{{end}}' "$db_image" 2>/dev/null | head -n 1 || true)
-data_dir="${data_dir:-/var/lib/postgresql/data}"
+# The copy goes on a named volume, mounted at the innermost VOLUME the image declares around its
+# PGDATA (or at PGDATA itself), so no anonymous volume holds it if something else removes a
+# leftover container. Declared volumes come sorted, so a nested one follows the one around it.
+pgdata=$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$db_image" 2>/dev/null | sed -n 's/^PGDATA=//p' | head -n 1 || true)
+pgdata="${pgdata:-/var/lib/postgresql/data}"
+data_dir="$pgdata"
+declared=$(docker image inspect --format '{{range $path, $v := .Config.Volumes}}{{println $path}}{{end}}' "$db_image" 2>/dev/null || true)
+while IFS= read -r volume_path; do
+  [ -n "$volume_path" ] || continue
+  case "$pgdata/" in "${volume_path%/}/"*) data_dir="$volume_path" ;; esac
+done <<< "$declared"
 
 # A copy left by an interrupted rehearsal goes first, so it is not counted as used space.
 remove_copy || fail "a copy left by an earlier rehearsal could not be removed (docker rm -fv $isolated; docker volume rm $data_volume)."
@@ -173,7 +198,7 @@ status=0
 gzip -dc "$dump" | timeout -k 30 1800 docker exec -i "$isolated" psql -X -q -v ON_ERROR_STOP=1 --single-transaction -U "$db_user" -d "$scratch" -f - > "$work/restore.log" 2>&1 || status=$?
 if [ "$status" -ne 0 ]; then
   line=$(grep -m1 -oE '^psql:[^:]*:[0-9]+:' "$work/restore.log" | grep -oE '[0-9]+:$' | tr -d ':' || true)
-  fail "the pre-deploy dump could not be restored into the copy${line:+ (psql stopped at line $line of the dump; its message can quote data, so it stays off this log)}.$(over_limit "$status" 30-minute)"
+  fail "the pre-deploy dump could not be restored into the copy${line:+ (psql stopped at line $line of the dump; its message can quote data, so it stays off this log)}.$(over_limit "$status" 30-minute)$(copy_killed)"
 fi
 for extension in "${extensions[@]}"; do
   copy -v ON_ERROR_STOP=1 -d "$scratch" -c "CREATE EXTENSION IF NOT EXISTS $extension" >/dev/null 2>&1 \
@@ -202,11 +227,11 @@ else
   else
     where="Prisma's full message could not be kept on the server."
   fi
-  fail "the new migrations failed on a copy of the live database$above.$(over_limit "$status" 30-minute) $where"
+  fail "the new migrations failed on a copy of the live database$above.$(over_limit "$status" 30-minute)$(copy_killed) $where"
 fi
 echo "Running the new backend's start-up schema check on the migrated copy..."
 status=0
 timeout -k 30 300 "${backend[@]}" node dist/scripts/checkSchemaReadiness.js || status=$?
-[ "$status" -eq 0 ] || fail "the new backend would refuse to start on the migrated database (the reason is above).$(over_limit "$status" 5-minute)"
+[ "$status" -eq 0 ] || fail "the new backend would refuse to start on the migrated database (the reason is above).$(over_limit "$status" 5-minute)$(copy_killed)"
 
 echo "Migration rehearsal passed: the new migrations apply to a copy of the live database and the new backend's start-up check passes on it."

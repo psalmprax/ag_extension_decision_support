@@ -1003,10 +1003,11 @@ jobs:
             bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)" || exit 1
             # Rehearse the new migrations and the new backend's start-up check on a copy of the live
             # database, restored from that dump into a database container of its own: a failure stops
-            # the deploy here, before the database password, the backend or the agents change. It also
-            # stops when a BACKEND_IMAGE_ID left in .env would start another image than the one just
-            # baked (see scripts/migration-rehearsal.sh).
-            BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest \
+            # the deploy here, before the database password, the backend or the agents change, and
+            # points the backend's :latest tag back at the running image. It also stops when a
+            # BACKEND_IMAGE_ID left in .env would start another image than the one just baked (see
+            # scripts/migration-rehearsal.sh).
+            BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$PREV_BACKEND_ID" \
               bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)" \
               docker-compose.yml docker-compose.prod.yml docker-compose.agents.yml || exit 1
             # The agent containers are recreated with the backend below; remove them only now, so a

@@ -294,7 +294,7 @@ test('stage auto-deploy refuses a head different from the tested workflow SHA', 
 test('manual stage safe deploy also stops before cutover when the dump fails', () => {
   const stage = fs.readFileSync(path.join(ROOT, 'scripts', 'deploy_stage_safe.sh'), 'utf8');
   const dump = stage.indexOf('bash ../scripts/pre-deploy-dump.sh ag-dashboard-db');
-  const cutover = stage.indexOf('up -d --build --remove-orphans');
+  const cutover = stage.indexOf('up -d --no-build --remove-orphans');
   assert.ok(dump > 0 && cutover > dump);
   assert.match(stage.slice(dump, cutover), /\|\| exit 1/);
 });

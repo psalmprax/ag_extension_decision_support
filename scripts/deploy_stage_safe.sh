@@ -27,7 +27,16 @@ ssh "${SSH_OPTS[@]}" "${DEPLOY_STAGE_USER}@${DEPLOY_STAGE_HOST}" <<'EOS'
   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-recreate app-db redis
   # Refuse the migration-capable cutover if a fresh private dump cannot be made.
   bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" || exit 1
-  docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --remove-orphans
+  # Rehearse the new migrations on a copy of the database before the backend is replaced
+  # (scripts/migration-rehearsal.sh). The images are built first and started with --no-build,
+  # so the backend that starts is the one rehearsed; a failure points its tag back at the
+  # running image.
+  RUNNING_BACKEND_IMAGE=$(docker inspect -f '{{.Image}}' ag-dashboard-backend 2>/dev/null || true)
+  docker compose -f docker-compose.yml -f docker-compose.prod.yml build
+  BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$RUNNING_BACKEND_IMAGE" \
+    bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \
+    docker-compose.yml docker-compose.prod.yml || exit 1
+  docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build --remove-orphans
 
   # ── Post-deploy health gate (Node fetch: slim images may lack wget/curl).
   # Retries 10 × 6s ≈ 60s so a slow boot isn't reported as a failed deploy.

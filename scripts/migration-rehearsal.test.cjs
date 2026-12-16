@@ -66,7 +66,10 @@ case "$1" in
     echo "volume \${*:2}" >> "$FAKE_LOG"
     [ -f "$FAKE_STATE/volume" ] || exit 1
     [ "$2" != rm ] || rm -f "$FAKE_STATE/volume" ;;
-  logs) echo "database system is ready to accept connections" ;;
+  logs)
+    echo "database system is ready to accept connections"
+    [ "\${FAKE_FAIL:-}" != restore-oom ] || echo "LOG:  server process (PID 77) was terminated by signal 9: Killed" ;;
+  tag) echo "tag \${*:2}" >> "$FAKE_LOG" ;;
   inspect) echo "inspect \${*:2}" >> "$FAKE_LOG"; echo sha256:dbimage ;;
   info) echo /var/lib/docker ;;
   compose)
@@ -76,7 +79,10 @@ case "$1" in
       '  frontend:' '    image: ag-extension-dashboard-frontend:latest' 'networks:' '  ag-network:' '    external: true' ;;
   image)
     echo "image \${*:2}" >> "$FAKE_LOG"
-    case "$*" in *Config.Volumes*) echo /var/lib/postgresql/data; exit 0 ;; esac
+    case "$*" in
+      *Config.Env*) printf '%s\\n' PATH=/usr/local/bin "PGDATA=\${FAKE_PGDATA:-/var/lib/postgresql/data}"; exit 0 ;;
+      *Config.Volumes*) printf '%b\\n' "\${FAKE_VOLUMES:-/var/lib/postgresql/data}"; exit 0 ;;
+    esac
     [ -z "\${FAKE_NO_IMAGE:-}" ] || exit 1
     case "$*" in
       *Created*) echo 2026-12-16T03:00:00.000000000Z ;;
@@ -103,6 +109,10 @@ case "$*" in
   *"CREATE DATABASE"*) [ "\${FAKE_FAIL:-}" != create ] || exit 1 ;;
   *"-d postgres -f -"*) [ "\${FAKE_FAIL:-}" = roles ] || touch "$FAKE_STATE/roles" ;;
   *"-d migration_rehearsal -f -"*)
+    if [ "\${FAKE_FAIL:-}" = restore-oom ]; then
+      echo 'psql:<stdin>:9: server closed the connection unexpectedly' >&2
+      exit 2
+    fi
     if [ "\${FAKE_FAIL:-}" = restore ]; then
       echo 'psql:<stdin>:42: ERROR:  duplicate key value violates unique constraint "farmers_email_key"' >&2
       echo 'DETAIL:  Key (email)=(${secret}) already exists.' >&2
@@ -241,6 +251,45 @@ test('names the failed migration that blocks the others, says when a step was st
     assert.ok(removedAtEnd(slow));
 });
 
+test('points the backend\'s tag back at the running image when it stops a deploy, and only then', () => {
+    const images = { BUILT_BACKEND_IMAGE: 'ag-extension-dashboard-backend:latest', RUNNING_BACKEND_IMAGE: 'sha256:running' };
+    const failed = rehearse({ ...images, FAKE_FAIL: 'migrate' });
+    assert.equal(failed.status, 1);
+    assert.ok(failed.calls.includes('tag sha256:running ag-extension-dashboard-backend:latest'));
+    assert.match(failed.stderr, /ag-extension-dashboard-backend:latest points at the running backend's image again/);
+    const refused = rehearse({ ...images, FAKE_FREE_KB: '1' });
+    assert.equal(refused.status, 1);
+    assert.ok(refused.calls.includes('tag sha256:running ag-extension-dashboard-backend:latest'), 'a refusal before the copy left the failed image tagged');
+    const passed = rehearse(images);
+    assert.equal(passed.status, 0, passed.stderr);
+    assert.ok(!passed.calls.some(call => call.startsWith('tag ')));
+    // A fresh install has no running backend: production then passes an empty image ID.
+    const unknown = rehearse({ BUILT_BACKEND_IMAGE: images.BUILT_BACKEND_IMAGE, RUNNING_BACKEND_IMAGE: '', FAKE_FAIL: 'migrate' });
+    assert.equal(unknown.status, 1);
+    assert.ok(!unknown.calls.some(call => call.startsWith('tag ')), 'tagged without knowing the running image');
+});
+
+test('blames memory, not the dump, when the copy\'s own server is killed during the restore', () => {
+    const result = rehearse({ FAKE_FAIL: 'restore-oom' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /could not be restored into the copy \(psql stopped at line 9 of the dump; [^)]*\)\. The copy's database server was killed, most likely because the server ran short of memory\./);
+    assert.ok(removedAtEnd(result));
+    assert.ok(!/server was killed/.test(rehearse({ FAKE_FAIL: 'restore' }).stderr));
+});
+
+test('puts the copy on the image\'s volume around its PGDATA, whatever other volumes the image declares', () => {
+    for (const [pgdata, volumes, mount] of [
+        ['/var/lib/postgresql/18/docker', '/backups\\n/var/lib/postgresql', '/var/lib/postgresql'],
+        ['/var/lib/postgresql/data', '/var/lib/postgresql\\n/var/lib/postgresql/data', '/var/lib/postgresql/data'],
+        ['/srv/pgdata', '/backups', '/srv/pgdata'],
+    ]) {
+        const { status, stderr, calls } = rehearse({ FAKE_PGDATA: pgdata, FAKE_VOLUMES: volumes });
+        assert.equal(status, 0, stderr);
+        const start = calls.find(call => call.startsWith(`run -d --name ${isolated} `));
+        assert.ok(start.includes(` -v ${volume}:${mount} `), `PGDATA ${pgdata} with volumes ${volumes}: ${start}`);
+    }
+});
+
 test('keeps an earlier rehearsal\'s migration message only as long as its dump', () => {
     const { status, stderr, files } = rehearse({}, dumpText, { keptLogs: ['migration-rehearsal_before-gone.log', 'migration-rehearsal_before-other.log'] });
     assert.equal(status, 0, stderr);
@@ -337,29 +386,43 @@ test('both deploys rehearse after their dump and before the database password or
     const job = production.slice(production.indexOf('\n  deploy-production:'));
     const productionOrder = order(job, [
         'docker buildx bake --allow=fs="${HOME:?}" --load -f docker-bake.hcl backend frontend',
+        'PREV_BACKEND_ID=$(docker inspect -f \'{{.Image}}\' ag-dashboard-backend 2>/dev/null || true)',
         'bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)"',
-        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest \\\n              bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n              docker-compose.yml docker-compose.prod.yml docker-compose.agents.yml || exit 1',
+        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$PREV_BACKEND_ID" \\\n              bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n              docker-compose.yml docker-compose.prod.yml docker-compose.agents.yml || exit 1',
         'docker rm -f ag-discovery-scraper ag-agent-zero ag-crew-ai',
         'ALTER ROLE CURRENT_USER WITH PASSWORD',
         '--force-recreate --remove-orphans --no-build backend frontend agent-zero crew-ai discovery-scraper',
     ]);
     assert.deepEqual([...productionOrder].sort((a, b) => a - b), productionOrder);
     // Between the build and the rehearsal, only containers that are not running are removed.
-    const removals = job.slice(productionOrder[0], productionOrder[2]).split('\n')
+    const rehearsal = productionOrder[3];
+    const removals = job.slice(productionOrder[0], rehearsal).split('\n')
         .filter(line => /docker (rm|stop|kill|restart)\b|compose\b.*\b(up|down|stop|restart)\b/.test(line) && !line.trim().startsWith('#'));
     assert.deepEqual(removals.map(line => line.trim()), ['docker rm -f "$c" 2>/dev/null || true']);
-    assert.match(job.slice(productionOrder[0], productionOrder[2]), /if \[ "\$\(docker inspect -f '\{\{\.State\.Status\}\}' "\$c" 2>\/dev\/null\)" != "running" \]; then\n\s+docker rm -f "\$c"/);
+    assert.match(job.slice(productionOrder[0], rehearsal), /if \[ "\$\(docker inspect -f '\{\{\.State\.Status\}\}' "\$c" 2>\/dev\/null\)" != "running" \]; then\n\s+docker rm -f "\$c"/);
     const bake = fs.readFileSync(path.join(root, 'ag-extension-dashboard/docker-bake.hcl'), 'utf8');
     assert.match(bake, /target "backend" \{[^}]*tags\s*=\s*\["ag-extension-dashboard-backend:latest"\]/);
     const stage = fs.readFileSync(path.join(root, '.github/workflows/deploy-stage.yml'), 'utf8');
     const stageOrder = order(stage, [
         'bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)"',
+        'RUNNING_BACKEND_IMAGE=$(docker inspect -f \'{{.Image}}\' ag-dashboard-backend 2>/dev/null || true)\n',
         'docker compose -f docker-compose.yml -f docker-compose.staging.yml build backend frontend\n',
-        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest \\\n              bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n              docker-compose.yml docker-compose.staging.yml || exit 1',
+        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$RUNNING_BACKEND_IMAGE" \\\n              bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n              docker-compose.yml docker-compose.staging.yml || exit 1',
         'bash ../scripts/preserve-uploads.sh save',
         'up -d --no-build --force-recreate backend frontend ettametta-ollama redis-queue',
     ]);
     assert.deepEqual([...stageOrder].sort((a, b) => a - b), stageOrder);
     // Stage starts the images it built and rehearsed; it never rebuilds them on the way up.
-    assert.ok(!/up -d --build|compose[^\n]* build /.test(stage.slice(stageOrder[2])), 'stage builds again after the rehearsal');
+    assert.ok(!/up -d --build|compose[^\n]* build /.test(stage.slice(stageOrder[3])), 'stage builds again after the rehearsal');
+    // The manual stage deploy follows the same order.
+    const manual = fs.readFileSync(path.join(root, 'scripts/deploy_stage_safe.sh'), 'utf8');
+    const manualOrder = order(manual, [
+        'bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" || exit 1',
+        'RUNNING_BACKEND_IMAGE=$(docker inspect -f \'{{.Image}}\' ag-dashboard-backend 2>/dev/null || true)\n',
+        'docker compose -f docker-compose.yml -f docker-compose.prod.yml build\n',
+        'BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$RUNNING_BACKEND_IMAGE" \\\n    bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \\\n    docker-compose.yml docker-compose.prod.yml || exit 1',
+        'up -d --no-build --remove-orphans',
+    ]);
+    assert.deepEqual([...manualOrder].sort((a, b) => a - b), manualOrder);
+    assert.ok(!/up -d --build/.test(manual));
 });

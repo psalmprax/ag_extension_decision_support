@@ -766,12 +766,17 @@ volume. The live database is only read, and the copy's writes and write-ahead lo
 live database server. It needs free disk space for about 1.5 times the database plus 768 MB where
 Docker keeps its volumes, and checks that first; if memory runs short, the kernel stops the
 rehearsal's processes before the live ones. The restore and the migrations each have 30 minutes,
-the start-up check 5.
+the start-up check 5, within the deploy step's own limit.
 
 A failure stops the deploy before the database password is aligned and before the backend, frontend
-or agent containers are replaced, so the database's data, the running services and
-`_prisma_migrations` are exactly as they were: there is nothing to roll back and nothing to resolve.
-What the message says:
+or agent containers are replaced, so the database's data, the running backend, frontend and agents,
+and `_prisma_migrations` are as they were: there is nothing to roll back and nothing to resolve.
+(Earlier infrastructure steps may already have restarted the database or Redis to apply their own
+changed settings, as on any deploy.) The deploy built its images before the rehearsal, so the
+rehearsal points `ag-extension-dashboard-backend:latest` back at the running backend's image: a later
+`docker compose up` then starts the backend that was running, not the image that failed (whose
+start-up would migrate the live database). If the message says that tag could not be moved, do not
+run `docker compose up` for the backend until a deploy passes. What the message says:
 
 - *the new migrations failed on a copy*: Prisma's error code and the migration are printed. The
   database's own error text can quote data and the deploy logs are public, so it is not printed: it
