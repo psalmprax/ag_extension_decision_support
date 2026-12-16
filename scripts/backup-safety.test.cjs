@@ -272,7 +272,7 @@ test('stage auto-deploy requires a fresh dump before extension DDL and backend r
   const stage = fs.readFileSync(path.join(WORKFLOWS, 'deploy-stage.yml'), 'utf8');
   const dump = stage.indexOf('bash ../scripts/pre-deploy-dump.sh ag-dashboard-db');
   const extensions = stage.indexOf('echo "=== ensure db extensions exist');
-  const cutover = stage.indexOf('up -d --build --force-recreate backend frontend');
+  const cutover = stage.indexOf('up -d --no-build --force-recreate backend frontend');
   assert.ok(dump > 0 && extensions > dump && cutover > extensions);
   assert.match(stage.slice(dump, dump + 240), /\|\| exit 1/);
   assert.match(stage.slice(dump, dump + 240), /backups\/stage-pre-deploy/);

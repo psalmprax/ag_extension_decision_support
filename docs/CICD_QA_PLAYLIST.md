@@ -754,6 +754,50 @@ Regression coverage: `PortfolioDemoIsolation.test.tsx`,
 
 ---
 
+### Q76. Scenario: a deploy stops with "Migration rehearsal failed". What happened, and what now?
+
+**A.** Before either deploy replaces the live backend, `scripts/migration-rehearsal.sh` starts a
+throwaway database container, `ag-migration-rehearsal-db`, from the live database's own image, with
+no network and a named volume of its own (`ag-migration-rehearsal-data`). It copies the live roles
+into it (without passwords), restores the pre-deploy dump there, creates the extensions the deploys
+create, runs the new backend image's `prisma migrate deploy` on the copy and then the new backend's
+start-up schema check (`dist/scripts/checkSchemaReadiness.js`), and removes the container and the
+volume. The live database is only read, and the copy's writes and write-ahead log stay out of the
+live database server. It needs free disk space for about 1.5 times the database plus 768 MB where
+Docker keeps its volumes, and checks that first; if memory runs short, the kernel stops the
+rehearsal's processes before the live ones. The restore and the migrations each have 30 minutes,
+the start-up check 5.
+
+A failure stops the deploy before the database password is aligned and before the backend, frontend
+or agent containers are replaced, so the database's data, the running services and
+`_prisma_migrations` are exactly as they were: there is nothing to roll back and nothing to resolve.
+What the message says:
+
+- *the new migrations failed on a copy*: Prisma's error code and the migration are printed. The
+  database's own error text can quote data and the deploy logs are public, so it is not printed: it
+  is kept on the server in the dump directory as `migration-rehearsal_<label>.log`
+  (`~/backups/pre-deploy` on production, `~/backups/stage-pre-deploy` on stage) for as long as that
+  dump is kept. Fix it with a forward migration through stage, and deploy again.
+- *the new backend would refuse to start*: the missing tables are named above the message.
+- *the dump could not be restored*: only the line of the dump where psql stopped is printed.
+- *it ran past its limit*, or *it was killed*: the step took longer than its limit, or the server
+  ran short of memory; check the server's load and free memory before deploying again.
+- *a BACKEND_IMAGE_ID line in .env pins another image*: a failed cutover pins the previous image
+  (deploy-all.yml), and a restore with `scripts/restore-dump.sh` may have pinned one by hand; every
+  later deploy would start that image while reporting success. Remove the line from
+  `ag-extension-dashboard/.env` on the server and deploy again. Setting it to the new image does not
+  help: the next deploy builds a newer one.
+
+If a rehearsal was interrupted, its copy may be left behind; the next rehearsal removes it before it
+measures the disk, or remove it with
+`docker rm -fv ag-migration-rehearsal-db; docker volume rm ag-migration-rehearsal-data`. The rehearsal exists because production's
+schema drifted from stage's (migrations recorded as applied without running; see
+`docs/STAGE_INTEGRATION_REGISTER.md`, 2026-12-15 and 2026-12-16), so a migration that passed on stage
+failed on production. Regression coverage: `scripts/migration-rehearsal.test.cjs` and
+`checkSchemaReadiness.test.ts`.
+
+---
+
 ## 13. Release evidence template
 
 Copy this template into a release record or deployment issue:

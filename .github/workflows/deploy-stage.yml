@@ -464,13 +464,23 @@ jobs:
             export DOCKER_BUILDER=stage-builder
             export JWT_SECRET="$(grep -E '^JWT_SECRET=' .env 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"'\'' \r\n')"
 
+            # Rehearse the new migrations and the new backend's start-up check on a copy of stage's
+            # database, restored from the dump above into a database container of its own, before
+            # the backend is replaced (see scripts/migration-rehearsal.sh). Both images are built
+            # first, together, and started with --no-build, so stage runs exactly the backend image
+            # that was rehearsed.
+            docker compose -f docker-compose.yml -f docker-compose.staging.yml build backend frontend
+            BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest \
+              bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \
+              docker-compose.yml docker-compose.staging.yml || exit 1
+
             # Uploads lived inside the backend container until it had a volume; copy them
             # out before the recreate and back into the volume after (no-op once on a volume).
             bash ../scripts/preserve-uploads.sh save
             docker compose \
               -f docker-compose.yml \
               -f docker-compose.staging.yml \
-              up -d --build --force-recreate backend frontend ettametta-ollama redis-queue
+              up -d --no-build --force-recreate backend frontend ettametta-ollama redis-queue
             bash ../scripts/preserve-uploads.sh restore
             echo
             echo "=== wait 30s for deps (db+redis) + build + boot ==="

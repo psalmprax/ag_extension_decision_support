@@ -951,8 +951,8 @@ jobs:
             docker network inspect ettametta_ettametta >/dev/null 2>&1 || docker network create --driver bridge ettametta_ettametta >/dev/null
             docker network inspect ag-network >/dev/null 2>&1 || docker network create --driver bridge ag-network >/dev/null
 
-            # Remove any stopped or orphaned container shells to prevent daemon name conflicts
-            docker rm -f ag-discovery-scraper ag-agent-zero ag-crew-ai 2>/dev/null || true
+            # Remove stopped or orphaned container shells to prevent daemon name conflicts (the agent
+            # containers, which are removed even when running, go after the migration rehearsal below)
             for c in ag-dashboard-db ag-dashboard-redis ag-traefik ag-dashboard-backend ag-dashboard-frontend; do
               if [ "$(docker inspect -f '{{.State.Status}}' "$c" 2>/dev/null)" != "running" ]; then
                 docker rm -f "$c" 2>/dev/null || true
@@ -1001,6 +1001,17 @@ jobs:
             # backend behind a changed password.
             # Named for the commit about to be deployed: the dump holds the schema from before it.
             bash ../scripts/pre-deploy-dump.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)" || exit 1
+            # Rehearse the new migrations and the new backend's start-up check on a copy of the live
+            # database, restored from that dump into a database container of its own: a failure stops
+            # the deploy here, before the database password, the backend or the agents change. It also
+            # stops when a BACKEND_IMAGE_ID left in .env would start another image than the one just
+            # baked (see scripts/migration-rehearsal.sh).
+            BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest \
+              bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)" \
+              docker-compose.yml docker-compose.prod.yml docker-compose.agents.yml || exit 1
+            # The agent containers are recreated with the backend below; remove them only now, so a
+            # deploy the rehearsal stops leaves them running.
+            docker rm -f ag-discovery-scraper ag-agent-zero ag-crew-ai 2>/dev/null || true
             # The backup service starts after the migrations, in a step with a short time limit:
             # fetch its image now, while there is time (it never fails the deploy).
             timeout 300 docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml pull --quiet db-backup \
