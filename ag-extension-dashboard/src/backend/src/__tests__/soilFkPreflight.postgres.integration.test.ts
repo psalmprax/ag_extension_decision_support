@@ -55,13 +55,13 @@ const rowsOf = (result: unknown): Record<string, unknown>[] =>
     }
     it('passes the post-migration schema without changing constraints', async () => {
         const before = await constraintNames();
-        expect(await runPreflight()).toMatchObject({ legacy_farmer_key_to_rename: false, second_farmer_key_present: false, equivalent_duplicate_present: false });
+        expect(await runPreflight()).toMatchObject({ legacy_farmer_key_to_rename: false, second_farmer_key_present: false, legacy_field_key_to_rename: false, equivalent_duplicate_present: false });
         expect(await constraintNames()).toEqual(before);
     });
     it('accepts an equivalent duplicate without deleting it', async () => {
         await client.query('ALTER TABLE soil_lab_results ADD CONSTRAINT soil_lab_results_field_fkey FOREIGN KEY(field_id) REFERENCES fields(id) ON DELETE SET NULL');
         const before = await constraintNames();
-        await runPreflight();
+        expect(await runPreflight()).toMatchObject({ legacy_field_key_to_rename: false, equivalent_duplicate_present: true });
         expect(await constraintNames()).toEqual(before);
         expect(before).toContain('soil_lab_results_field_fkey');
     });
@@ -85,7 +85,7 @@ const rowsOf = (result: unknown): Record<string, unknown>[] =>
             )`);
         const before = await constraintNames();
         expect(before).toEqual(['soil_lab_results_farmer_id_fkey', 'soil_lab_results_field_id_fkey']);
-        expect(await runPreflight()).toMatchObject({ legacy_farmer_key_to_rename: true, second_farmer_key_present: false, equivalent_duplicate_present: false });
+        expect(await runPreflight()).toMatchObject({ legacy_farmer_key_to_rename: true, second_farmer_key_present: false, legacy_field_key_to_rename: false, equivalent_duplicate_present: false });
         expect(await constraintNames()).toEqual(before);
     });
     it('reports a second farmer key, which the migrations would leave in place', async () => {
@@ -104,9 +104,24 @@ const rowsOf = (result: unknown): Record<string, unknown>[] =>
         await expect(runPreflight()).rejects.toThrow('Unexpected legacy soil farmer constraint');
         expect(await constraintNames()).toEqual(before);
     });
+    it('passes a table whose relationship migration never ran, whose field key the legacy field migration renames', async () => {
+        await client.query(`ALTER TABLE soil_lab_results DROP CONSTRAINT soil_lab_results_field_id_fkey;
+            ALTER TABLE soil_lab_results ADD CONSTRAINT soil_lab_results_field_fkey FOREIGN KEY(field_id) REFERENCES fields(id) ON DELETE SET NULL`);
+        const before = await constraintNames();
+        expect(before).toEqual(['soil_lab_results_farmer_fkey', 'soil_lab_results_field_fkey']);
+        expect(await runPreflight()).toMatchObject({ legacy_farmer_key_to_rename: false, legacy_field_key_to_rename: true, equivalent_duplicate_present: false });
+        expect(await constraintNames()).toEqual(before);
+    });
+    it('rejects a legacy field key the migrations would refuse and preserves it', async () => {
+        await client.query(`ALTER TABLE soil_lab_results DROP CONSTRAINT soil_lab_results_field_id_fkey;
+            ALTER TABLE soil_lab_results ADD CONSTRAINT soil_lab_results_field_fkey FOREIGN KEY(field_id) REFERENCES fields(id) ON DELETE CASCADE`);
+        const before = await constraintNames();
+        await expect(runPreflight()).rejects.toThrow('Unexpected legacy soil field constraint');
+        expect(await constraintNames()).toEqual(before);
+    });
     it('rejects a missing canonical field constraint', async () => {
         await client.query('ALTER TABLE soil_lab_results DROP CONSTRAINT soil_lab_results_field_id_fkey');
-        await expect(runPreflight()).rejects.toThrow();
+        await expect(runPreflight()).rejects.toThrow('No soil field constraint');
         expect(await constraintNames()).not.toContain('soil_lab_results_field_id_fkey');
     });
 });

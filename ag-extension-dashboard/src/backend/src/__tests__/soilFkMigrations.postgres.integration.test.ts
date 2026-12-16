@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 
 const url = process.env.DIRECT_UPLOAD_TEST_DATABASE_URL;
 const migration = (name: string) => readFileSync(resolve(__dirname, '../../prisma/migrations', name, 'migration.sql'), 'utf8');
-const legacyKeyMigration = migration('20270106090000_adopt_legacy_soil_farmer_key');
+const legacyFarmerKeyMigration = migration('20270106090000_adopt_legacy_soil_farmer_key');
+const legacyFieldKeyMigration = migration('20270106095000_adopt_legacy_soil_field_key');
 const reconcileMigration = migration('20270106100000_reconcile_soil_foreign_keys');
 const schema = 'soil_migrations_' + randomUUID().replace(/-/g, '');
 
@@ -22,6 +23,14 @@ const migratedTable = `DROP TABLE IF EXISTS soil_lab_results;
     ALTER TABLE soil_lab_results ADD CONSTRAINT soil_lab_results_farmer_fkey FOREIGN KEY (farmer_id) REFERENCES farmers(id) ON DELETE SET NULL;
     ALTER TABLE soil_lab_results ADD CONSTRAINT soil_lab_results_field_fkey FOREIGN KEY (field_id) REFERENCES fields(id) ON DELETE SET NULL;
     ALTER TABLE soil_lab_results ADD CONSTRAINT soil_lab_results_field_id_fkey FOREIGN KEY (field_id) REFERENCES fields(id) ON DELETE SET NULL`;
+// How 20260824210000 made it where 20260829140000 was recorded as applied without running (production).
+const tableWithoutFieldIdKey = `DROP TABLE IF EXISTS soil_lab_results;
+    CREATE TABLE soil_lab_results (id uuid PRIMARY KEY, farmer_id uuid, field_id uuid);
+    ALTER TABLE soil_lab_results ADD CONSTRAINT soil_lab_results_farmer_fkey FOREIGN KEY (farmer_id) REFERENCES farmers(id) ON DELETE SET NULL;
+    ALTER TABLE soil_lab_results ADD CONSTRAINT soil_lab_results_field_fkey FOREIGN KEY (field_id) REFERENCES fields(id) ON DELETE SET NULL`;
+const tableWithoutFieldKey = `DROP TABLE IF EXISTS soil_lab_results;
+    CREATE TABLE soil_lab_results (id uuid PRIMARY KEY, farmer_id uuid, field_id uuid);
+    ALTER TABLE soil_lab_results ADD CONSTRAINT soil_lab_results_farmer_fkey FOREIGN KEY (farmer_id) REFERENCES farmers(id) ON DELETE SET NULL`;
 const tableWithoutFarmerKey = `DROP TABLE IF EXISTS soil_lab_results;
     CREATE TABLE soil_lab_results (
         id uuid PRIMARY KEY,
@@ -58,6 +67,12 @@ const reconciled = [
             throw error;
         }
     }
+    // The three migrations, in the order Prisma runs them.
+    async function applyInOrder() {
+        await apply(legacyFarmerKeyMigration);
+        await apply(legacyFieldKeyMigration);
+        await apply(reconcileMigration);
+    }
     async function foreignKeys() {
         const { rows } = await client.query<{ key: string }>(
             "SELECT conname || ' ' || pg_get_constraintdef(oid) AS key FROM pg_constraint WHERE conrelid='soil_lab_results'::regclass AND contype='f' ORDER BY conname");
@@ -75,19 +90,32 @@ const reconciled = [
         await expect(apply(reconcileMigration)).rejects.toThrow('query returned no rows');
         expect(await foreignKeys()).toEqual(before);
 
-        await apply(legacyKeyMigration);
-        await apply(reconcileMigration);
+        await applyInOrder();
+        expect(await foreignKeys()).toEqual(reconciled);
+    });
+
+    it('renames the field key of a table whose relationship migration never ran, so the reconcile migration completes', async () => {
+        await client.query(tableWithoutFieldIdKey);
+        const before = await foreignKeys();
+        // What production would run: the reconcile migration alone fails on this table and changes nothing.
+        await expect(apply(reconcileMigration)).rejects.toThrow('query returned no rows');
+        expect(await foreignKeys()).toEqual(before);
+
+        await applyInOrder();
         expect(await foreignKeys()).toEqual(reconciled);
     });
 
     it('leaves a table built by the migrations to the reconcile migration', async () => {
         await client.query(migratedTable);
         const before = await foreignKeys();
-        await apply(legacyKeyMigration);
+        await apply(legacyFarmerKeyMigration);
+        await apply(legacyFieldKeyMigration);
         expect(await foreignKeys()).toEqual(before);
         await apply(reconcileMigration);
         expect(await foreignKeys()).toEqual(reconciled);
-        await apply(legacyKeyMigration);
+        // Run again, as on a database that applied the reconcile migration first (stage): nothing changes.
+        await apply(legacyFarmerKeyMigration);
+        await apply(legacyFieldKeyMigration);
         expect(await foreignKeys()).toEqual(reconciled);
     });
 
@@ -102,14 +130,36 @@ const reconciled = [
         await client.query(tableWithoutFarmerKey);
         await client.query(`ALTER TABLE soil_lab_results ADD CONSTRAINT soil_lab_results_farmer_id_fkey ${definition}`);
         const before = await foreignKeys();
-        await expect(apply(legacyKeyMigration)).rejects.toThrow('Unexpected legacy soil farmer constraint');
+        await expect(apply(legacyFarmerKeyMigration)).rejects.toThrow('Unexpected legacy soil farmer constraint');
         expect(await foreignKeys()).toEqual(before);
     });
 
     it('refuses a table with no farmer key and changes nothing', async () => {
         await client.query(tableWithoutFarmerKey);
         const before = await foreignKeys();
-        await expect(apply(legacyKeyMigration)).rejects.toThrow('No soil farmer constraint');
+        await expect(apply(legacyFarmerKeyMigration)).rejects.toThrow('No soil farmer constraint');
+        expect(await foreignKeys()).toEqual(before);
+    });
+
+    it.each([
+        'FOREIGN KEY (field_id) REFERENCES fields(id) ON DELETE CASCADE',
+        'FOREIGN KEY (field_id) REFERENCES fields(id) ON DELETE SET NULL ON UPDATE CASCADE',
+        'FOREIGN KEY (field_id) REFERENCES fields(id) ON DELETE SET NULL DEFERRABLE',
+        'FOREIGN KEY (field_id) REFERENCES fields(id) MATCH FULL ON DELETE SET NULL',
+        'FOREIGN KEY (field_id) REFERENCES fields(id) ON DELETE SET NULL NOT VALID',
+        'FOREIGN KEY (farmer_id) REFERENCES farmers(id) ON DELETE SET NULL',
+    ])('refuses a legacy field key the reconcile migration would not keep (%s) and changes nothing', async (definition) => {
+        await client.query(tableWithoutFieldKey);
+        await client.query(`ALTER TABLE soil_lab_results ADD CONSTRAINT soil_lab_results_field_fkey ${definition}`);
+        const before = await foreignKeys();
+        await expect(apply(legacyFieldKeyMigration)).rejects.toThrow('Unexpected legacy soil field constraint');
+        expect(await foreignKeys()).toEqual(before);
+    });
+
+    it('refuses a table with no field key and changes nothing', async () => {
+        await client.query(tableWithoutFieldKey);
+        const before = await foreignKeys();
+        await expect(apply(legacyFieldKeyMigration)).rejects.toThrow('No soil field constraint');
         expect(await foreignKeys()).toEqual(before);
     });
 });
