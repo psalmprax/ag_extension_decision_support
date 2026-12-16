@@ -24,16 +24,13 @@
   "components/forms/FarmerRegistrationForm.tsx": 616,
   "components/forms/VisitSynthesisForm.tsx": 668,
   "components/ui/InfoPrompt.tsx": 568,
-  "pages/AdvisoryStudioPage.tsx": 347,
   "pages/DashboardPage.tsx": 470,
   "pages/DemoPage.tsx": 384,
   "pages/FarmerChatPage.tsx": 383,
   "pages/Memory.tsx": 483,
-  "pages/PortfolioPage.tsx": 330,
   "pages/SystemHealth.tsx": 704,
   "pages/UserManagementPage.tsx": 651,
   "pages/diagnostics/SoilDiagnosticsTab.tsx": 409,
-  "pages/landing/sections/FarmerServices.tsx": 317,
   "pages/landing/sections/Hero.tsx": 358,
   "pages/landing/sections/TalkingAssistant.tsx": 1972
 }

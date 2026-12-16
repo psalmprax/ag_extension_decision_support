@@ -1,4 +1,4 @@
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { getPool } from './pool';
 import { logger } from '@/utils/logger';
 
@@ -48,35 +48,91 @@ type DefaultSqlRow = { [column: string]: any };
  */
 export async function query<T = DefaultSqlRow>(
   text: string,
-  params?: unknown[]
+  params?: unknown[],
+  options?: { statementTimeoutMs: number; acquireTimeoutMs?: number },
 ): Promise<TypedQueryResult<T>> {
   const pool = getPool();
   if (!pool) {
     throw new Error('Database not initialized');
   }
+  if (options && (!Number.isSafeInteger(options.statementTimeoutMs) || options.statementTimeoutMs <= 0 || options.statementTimeoutMs > 60_000)) {
+    throw new Error('Invalid bounded database statement timeout');
+  }
   const start = Date.now();
-  const res = await pool.query(text, params);
+  const res = options === undefined ? await pool.query(text, params) : await withTransaction(async client => {
+    const timeout = options.statementTimeoutMs;
+    // Server-side cancellation (including lock waits), scoped to this transaction.
+    // The setting cannot leak into subsequent users of the pooled connection.
+    await client.query("SELECT set_config('statement_timeout', $1, true)", [String(timeout)]);
+    return client.query(text, params);
+  }, undefined, options.acquireTimeoutMs);
   const duration = Date.now() - start;
   logger.debug('Executed query', { text: text.substring(0, 50), duration, rows: res.rowCount });
   return res as unknown as TypedQueryResult<T>;
 }
 
-export async function withTransaction<T>(callback: (client: PoolClient) => Promise<T>): Promise<T> {
+// Limit outstanding bounded checkouts, including requests whose caller has
+// timed out but whose pg connection request has not yet settled.
+const pendingBoundedCheckouts = new WeakMap<Pool, number>();
+const MAX_PENDING_BOUNDED_CHECKOUTS = 8;
+
+async function acquireClient(pool: Pool, timeoutMs?: number): Promise<PoolClient> {
+  if (timeoutMs === undefined) return pool.connect();
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 60_000) {
+    throw new Error('Invalid bounded database acquisition timeout');
+  }
+  const pending = pendingBoundedCheckouts.get(pool) ?? 0;
+  if (pending >= MAX_PENDING_BOUNDED_CHECKOUTS || pool.waitingCount > 0 ||
+      (pool.idleCount === 0 && pool.totalCount >= (pool.options.max ?? 10))) {
+    throw new Error('Database pool busy; optional checkout skipped');
+  }
+  pendingBoundedCheckouts.set(pool, pending + 1);
+  return new Promise<PoolClient>((resolve, reject) => {
+    let expired = false;
+    const timer = setTimeout(() => {
+      expired = true;
+      reject(new Error('Database acquisition deadline exceeded'));
+    }, timeoutMs);
+    // pg does not expose a cancellation API for an outstanding checkout.
+    // Release any late client without starting a transaction and consume errors.
+    void Promise.resolve().then(() => pool.connect()).then(client => {
+      if (expired) client.release();
+      else resolve(client);
+    }, error => { if (!expired) reject(error); }).finally(() => {
+      clearTimeout(timer);
+      pendingBoundedCheckouts.set(pool, (pendingBoundedCheckouts.get(pool) ?? 1) - 1);
+    });
+  });
+}
+
+export async function withTransaction<T>(
+  callback: (client: PoolClient) => Promise<T>,
+  onCommitAttempt?: () => void,
+  acquireTimeoutMs?: number,
+): Promise<T> {
   const pool = getPool();
   if (!pool) {
     throw new Error('Database not initialized');
   }
 
-  const client = await pool.connect();
+  const client = await acquireClient(pool, acquireTimeoutMs);
+  let discard = false;
   try {
     await client.query('BEGIN');
     const result = await callback(client);
+    onCommitAttempt?.();
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      discard = true;
+      logger.warn('Discarding database connection after failed rollback:', rollbackError);
+    }
     throw error;
   } finally {
-    client.release();
+    if (discard) client.release(true);
+    else client.release();
   }
 }

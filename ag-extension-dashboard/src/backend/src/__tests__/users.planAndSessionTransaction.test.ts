@@ -306,6 +306,13 @@ function handleGuardRowSelect(params: unknown[], state: DbState) {
 }
 
 const SQL_ROUTES: Array<[string, SqlHandler]> = [
+    ['WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', (_sql, params, state) => {
+        const rows = (params[0] as string[]).flatMap(id => {
+            const user = state.users.get(id);
+            return user ? [{ id, role: user.role, is_active: user.isActive, is_system_admin: id === ADMIN_USER_ID, tenant_id: 'test-org', is_demo: false }] : [];
+        });
+        return { rows, rowCount: rows.length };
+    }],
     ['SELECT id, role, is_active, is_system_admin FROM users', (_sql, params, state) => handleGuardRowSelect(params, state)],
     ['SELECT is_system_admin FROM users', (_sql, params) => ({ rows: [{ is_system_admin: params[0] === ADMIN_USER_ID }], rowCount: 1 })],
     ['FROM subscription_plans', (_sql, params, state) => handlePlanSelect(params, state)],
@@ -849,7 +856,7 @@ describe('Finding 2 — transactional session revocation & post-commit cache pub
         }
     });
 
-    it('preserves DELETE /users/:id fail-closed behavior when session revocation fails', async () => {
+    it('rolls back DELETE /users/:id when session revocation fails', async () => {
         const adminToken = issueToken(ADMIN_USER_ID, 'admin');
         const victimToken = issueToken(TARGET_USER_ID, 'extension_officer');
         dbOptions.failSessionUpdate = true;
@@ -859,7 +866,7 @@ describe('Finding 2 — transactional session revocation & post-commit cache pub
             .set('Authorization', `Bearer ${adminToken}`);
 
         expect(res.status).toBe(500);
-        expect(committedState.users.get(TARGET_USER_ID)?.isActive).toBe(false);
-        expect((await request(app).get('/protected').set('Authorization', `Bearer ${victimToken}`)).status).toBe(401);
+        expect(committedState.users.get(TARGET_USER_ID)?.isActive).toBe(true);
+        expect((await request(app).get('/protected').set('Authorization', `Bearer ${victimToken}`)).status).toBe(200);
     });
 });

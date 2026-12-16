@@ -1,5 +1,6 @@
-import crypto from 'crypto';
 import fsPromises from 'fs/promises';
+import { Readable } from 'stream';
+import { randomUUID } from 'crypto';
 import { objectStorage, resolveBackendType, ObjectNotFoundError } from '@/services/objectStorageService';
 import {
   saveUpload,
@@ -18,12 +19,19 @@ import {
 import type { ReportListRow } from '@/types/rowTypes';
 
 // Mock databaseService query
-jest.mock('@/services/databaseService', () => ({
-  query: jest.fn(),
-}));
+jest.mock('@/services/databaseService', () => {
+  const query = jest.fn();
+  return { query, withTransaction: async (run: (client: { query: typeof query }) => Promise<unknown>, onCommitAttempt?: () => void) => {
+    const result = await run({ query });
+    onCommitAttempt?.();
+    if (mockCommitFailure) throw mockCommitFailure;
+    return result;
+  } };
+});
 
 import { query } from '@/services/databaseService';
 const queryMock = query as jest.MockedFunction<typeof query>;
+let mockCommitFailure: Error | undefined;
 
 function mockQueryResult<T>(rows: T[], rowCount = rows.length) {
   return { rows, rowCount, command: 'SELECT', oid: 0, fields: [] };
@@ -32,6 +40,7 @@ function mockQueryResult<T>(rows: T[], rowCount = rows.length) {
 describe('Object Storage & Media Pipeline', () => {
   beforeEach(() => {
     queryMock.mockReset();
+    mockCommitFailure = undefined;
   });
 
   describe('Files missing from storage', () => {
@@ -119,6 +128,33 @@ describe('Object Storage & Media Pipeline', () => {
       expect(existsAfterDelete).toBe(false);
     });
 
+    it('creates local media exclusively and preserves existing bytes on collision', async () => {
+      const key = `test/${randomUUID()}.png`;
+      const original = Buffer.from('original content');
+      try {
+        await objectStorage.putObject({ key, buffer: original, contentType: 'image/png', createOnly: true });
+        await expect(objectStorage.putObject({ key, buffer: Buffer.from('replacement'), contentType: 'image/png', createOnly: true }))
+          .rejects.toThrow('Local storage write failed');
+        expect(await objectStorage.getObject(key)).toEqual(original);
+      } finally {
+        await objectStorage.deleteObject(key, { strict: true });
+      }
+    });
+
+    it('allows exactly one concurrent local create-only writer for the same key', async () => {
+      const key = `test/${randomUUID()}.png`;
+      const payloads = [Buffer.from('first payload'), Buffer.from('second payload')];
+      try {
+        const outcomes = await Promise.allSettled(payloads.map(buffer =>
+          objectStorage.putObject({ key, buffer, contentType: 'image/png', createOnly: true })));
+        expect(outcomes.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+        const winner = outcomes.findIndex(result => result.status === 'fulfilled');
+        expect(await objectStorage.getObject(key)).toEqual(payloads[winner]);
+      } finally {
+        await objectStorage.deleteObject(key, { strict: true });
+      }
+    });
+
     it('streams stored binary files via getObjectStream', async () => {
       const testBuffer = Buffer.from('streamable video or audio chunks', 'utf8');
       const testKey = 'test/unit/stream_sample.dat';
@@ -139,6 +175,15 @@ describe('Object Storage & Media Pipeline', () => {
       expect(Buffer.concat(chunks).toString('utf8')).toBe('streamable video or audio chunks');
 
       await objectStorage.deleteObject(testKey);
+    });
+
+    it('propagates a storage deletion failure when quarantining', async () => {
+      const spy = jest.spyOn(fsPromises, 'rm').mockRejectedValueOnce(new Error('disk unavailable'));
+      try {
+        await expect(purgeStoredUpload('quarantined.png')).rejects.toThrow('Object storage deletion could not be confirmed');
+      } finally {
+        spy.mockRestore();
+      }
     });
 
     it('rejects directory traversal attempts in storage keys', async () => {
@@ -245,8 +290,16 @@ describe('Object Storage & Media Pipeline', () => {
   describe('Upload Pipeline with Quotas and Records', () => {
     it('stores a content-validated video file to object storage and writes upload record', async () => {
       queryMock
-        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }])) // quota
-        .mockResolvedValueOnce(mockQueryResult([{ id: 'video-rec-1', tenant_id: 'tenant-1' }])); // insert
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }])) // early quota
+        .mockResolvedValueOnce(mockQueryResult([])) // isolation
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'officer-1' }])) // owner lock
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }])) // authoritative quota
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'farmer-1' }])) // active farmer lock
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'video-rec-1', tenant_id: 'tenant-1' }])) // reservation
+        .mockResolvedValueOnce(mockQueryResult([], 1)) // durable intent
+        .mockResolvedValueOnce(mockQueryResult([], 1)) // write acknowledgement
+        .mockResolvedValueOnce(mockQueryResult([], 1)) // activation
+        .mockResolvedValueOnce(mockQueryResult([], 1)); // retire intent
 
       const mp4Buffer = Buffer.concat([
         Buffer.from([0x00, 0x00, 0x00, 0x18]),
@@ -264,7 +317,10 @@ describe('Object Storage & Media Pipeline', () => {
 
       expect(result.id).toBe('video-rec-1');
       // No scanner is configured here: the upload is recorded as not scanned.
-      expect(queryMock.mock.calls[1][1]?.at(-1)).toBe('skipped');
+      expect(queryMock.mock.calls[5][1]?.at(-1)).toBe('skipped');
+      expect(queryMock.mock.calls[4][0]).toContain('is_active IS TRUE FOR UPDATE');
+      expect(queryMock.mock.calls[2][0]).toContain('FOR UPDATE');
+      expect(queryMock.mock.calls[3][1]).toEqual(['officer-1', ['deleted', 'missing']]);
       // Only stored bytes count: deleted uploads and files lost from storage do not.
       expect(queryMock.mock.calls[0][1]).toEqual(['officer-1', ['deleted', 'missing']]);
       expect(result.storageKey).toMatch(/^[a-f0-9-]+\.mp4$/);
@@ -279,6 +335,84 @@ describe('Object Storage & Media Pipeline', () => {
       await purgeStoredUpload(result.storageKey);
     });
 
+    it('never writes an object when the authoritative quota check rejects it', async () => {
+      queryMock
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
+        .mockResolvedValueOnce(mockQueryResult([]))
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'officer-1' }]))
+        .mockResolvedValueOnce(mockQueryResult([{ used: Number(process.env.UPLOAD_QUOTA_MB || 500) * 1024 * 1024 }]));
+      const put = jest.spyOn(objectStorage, 'putObject');
+      const remove = jest.spyOn(objectStorage, 'deleteObject');
+      try {
+        await expect(saveUpload({ buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), originalName: 'field.png', mimeType: 'image/png', ownerUserId: 'officer-1' }))
+          .rejects.toThrow('Storage quota exceeded');
+        expect(put).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
+        expect(queryMock.mock.calls.some(([sql]) => sql.includes('INSERT INTO upload_records'))).toBe(false);
+      } finally { put.mockRestore(); remove.mockRestore(); }
+    });
+
+    it('never writes bytes after a reservation INSERT failure before COMMIT', async () => {
+      queryMock
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
+        .mockResolvedValueOnce(mockQueryResult([]))
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'officer-1' }]))
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
+        .mockRejectedValueOnce(new Error('INSERT failed'));
+      const put = jest.spyOn(objectStorage, 'putObject');
+      const remove = jest.spyOn(objectStorage, 'deleteObject');
+      try {
+        await expect(saveUpload({ buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), originalName: 'field.png', mimeType: 'image/png', ownerUserId: 'officer-1' }))
+          .rejects.toThrow('INSERT failed');
+        expect(put).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
+      } finally { put.mockRestore(); remove.mockRestore(); }
+    });
+
+    it('does not write bytes if reservation COMMIT acknowledgement is uncertain', async () => {
+      queryMock
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
+        .mockResolvedValueOnce(mockQueryResult([]))
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'officer-1' }]))
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'media', tenant_id: null }]))
+        .mockResolvedValueOnce(mockQueryResult([], 1));
+      mockCommitFailure = new Error('COMMIT acknowledgement lost');
+      const put = jest.spyOn(objectStorage, 'putObject');
+      const remove = jest.spyOn(objectStorage, 'deleteObject');
+      try {
+        await expect(saveUpload({ buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), originalName: 'field.png', mimeType: 'image/png', ownerUserId: 'officer-1' }))
+          .rejects.toThrow('COMMIT acknowledgement lost');
+        expect(put).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
+      } finally {
+        const key = put.mock.calls[0]?.[0].key;
+        put.mockRestore();
+        remove.mockRestore();
+        if (key) await purgeStoredUpload(key);
+      }
+    });
+
+    it('preserves the reserved write intent and never deletes media when a conditional write is refused', async () => {
+      queryMock.mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
+        .mockResolvedValueOnce(mockQueryResult([]))
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'officer-1' }]))
+        .mockResolvedValueOnce(mockQueryResult([{ used: 0 }]))
+        .mockResolvedValueOnce(mockQueryResult([{ id: 'media' }]))
+        .mockResolvedValueOnce(mockQueryResult([], 1));
+      const put = jest.spyOn(objectStorage, 'putObject').mockRejectedValueOnce(new Error('PreconditionFailed'));
+      const remove = jest.spyOn(objectStorage, 'deleteObject');
+      try {
+        await expect(saveUpload({ buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), originalName: 'field.png', mimeType: 'image/png', ownerUserId: 'officer-1' }))
+          .rejects.toThrow('PreconditionFailed');
+        expect(put).toHaveBeenCalledWith(expect.objectContaining({ createOnly: true }));
+        expect(queryMock).toHaveBeenCalledTimes(6);
+        expect(queryMock.mock.calls[5][0]).toContain('INSERT INTO upload_promotion_intents');
+        expect(queryMock.mock.invocationCallOrder[5]).toBeLessThan(put.mock.invocationCallOrder[0]);
+        expect(remove).not.toHaveBeenCalled();
+      } finally { put.mockRestore(); remove.mockRestore(); }
+    });
+
     it('enforces maximum file size limit', async () => {
       const hugeBuffer = { length: MAX_UPLOAD_BYTES + 1 } as unknown as Buffer;
       await expect(saveUpload({
@@ -287,6 +421,19 @@ describe('Object Storage & Media Pipeline', () => {
         mimeType: 'video/mp4',
         ownerUserId: 'officer-1',
       })).rejects.toThrow(/upload limit/);
+    });
+
+    it('blocks production direct upload issuance and confirmation before accessing storage or DB', async () => {
+      const previous = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        await expect(createDirectUploadPresign({ originalName: 'field.mp4', mimeType: 'video/mp4', sizeBytes: 16, ownerUserId: 'officer-1' })).rejects.toThrow('Direct uploads are temporarily unavailable');
+        await expect(confirmDirectUpload('field.mp4', 'officer-1')).rejects.toThrow('Direct uploads are temporarily unavailable');
+        expect(queryMock).not.toHaveBeenCalled();
+      } finally {
+        if (previous === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = previous;
+      }
     });
 
     it('creates presigned upload and confirms direct upload', async () => {
@@ -303,57 +450,115 @@ describe('Object Storage & Media Pipeline', () => {
       })).rejects.toThrow(/Presigned upload URLs require cloud object storage/);
     });
 
-    const MP4 = Buffer.concat([Buffer.from([0x00, 0x00, 0x00, 0x18]), Buffer.from('ftypmp42'), Buffer.from('field walk video')]);
-
-    it('confirms a direct upload only after the checks an API upload gets, and records them', async () => {
-      const testKey = 'test-direct-confirm.mp4';
-      await objectStorage.putObject({ key: testKey, buffer: MP4, contentType: 'video/mp4' });
-      queryMock
-        .mockResolvedValueOnce(mockQueryResult([{ mime_type: 'video/mp4', size_bytes: MP4.length }])) // the pending record
-        .mockResolvedValueOnce(mockQueryResult([{
-          id: 'confirm-rec-1', original_name: 'test-direct.mp4', mime_type: 'video/mp4', size_bytes: MP4.length, sha256: 'computed',
-        }]));
-
-      const confirmed = await confirmDirectUpload(testKey, 'officer-1');
-      expect(confirmed.id).toBe('confirm-rec-1');
-      const [sql, params] = queryMock.mock.calls[1]!;
-      expect(sql).toMatch(/SET status = 'active', sha256 = \$3, scan_status = \$4/);
-      // The real hash of the stored bytes, and no scanner configured in tests.
-      expect(params).toEqual([testKey, 'officer-1', crypto.createHash('sha256').update(MP4).digest('hex'), 'skipped']);
-
-      await objectStorage.deleteObject(testKey);
-    });
-
-    it.each([
-      ['content that is not the declared type', Buffer.from('MZ not a video at all, an executable'), 'video/mp4', 36, /does not match the declared type/],
-      ['a size other than the one declared', MP4, 'video/mp4', MP4.length + 10, /does not match the declared size/],
-    ])('refuses a direct upload with %s, and removes the file', async (_case, buffer, mimeType, declaredSize, message) => {
-      const testKey = 'test-direct-refused.mp4';
-      await objectStorage.putObject({ key: testKey, buffer, contentType: mimeType });
-      queryMock
-        .mockResolvedValueOnce(mockQueryResult([{ mime_type: mimeType, size_bytes: declaredSize }]))
-        .mockResolvedValueOnce(mockQueryResult([]));
-
-      await expect(confirmDirectUpload(testKey, 'officer-1')).rejects.toThrow(message);
-      expect(await objectStorage.hasObject(testKey)).toBe(false);
-      expect(queryMock.mock.calls[1]![0]).toMatch(/SET status = 'deleted'/);
-      expect(queryMock.mock.calls.some(([sql]) => /SET status = 'active'/.test(String(sql)))).toBe(false);
+    it('refuses legacy direct-upload keys without reading their content', async () => {
+      await expect(confirmDirectUpload('legacy.mp4', 'officer-1')).rejects.toThrow('Legacy or invalid direct upload key');
+      expect(queryMock).not.toHaveBeenCalled();
     });
   });
 
-  describe('A direct upload larger than declared', () => {
-    it('is refused from its stored size, without being read into memory', async () => {
-      const testKey = 'test-direct-oversized.mp4';
-      await objectStorage.putObject({ key: testKey, buffer: Buffer.alloc(4096, 1), contentType: 'video/mp4' });
-      queryMock.mockResolvedValueOnce(mockQueryResult([{ mime_type: 'video/mp4', size_bytes: 16 }])).mockResolvedValueOnce(mockQueryResult([]));
-      const read = jest.spyOn(objectStorage, 'getObject');
+  describe('Fresh bounded staging object reads', () => {
+    const staging = 'direct-staging-00000000-0000-4000-8000-000000000001.png';
+    // Substitute the S3 transport without network access; the real method
+    // must read the actual GET stream, not the local cache or a prior HEAD.
+    const internals = objectStorage as unknown as {
+      s3Client: { send: jest.Mock } | null; conditionalWriteClient: { send: jest.Mock } | null; config: { bucket: string };
+    };
+    const previousClient = internals.s3Client;
+    const previousConditionalClient = internals.conditionalWriteClient;
+    const previousBucket = internals.config.bucket;
+    const send = jest.fn();
+    beforeEach(() => {
+      send.mockReset();
+      internals.s3Client = { send };
+      internals.conditionalWriteClient = { send };
+      internals.config.bucket = 'private-test';
+    });
+    afterEach(() => {
+      internals.s3Client = previousClient;
+      internals.conditionalWriteClient = previousConditionalClient;
+      internals.config.bucket = previousBucket;
+    });
+    it('sends a conditional create and never downgrades or removes an existing object on refusal', async () => {
+      const key = `${randomUUID()}.png`;
+      send.mockRejectedValueOnce(Object.assign(new Error('PreconditionFailed'), { name: 'PreconditionFailed' }));
+      const write = jest.spyOn(fsPromises, 'writeFile');
       try {
-        await expect(confirmDirectUpload(testKey, 'officer-1')).rejects.toThrow(/does not match the declared size/);
-        expect(read).not.toHaveBeenCalled();
-        expect(await objectStorage.hasObject(testKey)).toBe(false);
+        await expect(objectStorage.putObject({ key, buffer: Buffer.from('new media'), contentType: 'image/png', createOnly: true }))
+          .rejects.toThrow('PreconditionFailed');
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(send.mock.calls[0][0].input).toMatchObject({ Bucket: 'private-test', Key: key, IfNoneMatch: '*' });
+        expect(send.mock.calls[0][1].abortSignal).toBeDefined();
+        expect(write).not.toHaveBeenCalled();
+      } finally { write.mockRestore(); }
+    });
+    it('does not write a replica-local copy after a successful private conditional cloud write', async () => {
+      const key = `${randomUUID()}.png`;
+      send.mockResolvedValueOnce({ ETag: '"etag"' });
+      const write = jest.spyOn(fsPromises, 'writeFile');
+      try {
+        await expect(objectStorage.putObject({ key, buffer: Buffer.from('new media'), contentType: 'image/png', createOnly: true }))
+          .resolves.toMatchObject({ key });
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(write).not.toHaveBeenCalled();
+      } finally { write.mockRestore(); }
+    });
+
+    it('does not repopulate local disk from a cloud read completing after strict deletion', async () => {
+      const key = `${randomUUID()}.png`;
+      const readLocal = jest.spyOn(fsPromises, 'readFile').mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }));
+      const write = jest.spyOn(fsPromises, 'writeFile');
+      let finishRead: (bytes: Uint8Array) => void = () => { throw new Error('read not started'); };
+      let signalReadStarted: () => void = () => {};
+      const readStarted = new Promise<void>(resolve => { signalReadStarted = resolve; });
+      const cloudBytes = new Promise<Uint8Array>(resolve => { finishRead = resolve; });
+      send.mockResolvedValueOnce({ Body: { transformToByteArray: () => {
+        signalReadStarted();
+        return cloudBytes;
+      } } });
+      send.mockResolvedValueOnce({});
+      try {
+        const reading = objectStorage.getObject(key);
+        await readStarted;
+        await objectStorage.deleteObject(key, { strict: true });
+        finishRead(Buffer.from('previous bytes'));
+        await expect(reading).resolves.toEqual(Buffer.from('previous bytes'));
+        expect(write).not.toHaveBeenCalled();
       } finally {
-        read.mockRestore();
+        readLocal.mockRestore();
+        write.mockRestore();
       }
+    });
+
+    it('returns the exact bytes from a fresh bounded GET', async () => {
+      send.mockResolvedValueOnce({ ContentLength: 4, Body: Readable.from([Buffer.from('ab'), Buffer.from('cd')]) });
+      await expect(objectStorage.readDirectStagingObject(staging, 4)).resolves.toEqual(Buffer.from('abcd'));
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0].input).toEqual({ Bucket: 'private-test', Key: staging });
+    });
+    it('aborts a stalled body at the read deadline', async () => {
+      jest.useFakeTimers();
+      const body = new Readable({ read() { /* never produces bytes */ } });
+      send.mockResolvedValueOnce({ ContentLength: 4, Body: body });
+      try {
+        const reading = objectStorage.readDirectStagingObject(staging, 4);
+        const rejected = expect(reading).rejects.toThrow('timed out');
+        await jest.advanceTimersByTimeAsync(60_000);
+        await rejected;
+        expect(send.mock.calls[0][1].abortSignal.aborted).toBe(true);
+        expect(body.destroyed).toBe(true);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+    it.each([
+      { declared: 9, chunks: ['abcd'] },
+      { declared: 4, chunks: ['abcd', 'extra'] },
+      { declared: 4, chunks: ['ab'] },
+    ])('rejects a mismatched declared or streamed length: %j', async ({ declared, chunks }) => {
+      const body = Readable.from(chunks.map(chunk => Buffer.from(chunk)));
+      send.mockResolvedValueOnce({ ContentLength: declared, Body: body });
+      await expect(objectStorage.readDirectStagingObject(staging, 4)).rejects.toThrow('declared size');
+      expect(body.destroyed).toBe(true);
     });
   });
 

@@ -325,14 +325,16 @@ export class OpenAIProvider extends BaseAIProvider {
 
             return {
                 analysis: response.choices[0].message.content || 'Unable to analyze image',
-                model,
+                model: response.model?.trim() || '',
+                provider: 'OpenAI',
                 usage: response.usage,
             };
         } catch (error) {
             logger.error('OpenAI analyzeImage error:', error);
             return {
                 analysis: `Error: ${error instanceof Error ? error.message : "Unknown error"}`,
-                model,
+                model: '',
+                provider: 'OpenAI',
                 usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
             };
         }

@@ -4,13 +4,11 @@ import { SEEDED, SEEDED_PASSWORD, uniqueOfficerEmail } from './helpers/auth';
 /**
  * Officer signup against the real backend.
  *
- * The public form picks a country and region; the server resolves the regional
- * manager from that region and reports `managerAssigned`, which is the only
- * evidence the client gets — the manager's identity is deliberately not returned
- * to an unauthenticated caller.
+ * Geography is self-reported. A public registration must not acquire an
+ * organisation or regional manager even when a seeded manager covers the region.
  */
 test.describe('officer signup and manager assignment', () => {
-  test('an officer registering for Rift Valley is assigned the Nakuru manager', async ({ page }) => {
+  test('an officer registering for Rift Valley remains unassigned pending approval', async ({ page }) => {
     const email = uniqueOfficerEmail();
 
     await page.goto('/register');
@@ -37,7 +35,7 @@ test.describe('officer signup and manager assignment', () => {
     };
 
     expect(body.success).toBe(true);
-    expect(body.data.managerAssigned).toBe(true);
+    expect(body.data.managerAssigned).toBe(false);
     expect(body.data.user).toMatchObject({
       role: 'extension_officer',
       region: SEEDED.managerNakuru.region,

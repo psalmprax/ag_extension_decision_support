@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import fs from 'fs';
+import { createHash, randomUUID } from 'crypto';
 import fsp from 'fs/promises';
 import os from 'os';
 import path from 'path';
@@ -41,7 +42,7 @@ try { fs.mkdirSync(UPLOAD_TMP_DIR, { recursive: true }); } catch { /* exists or 
 
 const spoolStorage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOAD_TMP_DIR),
-  filename: (_req, file, cb) => cb(null, `spool-${Date.now()}-${crypto.randomUUID()}${path.extname(file.originalname || '') || ''}`),
+  filename: (_req, file, cb) => cb(null, `spool-${Date.now()}-${randomUUID()}${path.extname(file.originalname || '') || ''}`),
 });
 
 /** Read the magic-byte head of a spooled file (signature checks need ≤64 bytes). */
@@ -228,20 +229,30 @@ router.get('/file/:storageKey', async (req: Request, res: Response) => {
     const storageKey = req.params.storageKey;
     if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
 
-    const result = await query<{ id: string; owner_user_id: string; farmer_id: string | null; mime_type: string; status: string }>(
-      `SELECT id, owner_user_id, farmer_id, mime_type, status
+    const result = await query<{ id: string; owner_user_id: string; farmer_id: string | null; mime_type: string; status: string; scan_status: string | null; sha256: string }>(
+      `SELECT id, owner_user_id, farmer_id, mime_type, status, scan_status, sha256
        FROM upload_records WHERE storage_key = $1`,
       [storageKey]
     );
     const record = result.rows[0];
-    if (!record || record.status !== 'active') return res.status(404).json({ success: false, error: 'File not found' });
+    if (!record || record.status !== 'active' ||
+      (process.env.NODE_ENV === 'production' && record.scan_status !== 'clean')) {
+      return res.status(404).json({ success: false, error: 'File not found' });
+    }
 
     const allowed = user.role === 'admin' || record.owner_user_id === user.userId;
     const farmerAllowed = record.farmer_id ? Boolean(await getFarmerForPrincipal(record.farmer_id, user)) : false;
     const partnerAllowed = !allowed && !farmerAllowed && record.mime_type.startsWith('audio/') && (await mayPlayPartnerUpload(user, record.id));
     if (!allowed && !farmerAllowed && !partnerAllowed) return res.status(403).json({ success: false, error: 'Access denied' });
 
+    // Do not allow authenticated media responses to bypass later quarantine via a shared cache.
+    res.setHeader('Cache-Control', 'private, no-store');
     const buffer = await readStoredUpload(storageKey);
+    if (process.env.NODE_ENV === 'production' &&
+        createHash('sha256').update(buffer).digest('hex') !== record.sha256) {
+      logger.error('Upload content integrity mismatch; refusing retrieval', { uploadId: record.id });
+      return res.status(404).json({ success: false, error: 'File not found' });
+    }
     return sendFileBuffer(res, buffer, record.mime_type, req.headers.range);
   } catch (error) {
     if (error instanceof ObjectNotFoundError) {
@@ -297,7 +308,12 @@ router.post('/confirm', async (req: Request, res: Response) => {
     }
 
     const confirmed = await confirmDirectUpload(String(storageKey), user.userId);
-    return res.status(200).json({ success: true, data: confirmed });
+    // Keep service fields for existing clients and provide the same media DTO
+    // names as multipart uploads (the staging identity is not a filename).
+    return res.status(200).json({ success: true, data: {
+      ...confirmed, filename: confirmed.storageKey, mimetype: confirmed.mimeType,
+      source: objectStorage.getBackendType(),
+    } });
   } catch (error) {
     logger.error('Confirm upload error:', error);
     return safeError(res, 400, error instanceof Error ? error.message : 'Confirmation failed');

@@ -1,12 +1,15 @@
 import { Router, Request, Response } from 'express';
 import { authorize } from '@/middleware/authorize';
+import { requireSystemAdmin } from '@/middleware/requireSystemAdmin';
 import { selfHealingService } from '@/services/selfHealing';
 import { logger } from '@/utils/logger';
 import { getPoolStats } from '@/services/databaseService';
 import { getEmbeddingCacheStats } from '@/services/embeddingCache';
+import { getExternalApiEfficiencyStats } from '@/services/externalApiGuard';
 import { credentialVault } from '@/services/security/credentialVault';
 import { safeError } from '@/utils/safeResponse';
-import { rescanPendingUploads, uploadScanSummary } from '@/services/uploadRescan';
+import { requeueFailedUploads, rescanPendingUploads, uploadScanSummary } from '@/services/uploadRescan';
+import { advisoryReviewHealth,requeueAdvisoryReviewDeadLetters } from '@/services/knowledge/advisoryReviewOutbox';
 
 const router = Router();
 
@@ -30,9 +33,9 @@ router.get('/metrics', authorize(['admin']), async (req: Request, res: Response)
                             : 0
                     }
                 },
+                externalApiEfficiency: getExternalApiEfficiencyStats(),
                 embeddingCache: {
-                    size: embeddingCache.size,
-                    maxSize: embeddingCache.maxSize,
+                    ...embeddingCache,
                     utilization: Math.round((embeddingCache.size / embeddingCache.maxSize) * 100)
                 }
             }
@@ -72,6 +75,37 @@ router.post('/uploads/rescan', authorize(['admin']), async (_req: Request, res: 
     } catch (error) {
         logger.error('Failed to scan the waiting uploads:', error);
         safeError(res, 500, 'Failed to scan the waiting uploads');
+    }
+});
+
+// Requeue a bounded batch of failed historical scans. Never mark them clean;
+// the normal scanner must independently produce that result.
+router.post('/uploads/requeue-failed', authorize(['admin']), requireSystemAdmin, async (_req: Request, res: Response) => {
+    try {
+        res.json({ success: true, data: { requeued: await requeueFailedUploads() } });
+    } catch (error) {
+        logger.error('Failed to requeue historical failed uploads:', error);
+        safeError(res, 500, 'Failed to requeue historical failed uploads');
+    }
+});
+
+// Review backlog only: no message IDs, candidate text, or private provenance.
+router.get('/advisory-reviews',authorize(['admin']),requireSystemAdmin,async(req:Request,res:Response)=>{
+    try{
+        const data=await advisoryReviewHealth(req.user!.userId);
+        if(data===null)return res.status(403).json({success:false,error:'System administrator privileges required'});
+        return res.json({success:true,data});
+    }catch{
+        return safeError(res,500,'Failed to load advisory review backlog');
+    }
+});
+router.post('/advisory-reviews/requeue-failed',authorize(['admin']),requireSystemAdmin,async(req:Request,res:Response)=>{
+    try{
+        const requeued=await requeueAdvisoryReviewDeadLetters(req.user!.userId);
+        if(requeued===null)return res.status(403).json({success:false,error:'System administrator privileges required'});
+        return res.json({success:true,data:{requeued}});
+    }catch{
+        return safeError(res,500,'Failed to requeue advisory reviews');
     }
 });
 

@@ -34,6 +34,7 @@
 
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
+const { readFileSync } = require('node:fs');
 
 const BACKEND_DIR = path.join(__dirname, '..', 'ag-extension-dashboard', 'src', 'backend');
 const KEEP_DB = process.argv.includes('--keep-db');
@@ -41,24 +42,9 @@ const STRICT = process.env.MIGRATION_CHECK_STRICT === '1';
 const DB_URL = process.env.MIGRATION_CHECK_DATABASE_URL
   || 'postgres://migration_gate:gate@localhost:5432/migration_gate';
 
-// Raw-SQL tables schema.prisma intentionally does not manage (the drift check uses this list too).
-const ALLOW_TABLES = new Set([
-  'agent_tasks',
-  'tenant_channel_configs',
-  'telegram_messages',
-  'farmer_onboarding_sessions',
-  'messaging_inbound_events',
-  'autonomous_campaign_runs',
-  'regional_agronomy_skills',
-  'agent_memories',
-  'agent_telemetry',
-  'email_templates',
-  'email_approvals',
-  'support_tickets',
-  'scheduled_notifications',
-  // Which farmers 20261210100000_farmer_tenant_from_officer gave an organisation, and why.
-  'farmer_tenant_backfill',
-]);
+// Every replay-owned raw table must actually exist after migrations. A legacy
+// optional table may exist on older installations but is not a replay requirement.
+const { ALLOW_TABLES, validateRawTableOwnership } = require('./prisma-raw-table-ownership.cjs');
 
 const MARKER_RE = /^-- ([A-Za-z]+)$/;
 const TYPE_RE = '[A-Z]+(?:\\(\\d+(?:,\\d+)?\\))?(?:\\[\\])?';
@@ -68,11 +54,16 @@ function run(cmd, args) {
   const result = spawnSync(bin, args, {
     cwd: BACKEND_DIR,
     encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    timeout: 180_000,
     env: { ...process.env, DATABASE_URL: DB_URL },
   });
   return {
     status: result.status,
-    output: `${result.stdout ?? ''}${result.stderr ?? ''}`,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? '',
+    output: `${result.stdout ?? ''}\n${result.stderr ?? ''}`,
+    error: result.error,
   };
 }
 
@@ -135,7 +126,7 @@ function extractConstraintName(sql) {
 }
 
 function normCols(s) {
-  return s.split(',').map(c => c.replace(/"/g, '').trim()).sort().join(',');
+  return s.split(',').map(c => c.replace(/"/g, '').trim()).join(',');
 }
 
 function parseRefRules(s) {
@@ -183,11 +174,14 @@ function normalizeType(type) {
  */
 function buildDbContextFromScript(output) {
   const columns = new Map(); // "table.column" -> normalized type
-  const fks = new Map(); // constraint name -> { table, columns, refTable, refColumns, onDelete, onUpdate }
+  const fks = new Map(); // table.constraint name -> foreign key definition
+  const uniqueIndexes = new Set();
 
   let currentTable = null;
   for (const rawLine of output.split('\n')) {
     const line = rawLine.trim();
+    const uniqueIndex = line.match(/^CREATE UNIQUE INDEX\s+(?:"[^"]+"\.)?"([^"]+)"/i);
+    if (uniqueIndex) uniqueIndexes.add(uniqueIndex[1]);
     const createMatch = line.match(new RegExp(`CREATE TABLE\\s+${QUALIFIED_NAME_RE}`));
     if (createMatch) {
       currentTable = createMatch[1];
@@ -203,7 +197,7 @@ function buildDbContextFromScript(output) {
     }
     const fk = line.match(new RegExp(`ALTER TABLE\\s+${QUALIFIED_NAME_RE}\\s+ADD CONSTRAINT\\s+"([a-zA-Z_][a-zA-Z0-9_]*)"\\s+FOREIGN KEY\\s*\\(([^)]*)\\)\\s+REFERENCES\\s+${QUALIFIED_NAME_RE}\\s*\\(([^)]*)\\)\\s*([^;]*)`));
     if (fk) {
-      fks.set(fk[2], {
+      fks.set(`${fk[1]}.${fk[2]}`, {
         table: fk[1],
         columns: normCols(fk[3]),
         refTable: fk[4],
@@ -212,7 +206,7 @@ function buildDbContextFromScript(output) {
       });
     }
   }
-  return { columns, fks };
+  return { columns, fks, uniqueIndexes };
 }
 
 // ---------------------------------------------------------------------------
@@ -251,32 +245,43 @@ function classifyForwardDiff(statements, db) {
   for (const s of statements) {
     if (s.marker !== 'AddForeignKey') continue;
     const table = extractTableName(s.sql);
-    if (table && ALLOW_TABLES.has(table)) { verdicts.set(s, 'allowlisted'); continue; }
     schemaFks.set(s, parseAddFkStatement(s.sql));
   }
   const shapeOf = fk => fk && `${fk.table}|${fk.columns}|${fk.refTable}|${fk.refColumns}`;
-  const schemaShapes = new Set(
-    [...schemaFks.values()].filter(Boolean).map(shapeOf),
-  );
+  const additionsByShape = new Map();
+  for (const fk of schemaFks.values()) {
+    if (fk) additionsByShape.set(shapeOf(fk), (additionsByShape.get(shapeOf(fk)) ?? 0) + 1);
+  }
+  const removalsByShape = new Map();
+  for (const statement of statements) {
+    if (statement.marker !== 'DropForeignKey') continue;
+    const table = extractTableName(statement.sql);
+    const name = extractConstraintName(statement.sql);
+    const fk = db.fks.get(`${table}.${name}`);
+    if (fk) removalsByShape.set(shapeOf(fk), (removalsByShape.get(shapeOf(fk)) ?? 0) + 1);
+  }
 
   for (const s of statements) {
     if (verdicts.has(s)) continue;
     const table = extractTableName(s.sql);
-    if (table && ALLOW_TABLES.has(table)) { verdicts.set(s, 'allowlisted'); continue; }
+    if (table && ALLOW_TABLES.has(table) && ['DropTable', 'DropForeignKey', 'DropColumn', 'DropConstraint'].includes(s.marker)) {
+      verdicts.set(s, 'allowlisted');
+      continue;
+    }
 
     switch (s.marker) {
       case 'AddForeignKey': {
         const fk = schemaFks.get(s);
         if (!fk) { verdicts.set(s, 'structural'); break; }
         // The DB FK this add replaces: same name, else same shape (rename).
-        const dbFk = db.fks.get(fk.name)
+        const dbFk = db.fks.get(`${fk.table}.${fk.name}`)
           ?? [...db.fks.values()].find(d => shapeOf(d) === shapeOf(fk));
         if (!dbFk) {
           // Declared in the schema but no migration ever created it -> drift.
           verdicts.set(s, 'structural');
           break;
         }
-        const semanticMatch = dbFk.columns === fk.columns
+        const semanticMatch = dbFk.table === fk.table && dbFk.columns === fk.columns
           && dbFk.refTable === fk.refTable
           && dbFk.refColumns === fk.refColumns
           && dbFk.onDelete === fk.onDelete;
@@ -290,16 +295,25 @@ function classifyForwardDiff(statements, db) {
         // Structural only if the FK genuinely disappears (no schema FK of the
         // same shape survives the drop); otherwise part of a recreate.
         const name = extractConstraintName(s.sql);
-        const dbFk = name ? db.fks.get(name) : null;
-        verdicts.set(s, dbFk && schemaShapes.has(shapeOf(dbFk)) ? 'cosmetic' : 'structural');
+        const dbFk = name ? db.fks.get(`${table}.${name}`) : null;
+        const shape = shapeOf(dbFk);
+        const replacementCount = additionsByShape.get(shape) ?? 0;
+        const removedCount = removalsByShape.get(shape) ?? 0;
+        verdicts.set(s, dbFk && replacementCount >= removedCount && removedCount > 0 ? 'cosmetic' : 'structural');
         break;
       }
-      // Indexes never block deploys or corrupt data.
+      // Unique indexes enforce data integrity, not just performance.
       case 'RenameIndex':
-      case 'CreateIndex':
-      case 'DropIndex':
         verdicts.set(s, 'cosmetic');
         break;
+      case 'CreateIndex':
+        verdicts.set(s, /CREATE UNIQUE INDEX/i.test(s.sql) ? 'structural' : 'cosmetic');
+        break;
+      case 'DropIndex': {
+        const name = s.sql.match(/^DROP INDEX\s+(?:"[^"]+"\.)?"([^"]+)"/i)?.[1];
+        verdicts.set(s, !name || db.uniqueIndexes?.has(name) ? 'structural' : 'cosmetic');
+        break;
+      }
       case 'AlterTable':
         verdicts.set(s, classifyAlterTable(s.sql, table, db));
         break;
@@ -317,6 +331,11 @@ function classifyForwardDiff(statements, db) {
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
+
+/** Classify successful CLI results; diagnostic stderr is never SQL input. */
+function classifyMigrationDiff(forward, reverse) {
+  return classifyForwardDiff(parseDiffScript(forward.stdout), buildDbContextFromScript(reverse.stdout));
+}
 
 function main() {
   if (!process.env.MIGRATION_CHECK_DATABASE_URL) {
@@ -366,8 +385,19 @@ function main() {
       return { ok: false, detail: rev.output || 'reverse prisma migrate diff failed', exitCode: 2 };
     }
 
-    const db = buildDbContextFromScript(rev.output);
-    const classified = classifyForwardDiff(parseDiffScript(fwd.output), db);
+    // Prisma SQL is stdout; npm/config diagnostics are stderr. Combining
+    // the streams can corrupt the final FK statement and invent drift.
+    if (fwd.stderr) process.stderr.write(fwd.stderr);
+    if (rev.stderr) process.stderr.write(rev.stderr);
+    const ownershipErrors = validateRawTableOwnership(
+      readFileSync(path.join(BACKEND_DIR, 'prisma', 'schema.prisma'), 'utf8'),
+      rev.stdout,
+      { requireReplayTables: true },
+    );
+    if (ownershipErrors.length) {
+      return { ok: false, detail: ownershipErrors.join('\n') };
+    }
+    const classified = classifyMigrationDiff(fwd, rev);
 
     const structural = classified.filter(s => s.verdict === 'structural');
     const cosmetic = classified.filter(s => s.verdict === 'cosmetic');
@@ -430,6 +460,7 @@ module.exports = {
   parseDiffScript,
   buildDbContextFromScript,
   classifyForwardDiff,
+  classifyMigrationDiff,
   normalizeType,
   ALLOW_TABLES,
 };

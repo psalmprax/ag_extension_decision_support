@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
@@ -177,7 +176,7 @@ class ApiClientService {
         };
     }
 
-    async checkAndRecordUsage(clientId: string, apiKeyId: string | undefined, endpoint: string, units: number = 1, metadata: any = {}) {
+    async checkAndRecordUsage(clientId: string, apiKeyId: string | undefined, endpoint: string, units: number = 1, metadata: Record<string, unknown> = {}) {
         const clientResult = await query('SELECT * FROM api_clients WHERE id = $1', [clientId]);
         const client = clientResult.rows[0];
         if (!client || client.status !== 'active') return { allowed: false, current: 0, limit: 0 };

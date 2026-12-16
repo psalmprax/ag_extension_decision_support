@@ -127,7 +127,7 @@ describe('Register form — signup fields and manager assignment', () => {
     fireEvent.submit(document.querySelector('form')!);
 
     const notice = await screen.findByRole('status');
-    expect(notice.textContent).toContain('No regional manager covers Central Region (Lilongwe)');
+    expect(notice.textContent).toContain('Organisation access requires administrator approval');
     expect(mockNavigate).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByText('Continue to dashboard'));

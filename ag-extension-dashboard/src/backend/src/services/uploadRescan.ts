@@ -32,7 +32,7 @@ async function recordFailedAttempt(upload: Upload, detail: string | undefined): 
     const attempts = upload.scan_attempts + 1;
     const gaveUp = attempts >= MAX_SCAN_ATTEMPTS;
     await query(
-        `UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3, scan_detail = $4 WHERE id = $1`,
+        `UPDATE upload_records SET scan_attempts = $2, scan_attempted_at = NOW(), scan_status = $3, scan_detail = $4 WHERE id = $1 AND status = 'active'`,
         [upload.id, attempts, gaveUp ? 'scan_failed' : 'pending', (detail ?? 'scanner error').slice(0, 200)]
     );
     logger.warn(`[malware-scan] could not scan upload ${upload.id} (${detail}); attempt ${attempts} of ${MAX_SCAN_ATTEMPTS}${gaveUp ? ', marked scan_failed' : ''}`);
@@ -49,28 +49,49 @@ async function rescanOne(upload: Upload): Promise<Outcome> {
         return 'unreadable';
     }
     const scan = await scanBuffer(buffer);
-    if (scan.status === 'error') {
+    if (scan.status === 'error' || scan.status === 'skipped') {
         await recordFailedAttempt(upload, scan.detail);
         return 'failed';
     }
     if (scan.status === 'infected') {
         // Recorded first: if removing the file then fails, the record still says what it was.
         await query(
-            `UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_detail = $2, scan_attempted_at = NOW() WHERE id = $1`,
+            `UPDATE upload_records SET status = 'quarantined', scan_status = 'infected', scan_detail = $2, scan_attempted_at = NOW() WHERE id = $1 AND status = 'active'`,
             [upload.id, (scan.signature ?? 'unknown signature').slice(0, 200)]
         );
         try {
             await purgeStoredUpload(upload.storage_key);
+            logger.error(`[malware-scan] upload ${upload.id} was infected (${scan.signature}); its record is quarantined and deletion succeeded`);
         } catch (error) {
             // Not served by the app, but a public storage address would still serve it: say so on System health.
-            await query(`UPDATE upload_records SET scan_status = 'infected_unremoved' WHERE id = $1`, [upload.id]);
+            await query(`UPDATE upload_records SET scan_status = 'infected_unremoved' WHERE id = $1 AND status = 'quarantined'`, [upload.id]);
             logger.error(`[malware-scan] infected upload ${upload.id} is quarantined but its file could not be removed; remove ${upload.storage_key} by hand:`, error);
         }
-        logger.error(`[malware-scan] upload ${upload.id} was infected (${scan.signature}); its record is quarantined and its file removed`);
         return 'infected';
     }
-    await query(`UPDATE upload_records SET scan_status = 'clean', scan_attempted_at = NOW() WHERE id = $1`, [upload.id]);
+    await query(`UPDATE upload_records SET scan_status = 'clean', scan_attempted_at = NOW() WHERE id = $1 AND status = 'active'`, [upload.id]);
     return 'clean';
+}
+
+/**
+ * System-admin recovery only. Requeue a bounded batch of historical failures
+ * without changing the upload identity or making the bytes readable.
+ * Concurrent recovery requests cannot claim the same failed record.
+ */
+export async function requeueFailedUploads(): Promise<number> {
+    const result = await query(
+        `WITH candidates AS (
+            SELECT id FROM upload_records
+             WHERE status = 'active' AND scan_status = 'scan_failed'
+             ORDER BY scan_attempted_at ASC NULLS FIRST, created_at ASC, id
+             LIMIT 20 FOR UPDATE SKIP LOCKED
+         )
+         UPDATE upload_records u SET scan_status = 'pending', scan_attempts = 0,
+                scan_attempted_at = NOW()
+          FROM candidates c WHERE u.id = c.id
+            AND u.status = 'active' AND u.scan_status = 'scan_failed'`
+    );
+    return result.rowCount;
 }
 
 let running: Promise<RescanResult> | null = null;

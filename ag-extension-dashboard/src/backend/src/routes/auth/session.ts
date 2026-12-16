@@ -255,7 +255,7 @@ router.get('/me', async (req: Request, res: Response) => {
                 includeDemoFlag: true,
                 includeSystemAdmin: true,
             })},
-                   ${SUBSCRIPTION_PLAN_COLUMNS}
+                   u.tenant_id, ${SUBSCRIPTION_PLAN_COLUMNS}
             FROM users u
             ${buildSubscriptionJoin('u')}
             WHERE u.id = $1
@@ -295,6 +295,7 @@ router.get('/me', async (req: Request, res: Response) => {
                 phone: user.phone,
                 notificationPreferences: user.notification_preferences ?? {},
                 profileSettings: user.profile_settings ?? {},
+                tenantId: user.tenant_id ?? null,
                 planName,
                 isFree,
                 // Paid services the system administrator opened to this account beyond its plan.

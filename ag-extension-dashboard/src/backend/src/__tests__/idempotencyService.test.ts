@@ -65,6 +65,8 @@ describe('idempotencyService', () => {
             .mockResolvedValueOnce({
                 rows: [{
                     request_hash: requestHash,
+                    operation: options.operation,
+                    entity_type: options.entityType,
                     status: 'completed',
                     response_status: 201,
                     response_body: { success: true, data: { id: 'visit-1' } },
@@ -103,5 +105,29 @@ describe('idempotencyService', () => {
         expect(result.status).toBe(409);
         expect(result.body.errorCode).toBe('IDEMPOTENCY_KEY_REUSED');
         expect(result.body.syncState).toBe('conflict');
+    });
+    it.each([
+        { operation: 'update', entityType: 'visit' },
+        { operation: 'create', entityType: 'report' },
+    ])('refuses cross-operation or cross-entity replay even for an identical body: %j', async (different) => {
+        const options = {
+            userId: 'user-1', mutationKey: 'same-key', operation: 'create',
+            entityType: 'visit', payload: { farmerId: 'farmer-1' },
+        };
+        mockClientQuery.mockResolvedValueOnce({ rows: [{ status: 'processing' }] })
+            .mockResolvedValueOnce({ rows: [] });
+        await executeIdempotentMutation(options, async () => ({ status: 201, body: { success: true } }));
+        const requestHash = mockClientQuery.mock.calls[0][1][4];
+        mockClientQuery.mockReset();
+        mockClientQuery.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({
+            rows: [{ request_hash: requestHash, operation: options.operation,
+                entity_type: options.entityType, status: 'completed',
+                response_status: 201, response_body: { success: true } }],
+        });
+        const mutation = jest.fn();
+        const result = await executeIdempotentMutation({ ...options, ...different }, mutation);
+        expect(result.status).toBe(409);
+        expect(result.body.errorCode).toBe('IDEMPOTENCY_KEY_REUSED');
+        expect(mutation).not.toHaveBeenCalled();
     });
 });

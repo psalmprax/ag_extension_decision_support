@@ -49,6 +49,8 @@ npx prisma migrate resolve --applied 20260920120000_add_cancellation_feedback
 npx prisma migrate deploy
 ```
 
+On a server the runtime image has no npx: run Prisma there as `docs/CICD_QA_PLAYLIST.md` Q36 step 3 shows.
+
 Do the same for `20260915120000_add_subscription_change_events` if it is the one that collides.
 
 ---

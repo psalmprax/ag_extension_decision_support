@@ -8,6 +8,8 @@ export interface IdempotentMutationResult {
 }
 
 interface StoredMutationRow {
+    operation: string;
+    entity_type: string;
     request_hash: string;
     status: 'processing' | 'completed';
     response_status: number | null;
@@ -44,14 +46,15 @@ export async function executeIdempotentMutation(
 
         if (reservation.rows.length === 0) {
             const existing = await client.query(
-                `SELECT request_hash, status, response_status, response_body
+                `SELECT request_hash, operation, entity_type, status, response_status, response_body
                  FROM offline_mutations
                  WHERE user_id = $1 AND mutation_key = $2`,
                 [options.userId, options.mutationKey]
             ) as { rows: StoredMutationRow[] };
             const stored = existing.rows[0];
 
-            if (!stored || stored.request_hash !== requestHash) {
+            if (!stored || stored.request_hash !== requestHash ||
+                stored.operation !== options.operation || stored.entity_type !== options.entityType) {
                 return {
                     status: 409,
                     body: {

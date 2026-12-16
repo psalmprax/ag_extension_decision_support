@@ -27,7 +27,7 @@ model User {
   officerSmsRefs        OfficerSmsRef[]
   isDemo        Boolean            @default(false) @map("is_demo")
   managerId     String?            @map("manager_id") @db.Uuid
-  manager       User?              @relation("ManagerOfficers", fields: [managerId], references: [id], onDelete: SetNull)
+  manager       User?              @relation("ManagerOfficers", fields: [managerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   managedOfficers User[]           @relation("ManagerOfficers")
   /// Profile personalisation on the account: handle, avatarId, display units.
   profileSettings Json?            @map("profile_settings")
@@ -50,6 +50,7 @@ model User {
   farmers       Farmer[]
   openedDecisionCases DecisionCase[] @relation("DecisionCaseOpener")
   reviewedDataSourcePolicies DataSourcePolicy[] @relation("DataSourcePolicyReviewer")
+  agriculturalIngestionRuns DataIngestionRun[]
   assignedFarmers Farmer[]          @relation("FarmerOfficer")
   visits        Visit[]
   conversations ChatConversation[]
@@ -72,7 +73,10 @@ model User {
   apiClients    ApiClient[]
   videoConsultations VideoConsultation[]
   offlineMutations OfflineMutation[]
+  advisoryReviewIntents AdvisoryReviewIntent[]
   createdRecommendationReviews RecommendationReview[] @relation("ReviewCreator")
+  manualReviewRequestIdentities ManualReviewRequestIdentity[]
+  knowledgeRequestIdentities KnowledgeRequestIdentity[]
   completedRecommendationReviews RecommendationReview[] @relation("ReviewAssignee")
   recommendationOutcomes RecommendationOutcome[]
   assignmentRecords   FarmerAssignmentHistory[] @relation("AssignmentOfficer")
@@ -83,6 +87,7 @@ model User {
   createdSupportTickets SupportTicket[] @relation("SupportTicketCreator")
   assignedSupportTickets SupportTicket[] @relation("SupportTicketAssignee")
   createdWorkflows AdvisoryWorkflow[] @relation("CreatedWorkflows")
+  advisoryWorkflowWriteIdentities AdvisoryWorkflowWriteIdentity[]
   lastLoginAt   DateTime?          @map("last_login_at") @db.Timestamp(6)
   loginHistories LoginHistory[]
   mfaEnabled    Boolean            @default(false) @map("mfa_enabled")
@@ -94,10 +99,13 @@ model User {
   sessions      UserSession[]
   cancellationFeedback CancellationFeedback[]
   tenantId       String?            @map("tenant_id") @db.Uuid
-  tenant         Tenant?            @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  tenant         Tenant?            @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   tenantMemberships TenantMembership[]
   progressEntries   FarmerProgressEntry[] @relation("OfficerProgressEntries")
   diagnosisLabels   DiagnosisTestImage[] @relation("DiagnosisLabeller")
+  submittedDiagnosisAssets DiagnosisDatasetAsset[] @relation("DiagnosisAssetSubmitter")
+  reviewedDiagnosisAssets DiagnosisDatasetAsset[] @relation("DiagnosisAssetReviewer")
+  revokedDiagnosisAssets DiagnosisDatasetAsset[] @relation("DiagnosisAssetRevoker")
   diagnosisEvalRuns DiagnosisEvalRun[] @relation("DiagnosisEvalStarter")
   pilotsCreated     Pilot[] @relation("PilotCreator")
   voiceClips        VoiceClip[] @relation("VoiceClipRecorder")
@@ -111,6 +119,7 @@ model User {
   serviceAccessRevoked ServiceAccessGrant[] @relation("ServiceAccessRevokedBy")
 
   @@index([tenantId])
+  @@index([managerId], map: "users_manager_id_idx")
   @@map("users")
 }
 
@@ -128,7 +137,7 @@ model OfflineMutation {
   updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamp(6)
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, mutationKey])
+  @@unique([userId, mutationKey], map: "offline_mutations_user_key_unique")
   @@index([userId])
   @@index([status])
   @@map("offline_mutations")
@@ -144,8 +153,8 @@ model PendingPaypalPayment {
   status     String   @default("pending") @db.VarChar(20)
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamp(6)
   expiresAt  DateTime @map("expires_at") @db.Timestamp(6)
-  user       User              @relation("PendingPaypalUser", fields: [userId], references: [id], onDelete: Cascade)
-  plan       SubscriptionPlan  @relation(fields: [planId], references: [id], onDelete: Cascade)
+  user       User              @relation("PendingPaypalUser", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  plan       SubscriptionPlan  @relation(fields: [planId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([userId])
   @@index([expiresAt])
@@ -170,7 +179,7 @@ model OfflineQueueItem {
   originalRetries Int?      @map("original_retries")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
-  user            User      @relation("OfflineQueueUser", fields: [userId], references: [id], onDelete: Cascade)
+  user            User      @relation("OfflineQueueUser", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([userId, clientRequestId])
   @@index([userId, state])
@@ -184,7 +193,7 @@ model ActivityClaim {
   userId     String   @map("user_id") @db.Uuid
   claimedBy  String   @map("claimed_by") @db.VarChar(120)
   claimedAt  DateTime @default(now()) @map("claimed_at") @db.Timestamptz(6)
-  user       User     @relation("ActivityClaimUser", fields: [userId], references: [id], onDelete: Cascade)
+  user       User     @relation("ActivityClaimUser", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([activityId])
   @@index([userId])
@@ -204,7 +213,7 @@ model OutreachMessage {
   sentAt    DateTime? @map("sent_at") @db.Timestamptz(6)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
-  farmer    Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull)
+  farmer    Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([farmerId])
   @@index([status, createdAt], map: "idx_outreach_messages_status")
@@ -261,7 +270,7 @@ model Farmer {
    user                     User?              @relation(fields: [userId], references: [id])
    assignedOfficer          User?              @relation("FarmerOfficer", fields: [assignedOfficerId], references: [id])
    tenantId                 String?            @map("tenant_id") @db.Uuid
-   tenant                   Tenant?            @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+   tenant                   Tenant?            @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
    visits                   Visit[]
    conversations            ChatConversation[]
    analytics                AnalyticsEvent[]
@@ -269,6 +278,7 @@ model Farmer {
    decisionCases            DecisionCase[]
    videoConsultations       VideoConsultation[]
    consents                 DataConsent[]
+   advisoryReviewIntents AdvisoryReviewIntent[]
    recommendationReviews   RecommendationReview[]
    recommendationOutcomes   RecommendationOutcome[]
    advisoryPreference       AdvisoryPreference?
@@ -417,6 +427,8 @@ model ChatMessage {
   metadata          Json?
   createdAt         DateTime?        @default(now()) @map("created_at") @db.Timestamp(6)
   conversation      ChatConversation? @relation(fields: [conversationId], references: [id])
+  reviewIntent AdvisoryReviewIntent?
+  sourceReview RecommendationReview?
   attachments       ChatMessageAttachment[]
 
   @@index([conversationId])
@@ -479,7 +491,7 @@ model AuditLog {
   chainSeq     BigInt?   @unique @map("chain_seq")
   prevHash     String?   @map("prev_hash") @db.Char(64)
   entryHash    String?   @map("entry_hash") @db.Char(64)
-  actor        User?     @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actor        User?     @relation(fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([actorId, createdAt])
   @@index([action, createdAt])
@@ -771,8 +783,8 @@ model Share {
   createdAt   DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt   DateTime? @default(now()) @map("updated_at") @db.Timestamp(6)
   accesses    ShareAccess[]
-  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
-  creator     User?     @relation("ShareCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  creator     User?     @relation("ShareCreator", fields: [createdBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([entityType, entityId])
   @@index([createdBy])
@@ -822,7 +834,7 @@ model TransactionSubmission {
 
   user           User     @relation(fields: [userId], references: [id])
   plan           SubscriptionPlan @relation(fields: [planId], references: [id])
-  verifier       User?    @relation("TransactionVerifier", fields: [verifiedBy], references: [id], onDelete: SetNull)
+  verifier       User?    @relation("TransactionVerifier", fields: [verifiedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([verifiedBy])
   @@map("transaction_submissions")
@@ -838,6 +850,7 @@ model KnowledgeSearch {
   category  String?
   crop      String?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  operationScope Json? @map("operation_scope")
   user      User     @relation("UserKnowledgeSearches", fields: [userId], references: [id])
 
   @@map("knowledge_searches")
@@ -887,6 +900,8 @@ model ApiKey {
   client       ApiClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
   usageEvents  ApiUsageEvent[]
 
+  // Existing non-unique lookup index is retained until a separate redundancy audit.
+  @@index([keyHash], map: "idx_api_keys_hash")
   @@map("api_keys")
 }
 
@@ -901,6 +916,7 @@ model ApiUsageEvent {
   client    ApiClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
   apiKey    ApiKey?   @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
 
+  @@index([clientId, createdAt], map: "idx_api_usage_client_period")
   @@map("api_usage_events")
 }
 
@@ -913,8 +929,8 @@ model SmsHistory {
   status         String?   @default("pending") @db.VarChar(50)
   provider       String?   @db.VarChar(50)
   createdAt      DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
-  sender         User?     @relation("SmsSender", fields: [senderId], references: [id], onDelete: SetNull)
-  farmer         Farmer?   @relation("SmsFarmer", fields: [farmerId], references: [id], onDelete: SetNull)
+  sender         User?     @relation("SmsSender", fields: [senderId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  farmer         Farmer?   @relation("SmsFarmer", fields: [farmerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([senderId])
   @@index([farmerId])
@@ -1078,8 +1094,8 @@ model TenantMembership {
   userId   String   @map("user_id") @db.Uuid
   role     String   @db.VarChar(50)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
-  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([tenantId, userId])
   @@index([userId])
@@ -1097,11 +1113,12 @@ model DataConsent {
   metadata    Json      @default("{}")
   consentedAt DateTime  @default(now()) @map("consented_at") @db.Timestamp(6)
   withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamp(6)
-  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
-  farmer      Farmer    @relation(fields: [farmerId], references: [id], onDelete: Cascade)
-  recorder    User      @relation("ConsentRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  farmer      Farmer    @relation(fields: [farmerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  recorder    User      @relation("ConsentRecorder", fields: [recordedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  diagnosisDatasetAssets DiagnosisDatasetAsset[]
 
-  @@index([farmerId, purpose, status])
+  @@index([farmerId, purpose, status], map: "data_consents_farmer_purpose_idx")
   @@index([recordedBy])
   @@index([tenantId])
   @@map("data_consents")
@@ -1115,9 +1132,9 @@ model DataExportRequest {
   status      String    @default("completed") @db.VarChar(20)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
   completedAt DateTime? @map("completed_at") @db.Timestamp(6)
-  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
-  farmer      Farmer    @relation(fields: [farmerId], references: [id], onDelete: Cascade)
-  requester   User      @relation(fields: [requestedBy], references: [id], onDelete: Restrict)
+  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  farmer      Farmer    @relation(fields: [farmerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  requester   User      @relation(fields: [requestedBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([farmerId])
   @@index([requestedBy])
@@ -1131,6 +1148,10 @@ model UploadRecord {
   ownerUserId  String    @map("owner_user_id") @db.Uuid
   farmerId     String?   @map("farmer_id") @db.Uuid
   storageKey   String    @unique @map("storage_key") @db.VarChar(255)
+  /// Client-writable staging key, retained for idempotent confirmation; never the final key.
+  directStagingKey String? @unique @map("direct_staging_key") @db.VarChar(255)
+  /// Key with current or historically unknown client-write provenance.
+  clientWriteKey String? @map("client_write_key") @db.VarChar(255)
   originalName String    @map("original_name") @db.VarChar(255)
   mimeType     String    @map("mime_type") @db.VarChar(120)
   sizeBytes    Int       @map("size_bytes")
@@ -1144,8 +1165,11 @@ model UploadRecord {
   scanDetail   String?   @map("scan_detail") @db.VarChar(200)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(6)
-  owner        User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
-  farmer       Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull)
+  /// Storage purge attempts and acknowledgement are separate from logical erasure.
+  purgeAttemptedAt DateTime? @map("purge_attempted_at") @db.Timestamp(6)
+  purgeConfirmedAt DateTime? @map("purge_confirmed_at") @db.Timestamp(6)
+  owner        User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  farmer       Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([ownerUserId])
   @@index([farmerId])
@@ -1158,19 +1182,92 @@ model UploadRecord {
 
   @@index([tenantId])
   @@index([scanStatus])
+  @@index([status, purgeAttemptedAt])
   @@map("upload_records")
+}
+
+/// Deliberately independent of users, farmers and upload_records: the job
+/// must survive a hard deletion or FK cascade. Only opaque object identities.
+/// Retired media keys remain reserved, even after their record and deletion job disappear.
+/// Durable final-object allocation, activation or cleanup intent.
+model UploadPromotionIntent {
+  finalKey String @id @map("final_key") @db.VarChar(255)
+  uploadId String @map("upload_id") @db.Uuid
+  sha256 String @db.Char(64)
+  state String @default("writing") @db.VarChar(20)
+  kind String @default("staged") @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  writtenAt DateTime? @map("written_at") @db.Timestamp(6)
+  attemptedAt DateTime? @map("attempted_at") @db.Timestamp(6)
+  attempts Int @default(0)
+  key UploadObjectKey @relation(fields: [finalKey], references: [storageKey], onDelete: Restrict, onUpdate: NoAction)
+  @@index([uploadId])
+  @@index([state, attemptedAt])
+  @@map("upload_promotion_intents")
+}
+
+/// Durable operator-supplied evidence of irreversible write quiescence.
+model UploadClientWriteBarrier {
+  storageKey String @id @map("storage_key") @db.VarChar(255)
+  verifiedAt DateTime @default(now()) @map("verified_at") @db.Timestamp(6)
+  evidenceReference String @map("evidence_reference")
+  orphanPurgeAuthorized Boolean @default(false) @map("orphan_purge_authorized")
+  @@map("upload_client_write_barriers")
+}
+
+model UploadObjectKey {
+  storageKey   String   @id @map("storage_key") @db.VarChar(255)
+  registeredAt DateTime @default(now()) @map("registered_at") @db.Timestamp(6)
+  promotion UploadPromotionIntent?
+  @@map("upload_object_keys")
+}
+
+model UploadDeletionJob {
+  uploadId       String    @id @map("upload_id") @db.Uuid
+  storageKey     String    @map("storage_key") @db.VarChar(255)
+  stagingKey     String?   @map("staging_key") @db.VarChar(255)
+  clientWriteKey String?   @map("client_write_key") @db.VarChar(255)
+  clientWriteNotBefore DateTime? @map("client_write_not_before") @db.Timestamp(6)
+  notBefore      DateTime  @map("not_before") @db.Timestamp(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
+  attemptedAt    DateTime? @map("attempted_at") @db.Timestamp(6)
+  attempts       Int       @default(0)
+  @@index([notBefore, attemptedAt])
+  @@map("upload_deletion_jobs")
 }
 
 model VisitAttachment {
   visitId   String   @map("visit_id") @db.Uuid
   uploadId  String   @map("upload_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
-  visit     Visit    @relation(fields: [visitId], references: [id], onDelete: Cascade)
-  upload    UploadRecord @relation(fields: [uploadId], references: [id], onDelete: Restrict)
+  visit     Visit    @relation(fields: [visitId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  upload    UploadRecord @relation(fields: [uploadId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@id([visitId, uploadId])
   @@index([uploadId])
   @@map("visit_attachments")
+}
+
+/// Minimal replay tombstone, retained while the originating account exists.
+/// Minimal knowledge request admission tombstone. No answer or payload stored.
+model KnowledgeRequestIdentity {
+  createdBy String @map("created_by") @db.Uuid
+  requestKeyHash String @map("request_key_hash") @db.VarChar(64)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  creator User @relation(fields: [createdBy], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([createdBy, requestKeyHash])
+  @@map("knowledge_request_identities")
+}
+
+model ManualReviewRequestIdentity {
+  createdBy String @map("created_by") @db.Uuid
+  requestKeyHash String @map("request_key_hash") @db.VarChar(64)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  creator User @relation(fields: [createdBy], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([createdBy, requestKeyHash])
+  @@map("manual_review_request_identities")
 }
 
 model RecommendationReview {
@@ -1180,6 +1277,11 @@ model RecommendationReview {
   reportId       String?  @map("report_id") @db.Uuid
   createdBy      String   @map("created_by") @db.Uuid
   recommendation String
+  sourceMessageId String? @unique @map("source_message_id") @db.Uuid
+  reviewProvenance Json? @map("review_provenance")
+  requestKeyHash String? @map("request_key_hash") @db.VarChar(64)
+  requestPayloadHash String? @map("request_payload_hash") @db.VarChar(64)
+  sourceMessage ChatMessage? @relation(fields: [sourceMessageId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   confidence     Decimal? @db.Decimal(5, 2)
   evidenceStatus String   @default("no_verified_source") @map("evidence_status") @db.VarChar(40)
   trigger        String?  @db.VarChar(40)
@@ -1190,16 +1292,17 @@ model RecommendationReview {
   reviewedAt     DateTime? @map("reviewed_at") @db.Timestamp(6)
   /// The knowledge-base document made from this advice after it was approved.
   knowledgeArticleId String? @map("knowledge_article_id") @db.Uuid
-  tenant         Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull)
-  farmer         Farmer?  @relation(fields: [farmerId], references: [id], onDelete: SetNull)
-  report         Report?  @relation(fields: [reportId], references: [id], onDelete: SetNull)
-  creator        User     @relation("ReviewCreator", fields: [createdBy], references: [id])
+  tenant         Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  farmer         Farmer?  @relation(fields: [farmerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  report         Report?  @relation(fields: [reportId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  creator        User     @relation("ReviewCreator", fields: [createdBy], references: [id], onDelete: NoAction, onUpdate: NoAction)
   reviewer       User?    @relation("ReviewAssignee", fields: [reviewedBy], references: [id])
   knowledgeArticle KnowledgeArticle? @relation(fields: [knowledgeArticleId], references: [id], onDelete: SetNull)
 
-  @@index([tenantId, status])
+  @@index([tenantId, status], map: "recommendation_reviews_tenant_status_idx")
   @@index([farmerId])
   @@index([knowledgeArticleId])
+  @@unique([createdBy, requestKeyHash], map: "recommendation_reviews_request_identity_key")
   @@map("recommendation_reviews")
 }
 
@@ -1211,6 +1314,7 @@ model SharedAnswerCache {
   answer             Json
   sourceIds          String[]  @default([]) @map("source_ids") @db.Uuid
   sourcesFingerprint String    @map("sources_fingerprint") @db.VarChar(32)
+  publicationOrder   BigInt    @default(0) @map("publication_order")
   hitCount           Int       @default(0) @map("hit_count")
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
   lastHitAt          DateTime? @map("last_hit_at") @db.Timestamp(6)
@@ -1220,6 +1324,14 @@ model SharedAnswerCache {
   @@map("shared_answer_cache")
 }
 
+// Durable, content-free singleton for shared-answer expiry maintenance.
+model SharedAnswerRetentionState {
+  id        Int      @id
+  nextRunAt DateTime @map("next_run_at") @db.Timestamptz(6)
+
+  @@map("shared_answer_retention_state")
+}
+
 model WebRTCRoom {
   id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   hostId       String    @map("host_id") @db.Uuid
@@ -1227,7 +1339,7 @@ model WebRTCRoom {
   isActive     Boolean   @default(true) @map("is_active")
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
   consult      VideoConsultation?
-  host         User      @relation("RoomHost", fields: [hostId], references: [id], onDelete: Restrict)
+  host         User      @relation("RoomHost", fields: [hostId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@index([hostId])
   @@map("webrtc_rooms")
@@ -1242,9 +1354,9 @@ model VideoConsultation {
   roomId             String    @unique @map("room_id") @db.Uuid
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
 
-  farmer             Farmer    @relation(fields: [farmerId], references: [id])
-  extensionOfficer   User      @relation(fields: [extensionOfficerId], references: [id])
-  room               WebRTCRoom?   @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  farmer             Farmer    @relation(fields: [farmerId], references: [id], onUpdate: NoAction)
+  extensionOfficer   User      @relation(fields: [extensionOfficerId], references: [id], onUpdate: NoAction)
+  room               WebRTCRoom?   @relation(fields: [roomId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@index([roomId])
   @@map("video_consultations")
@@ -1258,12 +1370,12 @@ model FarmerAssignmentHistory {
   reason       String?
   assignedAt   DateTime  @default(now()) @map("assigned_at") @db.Timestamp(6)
 
-  farmer       Farmer    @relation(fields: [farmerId], references: [id], onDelete: Cascade)
-  officer      User?     @relation("AssignmentOfficer", fields: [officerId], references: [id])
+  farmer       Farmer    @relation(fields: [farmerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  officer      User?     @relation("AssignmentOfficer", fields: [officerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   reassignedByUser User  @relation("AssignmentReassigner", fields: [reassignedBy], references: [id])
 
-  @@index([farmerId])
-  @@index([officerId])
+  @@index([farmerId], map: "farmer_assignment_history_farmer_idx")
+  @@index([officerId], map: "farmer_assignment_history_officer_idx")
   @@map("farmer_assignment_history")
 }
 
@@ -1287,8 +1399,8 @@ model RecommendationOutcome {
 
   @@index([visitId])
   @@index([farmerId])
-  @@index([officerId, measuredAt])
-  @@index([crop, adviceCategory])
+  @@index([officerId, measuredAt], map: "recommendation_outcomes_officer_measured_idx")
+  @@index([crop, adviceCategory], map: "recommendation_outcomes_crop_category_idx")
   @@map("recommendation_outcomes")
 }
 
@@ -1311,10 +1423,10 @@ model AdvisoryDispatch {
   channel       String   @db.VarChar(20)
   audienceCount Int      @default(0) @map("audience_count")
   payload       Json
-  dedupeHash    String   @unique @map("dedupe_hash") @db.Char(64)
+  dedupeHash    String   @unique(map: "advisory_dispatches_dedupe_unique") @map("dedupe_hash") @db.Char(64)
   dispatchedAt  DateTime @default(now()) @map("dispatched_at") @db.Timestamp(6)
 
-  @@index([ruleKey, district, dispatchedAt])
+  @@index([ruleKey, district, dispatchedAt], map: "advisory_dispatches_rule_district_idx")
   @@map("advisory_dispatches")
 }
 
@@ -1335,7 +1447,7 @@ model DiagnosisEvent {
   farmer Farmer? @relation(fields: [farmerId], references: [id])
   user   User?   @relation("UserDiagnosisEvents", fields: [userId], references: [id], onDelete: SetNull)
 
-  @@index([district, crop, createdAt])
+  @@index([district, crop, createdAt], map: "diagnosis_events_district_crop_idx")
   @@index([createdAt])
   @@index([userId, createdAt])
   @@map("diagnosis_events")
@@ -1361,9 +1473,9 @@ model CropCycleMilestone {
   sortOrder   Int       @default(0) @map("sort_order")
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
 
-  cropCycle CropCycle @relation(fields: [cropCycleId], references: [id], onDelete: Cascade)
+  cropCycle CropCycle @relation(fields: [cropCycleId], references: [id], onDelete: Cascade, map: "crop_cycle_milestones_cycle_fkey", onUpdate: NoAction)
 
-  @@index([cropCycleId, dueDate])
+  @@index([cropCycleId, dueDate], map: "crop_cycle_milestones_cycle_idx")
   @@map("crop_cycle_milestones")
 }
 
@@ -1383,10 +1495,10 @@ model SoilLabResult {
   testedAt        DateTime? @map("tested_at") @db.Timestamp(6)
   importedAt      DateTime  @default(now()) @map("imported_at") @db.Timestamp(6)
 
-  farmer Farmer? @relation(fields: [farmerId], references: [id])
-  field  Field?  @relation(fields: [fieldId], references: [id], onDelete: SetNull)
+  farmer Farmer? @relation(fields: [farmerId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "soil_lab_results_farmer_fkey")
+  field  Field?  @relation(fields: [fieldId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
-  @@index([farmerId, testedAt])
+  @@index([farmerId, testedAt], map: "soil_lab_results_farmer_idx")
   @@index([fieldId])
   @@map("soil_lab_results")
 }
@@ -1403,7 +1515,7 @@ model LoginHistory {
   location      String?   @db.VarChar(150)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
 
-  user          User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User?     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([userId, createdAt])
   @@index([email, createdAt])
@@ -1439,7 +1551,7 @@ model UserSession {
   isRevoked    Boolean   @default(false) @map("is_revoked")
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
 
-  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([userId, isRevoked])
   @@index([tokenHash])
@@ -1457,12 +1569,12 @@ model SupportTicket {
   status      String    @default("open") @db.VarChar(20)
   assignedTo  String?   @map("assigned_to") @db.Uuid
   resolvedAt  DateTime? @map("resolved_at") @db.Timestamp(6)
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
-  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  creator     User      @relation("SupportTicketCreator", fields: [createdBy], references: [id], onDelete: Cascade)
-  assignee    User?     @relation("SupportTicketAssignee", fields: [assignedTo], references: [id], onDelete: SetNull)
-  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  creator     User      @relation("SupportTicketCreator", fields: [createdBy], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  assignee    User?     @relation("SupportTicketAssignee", fields: [assignedTo], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([createdBy])
   @@index([tenantId])
@@ -1483,8 +1595,8 @@ model WhatsappMessage {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
   updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(6)
 
-  farmer         Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull)
-  tenant         Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  farmer         Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  tenant         Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([toPhone])
   @@index([farmerId])
@@ -1502,8 +1614,8 @@ model SmsFeedback {
   comment     String?
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamp(6)
 
-  farmer      Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull)
-  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  farmer      Farmer?   @relation(fields: [farmerId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([farmerId])
   @@index([tenantId])
@@ -1526,7 +1638,9 @@ model AdvisoryWorkflow {
   creator     User?     @relation("CreatedWorkflows", fields: [createdBy], references: [id], onDelete: SetNull)
   tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
 
-  @@index([tenantId])
+  writeIdentities AdvisoryWorkflowWriteIdentity[]
+
+  @@index([tenantId], map: "advisory_workflows_tenant_idx")
   @@index([status])
   @@index([category])
   @@index([createdBy])
@@ -1645,6 +1759,7 @@ model DiagnosisTestImage {
   upload     UploadRecord           @relation(fields: [uploadId], references: [id], onDelete: Cascade)
   labeller   User                   @relation("DiagnosisLabeller", fields: [labelledBy], references: [id], onDelete: Cascade)
   results    DiagnosisEvalResult[]
+  datasetAssets DiagnosisDatasetAsset[]
 
   @@index([crop, label])
   @@index([labelledBy])
@@ -1661,10 +1776,12 @@ model DiagnosisEvalRun {
   done       Int                   @default(0)
   correct    Int                   @default(0)
   model      String?               @db.VarChar(200)
+  manifestHash String? @map("manifest_hash") @db.Char(64)
   startedAt  DateTime              @default(now()) @map("started_at") @db.Timestamp(6)
   finishedAt DateTime?             @map("finished_at") @db.Timestamp(6)
   starter    User                  @relation("DiagnosisEvalStarter", fields: [startedBy], references: [id], onDelete: Cascade)
   results    DiagnosisEvalResult[]
+  manifest DiagnosisEvalManifest[]
 
   @@index([startedBy])
   @@map("diagnosis_eval_runs")
@@ -1676,6 +1793,7 @@ model DiagnosisEvalResult {
   predicted  String?            @db.VarChar(200)
   confidence Float?
   correct    Boolean
+  actualModel String? @map("actual_model") @db.VarChar(200)
   run        DiagnosisEvalRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
   image      DiagnosisTestImage @relation(fields: [imageId], references: [id], onDelete: Cascade)
 
@@ -1924,10 +2042,10 @@ model DecisionCase {
   opener          User?    @relation("DecisionCaseOpener", fields: [openedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
   events          DecisionEvent[]
 
-  @@index([farmerId, status])
-  @@index([tenantId, openedAt])
-  @@index([district, openedAt])
-  @@index([fieldId])
+  @@index([farmerId, status], map: "decision_cases_farmer_status_idx")
+  @@index([tenantId, openedAt], map: "decision_cases_tenant_opened_idx")
+  @@index([district, openedAt], map: "decision_cases_district_opened_idx")
+  @@index([fieldId], map: "decision_cases_field_idx")
   @@map("decision_cases")
 }
 
@@ -1950,8 +2068,8 @@ model DecisionEvent {
 
   @@unique([caseId, seq], map: "decision_events_case_seq_unique")
   @@unique([caseId, refTable, refId], map: "decision_events_case_ref_unique")
-  @@index([refTable, refId])
-  @@index([caseId, createdAt])
+  @@index([refTable, refId], map: "decision_events_ref_idx")
+  @@index([caseId, createdAt], map: "decision_events_case_created_idx")
   @@map("decision_events")
 }
 
@@ -1964,8 +2082,8 @@ model DecisionCaseDeletion {
   databaseRole  String   @map("database_role") @db.VarChar(120)
   reason        String?  @db.VarChar(80)
 
-  @@index([caseId])
-  @@index([transactionId])
+  @@index([caseId], map: "decision_case_deletions_case_idx")
+  @@index([transactionId], map: "decision_case_deletions_tx_idx")
   @@map("decision_case_deletions")
 }
 
@@ -1992,9 +2110,153 @@ model DataSourcePolicy {
   status                     String   @default("active") @db.VarChar(20)
   createdAt                  DateTime @default(now()) @map("created_at") @db.Timestamp(6)
   reviewer                   User     @relation("DataSourcePolicyReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  ingestionRuns DataIngestionRun[]
+  agriculturalRecords AgriculturalDataRecord[]
+  diagnosisDatasetAssets DiagnosisDatasetAsset[]
 
   @@unique([sourceId, productVersion], map: "data_source_policies_version_unique")
   @@index([sourceId, reviewedAt(sort: Desc)], map: "data_source_policies_active_lookup_idx")
   @@index([reviewedBy, reviewedAt(sort: Desc)], map: "data_source_policies_reviewed_by_idx")
   @@map("data_source_policies")
+}
+
+/// Bounded, public regional source artifact ingestion under an exact reviewed policy.
+model DataIngestionRun {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  policyId String @map("policy_id") @db.Uuid
+  requestedBy String? @map("requested_by") @db.Uuid
+  submissionHash String @map("submission_hash") @db.Char(64)
+  upstreamArtifactHash String @map("upstream_artifact_hash") @db.Char(64)
+  sourceReference String @map("source_reference")
+  retrievalKind String @default("operator_submitted_not_provider_verified") @map("retrieval_kind") @db.VarChar(60)
+  requestMetadata Json @default("{}") @map("request_metadata")
+  retrievedAt DateTime? @map("retrieved_at") @db.Timestamp(6)
+  recordsReceived Int @map("records_received")
+  recordsStored Int @default(0) @map("records_stored")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  policy DataSourcePolicy @relation(fields: [policyId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  requester User? @relation(fields: [requestedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  records AgriculturalDataRecord[]
+  @@unique([policyId, submissionHash])
+  @@map("data_ingestion_runs")
+}
+
+model AgriculturalDataRecord {
+  recordKey String @id @map("record_key") @db.Char(64)
+  policyId String @map("policy_id") @db.Uuid
+  ingestionRunId String @map("ingestion_run_id") @db.Uuid
+  sourceVersion String @map("source_version") @db.VarChar(120)
+  dataKind String @map("data_kind") @db.VarChar(60)
+  gridLatitude Float @map("grid_latitude")
+  gridLongitude Float @map("grid_longitude")
+  observedOn DateTime? @map("observed_on") @db.Date
+  payload Json
+  licenseSnapshot Json @map("license_snapshot")
+  ingestedAt DateTime @default(now()) @map("ingested_at") @db.Timestamp(6)
+  policy DataSourcePolicy @relation(fields: [policyId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  run DataIngestionRun @relation(fields: [ingestionRunId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@index([policyId, dataKind, observedOn])
+  @@map("agricultural_data_records")
+}
+
+/// Reviewed, versioned dataset admission. A historical label is not permission to evaluate.
+model DiagnosisDatasetAsset {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  imageId String @map("image_id") @db.Uuid
+  sourceType String @map("source_type") @db.VarChar(30)
+  datasetKey String @map("dataset_key") @db.VarChar(120)
+  split String @db.VarChar(20)
+  contentHash String @map("content_hash") @db.Char(64)
+  crop String @db.VarChar(80)
+  label String @db.VarChar(160)
+  sourcePolicyId String? @map("source_policy_id") @db.Uuid
+  consentId String? @map("consent_id") @db.Uuid
+  evidenceReference String @map("evidence_reference")
+  evaluationAllowed Boolean @map("evaluation_allowed")
+  trainingAllowed Boolean @map("training_allowed")
+  externalProcessingAllowed Boolean @map("external_processing_allowed")
+  reviewStatus String @default("pending") @map("review_status") @db.VarChar(20)
+  submittedBy String? @map("submitted_by") @db.Uuid
+  submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamp(6)
+  reviewedBy String? @map("reviewed_by") @db.Uuid
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamp(6)
+  reviewMethod String? @map("review_method") @db.VarChar(30)
+  reviewEvidence String? @map("review_evidence")
+  reviewerQualification String? @map("reviewer_qualification")
+  revokedBy String? @map("revoked_by") @db.Uuid
+  revokedAt DateTime? @map("revoked_at") @db.Timestamp(6)
+  revocationReason String? @map("revocation_reason")
+  image DiagnosisTestImage @relation(fields: [imageId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  policy DataSourcePolicy? @relation(fields: [sourcePolicyId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  consent DataConsent? @relation(fields: [consentId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  submitter User? @relation("DiagnosisAssetSubmitter", fields: [submittedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  reviewer User? @relation("DiagnosisAssetReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  revoker User? @relation("DiagnosisAssetRevoker", fields: [revokedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  manifests DiagnosisEvalManifest[]
+  @@index([imageId, reviewStatus])
+  @@index([split, reviewStatus])
+  @@map("diagnosis_dataset_assets")
+}
+
+/// Permanent cross-split integrity binding. Hashes can be pseudonymous; retention must be reviewed.
+model DiagnosisDatasetSplitBinding {
+  bindingKey String @id @map("binding_key") @db.Char(64)
+  split String @db.VarChar(20)
+  registeredAt DateTime @default(now()) @map("registered_at") @db.Timestamp(6)
+  @@map("diagnosis_dataset_split_bindings")
+}
+
+/// Immutable membership of a governed evaluation. Deletion invalidates the run.
+model DiagnosisEvalManifest {
+  runId String @map("run_id") @db.Uuid
+  assetId String @map("asset_id") @db.Uuid
+  ordinal Int
+  contentHash String @map("content_hash") @db.Char(64)
+  crop String @db.VarChar(80)
+  label String @db.VarChar(160)
+  run DiagnosisEvalRun @relation(fields: [runId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  asset DiagnosisDatasetAsset @relation(fields: [assetId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([runId, assetId])
+  @@unique([runId, ordinal])
+  @@unique([runId, contentHash])
+  @@index([assetId])
+  @@map("diagnosis_eval_manifest")
+}
+
+/// Private, durable delivery intent; deleted atomically when delivered or erased.
+model AdvisoryReviewIntent {
+  messageId String @id @map("message_id") @db.Uuid
+  farmerId String @map("farmer_id") @db.Uuid
+  tenantId String? @map("tenant_id") @db.Uuid
+  createdBy String @map("created_by") @db.Uuid
+  recommendation String
+  trigger String @db.VarChar(40)
+  provenance Json
+  attempts Int @default(0)
+  recoveryGeneration Int @default(0) @map("recovery_generation")
+  nextAttemptAt DateTime @default(now()) @map("next_attempt_at") @db.Timestamp(6)
+  deadLetterAt DateTime? @map("dead_letter_at") @db.Timestamp(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  farmer Farmer @relation(fields: [farmerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  creator User @relation(fields: [createdBy], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@index([farmerId])
+  @@index([createdBy])
+  @@index([deadLetterAt,nextAttemptAt])
+  @@map("advisory_review_intents")
+}
+
+model AdvisoryWorkflowWriteIdentity {
+  createdBy       String   @map("created_by") @db.Uuid
+  requestKeyHash  String   @map("request_key_hash") @db.VarChar(64)
+  requestHash     String   @map("request_hash") @db.VarChar(64)
+  workflowId      String?  @map("workflow_id") @db.Uuid
+  workflowVersion Int?     @map("workflow_version")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamp(6)
+  actor           User     @relation(fields: [createdBy], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  workflow        AdvisoryWorkflow? @relation(fields: [workflowId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@id([createdBy, requestKeyHash])
+  @@index([workflowId], map: "advisory_workflow_write_identities_workflow_idx")
+  @@map("advisory_workflow_write_identities")
 }

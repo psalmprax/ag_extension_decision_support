@@ -11,6 +11,12 @@ export interface KnowledgeAttachment {
     mimeType?: string;
 }
 
+export interface KnowledgeRetrievalScope {
+    tenantId: string | null;
+    role: string;
+    farmerId: string | null;
+}
+
 export interface ReasonOptions {
     preferredProvider?: string;
     country?: string;
@@ -23,6 +29,10 @@ export interface ReasonOptions {
     goal?: string;
     /** The asker's organisation: a partner recording grounds an answer only where it holds the partner's grant. */
     tenantId?: string | null;
+    /** Internal server-derived digest for durable knowledge request admission. */
+    requestKeyHash?: string;
+    /** Internal server-derived scope captured with profile context, never a request claim. */
+    retrievalScope?: KnowledgeRetrievalScope | null;
 }
 
 export interface AskOptions extends ReasonOptions {
@@ -35,6 +45,7 @@ export type AnswerVisuals = NonNullable<ReasoningResult['visuals']>;
 /** Final answer payload returned by askQuestion (and its fallback paths). */
 export type FinalAnswer = ReasoningResult & {
     cached: boolean;
+    requestConflict?: boolean;
     reviewStatus?: 'pending' | 'not_required' | 'unavailable';
     answerMode?: 'generated' | 'extractive' | 'unavailable';
     contextUsed: SearchResult[];

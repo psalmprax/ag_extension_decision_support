@@ -183,7 +183,7 @@ describe('AIHubMix Integration (REST Account API, MCP Tool & Model Provider)', (
       const postedModels = () => mockedAxios.post.mock.calls.map(call => (call[1] as { model: string }).model);
 
       it('uses the vision model, not the general chat model, for images', async () => {
-        mockedAxios.post.mockResolvedValueOnce({ data: { choices: [{ message: { content: 'Leaf rust' } }] } });
+        mockedAxios.post.mockResolvedValueOnce({ data: { model: 'gemini-3.5-flash', choices: [{ message: { content: 'Leaf rust' } }] } });
         const result = await new AIHubMixProvider('sk-test-key').analyzeImage('YWJj');
         expect(postedModels()).toEqual(['gemini-3.5-flash']);
         expect(result.model).toBe('gemini-3.5-flash');
@@ -202,10 +202,19 @@ describe('AIHubMix Integration (REST Account API, MCP Tool & Model Provider)', (
       it('retries with the general model when AIHubMix rejects the vision model', async () => {
         mockedAxios.post
           .mockRejectedValueOnce({ response: { status: 400, data: { error: 'model not found' } } })
-          .mockResolvedValueOnce({ data: { choices: [{ message: { content: 'Leaf rust' } }] } });
+          .mockResolvedValueOnce({ data: { model: 'gemini-2.5-flash', choices: [{ message: { content: 'Leaf rust' } }] } });
         const result = await new AIHubMixProvider('sk-test-key').analyzeImage('YWJj');
         expect(postedModels()).toEqual(['gemini-3.5-flash', 'gemini-2.5-flash']);
         expect(result.model).toBe('gemini-2.5-flash');
+      });
+
+      it('keeps missing response identity unknown and uses a different reported model rather than the requested alias', async () => {
+        mockedAxios.post.mockResolvedValueOnce({data:{choices:[{message:{content:'ok'}}]}})
+          .mockResolvedValueOnce({data:{model:'actual-model-revision',choices:[{message:{content:'ok'}}]}});
+        const provider=new AIHubMixProvider('sk-test-key');
+        expect((await provider.analyzeImage('YWJj')).model).toBe('');
+        expect((await provider.analyzeImage('YWJj')).model).toBe('actual-model-revision');
+        expect(postedModels()).toEqual(['gemini-3.5-flash','gemini-3.5-flash']);
       });
 
       it('does not retry other failures such as an exhausted quota', async () => {
@@ -367,6 +376,7 @@ describe('AIHubMix Integration (REST Account API, MCP Tool & Model Provider)', (
       mockedAxios.post.mockResolvedValueOnce({
         data: {
           id: 'vision-1',
+          model: 'gemini-3.5-flash',
           choices: [
             {
               message: {

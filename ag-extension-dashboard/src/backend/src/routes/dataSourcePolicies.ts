@@ -1,5 +1,9 @@
 import { Router, Request, Response } from 'express';
 import { authorize } from '@/middleware/authorize';
+import { requireSystemAdmin } from '@/middleware/requireSystemAdmin';
+import { validate } from '@/middleware/validate';
+import { regionalArtifactSchema, ingestRegionalArtifact, listRegionalArtifactRuns, ArtifactIngestionError } from '@/services/data/regionalArtifactIngestion';
+import { providerRetrievalSchema, retrieveRegionalArtifact } from '@/services/data/providerArtifactRetrieval';
 import { withTransaction } from '@/services/databaseService';
 import { appendChainedAuditEntry } from '@/services/audit/auditChain';
 import { assessSourceUseWithRegistry, latestRegisteredSourcePolicies, listRegisteredSourcePolicies, SOURCE_USES, type RegisteredPolicyRow } from '@/services/dataSourceRegistryService';
@@ -141,7 +145,7 @@ router.get('/sources', async (req: Request, res: Response) => {
  * licence/permission reference and a substantive review note. Existing versions are
  * retained and marked superseded for auditability.
  */
-router.post('/policies', async (req: Request, res: Response) => {
+router.post('/policies', requireSystemAdmin, async (req: Request, res: Response) => {
   try {
     const user = userOf(req);
     if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
@@ -230,7 +234,7 @@ router.post('/policies', async (req: Request, res: Response) => {
 });
 
 /** POST /data-source-policies/policies/:sourceId/revoke — deny new uses without deleting history. */
-router.post('/policies/:sourceId/revoke', async (req: Request, res: Response) => {
+router.post('/policies/:sourceId/revoke', requireSystemAdmin, async (req: Request, res: Response) => {
   try {
     const user = userOf(req);
     if (!user) return res.status(401).json({ success: false, error: 'Authentication required' });
@@ -260,6 +264,38 @@ router.post('/policies/:sourceId/revoke', async (req: Request, res: Response) =>
   } catch (error) {
     logger.error('Revoke data-source policy failed:', error);
     return safeError(res, 500, 'Failed to revoke data-source policy');
+  }
+});
+
+// Public regional source artifacts only; never a farm's precise location or private data.
+router.post('/ingestions', requireSystemAdmin, validate({ body: regionalArtifactSchema }), async (req: Request, res: Response) => {
+  try {
+    const data = await ingestRegionalArtifact(req.user!.userId, req.body);
+    return res.status(data.replayed ? 200 : 201).json({ success: true, data });
+  } catch (error) {
+    if (error instanceof ArtifactIngestionError) return res.status(error.status).json({ success: false, error: error.message });
+    logger.error('Regional artifact ingestion failed:', error);
+    return safeError(res, 500, 'Could not ingest regional artifact');
+  }
+});
+
+router.post('/ingestions/fetch', requireSystemAdmin, validate({ body: providerRetrievalSchema }), async (req: Request, res: Response) => {
+  try {
+    const data=await retrieveRegionalArtifact(req.user!.userId,req.body);
+    return res.status(data.replayed?200:201).json({success:true,data});
+  } catch(error) {
+    if(error instanceof ArtifactIngestionError) return res.status(error.status).json({success:false,error:error.message});
+    logger.error('Provider artifact retrieval failed');
+    return safeError(res,502,'Provider artifact could not be retrieved or validated');
+  }
+});
+
+router.get('/ingestions', requireSystemAdmin, async (_req: Request, res: Response) => {
+  try {
+    return res.json({ success: true, data: await listRegionalArtifactRuns() });
+  } catch (error) {
+    logger.error('List regional artifact runs failed:', error);
+    return safeError(res, 500, 'Could not list regional artifact runs');
   }
 });
 

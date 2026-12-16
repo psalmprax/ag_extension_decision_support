@@ -27,8 +27,8 @@ const BASE = 'https://api.open-meteo.com/v1/forecast';
 
 export class OpenMeteoSoilService {
     static async fetchSnapshot(lat: number, lon: number): Promise<SoilMoistureSnapshot> {
-        const cacheKey = `soil:${lat.toFixed(2)}:${lon.toFixed(2)}`;
-        return rateLimitedFetch<SoilMoistureSnapshot>('soilMoisture', cacheKey, async () => {
+        const cacheKey = JSON.stringify(['soil', lat, lon]);
+        return rateLimitedFetch<SoilMoistureSnapshot>('soilMoisture', cacheKey, async (signal) => {
             logger.info(`Fetching Open-Meteo soil moisture for ${lat},${lon}`);
             const resp = await axios.get<{
                 current?: Record<string, number>;
@@ -42,6 +42,7 @@ export class OpenMeteoSoilService {
                     forecast_days: 1,
                 },
                 timeout: 10000,
+                ...(signal ? { signal } : {}),
             });
 
             const cur = resp.data.current ?? {};

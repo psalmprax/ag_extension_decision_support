@@ -76,13 +76,22 @@ function userRow(overrides: Partial<StoredUser> = {}): StoredUser {
  */
 function scopedUsers(sql: string, values: unknown[], users: StoredUser[]): StoredUser[] {
   const bound = (pattern: RegExp) => {
-    const match = sql.match(pattern);
+    const match = sql.split('AND EXISTS (')[0]!.match(pattern);
     return match ? { value: values[Number(match[1]) - 1] } : null;
   };
   const role = bound(/\brole = \$(\d+)/);
   const region = bound(/region = \$(\d+)/);
   const tenant = bound(/tenant_id = \$(\d+)/);
+  const actor = sql.includes('users directory_actor') ? state.users.get(String(values[1])) : undefined;
+  const visible = (user: StoredUser) => {
+    if (!sql.includes('users directory_actor')) return true;
+    if (!actor || actor.role !== values[2] || actor.is_active !== true || actor.is_demo || values[3]) return false;
+    if (actor.role === 'admin' && actor.is_system_admin) return true;
+    return actor.tenant_id != null && user.tenant_id === actor.tenant_id && !user.is_demo &&
+      (actor.role === 'admin' || (actor.role === 'regional_manager' && Boolean(actor.region) && user.region === actor.region));
+  };
   return users
+    .filter(visible)
     .filter(user => !role || user.role === role.value)
     .filter(user => !region || user.region === region.value)
     .filter(user => !tenant || (user.tenant_id != null && user.tenant_id === tenant.value));
@@ -134,6 +143,9 @@ function handleSystemAdmin(state: FakeState, sql: string, values: unknown[]): Fa
     ).length;
     return reply([{ total }]);
   }
+  if (sql.includes('WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE')) {
+    return reply((values[0] as string[]).map(id => state.users.get(id)).filter(Boolean));
+  }
   if (!sql.includes('SELECT id, role, is_active, is_system_admin FROM users')) return null;
 
   const user = state.users.get(String(values[0]));
@@ -162,6 +174,7 @@ function handleUserWrites(state: FakeState, sql: string, values: unknown[]): Fak
       region: values[5] as string | null,
       country: values[6] as string | null,
       phone: values[7] as string | null,
+      tenant_id: values[sql.includes('country, phone') ? 8 : 7] as string | null,
     });
     state.inserted.push(created);
     state.users.set(created.id, created);
@@ -300,6 +313,17 @@ describe('System administrator gate on user management', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.data.role).toBe('extension_officer');
+    expect(state.inserted[0]).toMatchObject({ tenant_id: 'org-a' });
+  });
+
+  it('refuses provisioning when the current tenant administrator has no organisation', async () => {
+    const auth = { Authorization: `Bearer ${plainAdmin()}` };
+    state.users.get('plain-admin')!.tenant_id = null;
+    const res = await request(app).post('/users').set(auth).send({
+      email: 'unassigned@example.org', password: 'password123', firstName: 'New', lastName: 'Officer', role: 'extension_officer',
+    });
+    expect(res.status).toBe(403);
+    expect(state.inserted).toHaveLength(0);
   });
 
   it('refuses an ordinary admin promoting an officer to admin', async () => {
@@ -402,6 +426,29 @@ describe('System administrator gate on user management', () => {
   });
 });
 
+describe('Tenant administrator directory scoping', () => {
+  it('limits list, detail and picker to the current tenant and fails closed on role revocation', async () => {
+    const token = plainAdmin();
+    const auth = { Authorization: `Bearer ${token}` };
+    state.users.set('mine', userRow({ id: 'mine', role: 'extension_officer' }));
+    state.users.set('other', userRow({ id: 'other', role: 'extension_officer', tenant_id: 'org-b' }));
+    state.users.set('orphan', userRow({ id: 'orphan', role: 'extension_officer', tenant_id: null }));
+    expect((await request(app).get('/users').set(auth)).body.data.map((u: {id:string}) => u.id).sort()).toEqual(['mine','plain-admin']);
+    expect((await request(app).get('/users/role/extension_officer').set(auth)).body.data.map((u: {id:string}) => u.id)).toEqual(['mine']);
+    expect((await request(app).get('/users/other').set(auth)).status).toBe(404);
+    expect((await request(app).get('/users/orphan').set(auth)).status).toBe(404);
+    state.users.get('plain-admin')!.role = 'farmer';
+    expect((await request(app).get('/users').set(auth)).body.data).toEqual([]);
+  });
+  it('preserves system administrator cross-tenant directory access', async () => {
+    const auth = { Authorization: `Bearer ${systemAdmin()}` };
+    state.users.set('other', userRow({ id: 'other', role: 'extension_officer', tenant_id: 'org-b' }));
+    expect((await request(app).get('/users/other').set(auth)).status).toBe(200);
+    state.users.get('root')!.is_system_admin = false;
+    expect((await request(app).get('/users/other').set(auth)).status).toBe(404);
+  });
+});
+
 describe('Regional manager directory scoping', () => {
   function regionalManager(id: string, region: string, tenant: string | null = 'org-a'): string {
     state.users.set(
@@ -480,6 +527,27 @@ describe('Regional manager directory scoping', () => {
     expect(res.status).toBe(200);
     const ids = (res.body.data as Array<{ id: string }>).map(user => user.id);
     expect(ids).toEqual(['officer-rv']);
+  });
+});
+
+describe('Tenant mutation isolation', () => {
+  it('refuses cross-tenant writes and deactivation without changing the target', async () => {
+    const auth = { Authorization: `Bearer ${plainAdmin()}` };
+    state.users.set('other', userRow({ id: 'other', tenant_id: 'org-b', role: 'extension_officer' }));
+    expect((await request(app).put('/users/other').set(auth).send({ firstName: 'Forbidden' })).status).toBe(404);
+    expect((await request(app).delete('/users/other').set(auth)).status).toBe(404);
+    expect(state.users.get('other')?.is_active).toBe(true);
+    expect(state.users.get('other')?.first_name).not.toBe('Forbidden');
+    state.users.get('plain-admin')!.role = 'farmer';
+    expect((await request(app).put('/users/plain-admin').set(auth).send({ firstName: 'Forbidden' })).status).toBe(403);
+  });
+  it('rejects manager links across tenant boundaries even for a system administrator', async () => {
+    const auth = { Authorization: `Bearer ${systemAdmin()}` };
+    const managerId = '11111111-1111-1111-1111-111111111111';
+    state.users.set(managerId, userRow({ id: managerId, role: 'regional_manager', tenant_id: 'org-b' }));
+    state.users.set('officer', userRow({ id: 'officer', role: 'extension_officer' }));
+    expect((await request(app).put('/users/officer').set(auth).send({ managerId })).status).toBe(400);
+    expect(state.users.get('officer')?.manager_id).toBeUndefined();
   });
 });
 

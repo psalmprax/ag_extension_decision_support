@@ -19,6 +19,7 @@ export const userSchema = z.object({
   firstName: z.string(),
   lastName: z.string(),
   role: userRoleSchema,
+  tenantId: z.string().nullable().optional(),
   region: z.string().nullable().optional(),
   country: z.string().nullable().optional(),
   phone: z.string().nullable().optional(),

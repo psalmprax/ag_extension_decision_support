@@ -137,8 +137,8 @@ async function fetchExchangeRate(targetCurrency: string): Promise<ExchangeRateRe
   if (targetCurrency === 'USD') return usdIdentityRate();
   const cacheKey = `rate:${targetCurrency}`;
   try {
-    return await rateLimitedFetch<ExchangeRateResult>('openERate', cacheKey, async () => {
-      const response = await axios.get('https://open.er-api.com/v6/latest/USD', { timeout: 3000 });
+    return await rateLimitedFetch<ExchangeRateResult>('openERate', cacheKey, async (signal) => {
+      const response = await axios.get('https://open.er-api.com/v6/latest/USD', { timeout: 3000, ...(signal ? { signal } : {}) });
       const rate = response.data?.rates?.[targetCurrency];
       if (typeof rate === 'number' && Number.isFinite(rate)) {
         logger.info(`Live USD/${targetCurrency} exchange rate: ${rate}`);
@@ -234,9 +234,9 @@ async function fetchFaostatProducerPrices(
     logger.warn(`FAOSTAT producer prices withheld: ${rights.reason}`);
     return [];
   }
-  const cacheKey = `pp:${areaCode}:${itemCodes.slice(0, 3).join(',')}:${year}`;
+  const cacheKey = JSON.stringify(['pp', faostatDataUrl('PP'), areaCode, itemCodes, year]);
   try {
-    return await rateLimitedFetch<FaostatPriceRow[]>('faostat', cacheKey, async () => {
+    return await rateLimitedFetch<FaostatPriceRow[]>('faostat', cacheKey, async (signal) => {
       const response = await axios.get<{ data: FaostatPriceRow[] }>(faostatDataUrl('PP'), {
         params: {
           area: areaCode,
@@ -245,7 +245,7 @@ async function fetchFaostatProducerPrices(
           year,
           format: 'json',
         },
-        timeout: 8000,
+        timeout: 8000, ...(signal ? { signal } : {}),
       });
       if (response.data?.data && Array.isArray(response.data.data)) {
         logger.info(`FAOSTAT: fetched ${response.data.data.length} producer price rows for area ${areaCode}`);
@@ -276,12 +276,12 @@ async function fetchGiewsPrices(country: string, cropFilter: string[]): Promise<
     return [];
   }
   const areaCd = faostatAreaCode(country);
-  const cacheKey = `fp:${areaCd}:${cropFilter.slice(0, 3).join(',')}`;
+  const cacheKey = JSON.stringify(['fp', faostatDataUrl('FP'), areaCd, cropFilter]);
   try {
-    return await rateLimitedFetch<GiewsPricePoint[]>('giews', cacheKey, async () => {
+    return await rateLimitedFetch<GiewsPricePoint[]>('giews', cacheKey, async (signal) => {
       const response = await axios.get(faostatDataUrl('FP'), {
         params: { area: areaCd, item: cropFilter.join(','), format: 'json' },
-        timeout: 8000,
+        timeout: 8000, ...(signal ? { signal } : {}),
       });
       const rows = response.data?.data;
       if (!Array.isArray(rows)) return [];

@@ -1,4 +1,4 @@
-import { currentContentOriginColumn } from '@/services/knowledge/contentOrigin';
+import { articleRevisionColumn, currentContentOriginColumn } from '@/services/knowledge/contentOrigin';
 import { query } from '@/services/databaseService';
 import { logger } from '@/utils/logger';
 import { normalizeAgronomicQuery } from '@/utils/agronomicQueryNormalizer';
@@ -33,6 +33,7 @@ type KeywordRow = {
     source_url: unknown;
     content_type: unknown;
     content_origin?: unknown;
+    article_revision?: unknown;
     score: unknown;
 };
 
@@ -80,6 +81,7 @@ export function mapKeywordRows(rows: unknown[], keywordMatch?: RetrievalSignals[
             updatedAt: row.updated_at,
             contentType: (row.content_type as string) || 'text',
             ...(typeof row.content_origin === 'string' ? { contentOrigin: row.content_origin } : {}),
+            ...(typeof row.article_revision === 'string' ? { articleRevision: row.article_revision } : {}),
             ...(keywordMatch ? { retrieval: { keywordMatch } satisfies RetrievalSignals } : {})
         },
         score: Number.parseFloat(String(row.score ?? 0))
@@ -98,7 +100,7 @@ export async function searchByTsQuery(
     applyKeywordFilters(params, where, filters);
     params.push(limit);
     const result = await query(`
-        SELECT id, title, content, category, crops, tags, regions, updated_at, source, source_url, content_type, ${currentContentOriginColumn()},
+        SELECT id, title, content, category, crops, tags, regions, updated_at, source, source_url, content_type, ${currentContentOriginColumn()}, ${articleRevisionColumn()},
                ts_rank_cd(${articleSearchVector()}, to_tsquery('english', $1), 32) as score
         FROM knowledge_articles
         WHERE ${where.join(' AND ')}
@@ -145,7 +147,7 @@ export async function executeIlikeFallback(
     params.push(limit);
 
     const ilikeResult = await query(`
-        SELECT id, title, content, category, crops, tags, regions, updated_at, source, source_url, content_type, ${currentContentOriginColumn()}, 0.6 as score
+        SELECT id, title, content, category, crops, tags, regions, updated_at, source, source_url, content_type, ${currentContentOriginColumn()}, ${articleRevisionColumn()}, 0.6 as score
         FROM knowledge_articles
         WHERE ${conditions.join(' AND ')}
         ORDER BY created_at DESC

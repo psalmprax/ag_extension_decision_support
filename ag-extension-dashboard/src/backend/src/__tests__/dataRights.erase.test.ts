@@ -31,9 +31,13 @@ app.use('/data-rights', dataRightsRouter);
 
 /** Answers each statement of the erasure by what it touches. */
 function databaseWith(farmerFound: boolean, caseIds = ['case-1']) {
+  let pending = true;
   mockQuery.mockImplementation((async (sql: string) => {
     if (sql.includes('UPDATE chat_messages')) return { rows: [], rowCount: 3 };
-    if (sql.includes('UPDATE upload_records')) return { rows: [{ storage_key: 'photo-1.png' }], rowCount: 1 };
+    if (sql.includes('SELECT id, storage_key, direct_staging_key')) return { rows: pending ? [{ id: 'upload-1', storage_key: 'photo-1.png', direct_staging_key: null }] : [], rowCount: pending ? 1 : 0 };
+    if (sql.includes("SET status = 'deleted'")) { pending = false; return { rows: [], rowCount: 1 }; }
+    if (sql.includes('SET purge_attempted_at')) return { rows: [], rowCount: 1 };
+    if (sql.includes('COUNT(*) AS pending')) return { rows: [{ pending: pending ? '1' : '0' }], rowCount: 1 };
     return { rows: [], rowCount: 0 };
   }) as unknown as typeof query);
   mockTransactionQuery.mockImplementation(async (sql: string) => {
@@ -71,6 +75,8 @@ describe('DELETE /data-rights/farmers/:farmerId', () => {
     expect(String(transactionStatement('UPDATE farmers')?.[0])).toContain("first_name = 'Deleted'");
     expect(statement('UPDATE visits SET notes = NULL')).toBeTruthy();
     expect(purgeStoredUpload).toHaveBeenCalledWith('photo-1.png');
+    expect(transactionStatement("SET status = 'deletion_pending'")).toBeTruthy();
+    expect(statement('purge_confirmed_at = NOW()')).toBeTruthy();
 
     const [sql, params] = statement('UPDATE chat_messages') ?? [];
     expect(String(sql)).toContain('SELECT id FROM chat_conversations WHERE farmer_id = $1');
@@ -86,6 +92,17 @@ describe('DELETE /data-rights/farmers/:farmerId', () => {
       expect.arrayContaining(['farmer_decision_cases_erased', 'decision_case_erasure', 'farmer-1', 200, null]),
       expect.anything(),
     );
+  });
+
+  it('returns pending when storage deletion fails, and does not release the quota', async () => {
+    databaseWith(true);
+    jest.mocked(purgeStoredUpload).mockRejectedValueOnce(new Error('storage unavailable'));
+    const res = await request(app).delete('/data-rights/farmers/farmer-1').send({ confirm: true });
+    expect(res.status).toBe(202);
+    expect(res.body.data).toEqual({ farmerId: 'farmer-1', status: 'deletion_pending', pendingUploads: 1 });
+    expect(transactionStatement("SET status = 'deletion_pending'")).toBeTruthy();
+    expect(statement('purge_confirmed_at = NOW()')).toBeUndefined();
+    expect(auditDataAction).toHaveBeenCalledWith(expect.anything(), 'farmer_data_deletion_pending', expect.objectContaining({ pendingUploads: 1, purgedUploads: 0 }));
   });
 
   it('erases case narratives and writes a content-free transactional audit anchor', async () => {

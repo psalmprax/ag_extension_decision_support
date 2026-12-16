@@ -447,6 +447,8 @@ Only when a human has verified that **every** change in that migration already e
 npx prisma migrate resolve --applied <migration-name>
 ```
 
+On a server the runtime image has no npx: run Prisma there as in Q36 step 3, with `--applied` in place of `--rolled-back`.
+
 Record what was verified and why. If any part of the migration is missing, repair the migration or the database instead; marking it applied would leave the schema silently behind.
 
 ### Q35. Should migrations run before or after the application starts?
@@ -456,6 +458,14 @@ Record what was verified and why. If any part of the migration is missing, repai
 ### Q36. What is a safe migration rollback?
 
 **A.** Prisma migration rollback is not automatically equivalent to reversing a migration. Use a tested forward-fix or the repository’s documented recovery procedure. If data may be affected, stop promotion and involve the database owner before attempting destructive changes.
+
+A migration that failed inside its own transaction (for example on one of its own checks) kept nothing, so once a forward fix exists it is recorded as rolled back, never applied:
+
+1. The fix is a new migration; when it has to run before the failed one, its name sorts before it. Wait until the image holding the fix is the one starting: the entrypoint retries `migrate deploy` at every start, so an older image only reruns the failed migration. `docker run --rm --entrypoint ls "$(docker inspect -f '{{.Image}}' ag-dashboard-backend)" /app/prisma/migrations` must list the fix.
+2. A person confirms the failed migration's tables are as they were and that the fix will now pass, with that migration's read-only preflight where there is one (`scripts/soil-fk-preflight.sql` for the soil migrations). The database runs only in its container, so from `ag-extension-dashboard/`: `docker exec -i ag-dashboard-db sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < ../scripts/soil-fk-preflight.sql`.
+3. Record it as rolled back. The runtime image has no npx and its entrypoint migrates first, so from `ag-extension-dashboard/` on the host: `docker compose <the environment's -f files> run --rm --no-deps -e SKIP_MIGRATIONS=true backend ./node_modules/.bin/prisma migrate resolve --rolled-back <migration-name>` (stage: `-f docker-compose.yml -f docker-compose.staging.yml`; production: `-f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.agents.yml`). The same change in the database, through the same `docker exec` as step 2, must report `UPDATE 1`: `UPDATE _prisma_migrations SET rolled_back_at = now() WHERE migration_name = '<migration-name>' AND finished_at IS NULL AND rolled_back_at IS NULL;`
+
+The next start of the backend, or the next deploy, then applies the fix and the failed migration in name order. Worked example: `20270106100000_reconcile_soil_foreign_keys` on stage, 2026-12-15 (see `docs/STAGE_INTEGRATION_REGISTER.md`).
 
 ### Q37. How should database failures appear to users?
 

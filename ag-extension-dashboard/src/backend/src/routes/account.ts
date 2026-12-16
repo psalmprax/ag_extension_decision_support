@@ -258,6 +258,8 @@ router.delete('/', anyUser, validate(deleteSchema), auditMiddleware('account.del
       await client.query('BEGIN');
 
       await eraseOwnDecisionCases(client, userId, user.role);
+      // Serialize creator erasure against private advisory review delivery.
+      await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[userId]);
 
       await client.query(
         `UPDATE recommendation_reviews

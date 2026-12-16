@@ -121,14 +121,22 @@ test("the workflow's read step opens the monitoring issue only for a refused sum
 
   for (const code of ['000', '502', '429']) {
     const passing = readStep({ code, body: 'Bad gateway' });
-    assert.deepEqual(passing.outputs, { skip: 'true' }, `HTTP ${code} should skip this hour without an issue`);
+    assert.equal(passing.status, 1, `HTTP ${code} must fail visibly when monitoring cannot read the summary`);
+    assert.deepEqual(passing.outputs, {});
+    assert.match(passing.log, /errors were not checked/);
     assert.equal(passing.issue, '');
   }
 
   const read = readStep({ code: '200', body: JSON.stringify({ success: true, failures: [] }) });
   assert.deepEqual(read.outputs, { refused: 'false', alert: 'false' });
 
-  assert.deepEqual(readStep({ code: '403', body: APP_403, token: '' }).outputs, { skip: 'true' });
+  const missingToken = readStep({ code: '403', body: APP_403, token: '' });
+  assert.equal(missingToken.status, 1);
+  assert.deepEqual(missingToken.outputs, {});
+  assert.equal(missingToken.issue, '');
+  assert.match(missingToken.log, /MONITORING_TOKEN is not set/);
+  assert.equal(read.status, 0);
+  assert.equal(appRefused.status, 0);
 
   for (const run of [appRefused, proxyRefused]) {
     assert.doesNotMatch(run.log + run.issue, /secretpart/);

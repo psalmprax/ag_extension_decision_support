@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { AIRouter } from '@/services/aiProvider/aiProvider';
 import { config } from '@/config';
 
@@ -27,6 +28,10 @@ interface CacheEntry {
 // Map preserves insertion order — oldest entries are first
 const cache = new Map<string, CacheEntry>();
 const MAX_ENTRIES = 1000;
+const MAX_IN_FLIGHT = 128;
+const DEADLINE_MS = 3500;
+const inFlight = new Map<string, Promise<number[]>>();
+const counters = { requests: 0, hits: 0, coalesced: 0, successfulCoalesced: 0, providerStarts: 0, failures: 0, capacityRejected: 0 };
 const TTL_MS = 10 * 60 * 1000; // 10 minutes
 const EVICT_COUNT = Math.floor(MAX_ENTRIES * 0.2); // Remove 20% on eviction
 
@@ -56,45 +61,88 @@ export function assertEmbeddingDimensions(embedding: number[]): void {
     if (!Array.isArray(embedding) || embedding.length !== EMBEDDING_DIMENSIONS) {
         throw new EmbeddingDimensionError(Array.isArray(embedding) ? embedding.length : 0);
     }
+    // for...of also visits holes in sparse arrays; Array.every would skip them.
+    for (const value of embedding) {
+        if (!Number.isFinite(value)) throw new Error('Embedding contains a non-finite numeric component');
+    }
 }
 
 /**
  * Get embedding for text, using cache if available.
  */
 export async function getEmbedding(text: string): Promise<number[]> {
-    const key = text.trim().toLowerCase();
-    const now = Date.now();
-
+    // Do not equate distinct strings: case and whitespace can affect embeddings.
+    const key = createHash('sha256').update(JSON.stringify([
+        config.ai.embeddings.provider, config.ai.embeddings.model, EMBEDDING_DIMENSIONS, text,
+    ])).digest('hex');
+    counters.requests++;
     const cached = cache.get(key);
-    if (cached && (now - cached.timestamp) < TTL_MS) {
-        return cached.embedding;
+    if (cached && Date.now() - cached.timestamp < TTL_MS) {
+        counters.hits++;
+        cache.delete(key);
+        cache.set(key, cached);
+        return cached.embedding.slice();
+    }
+    cache.delete(key);
+
+    const existing = inFlight.get(key);
+    if (existing) {
+        counters.coalesced++;
+        const result = (await existing).slice();
+        counters.successfulCoalesced++;
+        return result;
+    }
+    if (inFlight.size >= MAX_IN_FLIGHT) {
+        counters.capacityRejected++;
+        throw new Error('Embedding generation capacity exhausted');
     }
 
-    const result = await Promise.race([
-        AIRouter.routeRequest('embed', {
-            text,
-            options: {
-                preferredProvider: config.ai.embeddings.provider,
-                model: config.ai.embeddings.model,
-                dimensions: EMBEDDING_DIMENSIONS,
-            },
+    counters.providerStarts++;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Keep a slot until the actual provider operation settles, even if the
+    // caller times out. A timeout does not imply cancellation at the provider.
+    const provider = Promise.resolve().then(() => AIRouter.routeRequest('embed', {
+        text,
+        options: {
+            preferredProvider: config.ai.embeddings.provider,
+            model: config.ai.embeddings.model,
+            dimensions: EMBEDDING_DIMENSIONS,
+        },
+    }));
+    const pending = Promise.race([
+        provider,
+        new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Embedding generation timed out after 3500ms')), DEADLINE_MS);
         }),
-        new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('Embedding generation timed out after 3500ms')), 3500)
-        )
-    ]);
-    const embedding: number[] = result?.embedding ?? [];
-    assertEmbeddingDimensions(embedding);
-
-    cache.set(key, { embedding, timestamp: now });
-    evict();
-
-    return embedding;
+    ]).then(result => {
+        const embedding: number[] = result?.embedding ?? [];
+        assertEmbeddingDimensions(embedding);
+        const snapshot = embedding.slice();
+        cache.set(key, { embedding: snapshot, timestamp: Date.now() });
+        evict();
+        return snapshot;
+    }).catch(error => {
+        counters.failures++;
+        throw error;
+    }).finally(() => {
+        if (timer !== undefined) clearTimeout(timer);
+    });
+    inFlight.set(key, pending);
+    // Wait for both the provider and the result processing to settle before
+    // releasing the slot. Consume rejections on this bookkeeping path.
+    void Promise.allSettled([provider, pending]).then(() => {
+        if (inFlight.get(key) === pending) inFlight.delete(key);
+    });
+    return (await pending).slice();
 }
 
-/**
- * Get cache stats for monitoring.
- */
-export function getEmbeddingCacheStats(): { size: number; maxSize: number; hitRate?: number } {
-    return { size: cache.size, maxSize: MAX_ENTRIES };
+/** Process-local counters; providerStarts counts router invocations, not billed attempts. */
+export function getEmbeddingCacheStats() {
+    return {
+        size: cache.size, maxSize: MAX_ENTRIES,
+        inFlight: inFlight.size, maxInFlight: MAX_IN_FLIGHT,
+        ...counters,
+        hitRate: counters.requests ? counters.hits / counters.requests : 0,
+        avoidedRouterCalls: counters.hits + counters.successfulCoalesced,
+    };
 }

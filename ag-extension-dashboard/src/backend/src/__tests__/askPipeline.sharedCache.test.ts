@@ -1,9 +1,12 @@
 import { runAskQuestion } from '@/services/knowledge/askPipeline';
 import { query } from '@/services/databaseService';
+import { resolveUserContext } from '@/services/knowledge/userContext';
+import { cacheSet } from '@/services/cacheService';
+import { coordinateSharedGeneration } from '@/services/knowledge/sharedGenerationLease';
 import { checkExactCachesOnly } from '@/services/knowledge/cacheLookup';
 import { callReasoningAgentic } from '@/services/knowledge/reasoning';
 import { logSearch } from '@/services/knowledge/searchLog';
-import { enqueueKnowledgeReview } from '@/services/knowledge/reviewQueue';
+import { persistKnowledgeReview } from '@/services/knowledge/reviewQueue';
 import { VectorService } from '@/services/vectorService';
 import { findSharedAnswer, knowledgeSourcesRevision, saveSharedAnswer, KNOWLEDGE_BASE_DAYS } from '@/services/knowledge/sharedAnswerCache';
 import type { SearchResult } from '@/services/vectorService';
@@ -11,10 +14,12 @@ import type { ReasoningResult } from '@/services/aiProvider/aiProvider';
 import type { FinalAnswer } from '@/services/knowledge/types';
 
 const ARTICLE = '3f1c2b4a-8d6e-4f7a-9b0c-1d2e3f4a5b6c';
+const ARTICLE_REVISION = 'a'.repeat(64);
 const ANSWER = 'Scout 20 plants in a W pattern each week and record the share with fresh window-pane damage and live larvae [1]. '
     + 'Hand-pick egg masses where practical and keep field margins free of grassy weeds [1]. Ask your local extension office to confirm the action threshold for your maize growth stage.';
 
 jest.mock('@/services/cacheService', () => ({ cacheSet: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('@/services/knowledge/sharedGenerationLease', () => ({ coordinateSharedGeneration: jest.fn() }));
 jest.mock('@/services/databaseService', () => ({ query: jest.fn() }));
 jest.mock('@/services/knowledge/cacheLookup', () => ({ checkExactCachesOnly: jest.fn().mockResolvedValue(null) }));
 jest.mock('@/services/knowledge/sharedAnswerCache', () => ({
@@ -24,7 +29,7 @@ jest.mock('@/services/knowledge/sharedAnswerCache', () => ({
     knowledgeSourcesRevision: jest.fn(),
 }));
 jest.mock('@/services/knowledge/userContext', () => ({
-    resolveUserContext: jest.fn(async () => ({ crop: 'maize', country: 'Kenya', region: 'Nakuru' })),
+    resolveUserContext: jest.fn(async () => ({ crop: 'maize', country: 'Kenya', region: 'Nakuru', retrievalScope: {tenantId:'a1000000-0000-4000-8000-000000000001',role:'extension_officer',farmerId:null} })),
 }));
 jest.mock('@/services/knowledge/reasoning', () => ({
     callReasoningAgentic: jest.fn(),
@@ -43,7 +48,7 @@ jest.mock('@/services/knowledge/visuals', () => ({
 }));
 jest.mock('@/services/knowledge/searchLog', () => ({ logSearch: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('@/services/knowledge/reviewQueue', () => ({
-    enqueueKnowledgeReview: jest.fn().mockResolvedValue('review-1'),
+    persistKnowledgeReview: jest.fn().mockResolvedValue({id:'review-1',reviewStatus:'pending'}),
     reviewTriggerFor: jest.requireActual('@/services/knowledge/reviewQueue').reviewTriggerFor,
 }));
 jest.mock('@/utils/logger', () => ({
@@ -51,7 +56,7 @@ jest.mock('@/utils/logger', () => ({
 }));
 
 const QUESTION = 'How do I control fall armyworm in maize?';
-const REVISION = { articleIds: [ARTICLE], fingerprint: 'as-retrieved' };
+const REVISION = { articleIds: [ARTICLE], fingerprint: 'as-retrieved', publicationOrder: '1' };
 const mockQuery = jest.mocked(query);
 const TENANT = 'a1000000-0000-4000-8000-000000000001';
 
@@ -62,11 +67,11 @@ describe('answers shared between users', () => {
             ? { rows: [{ tenant_id: TENANT }], rowCount: 1 }
             // The partner library holds no recording of this article.
             : /content_partner_grants/.test(sql) ? { rows: [], rowCount: 0 }
-            : { rows: [{ id: ARTICLE, content_origin: 'organisation' }], rowCount: 1 }) as never);
+            : { rows: [{ id: ARTICLE, content_origin: 'organisation', article_revision: ARTICLE_REVISION }], rowCount: 1 }) as never);
         jest.mocked(VectorService.hybridSearch).mockResolvedValue([{
             id: ARTICLE,
             content: 'Scout maize weekly for fall armyworm; record fresh damage and live larvae before deciding on control.',
-            metadata: { retrieval: { vectorSimilarity: 0.8 }, title: 'Fall armyworm scouting guide', country: 'Kenya', contentOrigin: 'internal' },
+            metadata: { retrieval: { vectorSimilarity: 0.8 }, title: 'Fall armyworm scouting guide', country: 'Kenya', contentOrigin: 'internal', articleRevision: ARTICLE_REVISION },
             score: 0.9,
         }]);
         jest.mocked(callReasoningAgentic).mockResolvedValue({ answer: ANSWER, reasoning: 'From the scouting guide.' });
@@ -90,7 +95,7 @@ describe('answers shared between users', () => {
     it('answers from the shared cache without searching or calling the AI, and records the question once', async () => {
         const stored: FinalAnswer = {
             answer: ANSWER, reasoning: 'From the scouting guide.', answerMode: 'generated',
-            contextUsed: [{ id: ARTICLE, content: 'Guide', metadata: { title: 'Guide', contentOrigin: 'internal' }, score: 0.9 }], cached: true,
+            contextUsed: [{ id: ARTICLE, content: 'Guide', metadata: { title: 'Guide', contentOrigin: 'internal', articleRevision: ARTICLE_REVISION }, score: 0.9 }], cached: true,
         };
         jest.mocked(findSharedAnswer).mockResolvedValueOnce(stored);
 
@@ -112,7 +117,7 @@ describe('answers shared between users', () => {
             contextUsed: [{
                 id: ARTICLE,
                 content: 'Partner transcript.',
-                metadata: { title: 'Guide', contentOrigin: 'partner_recording' },
+                metadata: { title: 'Guide', contentOrigin: 'partner_recording', articleRevision: ARTICLE_REVISION },
                 score: 0.9,
             }],
             cached: true,
@@ -132,7 +137,7 @@ describe('answers shared between users', () => {
             contextUsed: [{
                 id: ARTICLE,
                 content: 'Partner transcript about scouting maize for fall armyworm.',
-                metadata: { title: 'Partner guide', country: 'Kenya', contentOrigin: 'partner_recording' },
+                metadata: { title: 'Partner guide', country: 'Kenya', contentOrigin: 'partner_recording', articleRevision: ARTICLE_REVISION },
                 score: 0.9,
             }],
             cached: true,
@@ -142,7 +147,7 @@ describe('answers shared between users', () => {
             if (/content_partner_grants/.test(sql)) {
                 return { rows: [{ id: ARTICLE, granted: params?.[1] === grantedTo }], rowCount: 1 } as never;
             }
-            return { rows: [{ id: ARTICLE, content_origin: 'partner_recording' }], rowCount: 1 } as never;
+            return { rows: [{ id: ARTICLE, content_origin: 'partner_recording', article_revision: ARTICLE_REVISION }], rowCount: 1 } as never;
         });
 
         it('is reused by someone whose organisation holds the partner\'s grant', async () => {
@@ -162,13 +167,14 @@ describe('answers shared between users', () => {
     });
 
     it('queues a cached high-impact answer and exposes its pending review state', async () => {
-        jest.mocked(findSharedAnswer).mockResolvedValueOnce({
+        jest.mocked(resolveUserContext).mockResolvedValueOnce({ crop: 'maize', country: 'Kenya', region: 'Nakuru', retrievalScope: { tenantId: TENANT, role: 'farmer', farmerId: 'profile-1' } });
+        jest.mocked(checkExactCachesOnly).mockResolvedValueOnce({
             answer: 'Apply a fungicide at 2 ml per litre of water.',
             reasoning: 'Treatment suggestion.',
             contextUsed: [{
                 id: ARTICLE,
                 content: 'A locally relevant guide.',
-                metadata: { title: 'Guide', contentOrigin: 'internal' },
+                metadata: { title: 'Guide', contentOrigin: 'internal', articleRevision: ARTICLE_REVISION },
                 score: 0.9,
             }],
             cached: true,
@@ -177,15 +183,23 @@ describe('answers shared between users', () => {
         const result = await runAskQuestion('user-2', 'How should I treat maize leaf rust?', undefined, { language: 'en' });
 
         expect(result.reviewStatus).toBe('pending');
-        expect(enqueueKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({
+        expect(persistKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({
             userId: 'user-2',
+            expectedTenantId: TENANT,
+            expectedScope: {tenantId:TENANT,role:'farmer',farmerId:'profile-1'},
             question: 'How should I treat maize leaf rust?',
             trigger: expect.any(String),
+            recommendation: 'Apply a fungicide at 2 ml per litre of water.',
+            provenance: expect.objectContaining({origin:'cached',candidateHash:expect.stringMatching(/^[0-9a-f]{64}$/),deliveredHash:expect.stringMatching(/^[0-9a-f]{64}$/)}),
         }));
-        expect(logSearch).toHaveBeenCalledTimes(1);
+        expect(logSearch).not.toHaveBeenCalled();
+        expect(persistKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({history:expect.objectContaining({answer:result.answer})}));
+        expect(result.answer).not.toContain('Apply a fungicide at 2 ml per litre of water.');
+        expect(logSearch).not.toHaveBeenCalledWith(expect.anything(),expect.anything(),expect.anything(),expect.anything(),'Apply a fungicide at 2 ml per litre of water.',expect.anything(),expect.anything());
     });
 
     it('queues a generated high-impact answer and returns its pending review state', async () => {
+        jest.mocked(resolveUserContext).mockResolvedValueOnce({ crop: 'maize', country: 'Kenya', region: 'Nakuru', retrievalScope: { tenantId: TENANT, role: 'farmer', farmerId: 'profile-1' } });
         jest.mocked(callReasoningAgentic).mockResolvedValueOnce({
             answer: 'Apply a fungicide at 2 ml per litre of water.',
             reasoning: 'Treatment suggestion.',
@@ -194,11 +208,42 @@ describe('answers shared between users', () => {
         const result = await runAskQuestion('user-1', 'How should I treat maize leaf rust?', undefined, { language: 'en' });
 
         expect(result.reviewStatus).toBe('pending');
-        expect(enqueueKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({
+        expect(persistKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({
             userId: 'user-1',
+            expectedTenantId: TENANT,
+            expectedScope: {tenantId:TENANT,role:'farmer',farmerId:'profile-1'},
             question: 'How should I treat maize leaf rust?',
             trigger: expect.any(String),
+            recommendation: 'Apply a fungicide at 2 ml per litre of water.',
+            provenance: expect.objectContaining({origin:'generated',candidateHash:expect.stringMatching(/^[0-9a-f]{64}$/),deliveredHash:expect.stringMatching(/^[0-9a-f]{64}$/)}),
         }));
+        expect(result.answer).not.toContain('Apply a fungicide at 2 ml per litre of water.');
+        expect(JSON.stringify(result)).not.toContain('candidateHash');
+        expect(logSearch).not.toHaveBeenCalled();
+        expect(persistKnowledgeReview).toHaveBeenCalledWith(expect.objectContaining({history:expect.objectContaining({answer:result.answer})}));
+    });
+
+    it.each(['pending', 'unavailable'] as const)('does not cache review-bound generated answers (%s)', async (status) => {
+        jest.mocked(persistKnowledgeReview).mockResolvedValueOnce(status === 'pending' ? {id:'review-id',reviewStatus:'pending'} : null);
+        jest.mocked(callReasoningAgentic).mockResolvedValueOnce({
+            answer: 'Apply a fungicide at 2 ml per litre of water. '.repeat(8),
+            reasoning: 'Treatment suggestion.',
+        });
+        const result = await runAskQuestion('user-1', 'How should I treat maize leaf rust?', undefined, { language: 'en' });
+        expect(result.reviewStatus).toBe(status);
+        expect(logSearch).not.toHaveBeenCalled();
+        expect(cacheSet).not.toHaveBeenCalled();
+        expect(saveSharedAnswer).not.toHaveBeenCalled();
+        expect(result.answer).not.toContain('Apply a fungicide at 2 ml per litre');
+    });
+
+    it.each(['pending', 'unavailable'] as const)('regenerates instead of reusing a review-bound cache entry (%s)', async (reviewStatus) => {
+        const cached: FinalAnswer = { answer: ANSWER, reasoning: '', contextUsed: [], cached: true, reviewStatus };
+        jest.mocked(checkExactCachesOnly).mockResolvedValueOnce(cached);
+        jest.mocked(findSharedAnswer).mockResolvedValueOnce(cached);
+        const result = await runAskQuestion('user-1', QUESTION, undefined, { language: 'en' });
+        expect(callReasoningAgentic).toHaveBeenCalledTimes(1);
+        expect(result.cached).toBe(false);
     });
 
     it("prefers the user's own cached answer over a shared one", async () => {
@@ -215,6 +260,28 @@ describe('answers shared between users', () => {
         expect(findSharedAnswer).not.toHaveBeenCalled();
         expect(callReasoningAgentic).toHaveBeenCalledTimes(1);
         expect(saveSharedAnswer).toHaveBeenCalledTimes(1);
+    });
+
+    it('revalidates and records a coordinated follower answer independently', async () => {
+        const previous = process.env.SHARED_GENERATION_COORDINATION_ENABLED;
+        process.env.SHARED_GENERATION_COORDINATION_ENABLED = 'true';
+        try {
+            const stored: FinalAnswer = { answer: ANSWER, reasoning: 'From the guide.', answerMode: 'generated', cached: true,
+                contextUsed: [{ id: ARTICLE, content: 'Guide', metadata: { title: 'Guide', contentOrigin: 'internal', articleRevision: ARTICLE_REVISION }, score: 0.9 }] };
+            jest.mocked(findSharedAnswer).mockResolvedValueOnce(null).mockResolvedValueOnce(stored);
+            jest.mocked(coordinateSharedGeneration).mockImplementationOnce(async (_key, reuse, deliver, generate) => {
+                const hit = await reuse();
+                return hit ? deliver(hit) : generate(false);
+            });
+            const result = await runAskQuestion('user-2', QUESTION, undefined, { language: 'en' });
+            expect(coordinateSharedGeneration).toHaveBeenCalledTimes(1);
+            expect(result.cached).toBe(true);
+            expect(callReasoningAgentic).not.toHaveBeenCalled();
+            expect(logSearch).toHaveBeenCalledTimes(1);
+        } finally {
+            if (previous === undefined) delete process.env.SHARED_GENERATION_COORDINATION_ENABLED;
+            else process.env.SHARED_GENERATION_COORDINATION_ENABLED = previous;
+        }
     });
 
     it('does not share an answer written from tool output such as a weather forecast', async () => {

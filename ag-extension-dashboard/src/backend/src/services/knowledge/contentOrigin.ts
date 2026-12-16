@@ -28,6 +28,27 @@ export function currentContentOriginColumn(table = 'knowledge_articles'): string
             THEN NULL ELSE ${table}.content_origin END AS content_origin`;
 }
 
+/** Hash the complete grounding-relevant article row in the retrieval statement's snapshot.
+ * JSON array boundaries preserve nulls, field order and array element boundaries.
+ * Uses PostgreSQL's built-in SHA-256 (no extension dependency).
+ */
+export function articleRevisionColumn(table = 'knowledge_articles'): string {
+    return `encode(sha256(convert_to(jsonb_build_array(
+        ${table}.id,${table}.title,${table}.content,${table}.category,
+        ${table}.crops,${table}.tags,${table}.regions,${table}.source,
+        ${table}.source_url,${table}.content_type,${table}.content_origin
+    )::text,'UTF8')),'hex') AS article_revision`;
+}
+
+export async function getCurrentArticleRevisions(articleIds: string[]): Promise<Map<string, string>> {
+    if (!articleIds.length) return new Map();
+    const { rows } = await query<{ id: string; article_revision: string }>(
+        `SELECT id, ${articleRevisionColumn()} FROM knowledge_articles WHERE id = ANY($1::uuid[])`,
+        [articleIds], { statementTimeoutMs: 1500 },
+    );
+    return new Map(rows.map(row => [row.id, row.article_revision]));
+}
+
 /**
  * Record an article's origin when the app creates it. Written with the article, not with its
  * embedding: an article saved while no embedding provider answers is indexed later by the backfill.

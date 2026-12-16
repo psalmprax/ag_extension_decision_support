@@ -61,3 +61,23 @@ export const fetchUploadScanSummary = async (): Promise<UploadScanSummary> => {
   const response = await apiClient.get<{ success: boolean; data: UploadScanSummary }>('/system/health/uploads');
   return response.data.data;
 };
+
+/** Aggregate operational counts only; no farmer or candidate evidence is returned. */
+export interface AdvisoryReviewBacklog {
+  pending: number;
+  due: number;
+  dead_letters: number;
+  exhausted: number;
+  oldest_pending_at: string | null;
+}
+
+export const fetchAdvisoryReviewBacklog = async (): Promise<AdvisoryReviewBacklog> => {
+  const response = await apiClient.get<{ success: boolean; data: AdvisoryReviewBacklog }>('/system/health/advisory-reviews');
+  return response.data.data;
+};
+
+/** Explicit operator action. Do not attach an automatic retry key to a batch mutation. */
+export const requeueAdvisoryReviews = async (): Promise<{ requeued: number }> => {
+  const response = await apiClient.post<{ success: boolean; data: { requeued: number } }>('/system/health/advisory-reviews/requeue-failed');
+  return response.data.data;
+};

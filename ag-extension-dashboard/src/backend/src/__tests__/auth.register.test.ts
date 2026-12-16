@@ -26,7 +26,6 @@ jest.mock('@/routes/auth/passwordReset', () => ({
 // routers, whose dependencies are irrelevant here and would have to be mocked.
 import registerRouter from '@/routes/auth/register';
 import { query } from '@/services/databaseService';
-import { logger } from '@/utils/logger';
 
 interface ManagerRow {
     id: string;
@@ -83,7 +82,7 @@ describe('POST /api/auth/register', () => {
         jest.clearAllMocks();
     });
 
-    it('stores the legacy phoneNumber field as phone and links the officer to their regional manager', async () => {
+    it('stores the legacy phoneNumber field without granting regional manager or tenant membership', async () => {
         installDb([{ id: 'rm-lilongwe', region: 'Lilongwe', country: 'Malawi' }]);
 
         const res = await request(app)
@@ -95,10 +94,11 @@ describe('POST /api/auth/register', () => {
         expect(params[5]).toBe('Lilongwe'); // region
         expect(params[6]).toBe('Malawi'); // country
         expect(params[7]).toBe('+265991234567'); // phone (from phoneNumber)
-        expect(params[8]).toBe('rm-lilongwe'); // manager_id
+        expect(params[8]).toBeNull(); // manager_id
+        expect(mockQuery.mock.calls.some(([sql]) => /role = 'regional_manager'|UPDATE users u SET tenant_id/i.test(String(sql)))).toBe(false);
 
         expect(res.body.success).toBe(true);
-        expect(res.body.data.managerAssigned).toBe(true);
+        expect(res.body.data.managerAssigned).toBe(false);
         expect(res.body.data.user).toMatchObject({
             email: 'officer@example.com',
             role: 'extension_officer',
@@ -129,7 +129,7 @@ describe('POST /api/auth/register', () => {
         expect(userInsertParams()[7]).toBe('+265991111111');
     });
 
-    it('bridges the country-list region spelling to the manager region', async () => {
+    it('keeps self-reported region without converting it into a manager link', async () => {
         installDb([{ id: 'rm-lilongwe', region: 'Lilongwe', country: 'Malawi' }]);
 
         await request(app)
@@ -137,7 +137,8 @@ describe('POST /api/auth/register', () => {
             .send(officerSignup({ region: 'Central Region (Lilongwe)' }))
             .expect(201);
 
-        expect(userInsertParams()[8]).toBe('rm-lilongwe');
+        expect(userInsertParams()[5]).toBe('Central Region (Lilongwe)');
+        expect(userInsertParams()[8]).toBeNull();
     });
 
     it('still creates the account when no regional manager covers the region', async () => {
@@ -150,9 +151,7 @@ describe('POST /api/auth/register', () => {
 
         expect(userInsertParams()[8]).toBeNull();
         expect(res.body.data.managerAssigned).toBe(false);
-        expect(logger.info).toHaveBeenCalledWith(
-            expect.stringContaining('no regional manager matched region "Nairobi"')
-        );
+        expect(mockQuery.mock.calls.some(([sql]) => /UPDATE users u SET tenant_id/i.test(String(sql)))).toBe(false);
     });
 
     it('leaves farmers unassigned and never looks up a manager for them', async () => {

@@ -58,12 +58,12 @@ describe('Admin demo record inspection', () => {
 
     it.each(['', '?dataset=live'])('excludes demo users by default and for explicit live scope: %s', async suffix => {
         expect((await request(app).get(`/users${suffix}`)).status).toBe(200);
-        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('WHERE COALESCE(is_demo, false) = $1'), [false]);
+        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('WHERE COALESCE(is_demo, false) = $1'), [false, 'test-user', 'admin', false]);
     });
 
     it('allows an admin to explicitly inspect only demo users', async () => {
         expect((await request(app).get('/users?dataset=demo')).status).toBe(200);
-        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('WHERE COALESCE(is_demo, false) = $1'), [true]);
+        expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('WHERE COALESCE(is_demo, false) = $1'), [true, 'test-user', 'admin', false]);
     });
 
     it.each(['live', 'demo'])('preserves %s scope in the legacy user-column fallback', async dataset => {
@@ -72,7 +72,8 @@ describe('Admin demo record inspection', () => {
         expect(mockQuery).toHaveBeenCalledTimes(2);
         for (const [sql, values] of mockQuery.mock.calls) {
             expect(sql).toContain('WHERE COALESCE(is_demo, false) = $1');
-            expect(values).toEqual([dataset === 'demo']);
+            expect(values).toEqual([dataset === 'demo', 'test-user', 'admin', false]);
+            expect(sql).toContain('directory_actor.is_system_admin = true');
         }
     });
 

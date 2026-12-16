@@ -5,7 +5,6 @@ import { VectorService, type SearchResult } from '@/services/vectorService';
 import { createHash } from 'crypto';
 import { cacheSet } from '@/services/cacheService';
 import { logger } from '@/utils/logger';
-import { getPrincipalTenantId } from '@/services/dataGovernanceService';
 import { extractAgronomicIntakeContext, normalizeAgronomicQuery, isAgronomicContent } from '@/utils/agronomicQueryNormalizer';
 import { checkExactCachesOnly } from '@/services/knowledge/cacheLookup';
 import { enrichContextWithWebFallbacks } from '@/services/knowledge/webEnrichment';
@@ -19,7 +18,7 @@ import { logSearch } from '@/services/knowledge/searchLog';
 import { agronomicSafetyGuard } from '@/services/security/agronomicSafetyGuard';
 import { buildObservationContext, decidePreDelivery } from '@/services/agroDecisionIntelligence';
 import { getAdvisoryMessages } from '@/services/knowledge/advisoryLanguage';
-import { enqueueKnowledgeReview, reviewTriggerFor, type ReviewTrigger } from '@/services/knowledge/reviewQueue';
+import { persistKnowledgeReview, reviewTriggerFor, type ReviewTrigger, type KnowledgeReviewHistory } from '@/services/knowledge/reviewQueue';
 import {
     buildAdvisoryEvidence,
     hasExplicitAdvisoryGeography,
@@ -30,9 +29,11 @@ import {
 import type { AskOptions, FinalAnswer, KnowledgeAttachment, ReasonOptions } from '@/services/knowledge/types';
 import { AdvisoryTimeoutError, withAdvisoryTimeout } from './advisoryRuntime';
 import { selectEvidence } from './relevanceGate';
-import { getCurrentContentOrigins } from './contentOrigin';
+import { coordinateSharedGeneration } from './sharedGenerationLease';
+import { getCurrentArticleRevisions, getCurrentContentOrigins, isArticleId } from './contentOrigin';
 import {
     ADVISORY_CACHE_VERSION,
+    isReviewBoundAnswer,
     findSharedAnswer,
     knowledgeSourcesRevision,
     mayBeShared,
@@ -96,12 +97,15 @@ async function revalidateCachedSources(
     reasonOptions: ReasonOptions,
 ): Promise<SearchResult[] | null> {
     const articleIds = [...new Set(cachedAnswer.contextUsed
-        .filter(source => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(source.id)))
+        .filter(source => isArticleId(String(source.id)))
         .map(source => String(source.id)))];
     let currentOrigins = new Map<string, string | null>();
+    let currentRevisions = new Map<string, string>();
     if (articleIds.length) {
         try {
             currentOrigins = await getCurrentContentOrigins(articleIds);
+            if (articleIds.some(id => !currentOrigins.has(id))) return null;
+            currentRevisions = await getCurrentArticleRevisions(articleIds);
         } catch (error) {
             logger.warn('Could not revalidate cached article origins; discarding cached advisory.', error);
             return null;
@@ -112,7 +116,10 @@ async function revalidateCachedSources(
         const id = String(source.id);
         if (!articleIds.includes(id)) return source;
         const metadata = source.metadata as Record<string, unknown>;
-        if (typeof metadata.contentOrigin === 'string' && !currentOrigins.has(id)) return null;
+        // A missing database row invalidates the whole generated answer, regardless of its cached origin label.
+        if (!currentOrigins.has(id) || typeof metadata.articleRevision !== 'string' ||
+            !/^[a-f0-9]{64}$/.test(metadata.articleRevision) ||
+            currentRevisions.get(id) !== metadata.articleRevision) return null;
         return { ...source, metadata: { ...metadata, contentOrigin: currentOrigins.get(id) ?? undefined } };
     });
     if (sources.some(source => source === null)) return null;
@@ -162,16 +169,30 @@ function answerAfterPreDelivery(
 async function queueKnowledgeReview(
     userId: string,
     question: string,
-    recommendation: string,
+    answer: { candidate: string; delivered: string; origin: 'generated' | 'cached' | 'extractive'; history: KnowledgeReviewHistory },
     evidence: ReturnType<typeof validateAdvisoryCitations>['evidence'],
     safetyPassed: boolean,
     deliveryDecision: ReturnType<typeof preDeliveryAnswer>,
-): Promise<FinalAnswer['reviewStatus']> {
+    expectedTenantId: string | null,
+    requestKeyHash?: string,
+    retrievalScope?: ReasonOptions['retrievalScope'],
+): Promise<{ status: NonNullable<FinalAnswer['reviewStatus']>; historyHandled: boolean; requestConflict?: boolean }> {
     const trigger: ReviewTrigger | null = reviewTriggerFor(evidence, safetyPassed) ??
         (deliveryDecision.requiresHumanReview ? 'claim_not_adjudicated' : null);
-    if (!trigger) return 'not_required';
-    const reviewId = await enqueueKnowledgeReview({ userId, question, recommendation, trigger });
-    return reviewId ? 'pending' : 'unavailable';
+    if (!trigger && !requestKeyHash) return { status: 'not_required', historyHandled: false };
+    const persisted = await persistKnowledgeReview({
+        userId, expectedTenantId, question, recommendation: answer.candidate, trigger, requestKeyHash, expectedScope: retrievalScope ?? null, history: answer.history,
+        provenance: {
+            version: 1,
+            origin: answer.origin,
+            candidateHash: createHash('sha256').update(answer.candidate).digest('hex'),
+            deliveredHash: createHash('sha256').update(answer.delivered).digest('hex'),
+            decisionHash: deliveryDecision.decisionHash,
+            evidenceStatus: evidence.status,
+        },
+    });
+    if (persisted?.reviewStatus === 'conflict') return { status: 'unavailable', historyHandled: true, requestConflict: true };
+    return { status: persisted?.reviewStatus ?? 'unavailable', historyHandled: true };
 }
 
 const HISTORY_WRITE_TIMEOUT_MS = 2000;
@@ -201,14 +222,20 @@ function logSearchWithTimeout(...args: Parameters<typeof logSearch>): void {
     });
 }
 
-async function cacheAndLogResponse(userId: string, queryText: string, attachments: KnowledgeAttachment[] | undefined, redisKey: string, queryCategories: string[], response: FinalAnswer): Promise<void> {
+/** Unknown database-source revisions cannot be safely cached. */
+function hasArticleRevisions(sources: SearchResult[]): boolean {
+    return sources.every(source => !isArticleId(String(source.id)) ||
+        (typeof source.metadata.articleRevision === 'string' && /^[a-f0-9]{64}$/.test(source.metadata.articleRevision)));
+}
+
+async function cacheAndLogResponse(userId: string, queryText: string, attachments: KnowledgeAttachment[] | undefined, redisKey: string, queryCategories: string[], response: FinalAnswer, historyHandled: boolean): Promise<void> {
     const isAnswerValid = response.answer &&
         typeof response.answer === 'string' &&
         response.answer.length >= 200 &&
         !response.answer.includes('AI assistant is currently unavailable') &&
         !response.answer.includes('No context found in knowledge base');
 
-    if (!attachments || attachments.length === 0) {
+    if ((!attachments || attachments.length === 0) && !isReviewBoundAnswer(response) && hasArticleRevisions(response.contextUsed)) {
         if (isAnswerValid) {
             const ttl = queryCategories.some(category => ['market_prices', 'climate_and_weather'].includes(category)) ? 60 : 3600;
             cacheSet(redisKey, JSON.stringify(response), ttl).catch(e => logger.error('Failed to set Redis exact cache:', e));
@@ -217,7 +244,7 @@ async function cacheAndLogResponse(userId: string, queryText: string, attachment
         }
     }
 
-    logSearchWithTimeout(
+    if (!historyHandled) logSearchWithTimeout(
         userId, queryText, queryCategories[0] || 'general_inquiry', undefined,
         response.answer, response.reasoning, response.visuals
     );
@@ -261,10 +288,11 @@ interface AnswerCacheKeys {
 }
 
 /** Keep the answer for other people who ask the same thing, when it is safe to share. */
-function shareIfSafe(keys: AnswerCacheKeys, candidate: SharedAnswerCandidate): void {
-    if (!keys.sourcesRevision) return;
+function shareIfSafe(keys: AnswerCacheKeys, candidate: SharedAnswerCandidate): Promise<void> | undefined {
+    if (!keys.sourcesRevision || !hasArticleRevisions(candidate.response.contextUsed)) return;
     const days = sharedAnswerDays(candidate);
-    if (days !== null) void saveSharedAnswer(keys.sharedKey, candidate.response, days, keys.sourcesRevision);
+    if (days !== null) return saveSharedAnswer(keys.sharedKey, candidate.response, days, keys.sourcesRevision);
+    return undefined;
 }
 
 /** Post-process, attach context, cache-and-log, and return the final answer payload. */
@@ -276,7 +304,8 @@ async function finalizeAnswer(
     contextResults: SearchResult[],
     reasoningResult: ReasoningResult,
     attachments: KnowledgeAttachment[] | undefined,
-    options?: ReasonOptions
+    options?: ReasonOptions,
+    awaitSharedPublication = false,
 ): Promise<FinalAnswer> {
     const evidence = await buildAdvisoryEvidence(contextResults, options);
     if (typeof reasoningResult?.answer !== 'string' || !reasoningResult.answer.trim()) {
@@ -318,13 +347,20 @@ async function finalizeAnswer(
         deliveryDecision,
         cached: false
     };
-    response.reviewStatus = await queueKnowledgeReview(
-        userId, queryText, deliveryAnswer, validated.evidence,
-        guarded.boundaryCheck.safe, deliveryDecision,
+    const review = await queueKnowledgeReview(
+        userId, queryText, { candidate: reasoningResult.answer, delivered: deliveryAnswer, origin: 'generated',
+            history: { answer: response.answer, reasoning: response.reasoning, visuals: response.visuals, category: queryCategories[0] || 'general_inquiry' } }, validated.evidence,
+        guarded.boundaryCheck.safe, deliveryDecision, options?.tenantId ?? null, options?.requestKeyHash, options?.retrievalScope,
     );
+    response.reviewStatus = review.status;
+    if (review.requestConflict) response.requestConflict = true;
 
-    await cacheAndLogResponse(userId, queryText, attachments, keys.redisKey, queryCategories, response);
-    shareIfSafe(keys, { response, categories: queryCategories, attachments, toolsUsed: reasoningResult.toolsUsed });
+    await cacheAndLogResponse(userId, queryText, attachments, keys.redisKey, queryCategories, response, review.historyHandled);
+    const publication = shareIfSafe(keys, { response, categories: queryCategories, attachments, toolsUsed: reasoningResult.toolsUsed });
+    if (awaitSharedPublication && publication) {
+        try { await withAdvisoryTimeout(() => publication, 1500, 'Shared answer publication'); }
+        catch { logger.warn('Shared answer publication exceeded its coordination budget'); }
+    }
     return response;
 }
 
@@ -371,7 +407,7 @@ export async function categorizeQuery(queryText: string, options?: ReasonOptions
     } catch (error) {
         const isTimeout = (error as Error).message?.includes('categorizeQuery timed out');
         if (isTimeout) {
-            logger.warn(`categorizeQuery timeout for: "${queryText.substring(0, 80)}" — falling back to general_inquiry`);
+            logger.warn('categorizeQuery timeout — falling back to general_inquiry');
         } else {
             logger.error('categorizeQuery failed:', error);
         }
@@ -388,7 +424,8 @@ async function lookupCachedAnswer(
 ): Promise<FinalAnswer | null> {
     if (options?.bypassCache || attachments?.length) return null;
     try {
-        return await withAdvisoryTimeout(lookup, 2000, label);
+        const cached = await withAdvisoryTimeout(lookup, 2000, label);
+        return cached && !isReviewBoundAnswer(cached) ? cached : null;
     } catch (error) {
         logger.warn(`${label} unavailable; generating a fresh answer:`, error);
         return null;
@@ -464,16 +501,6 @@ function resolveLocationContext(
     };
 }
 
-/** The asker's organisation, or none when it cannot be read: then no partner recording grounds the answer. */
-async function askerTenantSafely(userId: string): Promise<string | null> {
-    if (!userId) return null;
-    try {
-        return await getPrincipalTenantId(userId);
-    } catch (error) {
-        logger.warn('Could not read the asker\'s organisation; partner recordings will not ground this answer:', error);
-        return null;
-    }
-}
 
 async function resolveUserContextSafely(userId: string, queryText: string): Promise<UserLocation> {
     try {
@@ -547,11 +574,14 @@ async function buildFallbackResponse(
         deliveryDecision,
     };
     if (response.answerMode !== 'unavailable') {
-        response.reviewStatus = await queueKnowledgeReview(
-            userId, queryText, response.answer, validated.evidence,
-            guarded.boundaryCheck.safe, deliveryDecision,
+        const review = await queueKnowledgeReview(
+            userId, queryText, { candidate: fallback.answer, delivered: response.answer, origin: fallback.cached ? 'cached' : 'extractive',
+                history: { answer: response.answer, reasoning: response.reasoning, visuals: response.visuals, category: queryCategories[0] } }, validated.evidence,
+            guarded.boundaryCheck.safe, deliveryDecision, reasonOptions.tenantId ?? null, reasonOptions.requestKeyHash, reasonOptions.retrievalScope,
         );
-        logSearchWithTimeout(userId, queryText, queryCategories[0], undefined, response.answer, response.reasoning, response.visuals);
+        response.reviewStatus = review.status;
+        if (review.requestConflict) response.requestConflict = true;
+        if (!review.historyHandled) logSearchWithTimeout(userId, queryText, queryCategories[0], undefined, response.answer, response.reasoning, response.visuals);
     } else {
         response.reviewStatus = 'not_required';
     }
@@ -566,35 +596,44 @@ export async function runAskQuestion(
 ): Promise<FinalAnswer> {
     const extractedQuery = extractAgronomicIntakeContext(queryText);
     const cleanQueryText = normalizeAgronomicQuery(extractedQuery.query);
-    logger.info(`Getting RAG-based answer for query: "${queryText}" (normalized: "${cleanQueryText}", User: ${userId}, Attachments: ${attachments?.length || 0}, PreferredProvider: ${options?.preferredProvider || 'default'}, BypassCache: ${Boolean(options?.bypassCache)})`);
+    logger.info('Getting RAG-based knowledge answer', { attachmentCount: attachments?.length || 0, bypassCache: Boolean(options?.bypassCache) });
 
     const userContext: UserLocation & { tenantId?: string | null } = await resolveUserContextSafely(userId, cleanQueryText);
     const locationContext = resolveLocationContext(cleanQueryText, options, extractedQuery.context, userContext);
-    const tenantId = await askerTenantSafely(userId);
+    const retrievalScope = userContext.retrievalScope ?? null;
+    const tenantId = retrievalScope?.tenantId ?? null;
     Object.assign(userContext, locationContext, { tenantId });
-    const reasonOptions: ReasonOptions = { ...options, ...extractedQuery.context, ...locationContext, tenantId };
+    const reasonOptions: ReasonOptions = { ...options, ...extractedQuery.context, ...locationContext, tenantId, retrievalScope };
     const scope = createHash('sha256').update(JSON.stringify({
-        userId, query: cleanQueryText, country: userContext.country,
-        region: reasonOptions.region, language: options?.language,
+        userId, tenantId, retrievalRole: retrievalScope?.role, farmerId: retrievalScope?.farmerId, query: cleanQueryText, country: userContext.country,
+        region: reasonOptions.region, location: userContext.location, lat: userContext.lat, lng: userContext.lng,
+        crop: userContext.crop, language: options?.language,
         provider: options?.preferredProvider, day: new Date().toISOString().slice(0, 10),
         allowTools: options?.allowTools,
         locationZone: reasonOptions.locationZone, soil: reasonOptions.soil,
         water: reasonOptions.water, goal: reasonOptions.goal,
     })).digest('hex');
     const redisKey = `rag:${ADVISORY_CACHE_VERSION}:${scope}`;
+    // Shared reuse is restricted to confirmed non-farmer scope and broad geography.
+    // Missing scope/language or farm-specific context must not enter this cache.
+    const sharedEligible = Boolean(options?.language?.trim() && retrievalScope &&
+        retrievalScope.role !== 'farmer' && !retrievalScope.farmerId &&
+        userContext.lat === undefined && userContext.lng === undefined &&
+        (!userContext.location || userContext.location === reasonOptions.region));
     const sharedKey = sharedAnswerKey({
         question: cleanQueryText, country: userContext.country, region: reasonOptions.region,
         language: options?.language, locationZone: reasonOptions.locationZone, soil: reasonOptions.soil,
         water: reasonOptions.water, goal: reasonOptions.goal, provider: options?.preferredProvider,
+        tenantId, role: retrievalScope?.role, crop: userContext.crop, allowTools: options?.allowTools,
     });
 
     // This user's context-scoped answer first, then one given to someone else for the same
     // question, place and language from real sources.
     const cachedAnswer =
         await lookupCachedAnswer(() => checkExactCachesOnly(cleanQueryText, redisKey, true), 'Knowledge answer cache', attachments, options) ??
-        await lookupCachedAnswer(() => findSharedAnswer(sharedKey), 'Shared answer cache', attachments, options);
+        (sharedEligible ? await lookupCachedAnswer(() => findSharedAnswer(sharedKey), 'Shared answer cache', attachments, options) : null);
     if (cachedAnswer) {
-        logger.info(`Answer cache HIT (pre-categorization) for query: "${cleanQueryText}"`);
+        logger.info('Knowledge answer cache hit (pre-categorization)');
         // A cache entry cannot survive a change in source permissions. If any source
         // is no longer eligible, drop the old generated text and continue through fresh retrieval.
         const currentSources = await revalidateCachedSources(cachedAnswer, reasonOptions);
@@ -620,13 +659,27 @@ export async function runAskQuestion(
 
     // Fingerprint the sources now, before the answer is written from them (see saveSharedAnswer).
     // An answer whose language was not set is never handed to someone else: it may be in any language.
-    const sourcesRevision = options?.language?.trim() && mayBeShared(queryCategories, attachments) ? await knowledgeSourcesRevision(contextResults) : null;
+    const sourcesRevision = sharedEligible && mayBeShared(queryCategories, attachments) ? await knowledgeSourcesRevision(contextResults) : null;
 
-    try {
-        const reasoningResult = await callReasoningAgentic(contextText, cleanQueryText, attachments, reasonOptions, queryCategories);
-        return await finalizeAnswer(userId, cleanQueryText, { redisKey, sharedKey, sourcesRevision }, queryCategories, contextResults, reasoningResult, attachments, reasonOptions);
-    } catch (error) {
-        const fallback = handleAskQuestionFallback(cleanQueryText, contextResults, error);
-        return await buildFallbackResponse(userId, cleanQueryText, queryCategories, fallback, reasonOptions);
+    const generate = async (awaitPublication = false): Promise<FinalAnswer> => {
+        try {
+            const reasoningResult = await callReasoningAgentic(contextText, cleanQueryText, attachments, reasonOptions, queryCategories);
+            return await finalizeAnswer(userId, cleanQueryText, { redisKey, sharedKey, sourcesRevision }, queryCategories, contextResults, reasoningResult, attachments, reasonOptions, awaitPublication);
+        } catch (error) {
+            const fallback = handleAskQuestionFallback(cleanQueryText, contextResults, error);
+            return await buildFallbackResponse(userId, cleanQueryText, queryCategories, fallback, reasonOptions);
+        }
+    };
+    // Opt-in coordination for broadly scoped, knowledge-only requests. Never
+    // share raw provider outputs or request-specific review/history operations.
+    if (process.env.SHARED_GENERATION_COORDINATION_ENABLED !== 'true' || options?.bypassCache ||
+        !sharedEligible || !sourcesRevision || !contextResults.length || !contextResults.every(source => isArticleId(String(source.id)))) {
+        return generate();
     }
+    return coordinateSharedGeneration(sharedKey, async () => {
+        const cached = await lookupCachedAnswer(() => findSharedAnswer(sharedKey), 'Shared generation cache', attachments, options);
+        if (!cached) return null;
+        const currentSources = await revalidateCachedSources(cached, reasonOptions);
+        return currentSources ? { ...cached, contextUsed: currentSources } : null;
+    }, cached => buildFallbackResponse(userId, cleanQueryText, queryCategories, cached, reasonOptions), generate);
 }
