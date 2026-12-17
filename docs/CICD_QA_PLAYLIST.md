@@ -765,8 +765,9 @@ start-up schema check (`dist/scripts/checkSchemaReadiness.js`), and removes the 
 volume. The live database is only read, and the copy's writes and write-ahead log stay out of the
 live database server. It needs free disk space for about 1.5 times the database plus 768 MB where
 Docker keeps its volumes, and checks that first; if memory runs short, the kernel stops the
-rehearsal's processes before the live ones. The restore and the migrations each have 30 minutes,
-the start-up check 5, within the deploy step's own limit.
+rehearsal's processes before the live ones. The restore has 60 minutes (it rebuilds every index,
+the embeddings' HNSW indexes included, with 512 MB of build memory), the migrations 30 and the
+start-up check 5, within the deploy step's own limit.
 
 A failure stops the deploy before the database password is aligned and before the backend, frontend
 or agent containers are replaced, so the database's data, the running backend, frontend and agents,

@@ -112,6 +112,7 @@ case "$*" in
   *"CREATE DATABASE"*) [ "\${FAKE_FAIL:-}" != create ] || exit 1 ;;
   *"-d postgres -f -"*) [ "\${FAKE_FAIL:-}" = roles ] || touch "$FAKE_STATE/roles" ;;
   *"-d migration_rehearsal -f -"*)
+    [ "\${FAKE_FAIL:-}" != restore-slow ] || exit 124
     if [ "\${FAKE_FAIL:-}" = restore-oom ]; then
       echo 'psql:<stdin>:9: server closed the connection unexpectedly' >&2
       exit 2
@@ -192,8 +193,9 @@ test('rehearses the newest matching dump in a database container of its own, wit
     // minimal requires max_wal_senders 0), and the kernel's first pick under memory pressure.
     const start = calls.find(call => call.startsWith(`run -d --name ${isolated} `));
     assert.ok(start);
-    for (const part of ['--network none', '--oom-score-adj 500', `-v ${volume}:/var/lib/postgresql/data`, '-e POSTGRES_USER=appuser',
-        '-e POSTGRES_HOST_AUTH_METHOD=trust', ' sha256:dbimage ', '-c fsync=off', '-c wal_level=minimal', '-c max_wal_senders=0', '-c max_wal_size=256MB']) {
+    for (const part of ['--network none', '--oom-score-adj 500', '--shm-size 1g', `-v ${volume}:/var/lib/postgresql/data`, '-e POSTGRES_USER=appuser',
+        '-e POSTGRES_HOST_AUTH_METHOD=trust', ' sha256:dbimage ', '-c fsync=off', '-c wal_level=minimal', '-c max_wal_senders=0', '-c max_wal_size=256MB',
+        '-c maintenance_work_mem=512MB']) {
         assert.ok(start.includes(part), `the copy's container lacks ${part}`);
     }
     assert.ok(calls.includes('df -Pk /var/lib/docker'), 'free space was not measured where Docker keeps volumes');
@@ -259,6 +261,9 @@ test('names the failed migration that blocks the others, says when a step was st
     assert.equal(slow.status, 1);
     assert.match(slow.stderr, /It ran past its 30-minute limit\./);
     assert.ok(removedAtEnd(slow));
+    // The restore rebuilds every index, so it has longer than the migrations.
+    const slowRestore = rehearse({ FAKE_FAIL: 'restore-slow' });
+    assert.match(slowRestore.stderr, /could not be restored into the copy\. It ran past its 60-minute limit\./);
 });
 
 test('points the backend\'s tag back at the running image when it stops a deploy, and only then', () => {

@@ -175,9 +175,12 @@ docker run --rm --network none --entrypoint "" "$image" sh -c 'test -x /usr/bin/
 echo "Rehearsing the migrations with backend image $image ($(docker image inspect --format '{{.Created}}' "$image" | cut -c1-19)) on a copy of the live database, in a database container of its own."
 
 started=1
-docker run -d --name "$isolated" --network none "${oom[@]}" -v "$data_volume:$data_dir" \
+# The restore rebuilds every index, the HNSW indexes on the embeddings included: room for their
+# build graph in memory, and shared memory for their parallel builds (Docker gives 64 MB).
+docker run -d --name "$isolated" --network none "${oom[@]}" --shm-size 1g -v "$data_volume:$data_dir" \
   -e POSTGRES_USER="$db_user" -e POSTGRES_DB=postgres -e POSTGRES_HOST_AUTH_METHOD=trust "$db_image" \
-  -c fsync=off -c full_page_writes=off -c synchronous_commit=off -c wal_level=minimal -c max_wal_senders=0 -c max_wal_size=256MB >/dev/null \
+  -c fsync=off -c full_page_writes=off -c synchronous_commit=off -c wal_level=minimal -c max_wal_senders=0 -c max_wal_size=256MB \
+  -c maintenance_work_mem=512MB >/dev/null \
   || fail "a database container for the copy could not be started from the live database's image."
 ready=0
 for _ in $(seq 1 90); do
@@ -205,10 +208,10 @@ copy -v ON_ERROR_STOP=1 -d postgres -c "CREATE DATABASE $scratch TEMPLATE templa
 
 echo "Restoring $(basename "$dump") into the copy..."
 status=0
-gzip -dc "$dump" | timeout -k 30 1800 docker exec -i "$isolated" psql -X -q -v ON_ERROR_STOP=1 --single-transaction -U "$db_user" -d "$scratch" -f - > "$work/restore.log" 2>&1 || status=$?
+gzip -dc "$dump" | timeout -k 30 3600 docker exec -i "$isolated" psql -X -q -v ON_ERROR_STOP=1 --single-transaction -U "$db_user" -d "$scratch" -f - > "$work/restore.log" 2>&1 || status=$?
 if [ "$status" -ne 0 ]; then
   line=$(grep -m1 -oE '^psql:[^:]*:[0-9]+:' "$work/restore.log" | grep -oE '[0-9]+:$' | tr -d ':' || true)
-  fail "the pre-deploy dump could not be restored into the copy${line:+ (psql stopped at line $line of the dump; its message can quote data, so it stays off this log)}.$(over_limit "$status" 30-minute)$(copy_killed)"
+  fail "the pre-deploy dump could not be restored into the copy${line:+ (psql stopped at line $line of the dump; its message can quote data, so it stays off this log)}.$(over_limit "$status" 60-minute)$(copy_killed)"
 fi
 for extension in "${extensions[@]}"; do
   copy -v ON_ERROR_STOP=1 -d "$scratch" -c "CREATE EXTENSION IF NOT EXISTS $extension" >/dev/null 2>&1 \
