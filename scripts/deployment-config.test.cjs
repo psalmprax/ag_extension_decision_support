@@ -7,10 +7,12 @@ const { test } = require('node:test');
 const dashboard = path.resolve(__dirname, '../ag-extension-dashboard');
 
 // Debian packages with a fix the node image does not carry yet: PCRE2, Perl, PAM, zstd, zlib,
-// util-linux (CVE-2026-53613) and glibc (CVE-2026-136270).
+// util-linux (CVE-2026-53613), glibc (CVE-2026-136270) and shadow's login and passwd
+// (CVE-2026-150246).
 const FIXED_BASE_PACKAGES = [
   'libpcre2-8-0', 'perl-base', 'libpam-modules', 'libpam-modules-bin', 'libpam-runtime', 'libpam0g', 'libzstd1', 'zlib1g',
   'bsdutils', 'libblkid1', 'libmount1', 'libsmartcols1', 'libuuid1', 'mount', 'util-linux', 'libc-bin', 'libc6',
+  'login', 'passwd',
 ];
 
 test("backend images take Debian's fixed base packages in the shared base layer", () => {
