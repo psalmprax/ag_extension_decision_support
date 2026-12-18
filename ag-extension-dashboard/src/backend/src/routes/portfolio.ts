@@ -24,7 +24,7 @@ import { safeError } from '@/utils/safeResponse';
 import { getPrincipalTenantId } from '@/services/dataGovernanceService';
 import { demoSql, linkedDemoSql } from '@/services/demoScope';
 import { principalOf, requireFarmerAccess } from '@/services/access/farmerScope';
-import { alertScopeSql, ALERT_IN_FORCE } from '@/services/access/alertScope';
+import { alertScopeSql, ALERT_IN_FORCE, ALERT_SEVERITY_ORDER } from '@/services/access/alertScope';
 
 const router = Router();
 
@@ -176,7 +176,7 @@ router.get('/recommendations', async (req: Request, res: Response) => {
                 SELECT type, severity, description, location
                 FROM alerts
                 WHERE ${ALERT_IN_FORCE}${alertScope.clause}
-                ORDER BY severity DESC, triggered_at DESC
+                ORDER BY ${ALERT_SEVERITY_ORDER}, triggered_at DESC
                 LIMIT 5
             `, alertScope.params)
             : { rows: [] as AlertSummaryRow[] };

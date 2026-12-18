@@ -150,10 +150,17 @@ async function recordAlert(group: FarmGroup, day: SevereDay): Promise<string | n
     return rows[0]?.id ?? null;
 }
 
-async function tellManagers(region: string | null, title: string, alertId: string): Promise<void> {
+/**
+ * The managers of the alert's organisation who look after its region (or every region), on real
+ * accounts: a region name is not unique to one organisation. Farms of no organisation tell none.
+ */
+async function tellManagers(tenantId: string | null, region: string | null, title: string, alertId: string): Promise<void> {
+    if (!tenantId) return;
     const { rows } = await query<{ id: string }>(
-        `SELECT id FROM users WHERE role = 'regional_manager' AND is_active = TRUE AND (region IS NULL OR region = $1)`,
-        [region],
+        `SELECT id FROM users
+          WHERE role = 'regional_manager' AND is_active = TRUE AND COALESCE(is_demo, false) = false
+            AND tenant_id = $2 AND (region IS NULL OR region = $1)`,
+        [region, tenantId],
     );
     for (const manager of rows) {
         await notificationService.send({
@@ -181,7 +188,7 @@ export async function checkSevereWeather(): Promise<number> {
                 const alertId = await recordAlert(group, day);
                 if (!alertId) continue;
                 created++;
-                await tellManagers(group.region, `${day.condition} forecast for ${group.place} on ${day.date}`, alertId);
+                await tellManagers(group.tenantId, group.region, `${day.condition} forecast for ${group.place} on ${day.date}`, alertId);
             }
         } catch (error) {
             logger.warn(`Forecast unavailable for ${group.place}:`, error instanceof Error ? error.message : error);

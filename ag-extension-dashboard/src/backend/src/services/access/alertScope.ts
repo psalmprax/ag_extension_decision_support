@@ -16,6 +16,9 @@ export interface AlertScope {
  */
 export const ALERT_IN_FORCE = 'is_active = true AND (expires_at IS NULL OR expires_at > NOW())';
 
+/** Most severe first (critical, high, medium, then anything else): severity sorts wrongly as text. */
+export const ALERT_SEVERITY_ORDER = "CASE severity WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 ELSE 4 END";
+
 /**
  * The one rule for which alerts a person sees, and which of each alert's farmers, for every
  * list that shows alerts (the alerts list, the map, the officer's recommendations) and for

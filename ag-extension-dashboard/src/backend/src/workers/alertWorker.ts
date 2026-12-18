@@ -9,6 +9,7 @@ import { checkCropStress } from '../services/alerts/cropStressAlerts';
 import { checkOutbreakSpread } from '../services/alerts/outbreakAlerts';
 import { runIfLeader } from '../services/leaderElection';
 import { officersToTell, type AudienceAlert, type AudienceOfficer } from '../services/alerts/alertAudience';
+import { ALERT_SEVERITY_ORDER } from '../services/access/alertScope';
 
 /**
  * Alert Worker
@@ -439,28 +440,22 @@ async function checkFollowUpRequired(): Promise<void> {
 /**
  * Check for active disease/weather alerts and notify relevant officers
  */
-async function checkDiseaseAlerts(): Promise<void> {
+export async function checkDiseaseAlerts(): Promise<void> {
     try {
         // Check for active alerts that haven't been notified
-        const alertsResult = await query<AudienceAlert & { id: string; type: string; severity: string; title: string | null; description: string | null }>(`
+        const alertsResult = await query<AudienceAlert & { id: string; type: string; severity: string | null; title: string | null; description: string | null }>(`
             SELECT id, type, severity, title, description, location, affected_farmers, tenant_id, created_at
             FROM alerts
             WHERE is_active = TRUE
               AND (alert_notification_sent IS NULL OR alert_notification_sent = FALSE)
-            ORDER BY 
-                CASE severity 
-                    WHEN 'critical' THEN 1 
-                    WHEN 'high' THEN 2 
-                    WHEN 'medium' THEN 3 
-                    ELSE 4 
-                END,
-                created_at DESC
+            ORDER BY ${ALERT_SEVERITY_ORDER}, created_at DESC
             LIMIT 10
         `);
 
-        // Get all extension officers
+        // Every active officer on a real account: the public demo's inbox is readable by anyone.
         const officersResult = await query<AudienceOfficer>(`
-            SELECT id, region, tenant_id FROM users WHERE role = 'extension_officer' AND is_active = TRUE
+            SELECT id, region, tenant_id FROM users
+             WHERE role = 'extension_officer' AND is_active = TRUE AND COALESCE(is_demo, false) = false
         `);
 
         for (const alert of alertsResult.rows) {
