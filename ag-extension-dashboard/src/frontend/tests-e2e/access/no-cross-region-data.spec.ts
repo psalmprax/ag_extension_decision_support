@@ -24,7 +24,7 @@ const NOT_CALLED = new Set([
 ]);
 
 // The farm position arrives as a string: the column is a Decimal, which JSON carries as text.
-interface FarmerRow { id: string; phone?: string | null; firstName?: string; lastName?: string; locationLat?: number | string | null; locationLng?: number | string | null }
+interface FarmerRow { id: string; phone?: string | null; firstName?: string; lastName?: string; region?: string | null; locationLat?: number | string | null; locationLng?: number | string | null }
 
 const digits = (phone?: string | null) => (phone ?? '').replace(/\D/g, '');
 
@@ -88,6 +88,27 @@ async function completeNakuruVisit(request: APIRequestContext, farmer: FarmerRow
 }
 
 /**
+ * The Nakuru officer raises an alert about one of their farmers (no text to the farmer; its place
+ * set, so only that region's officers are told), so the alerts list has a Nakuru farmer a Mzuzu
+ * account could be shown on any day: the hourly weather alerts name every farm in an area, but
+ * only when the forecast is severe. The Nakuru manager must see it, with the farmer, or the Mzuzu
+ * checks would prove nothing. Returns its id, to resolve it afterwards.
+ */
+async function raiseNakuruAlert(request: APIRequestContext, farmer: FarmerRow): Promise<string> {
+  const officer = await apiAs(request, SEEDED.officerNakuru);
+  const raised = await officer.post('/api/v1/alerts', {
+    type: 'pest', severity: 'medium', title: 'Access check: fall armyworm scouted', description: 'An alert no Mzuzu account may see',
+    ...(farmer.region ? { location: farmer.region } : {}), affectedFarmers: [farmer.id],
+  });
+  expect(raised.status(), await raised.text()).toBe(201);
+  const alertId = ((await raised.json()) as { data: { id: string } }).data.id;
+  const manager = await apiAs(request, SEEDED.managerNakuru.email);
+  const seen = ((await (await manager.get('/api/v1/alerts')).json()) as { data: Array<{ id: string; affected_farmers: string[] }> }).data;
+  expect(seen.find(alert => alert.id === alertId)?.affected_farmers, 'the Nakuru manager sees the alert and its farmer').toEqual([farmer.id]);
+  return alertId;
+}
+
+/**
  * Lines of the form "GET /route → found <marker>" for every leak in the caller's responses.
  * Routes about one farmer are asked about `someoneElse`, whom the caller may not see: any
  * answer other than a refusal or "not found" is a leak.
@@ -118,6 +139,7 @@ test.describe('no list shows another region’s or another farmer’s data', () 
 
   let nakuru: FarmerRow[] = [];
   let nakuruStaff = new Map<string, string>();
+  let nakuruAlert = '';
 
   test.beforeAll(async ({ request }) => {
     nakuru = await farmersOf(request, await apiToken(request, SEEDED.officerNakuru));
@@ -127,7 +149,15 @@ test.describe('no list shows another region’s or another farmer’s data', () 
     const farm = { lat: Number(visited?.locationLat), lng: Number(visited?.locationLng) };
     expect(visited && Number.isFinite(farm.lat) && Number.isFinite(farm.lng), `${SEEDED.nakuruFarmers[5]}'s farm has a position`).toBe(true);
     await completeNakuruVisit(request, visited!, farm);
+    nakuruAlert = await raiseNakuruAlert(request, visited!);
     nakuruStaff = await nakuruStaffMarkers(request);
+  });
+
+  // The alert served its purpose: resolved, it stays out of the Nakuru accounts' lists and digests.
+  test.afterAll(async ({ request }) => {
+    if (!nakuruAlert) return;
+    const resolved = await (await apiAs(request, SEEDED.officerNakuru)).patch(`/api/v1/alerts/${nakuruAlert}/resolve`, {});
+    expect(resolved.status(), await resolved.text()).toBe(200);
   });
 
   const markersOf = (farmers: FarmerRow[]) => {
