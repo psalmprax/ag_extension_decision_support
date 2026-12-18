@@ -10,7 +10,7 @@ jest.mock('@/middleware/authorize', () => {
             const role = req.header('X-Test-Role');
             // An unknown role fails the test instead of reaching the route as a bare string.
             if (role !== undefined && !isUserRole(role)) return next(new Error(`Unsupported X-Test-Role: ${role}`));
-            req.user = { userId: req.header('X-Test-User') ?? 'user-1', role: role ?? 'admin', email: 'x@example.org' };
+            req.user = { userId: req.header('X-Test-User') ?? 'user-1', role: role ?? 'admin', email: 'x@example.org', isDemo: req.header('X-Test-Demo') === 'yes' };
             next();
         },
     };
@@ -65,6 +65,8 @@ describe('alerts: which alerts, and which of their farmers, each person sees', (
         expect(params).toEqual([ORG, 'Northern Region (Mzuzu)', 'rm-mzuzu']);
         // Not every alert of the organisation, as before: the hourly weather alerts name every farm in an area.
         expect(sql).not.toMatch(/WHERE is_active = true AND \(tenant_id = \$1\)/);
+        // Only alerts in force: a weather alert drops off the day after the day it forecast.
+        expect(sql).toContain('WHERE is_active = true AND (expires_at IS NULL OR expires_at > NOW()) AND ((');
     });
 
     it('shows an officer the alerts about their own farmers, and a farmer only the alerts about themselves', async () => {
@@ -84,23 +86,44 @@ describe('alerts: which alerts, and which of their farmers, each person sees', (
         expect(res.status).toBe(200);
         const { sql, params } = alertsQuery();
         expect(sql).toContain('location, affected_farmers AS affected_farmers, triggered_at');
-        expect(sql).toContain('WHERE is_active = true ORDER BY triggered_at DESC');
+        expect(sql).toContain('WHERE is_active = true AND (expires_at IS NULL OR expires_at > NOW()) ORDER BY triggered_at DESC');
         expect(params).toEqual([]);
     });
 
-    it('refuses a manager with no organisation on record', async () => {
+    it('refuses staff with no organisation on record, and shows such a farmer only the alerts about them', async () => {
         jest.mocked(getPrincipalTenantId).mockResolvedValue(null);
-        const res = await request(app).get('/alerts').set('X-Test-Role', 'regional_manager').set('X-Test-User', 'rm-orphan');
-        expect(res.status).toBe(403);
+        for (const role of ['regional_manager', 'extension_officer']) {
+            const res = await request(app).get('/alerts').set('X-Test-Role', role).set('X-Test-User', 'orphan');
+            expect(res.status).toBe(403);
+        }
         expect(jest.mocked(query).mock.calls.some(([sql]) => String(sql).includes('FROM alerts'))).toBe(false);
+        const farmer = await request(app).get('/alerts').set('X-Test-Role', 'farmer').set('X-Test-User', 'farmer-orphan');
+        expect(farmer.status).toBe(200);
+        const { sql, params } = alertsQuery();
+        expect(sql).not.toContain('tenant_id = $');
+        expect(sql).toContain('scope_f.user_id = $1');
+        expect(params).toEqual(['farmer-orphan']);
     });
 
-    it('lets an officer resolve only an alert they see', async () => {
+    it('shows a demo session no broadcasts, only the alerts about the demo farmers it may see', async () => {
+        await request(app).get('/alerts').set('X-Test-Role', 'extension_officer').set('X-Test-User', 'demo-officer').set('X-Test-Demo', 'yes');
+        const { sql, params } = alertsQuery();
+        expect(sql).not.toContain(BROADCASTS);
+        expect(sql).toContain('scope_f.assigned_officer_id = $1');
+        expect(sql).toMatch(/COALESCE\("?scope_f"?\.is_demo, false\) = true/);
+        expect(params).toEqual(['demo-officer']);
+    });
+
+    it('lets an officer resolve only an alert they see, and answers 404 for an id that is not one', async () => {
         const res = await request(app).patch(`/alerts/${ALERT}/resolve`).set('X-Test-Role', 'extension_officer').set('X-Test-User', 'officer-1');
         expect(res.status).toBe(200);
         const { sql, params } = alertsQuery();
         expect(sql).toContain(`WHERE id = $1 AND ((${BROADCASTS}2)`);
         expect(sql).toContain('scope_f.assigned_officer_id = $3');
         expect(params).toEqual([ALERT, ORG, 'officer-1']);
+        jest.mocked(query).mockClear();
+        const unknown = await request(app).patch('/alerts/not-an-id/resolve').set('X-Test-Role', 'extension_officer').set('X-Test-User', 'officer-1');
+        expect(unknown.status).toBe(404);
+        expect(jest.mocked(query)).not.toHaveBeenCalled();
     });
 });

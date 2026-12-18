@@ -3,12 +3,12 @@ import { query } from '../services/databaseService';
 import { logger } from '../utils/logger';
 import { authorize } from '../middleware/authorize';
 import { sendSuccess, sendCreated, sendForbidden, sendError } from '@/utils/response';
-import { getPrincipalTenantId } from '@/services/dataGovernanceService';
 import { z } from 'zod';
 import { validate } from '@/middleware/validate';
 import { isUuid } from '@/utils/uuid';
 import { alertsToReview, sendReviewedAlert, MESSAGE_MAX } from '@/services/alerts/alertReview';
-import { farmerScopeSql, principalOf, type ScopePrincipal } from '@/services/access/farmerScope';
+import { principalOf } from '@/services/access/farmerScope';
+import { alertScopeSql, ALERT_IN_FORCE } from '@/services/access/alertScope';
 
 /** What an alert needs: a kind and a title; everything else is optional. */
 const createAlertBody = z.object({
@@ -29,54 +29,20 @@ interface AlertPrincipal {
     role: string;
 }
 
-interface AlertScope {
-    /** Appended to the WHERE clause; empty for an administrator. */
-    clause: string;
-    /** The alert's farmers this person may see, as a select expression, in the alert's order. */
-    farmers: string;
-    params: unknown[];
-}
-
-/**
- * Which alerts a person sees, and which of each alert's farmers. An administrator sees every
- * alert and every farmer it names. Anyone else sees their organisation's alerts that name no
- * farmer (broadcasts), and the alerts that name a farmer they may see under the shared rule
- * (services/access/farmerScope: a manager their region, an officer their farmers, a farmer
- * themselves), with only those farmers listed. So a manager never sees another region's
- * farmers in an alert about that region (the hourly weather alerts name every farm in an
- * area), and a farmer never sees another farmer. Staff with no organisation on record get
- * null (refused). Parameters are numbered from `firstParam`.
- */
-async function buildAlertScope(principal: ScopePrincipal | null, firstParam = 1): Promise<AlertScope | null> {
-    if (!principal) return null;
-    if (principal.role === 'admin') return { clause: '', farmers: 'affected_farmers', params: [] };
-    const tenantId = await getPrincipalTenantId(principal.userId);
-    if (!tenantId && principal.role !== 'extension_officer' && principal.role !== 'farmer') return null;
-    const scope = await farmerScopeSql(principal, 'scope_f', firstParam + 1);
-    const visible = (id: string) => `EXISTS (SELECT 1 FROM farmers scope_f WHERE scope_f.id = ${id} AND ${scope.sql})`;
-    return {
-        clause: ` AND ((COALESCE(cardinality(affected_farmers), 0) = 0 AND tenant_id = $${firstParam})`
-            + ` OR EXISTS (SELECT 1 FROM unnest(affected_farmers) AS named(id) WHERE ${visible('named.id')}))`,
-        farmers: `ARRAY(SELECT named.id FROM unnest(affected_farmers) WITH ORDINALITY AS named(id, position)`
-            + ` WHERE ${visible('named.id')} ORDER BY named.position)`,
-        params: [tenantId, ...scope.params],
-    };
-}
-
 // Apply authentication to all alert routes
 router.use(authorize(['admin', 'regional_manager', 'extension_officer', 'farmer']));
 
 // Get all active alerts
 router.get('/', async (req: Request, res: Response) => {
     try {
-        const scope = await buildAlertScope(principalOf(req));
+        const scope = await alertScopeSql(principalOf(req));
         if (!scope) {
             return res.status(403).json({ success: false, error: 'Tenant membership required' });
         }
         const result = await query(
             `SELECT id, type, severity, title, description, location, ${scope.farmers} AS affected_farmers, triggered_at, is_active
             FROM alerts
-            WHERE is_active = true${scope.clause}
+            WHERE ${ALERT_IN_FORCE}${scope.clause}
             ORDER BY triggered_at DESC`,
             scope.params
         );
@@ -171,6 +137,7 @@ router.post('/:id/send-to-farmers', authorize(['extension_officer', 'admin']), v
 // Resolve an alert
 router.patch('/:id/resolve', authorize(['extension_officer', 'admin']), async (req: Request, res: Response) => {
     const { id } = req.params;
+    if (!isUuid(id)) return sendError(res, 404, 'Alert not found');
 
     if (req.user?.role !== 'extension_officer' && req.user?.role !== 'admin') {
         return sendForbidden(res, 'Only officers and admins can resolve alerts');
@@ -178,7 +145,7 @@ router.patch('/:id/resolve', authorize(['extension_officer', 'admin']), async (r
 
     try {
         // Only an alert this person sees (the id is $1).
-        const scope = await buildAlertScope(principalOf(req), 2);
+        const scope = await alertScopeSql(principalOf(req), 2);
         if (!scope) {
             return res.status(403).json({ success: false, error: 'Tenant membership required' });
         }
