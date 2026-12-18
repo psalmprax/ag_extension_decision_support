@@ -23,7 +23,8 @@ import * as XLSX from 'xlsx';
 import { safeError } from '@/utils/safeResponse';
 import { getPrincipalTenantId } from '@/services/dataGovernanceService';
 import { demoSql, linkedDemoSql } from '@/services/demoScope';
-import { requireFarmerAccess } from '@/services/access/farmerScope';
+import { principalOf, requireFarmerAccess } from '@/services/access/farmerScope';
+import { alertScopeSql, ALERT_IN_FORCE, ALERT_SEVERITY_ORDER } from '@/services/access/alertScope';
 
 const router = Router();
 
@@ -167,15 +168,18 @@ router.get('/recommendations', async (req: Request, res: Response) => {
             LIMIT 10
         `, [oId, tenantId]);
 
-        // Get active alerts
-        const alerts = await query<AlertSummaryRow>(`
-            SELECT type, severity, description, location
-            FROM alerts
-            WHERE is_active = true
-              ${tenantId ? 'AND EXISTS (SELECT 1 FROM farmers af WHERE af.id = ANY(alerts.affected_farmers) AND af.tenant_id = $1)' : ''}
-            ORDER BY severity DESC, triggered_at DESC
-            LIMIT 5
-        `, [tenantId]);
+        // The alerts in force that this person may see, by the alerts list's rule (none for staff
+        // with no organisation): not every alert of the organisation, from every region.
+        const alertScope = await alertScopeSql(principalOf(req));
+        const alerts = alertScope
+            ? await query<AlertSummaryRow>(`
+                SELECT type, severity, description, location
+                FROM alerts
+                WHERE ${ALERT_IN_FORCE}${alertScope.clause}
+                ORDER BY ${ALERT_SEVERITY_ORDER}, triggered_at DESC
+                LIMIT 5
+            `, alertScope.params)
+            : { rows: [] as AlertSummaryRow[] };
 
         const recommendations = {
             date: targetDate,

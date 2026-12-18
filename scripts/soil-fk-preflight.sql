@@ -1,5 +1,6 @@
--- Read-only preflight for 20270106090000_adopt_legacy_soil_farmer_key and
--- 20270106100000_reconcile_soil_foreign_keys, which run in that order.
+-- Read-only preflight for 20270106090000_adopt_legacy_soil_farmer_key,
+-- 20270106095000_adopt_legacy_soil_field_key and 20270106100000_reconcile_soil_foreign_keys,
+-- which run in that order.
 -- Each guard below is kept in sync with its migration by scripts/soil-fk-preflight.test.cjs.
 -- Run with psql -X -v ON_ERROR_STOP=1 against the operator-confirmed database, before deploying.
 -- This is point-in-time catalog evidence, not migration execution or approval.
@@ -43,6 +44,38 @@ END $$;
 DO $$
 DECLARE
     keeper pg_constraint%ROWTYPE;
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint
+               WHERE conrelid = 'soil_lab_results'::regclass
+                 AND conname = 'soil_lab_results_field_id_fkey') THEN
+        RETURN;
+    END IF;
+
+    SELECT * INTO keeper FROM pg_constraint
+    WHERE conrelid = 'soil_lab_results'::regclass
+      AND conname = 'soil_lab_results_field_fkey';
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'No soil field constraint; reconcile manually';
+    END IF;
+
+    IF keeper.contype <> 'f' OR NOT keeper.convalidated
+       OR keeper.condeferrable OR keeper.confupdtype <> 'a'
+       OR keeper.confdeltype <> 'n' OR keeper.confmatchtype <> 's'
+       OR keeper.confrelid <> 'fields'::regclass
+       OR keeper.conkey IS DISTINCT FROM ARRAY[
+         (SELECT attnum FROM pg_attribute WHERE attrelid = 'soil_lab_results'::regclass AND attname = 'field_id' AND NOT attisdropped)]
+       OR keeper.confkey IS DISTINCT FROM ARRAY[
+         (SELECT attnum FROM pg_attribute WHERE attrelid = 'fields'::regclass AND attname = 'id' AND NOT attisdropped)]
+    THEN
+        RAISE EXCEPTION 'Unexpected legacy soil field constraint; reconcile manually';
+    END IF;
+
+    RAISE NOTICE 'Legacy soil field constraint found; migration will rename it';
+END $$;
+
+DO $$
+DECLARE
+    keeper pg_constraint%ROWTYPE;
     duplicate pg_constraint%ROWTYPE;
     farmer_fk pg_constraint%ROWTYPE;
 BEGIN
@@ -68,7 +101,11 @@ BEGIN
 
     SELECT * INTO STRICT keeper FROM pg_constraint
     WHERE conrelid = 'soil_lab_results'::regclass
-      AND conname = 'soil_lab_results_field_id_fkey';
+      AND conname = CASE WHEN EXISTS (SELECT 1 FROM pg_constraint
+                                      WHERE conrelid = 'soil_lab_results'::regclass
+                                        AND conname = 'soil_lab_results_field_id_fkey')
+                         THEN 'soil_lab_results_field_id_fkey'
+                         ELSE 'soil_lab_results_field_fkey' END;
 
     IF keeper.contype <> 'f' OR NOT keeper.convalidated
        OR keeper.condeferrable OR keeper.confupdtype <> 'a'
@@ -84,7 +121,8 @@ BEGIN
 
     SELECT * INTO duplicate FROM pg_constraint
     WHERE conrelid = 'soil_lab_results'::regclass
-      AND conname = 'soil_lab_results_field_fkey';
+      AND conname = 'soil_lab_results_field_fkey'
+      AND oid <> keeper.oid;
     IF FOUND THEN
         IF NOT duplicate.convalidated
            OR pg_get_constraintdef(duplicate.oid) IS DISTINCT FROM pg_get_constraintdef(keeper.oid)
@@ -112,10 +150,19 @@ SELECT current_database() AS database_name,
            WHERE conrelid = 'soil_lab_results'::regclass
              AND conname = 'soil_lab_results_farmer_id_fkey'
        ) AS second_farmer_key_present,
+       NOT EXISTS (
+           SELECT 1 FROM pg_constraint
+           WHERE conrelid = 'soil_lab_results'::regclass
+             AND conname = 'soil_lab_results_field_id_fkey'
+       ) AS legacy_field_key_to_rename,
        EXISTS (
            SELECT 1 FROM pg_constraint
            WHERE conrelid = 'soil_lab_results'::regclass
              AND conname = 'soil_lab_results_field_fkey'
+       ) AND EXISTS (
+           SELECT 1 FROM pg_constraint
+           WHERE conrelid = 'soil_lab_results'::regclass
+             AND conname = 'soil_lab_results_field_id_fkey'
        ) AS equivalent_duplicate_present,
        'soil_fk_preflight_passed' AS outcome;
 ROLLBACK;

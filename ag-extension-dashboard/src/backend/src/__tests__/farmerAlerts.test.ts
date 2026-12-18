@@ -74,6 +74,11 @@ describe('severe weather in the forecast', () => {
         expect(params[4]).toEqual(['f1', 'f2']);
         expect(JSON.parse(params[8])).toEqual({ source: 'Open-Meteo', date: '2026-11-29', condition: 'Heavy rain', rainMm: 40 });
         expect(notificationService.send).toHaveBeenCalledWith(expect.objectContaining({ userId: 'manager-1', title: 'Heavy rain forecast for Mzimba on 2026-11-29' }));
+        // Only the managers of the farms' own organisation, on real accounts: region names repeat across organisations.
+        const [managerSql, managerParams] = mockQuery.mock.calls[2];
+        expect(managerSql).toContain('tenant_id = $2');
+        expect(managerSql).toContain('COALESCE(is_demo, false) = false');
+        expect(managerParams).toEqual(['Northern Region', 't1']);
 
         jest.clearAllMocks();
         mockQuery.mockReset()

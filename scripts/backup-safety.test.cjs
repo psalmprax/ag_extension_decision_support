@@ -91,6 +91,19 @@ test('the pre-deploy dump keeps a finished dump, readable by its owner only, and
   assert.ok(!run.files.some((name) => name.endsWith('.tmp')));
 });
 
+test('a migration rehearsal\'s kept message goes with the last dump of its label', () => {
+  const run = preDeploy(DUMPS.complete, {
+    existing: ['20261210_000000_before-gone.sql.gz', '20261211_000000_before-kept.sql.gz', '20261212_000000_before-kept.sql.gz',
+      'migration-rehearsal_before-gone.log', 'migration-rehearsal_before-kept.log', 'migration-rehearsal_before-none.log', 'rehearsed-backend-image'],
+  });
+  assert.equal(run.status, 0, run.stderr + run.stdout);
+  assert.ok(!run.files.includes('20261210_000000_before-gone.sql.gz'));
+  assert.ok(!run.files.includes('migration-rehearsal_before-gone.log'), 'a message outlived the last dump of its label');
+  assert.ok(!run.files.includes('migration-rehearsal_before-none.log'), 'a message with no dump at all was kept');
+  assert.ok(run.files.includes('migration-rehearsal_before-kept.log'), 'a message whose label still has a dump was removed');
+  assert.ok(run.files.includes('rehearsed-backend-image'), 'the record of the last rehearsed image was removed');
+});
+
 for (const kind of ['failed', 'truncated']) {
   test(`the pre-deploy dump stops the deploy on a ${kind} dump, keeps the older dumps and leaves no partial file`, () => {
     const run = preDeploy(DUMPS[kind], { existing: ['a.sql.gz', 'b.sql.gz', 'c.sql.gz'] });
@@ -272,7 +285,7 @@ test('stage auto-deploy requires a fresh dump before extension DDL and backend r
   const stage = fs.readFileSync(path.join(WORKFLOWS, 'deploy-stage.yml'), 'utf8');
   const dump = stage.indexOf('bash ../scripts/pre-deploy-dump.sh ag-dashboard-db');
   const extensions = stage.indexOf('echo "=== ensure db extensions exist');
-  const cutover = stage.indexOf('up -d --build --force-recreate backend frontend');
+  const cutover = stage.indexOf('up -d --no-build --force-recreate backend frontend');
   assert.ok(dump > 0 && extensions > dump && cutover > extensions);
   assert.match(stage.slice(dump, dump + 240), /\|\| exit 1/);
   assert.match(stage.slice(dump, dump + 240), /backups\/stage-pre-deploy/);
@@ -294,7 +307,8 @@ test('stage auto-deploy refuses a head different from the tested workflow SHA', 
 test('manual stage safe deploy also stops before cutover when the dump fails', () => {
   const stage = fs.readFileSync(path.join(ROOT, 'scripts', 'deploy_stage_safe.sh'), 'utf8');
   const dump = stage.indexOf('bash ../scripts/pre-deploy-dump.sh ag-dashboard-db');
-  const cutover = stage.indexOf('up -d --build --remove-orphans');
+  const cutover = stage.indexOf('up -d --no-build --remove-orphans');
   assert.ok(dump > 0 && cutover > dump);
-  assert.match(stage.slice(dump, cutover), /\|\| exit 1/);
+  // The dump's own line stops the deploy (the rehearsal after it has its own `|| exit 1`).
+  assert.match(stage.slice(dump, stage.indexOf('\n', dump)), /\|\| exit 1$/);
 });

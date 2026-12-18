@@ -87,6 +87,46 @@ async function completeNakuruVisit(request: APIRequestContext, farmer: FarmerRow
     'the Nakuru manager sees the Nakuru officer on the leaderboard').toContain(SEEDED.officerNakuruName);
 }
 
+/** The title of the alert this test raises, also used to find one an interrupted run left. */
+const ACCESS_ALERT = 'Access check:';
+
+/** Resolves, as the Nakuru officer, any alert of this test still in force (a run that was cut short). */
+async function resolveAccessAlerts(request: APIRequestContext): Promise<void> {
+  const officer = await apiAs(request, SEEDED.officerNakuru);
+  const listed = await officer.get('/api/v1/alerts');
+  expect(listed.status()).toBe(200);
+  for (const alert of ((await listed.json()) as { data: Array<{ id: string; title: string }> }).data) {
+    if (!alert.title.startsWith(ACCESS_ALERT)) continue;
+    const resolved = await officer.patch(`/api/v1/alerts/${alert.id}/resolve`, {});
+    expect(resolved.status(), await resolved.text()).toBe(200);
+  }
+}
+
+/**
+ * The Nakuru officer raises an alert about one of their farmers, naming them in its text, so on
+ * any day there is an alert a Mzuzu account could be shown, in the alerts list or any other list
+ * that shows alerts (the hourly weather alerts name every farm in an area, but only when the
+ * forecast is severe). No farmer is texted, and its place is no region or map place, so the
+ * alert worker tells only the farmer's own officer: the user stories run this on live sites.
+ * Returns its id as soon as it exists, so that it is resolved even if a later check fails.
+ */
+async function raiseNakuruAlert(request: APIRequestContext, farmer: FarmerRow): Promise<string> {
+  const name = `${farmer.firstName ?? ''} ${farmer.lastName ?? ''}`.trim();
+  const raised = await (await apiAs(request, SEEDED.officerNakuru)).post('/api/v1/alerts', {
+    type: 'pest', severity: 'medium', title: `${ACCESS_ALERT} fall armyworm scouted at ${name}'s farm`,
+    description: `${name}'s maize: an alert no Mzuzu account may see.`, location: 'E2E access check', affectedFarmers: [farmer.id],
+  });
+  expect(raised.status(), await raised.text()).toBe(201);
+  return ((await raised.json()) as { data: { id: string } }).data.id;
+}
+
+/** The Nakuru manager must see the alert, with its farmer, or the Mzuzu checks would prove nothing. */
+async function expectNakuruManagerSees(request: APIRequestContext, alertId: string, farmer: FarmerRow): Promise<void> {
+  const manager = await apiAs(request, SEEDED.managerNakuru.email);
+  const seen = ((await (await manager.get('/api/v1/alerts')).json()) as { data: Array<{ id: string; affected_farmers: string[] }> }).data;
+  expect(seen.find(alert => alert.id === alertId)?.affected_farmers, 'the Nakuru manager sees the alert and its farmer').toEqual([farmer.id]);
+}
+
 /**
  * Lines of the form "GET /route → found <marker>" for every leak in the caller's responses.
  * Routes about one farmer are asked about `someoneElse`, whom the caller may not see: any
@@ -118,6 +158,7 @@ test.describe('no list shows another region’s or another farmer’s data', () 
 
   let nakuru: FarmerRow[] = [];
   let nakuruStaff = new Map<string, string>();
+  let nakuruAlert = '';
 
   test.beforeAll(async ({ request }) => {
     nakuru = await farmersOf(request, await apiToken(request, SEEDED.officerNakuru));
@@ -127,7 +168,17 @@ test.describe('no list shows another region’s or another farmer’s data', () 
     const farm = { lat: Number(visited?.locationLat), lng: Number(visited?.locationLng) };
     expect(visited && Number.isFinite(farm.lat) && Number.isFinite(farm.lng), `${SEEDED.nakuruFarmers[5]}'s farm has a position`).toBe(true);
     await completeNakuruVisit(request, visited!, farm);
+    await resolveAccessAlerts(request);
+    nakuruAlert = await raiseNakuruAlert(request, visited!);
+    await expectNakuruManagerSees(request, nakuruAlert, visited!);
     nakuruStaff = await nakuruStaffMarkers(request);
+  });
+
+  // The alert served its purpose: resolved, it stays out of the Nakuru accounts' lists and digests.
+  test.afterAll(async ({ request }) => {
+    if (!nakuruAlert) return;
+    const resolved = await (await apiAs(request, SEEDED.officerNakuru)).patch(`/api/v1/alerts/${nakuruAlert}/resolve`, {});
+    expect(resolved.status(), await resolved.text()).toBe(200);
   });
 
   const markersOf = (farmers: FarmerRow[]) => {

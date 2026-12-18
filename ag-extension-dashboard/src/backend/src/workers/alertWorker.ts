@@ -8,6 +8,8 @@ import { checkHarvestRain } from '../services/alerts/harvestRainAlerts';
 import { checkCropStress } from '../services/alerts/cropStressAlerts';
 import { checkOutbreakSpread } from '../services/alerts/outbreakAlerts';
 import { runIfLeader } from '../services/leaderElection';
+import { officersToTell, type AudienceAlert, type AudienceOfficer } from '../services/alerts/alertAudience';
+import { ALERT_SEVERITY_ORDER } from '../services/access/alertScope';
 
 /**
  * Alert Worker
@@ -438,41 +440,33 @@ async function checkFollowUpRequired(): Promise<void> {
 /**
  * Check for active disease/weather alerts and notify relevant officers
  */
-async function checkDiseaseAlerts(): Promise<void> {
+export async function checkDiseaseAlerts(): Promise<void> {
     try {
         // Check for active alerts that haven't been notified
-        const alertsResult = await query(`
-            SELECT id, type, severity, title, description, location, affected_farmers, created_at
+        const alertsResult = await query<AudienceAlert & { id: string; type: string; severity: string | null; title: string | null; description: string | null }>(`
+            SELECT id, type, severity, title, description, location, affected_farmers, tenant_id, created_at
             FROM alerts
             WHERE is_active = TRUE
               AND (alert_notification_sent IS NULL OR alert_notification_sent = FALSE)
-            ORDER BY 
-                CASE severity 
-                    WHEN 'critical' THEN 1 
-                    WHEN 'high' THEN 2 
-                    WHEN 'medium' THEN 3 
-                    ELSE 4 
-                END,
-                created_at DESC
+            ORDER BY ${ALERT_SEVERITY_ORDER}, created_at DESC
             LIMIT 10
         `);
 
-        // Get all extension officers
-        const officersResult = await query<{ id: string; region: string | null }>(`
-            SELECT id, region FROM users WHERE role = 'extension_officer' AND is_active = TRUE
+        // Every active officer on a real account: the public demo's inbox is readable by anyone.
+        const officersResult = await query<AudienceOfficer>(`
+            SELECT id, region, tenant_id FROM users
+             WHERE role = 'extension_officer' AND is_active = TRUE AND COALESCE(is_demo, false) = false
         `);
 
         for (const alert of alertsResult.rows) {
-            // Officers of the region, and the officers of the farmers the alert names.
+            // The officers of the farmers the alert names, and those of its organisation it concerns.
             const assigned = Array.isArray(alert.affected_farmers) && alert.affected_farmers.length > 0
                 ? (await query<{ officer_id: string }>(
                     'SELECT DISTINCT assigned_officer_id AS officer_id FROM farmers WHERE id = ANY($1::uuid[]) AND assigned_officer_id IS NOT NULL',
                     [alert.affected_farmers],
                 )).rows.map(row => row.officer_id)
                 : [];
-            const relevantOfficers = officersResult.rows.filter((officer) =>
-                !alert.location || alert.location === officer.region || alert.location === 'All' || assigned.includes(officer.id)
-            );
+            const relevantOfficers = officersToTell(alert, officersResult.rows, assigned);
 
             for (const officer of relevantOfficers) {
 
@@ -480,7 +474,7 @@ async function checkDiseaseAlerts(): Promise<void> {
                     userId: officer.id,
                     type: alert.severity === 'critical' || alert.severity === 'high' ? 'error' : 'warning',
                     title: alert.title || `${alert.type} alert (${alert.severity})`,
-                    message: alert.description,
+                    message: alert.description ?? '',
                     channel: 'in_app',
                     metadata: {
                         alertId: alert.id,

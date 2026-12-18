@@ -3,11 +3,12 @@ import { query } from '../services/databaseService';
 import { logger } from '../utils/logger';
 import { authorize } from '../middleware/authorize';
 import { sendSuccess, sendCreated, sendForbidden, sendError } from '@/utils/response';
-import { getPrincipalTenantId } from '@/services/dataGovernanceService';
 import { z } from 'zod';
 import { validate } from '@/middleware/validate';
 import { isUuid } from '@/utils/uuid';
 import { alertsToReview, sendReviewedAlert, MESSAGE_MAX } from '@/services/alerts/alertReview';
+import { principalOf } from '@/services/access/farmerScope';
+import { alertScopeSql, ALERT_IN_FORCE } from '@/services/access/alertScope';
 
 /** What an alert needs: a kind and a title; everything else is optional. */
 const createAlertBody = z.object({
@@ -28,50 +29,20 @@ interface AlertPrincipal {
     role: string;
 }
 
-// Alerts are tenant-scoped: non-admins see alerts in their own tenant, plus
-// (for officers/farmers) legacy alerts that affect farmers they serve. Admins
-// see everything.
-async function buildAlertScope(user: AlertPrincipal | undefined): Promise<{ clause: string; params: unknown[] } | null> {
-    if (!user?.userId || !user.role) return null;
-    if (user.role === 'admin') return { clause: '', params: [] };
-
-    const tenantId = await getPrincipalTenantId(user.userId);
-    const params: unknown[] = [];
-    let clause = '';
-
-    if (tenantId) {
-        params.push(tenantId);
-        clause = `(tenant_id = $1`;
-    }
-
-    if (user.role === 'extension_officer' || user.role === 'farmer') {
-        const ownerColumn = user.role === 'extension_officer' ? 'assigned_officer_id' : 'user_id';
-        params.push(user.userId);
-        const ownerRef = `$${params.length}`;
-        const farmerOverlap = `affected_farmers && ARRAY(SELECT id FROM farmers WHERE ${ownerColumn} = ${ownerRef})`;
-        clause += clause ? ` OR ${farmerOverlap})` : `(${farmerOverlap})`;
-    } else if (clause) {
-        clause += ')';
-    }
-
-    if (!clause) return null;
-    return { clause: ` AND ${clause}`, params };
-}
-
 // Apply authentication to all alert routes
 router.use(authorize(['admin', 'regional_manager', 'extension_officer', 'farmer']));
 
 // Get all active alerts
 router.get('/', async (req: Request, res: Response) => {
     try {
-        const scope = await buildAlertScope(req.user as AlertPrincipal | undefined);
+        const scope = await alertScopeSql(principalOf(req));
         if (!scope) {
             return res.status(403).json({ success: false, error: 'Tenant membership required' });
         }
         const result = await query(
-            `SELECT id, type, severity, title, description, location, affected_farmers, triggered_at, is_active
+            `SELECT id, type, severity, title, description, location, ${scope.farmers} AS affected_farmers, triggered_at, is_active
             FROM alerts
-            WHERE is_active = true${scope.clause}
+            WHERE ${ALERT_IN_FORCE}${scope.clause}
             ORDER BY triggered_at DESC`,
             scope.params
         );
@@ -166,22 +137,23 @@ router.post('/:id/send-to-farmers', authorize(['extension_officer', 'admin']), v
 // Resolve an alert
 router.patch('/:id/resolve', authorize(['extension_officer', 'admin']), async (req: Request, res: Response) => {
     const { id } = req.params;
+    if (!isUuid(id)) return sendError(res, 404, 'Alert not found');
 
     if (req.user?.role !== 'extension_officer' && req.user?.role !== 'admin') {
         return sendForbidden(res, 'Only officers and admins can resolve alerts');
     }
 
     try {
-        const scope = await buildAlertScope(req.user as AlertPrincipal | undefined);
+        // Only an alert this person sees (the id is $1).
+        const scope = await alertScopeSql(principalOf(req), 2);
         if (!scope) {
             return res.status(403).json({ success: false, error: 'Tenant membership required' });
         }
-        const params = [id, ...scope.params];
         const result = await query(`
             UPDATE alerts
             SET is_active = false, resolved_at = NOW()
-            WHERE id = $1${scope.clause.replace(/\$(\d+)/g, (_, n) => `$${Number(n) + 1}`)}
-        `, params);
+            WHERE id = $1${scope.clause}
+        `, [id, ...scope.params]);
         if ((result.rowCount ?? 0) === 0) {
             return sendForbidden(res, 'Alert not found in your scope');
         }

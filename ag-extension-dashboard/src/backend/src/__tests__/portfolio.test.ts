@@ -166,6 +166,8 @@ describe('Portfolio Route — Row type correctness (snake_case → camelCase DTO
 
     it('GET /portfolio/recommendations returns camelCase RecommendedVisitDTO + AlertSummaryDTO', async () => {
         mockQuery.mockResolvedValueOnce({ rows: recommendedVisitRows, rowCount: 1 });
+        // The officer's organisation, for the alerts they may see (services/access/alertScope).
+        mockQuery.mockResolvedValueOnce({ rows: [{ tenant_id: 'aaaaaaaa-0000-4000-8000-000000000001' }], rowCount: 1 });
         mockQuery.mockResolvedValueOnce({ rows: alertRows, rowCount: 1 });
 
         const response = await request(app)
@@ -193,6 +195,12 @@ describe('Portfolio Route — Row type correctness (snake_case → camelCase DTO
         expect(response.body.data.alerts).toEqual([
             { type: 'armyworm', severity: 'high', description: 'Outbreak in Central', location: 'Lilongwe' },
         ]);
+        // Only the alerts the officer may see: their organisation's broadcasts and those about their farmers.
+        const [alertSql, alertParams] = mockQuery.mock.calls.find(([sql]) => String(sql).includes('SELECT type, severity, description, location')) ?? [];
+        expect(String(alertSql)).toContain('scope_f.assigned_officer_id = $2');
+        expect(alertParams).toEqual(['aaaaaaaa-0000-4000-8000-000000000001', 'off-1']);
+        // Most severe first: as text, "critical" and "high" sorted after "medium" and were cut by the limit.
+        expect(String(alertSql)).toContain("ORDER BY CASE severity WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 ELSE 4 END, triggered_at DESC");
     });
 
     it('GET /portfolio/farmers/:id returns FarmerDetailDTO with camelCase fields', async () => {

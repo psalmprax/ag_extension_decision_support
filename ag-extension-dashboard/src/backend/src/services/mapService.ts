@@ -1,6 +1,7 @@
 import { query, getPool } from './databaseService';
 import { logger } from '../utils/logger';
 import { farmerScopeSql, type ScopePrincipal } from '@/services/access/farmerScope';
+import { alertScopeSql, ALERT_IN_FORCE } from '@/services/access/alertScope';
 
 export interface MapFeature {
     id: string;
@@ -37,7 +38,7 @@ interface AlertRow {
 const SEVERITIES: ReadonlyArray<NonNullable<MapFeature['properties']['severity']>> = ['low', 'medium', 'high'];
 const severityOf = (value: string) => SEVERITIES.find(level => level === value?.toLowerCase());
 
-/** Farms (only those the viewer may see) and active alerts, for the map. */
+/** Farms and alerts in force, only those the viewer may see, for the map. */
 export const getMapData = async (viewer: ScopePrincipal): Promise<MapFeature[]> => {
     try {
         const pool = getPool();
@@ -53,12 +54,15 @@ export const getMapData = async (viewer: ScopePrincipal): Promise<MapFeature[]> 
             LIMIT 200
         `, scope.params);
 
-        // Fetch active alerts
-        const alertsResult = await query<AlertRow>(`
-            SELECT id, title, type, location, severity
-            FROM alerts
-            WHERE is_active = true
-        `);
+        // The alerts the viewer may see, by the alerts list's rule (none for staff with no organisation).
+        const alertScope = await alertScopeSql(viewer);
+        const alertsResult = alertScope
+            ? await query<AlertRow>(`
+                SELECT id, title, type, location, severity
+                FROM alerts
+                WHERE ${ALERT_IN_FORCE}${alertScope.clause}
+            `, alertScope.params)
+            : { rows: [] as AlertRow[] };
 
         // Map farmers
         const features: MapFeature[] = farmersResult.rows.map(f => ({
