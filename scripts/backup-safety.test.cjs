@@ -91,6 +91,19 @@ test('the pre-deploy dump keeps a finished dump, readable by its owner only, and
   assert.ok(!run.files.some((name) => name.endsWith('.tmp')));
 });
 
+test('a migration rehearsal\'s kept message goes with the last dump of its label', () => {
+  const run = preDeploy(DUMPS.complete, {
+    existing: ['20261210_000000_before-gone.sql.gz', '20261211_000000_before-kept.sql.gz', '20261212_000000_before-kept.sql.gz',
+      'migration-rehearsal_before-gone.log', 'migration-rehearsal_before-kept.log', 'migration-rehearsal_before-none.log', 'rehearsed-backend-image'],
+  });
+  assert.equal(run.status, 0, run.stderr + run.stdout);
+  assert.ok(!run.files.includes('20261210_000000_before-gone.sql.gz'));
+  assert.ok(!run.files.includes('migration-rehearsal_before-gone.log'), 'a message outlived the last dump of its label');
+  assert.ok(!run.files.includes('migration-rehearsal_before-none.log'), 'a message with no dump at all was kept');
+  assert.ok(run.files.includes('migration-rehearsal_before-kept.log'), 'a message whose label still has a dump was removed');
+  assert.ok(run.files.includes('rehearsed-backend-image'), 'the record of the last rehearsed image was removed');
+});
+
 for (const kind of ['failed', 'truncated']) {
   test(`the pre-deploy dump stops the deploy on a ${kind} dump, keeps the older dumps and leaves no partial file`, () => {
     const run = preDeploy(DUMPS[kind], { existing: ['a.sql.gz', 'b.sql.gz', 'c.sql.gz'] });

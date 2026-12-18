@@ -762,33 +762,70 @@ no network and a named volume of its own (`ag-migration-rehearsal-data`). It cop
 into it (without passwords), restores the pre-deploy dump there, creates the extensions the deploys
 create, runs the new backend image's `prisma migrate deploy` on the copy and then the new backend's
 start-up schema check (`dist/scripts/checkSchemaReadiness.js`), and removes the container and the
-volume. The live database is only read, and the copy's writes and write-ahead log stay out of the
-live database server. It needs free disk space for about 1.5 times the database plus 768 MB where
-Docker keeps its volumes, and checks that first; if memory runs short, the kernel stops the
-rehearsal's processes before the live ones. The restore has 60 minutes (it rebuilds every index,
-the embeddings' HNSW indexes included, with 512 MB of build memory), the migrations 30 and the
-start-up check 5, within the deploy step's own limit.
+volume before it passes. The live database is only read, and the copy's writes and write-ahead log
+stay out of the live database server, but the copy does use the host's memory, CPU and disk while it
+runs. It needs free disk space for about 1.5 times the database plus 768 MB where Docker keeps its
+volumes, and checks that first. Its processes have a higher out-of-memory score than the live
+services, so if memory runs short the kernel prefers to stop them; that is a preference in the
+kernel's choice, not a guarantee, and a live service can still be stopped. Watch free memory before
+deploying on a busy server. The restore has 60 minutes (it rebuilds every index, the embeddings'
+HNSW indexes included, with 512 MB of build memory), the migrations 30 and the start-up check 5;
+the deploy step's own time limit (45 minutes on stage) can end it first, which stops the deploy the
+same way. One rehearsal runs at a time on a server: a second one waits up to 15 minutes for the
+first (a lock, `/run/lock/ag-migration-rehearsal.lock`, readable by every user so that any deploy
+user can take it), since the copy's names are fixed. The rehearsal runs the backend image by its ID
+and, on a pass, records that ID in the dump directory (`rehearsed-backend-image`). Production then
+checks that `ag-extension-dashboard-backend:latest` still points at that image right after the
+rehearsal, before anything live changes, again just before the cutover, and before its migrate
+step; stage and the manual stage deploy check it before their cutover
+(`scripts/rehearsed-backend-image.sh verify`). When another image was tagged meanwhile (a build by
+hand, or another deploy), the deploy stops and the tag goes back. These are checks right before each
+step, not a pin: compose resolves the tag again when it starts the backend, and a `BACKEND_IMAGE_ID`
+pin in `.env` is checked by the rehearsal itself, not again later.
 
 A failure stops the deploy before the database password is aligned and before the backend, frontend
 or agent containers are replaced, so the database's data, the running backend, frontend and agents,
 and `_prisma_migrations` are as they were: there is nothing to roll back and nothing to resolve.
 (Earlier infrastructure steps may already have restarted the database or Redis to apply their own
 changed settings, as on any deploy.) The deploy builds its images before the rehearsal, which
-retags `ag-extension-dashboard-backend:latest`; so whenever a deploy stops before its rehearsal
-passes (at the build, the dump or the rehearsal itself, on a failure or a signal), the deploy step
+retags `ag-extension-dashboard-backend:latest`; so whenever a deploy stops before its cutover
+starts (at the build, the dump, the rehearsal or a step between it and the cutover, on a failure or
+a signal), the deploy step
 and the rehearsal put that tag back on the image that was running: a later `docker compose up` then
 starts the backend that was running, not an image that was never rehearsed (whose start-up would
 migrate the live database). A signal takes effect once the command running then has finished (each
-of the rehearsal's has a time limit); only a `kill -9` skips this. If the rehearsal warns that the
-tag could not be moved, or that no backend was running, do not run `docker compose up` for the
-backend until a deploy passes. What the message says:
+of the rehearsal's has a time limit); only a `kill -9` skips this. If the deploy or the rehearsal
+warns that the tag could not be moved, or that no backend was running, do not run
+`docker compose up` for the backend until a deploy passes. What the message says:
 
 - *the new migrations failed on a copy*: Prisma's error code and the migration are printed. The
   database's own error text can quote data and the deploy logs are public, so it is not printed: it
   is kept on the server in the dump directory as `migration-rehearsal_<label>.log`
-  (`~/backups/pre-deploy` on production, `~/backups/stage-pre-deploy` on stage) for as long as that
-  dump is kept. Fix it with a forward migration through stage, and deploy again.
-- *the new backend would refuse to start*: the missing tables are named above the message.
+  (`~/backups/pre-deploy` on production, `~/backups/stage-pre-deploy` on stage) until the last dump
+  of that label is rotated away. Fix it with a forward migration through stage, and deploy again.
+- *the new backend would refuse to start*: the check's own reason (missing tables, or the missing
+  similarity routine) is printed above the message; any other output of the check stays off the
+  log, in the same `migration-rehearsal_<label>.log`.
+- *the rehearsal's copy could not be removed, or Docker could not confirm that it is gone*: the
+  migrations and the check passed, but the copy (which holds the farmers' data, and disk space the
+  live migrations may need) may still be there. Check with `docker ps -a` and `docker volume ls`,
+  remove what is left with the commands in the message, and deploy again. (The same words at the
+  start of a rehearsal are about a copy an earlier one left.)
+- *another migration rehearsal on this server held the lock*: another deploy, or a rehearsal run by
+  hand, was still rehearsing after 15 minutes. Let it finish, then deploy again.
+- *its lock file ... could not be created or opened*: the script makes the file itself, readable by
+  everyone, whenever it can; this means `/run/lock` is missing (it is emptied at every boot, and
+  needs this again after one), or the file there is not readable by the deploy user. Run
+  `sudo mkdir -p /run/lock && sudo install -m 644 /dev/null /run/lock/ag-migration-rehearsal.lock`
+  and deploy again.
+- *not at the image the migration rehearsal passed*, or *no passed migration rehearsal is recorded*:
+  another image was tagged after the rehearsal (a build by hand, or another deploy), or the record
+  is missing, so the deploy stopped. Before the cutover, the deploy's trap puts the tag back on the
+  running image (when no backend was running, it warns instead). In production's migrate step, the
+  check points the tag back at the rehearsed image, which the backend already runs by then (unless
+  the record is missing, when it changes nothing), and the seed, the SSL check and the health gate
+  did not run. If production's check just before the cutover failed, its agents are already
+  stopped. Find out what tagged the other image, then deploy again.
 - *the dump could not be restored*: only the line of the dump where psql stopped is printed.
 - *it ran past its limit*, or *it was killed*: the step took longer than its limit, or the server
   ran short of memory; check the server's load and free memory before deploying again.

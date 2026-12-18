@@ -39,3 +39,10 @@ ls -1t "$dir"/*.sql.gz 2>/dev/null | tail -n +"$((keep + 1))" | while IFS= read 
   rm -f -- "$old"
   echo "Removed an older pre-deploy dump: $old"
 done
+# A failed migration rehearsal's full message (scripts/migration-rehearsal.sh) can quote the data too:
+# it goes with the last dump of its label.
+for kept in "$dir"/migration-rehearsal_*.log; do
+  [ -e "$kept" ] || continue
+  kept_label="${kept##*/migration-rehearsal_}"
+  compgen -G "$dir/*_${kept_label%.log}.sql.gz" >/dev/null || rm -f -- "$kept"
+done

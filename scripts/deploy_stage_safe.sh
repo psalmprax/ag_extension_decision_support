@@ -32,15 +32,18 @@ ssh "${SSH_OPTS[@]}" "${DEPLOY_STAGE_USER}@${DEPLOY_STAGE_HOST}" <<'EOS'
   # so the backend that starts is the one rehearsed; a failure points its tag back at the
   # running image. The database image is not rebuilt, as in the deploy workflows.
   RUNNING_BACKEND_IMAGE=$(docker inspect -f '{{.Image}}' ag-dashboard-backend 2>/dev/null || true)
-  # A stop before the rehearsal passes (a failed build included) puts the tag back too; a
-  # signal waits for the running command, so a build still running cannot retag afterwards.
-  trap '[ -z "$RUNNING_BACKEND_IMAGE" ] || docker tag "$RUNNING_BACKEND_IMAGE" ag-extension-dashboard-backend:latest >/dev/null 2>&1 || true' EXIT
+  # A stop before the cutover (a failed build included) puts the tag back too, or warns that it
+  # could not, and keeps the exit status; a signal waits for the running command, so a build
+  # still running cannot retag afterwards.
+  trap 'bash ../scripts/rehearsed-backend-image.sh restore "$RUNNING_BACKEND_IMAGE" || true' EXIT
   trap 'exit 1' HUP INT TERM
   docker compose -f docker-compose.yml -f docker-compose.prod.yml build backend frontend
   BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$RUNNING_BACKEND_IMAGE" \
     bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/stage-pre-deploy" "before-$(git rev-parse --short HEAD)" \
     docker-compose.yml docker-compose.prod.yml || exit 1
-  trap - EXIT HUP INT TERM # the rehearsed image keeps the :latest tag from here on
+  # Stop, and put the tag back, if :latest no longer points at the image the rehearsal passed.
+  bash ../scripts/rehearsed-backend-image.sh verify "${HOME:?}/backups/stage-pre-deploy" || exit 1
+  trap - EXIT HUP INT TERM # the cutover starts the rehearsed image, which keeps the :latest tag from here on
   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build --remove-orphans
 
   # ── Post-deploy health gate (Node fetch: slim images may lack wget/curl).

@@ -828,14 +828,14 @@ jobs:
           script: |
             set -e
             cd ${HOME:?}/ag_extension_decision_support/ag-extension-dashboard
-            # The bake below retags the backend's :latest; until the migration rehearsal passes, a stop
-            # must put the tag back on the image that was running, or a later `docker compose up` would
-            # start an image that was never rehearsed and migrate the live database with it. (The
-            # rehearsal does the same for its own stops; the traps are cleared once it passes.) A signal
-            # ends the step only once the command running then has finished, so a build that was
-            # still running cannot retag after the tag went back.
+            # The bake below retags the backend's :latest; until the cutover starts, a stop must put the
+            # tag back on the image that was running, or a later `docker compose up` would start an image
+            # that was never rehearsed and migrate the live database with it; when it cannot, it warns.
+            # The step keeps its own exit status. (The rehearsal does the same for its own stops; the
+            # traps are cleared at the cutover.) A signal ends the step only once the command running
+            # then has finished, so a build that was still running cannot retag after the tag went back.
             BACKEND_AT_START=$(docker inspect -f '{{.Image}}' ag-dashboard-backend 2>/dev/null || true)
-            trap '[ -z "$BACKEND_AT_START" ] || docker tag "$BACKEND_AT_START" ag-extension-dashboard-backend:latest >/dev/null 2>&1 || true' EXIT
+            trap 'bash ../scripts/rehearsed-backend-image.sh restore "$BACKEND_AT_START" || true' EXIT
             trap 'exit 1' HUP INT TERM
             export DOCKER_CACHE_DIR="${HOME:?}/docker-cache"  # read by docker-bake.hcl
             # Pin Docker daemon DNS to Cloudflare+Google so BuildKit + compose pulls
@@ -1027,7 +1027,10 @@ jobs:
             BUILT_BACKEND_IMAGE=ag-extension-dashboard-backend:latest RUNNING_BACKEND_IMAGE="$BACKEND_AT_START" \
               bash ../scripts/migration-rehearsal.sh ag-dashboard-db "${HOME:?}/backups/pre-deploy" "before-$(git rev-parse --short HEAD)" \
               docker-compose.yml docker-compose.prod.yml docker-compose.agents.yml || exit 1
-            trap - EXIT HUP INT TERM # the rehearsed image keeps the :latest tag from here on
+            # The rehearsal ran the backend image by its ID. If :latest no longer points at it (another
+            # image tagged meanwhile, by hand or by another deploy), stop here, before anything live
+            # changes; the traps stay set until the cutover, so the tag goes back on the running image.
+            bash ../scripts/rehearsed-backend-image.sh verify "${HOME:?}/backups/pre-deploy" || exit 1
             # The agent containers are recreated with the backend below; remove them only now, so a
             # deploy the rehearsal stops leaves them running.
             docker rm -f ag-discovery-scraper ag-agent-zero ag-crew-ai 2>/dev/null || true
@@ -1040,9 +1043,12 @@ jobs:
             ALTER ROLE CURRENT_USER WITH PASSWORD :'pw';
             SQL
             echo "  done"
+            # Once more just before the cutover, which starts the backend from its :latest tag.
+            bash ../scripts/rehearsed-backend-image.sh verify "${HOME:?}/backups/pre-deploy" || exit 1
             # Uploads lived inside the backend container until it had a volume; copy them
             # out before the recreate and back into the volume after (no-op once on a volume).
             bash ../scripts/preserve-uploads.sh save
+            trap - EXIT HUP INT TERM # the cutover starts the rehearsed image, which keeps the :latest tag from here on
             # The proxy keeps running through a deploy: compose recreates it, and starts the socket proxy
             # it depends on, only when their settings or image change. Force-recreating it on every deploy
             # left the site unreachable from the end of the build until the cutover.
@@ -1087,6 +1093,10 @@ jobs:
                    -c "CREATE EXTENSION IF NOT EXISTS postgis;" \
               || echo "  (extension pre-create warning — migrate deploy will surface real cause if this matters)"
 
+            # These migrations run from the backend's :latest tag too: stop if it no longer points at the
+            # image the rehearsal passed, and point it back there (the backend runs that image since the
+            # step before).
+            bash ../scripts/rehearsed-backend-image.sh verify --repair "${HOME:?}/backups/pre-deploy" || exit 1
             echo "Running database migrations..."
             docker compose $COMPOSE_FILES run --rm -e SKIP_MIGRATIONS=true backend bash -c '
               MIGRATION_DONE=0
