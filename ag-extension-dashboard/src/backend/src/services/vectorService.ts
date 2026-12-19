@@ -27,24 +27,24 @@ export type VectorFilters = { category?: string; crop?: string };
  * Keyword search and RRF fusion live in `services/vector/*`; this class
  * keeps the historical static API used by routes and workers.
  */
-/** How many times a seed article is tried when the embedding provider is only slow. */
+/** How many times a seed article or chunk is tried when the embedding provider is only slow. */
 export const SEED_EMBED_ATTEMPTS = 3;
 
 /**
  * Runs `embed`, trying again when the embedding provider timed out: one slow call to an
- * outside service should not leave a seed article without an embedding. Other errors
- * (a wrong key, wrong dimensions) fail at once, as retrying cannot help.
+ * outside service should not leave a seed article or a chunk without an embedding (a retry
+ * of the same text waits for the call still running). Other errors (a wrong key, wrong
+ * dimensions) fail at once, as retrying cannot help.
  */
-export async function retryEmbeddingTimeouts(title: string, embed: () => Promise<unknown>): Promise<void> {
+export async function retryEmbeddingTimeouts<T>(title: string, embed: () => Promise<T>): Promise<T> {
     for (let attempt = 1; ; attempt++) {
         try {
-            await embed();
-            return;
+            return await embed();
         } catch (err) {
             const message = typeof err === 'object' && err !== null && 'message' in err && typeof err.message === 'string' ? err.message : '';
             const timedOut = /timed out/i.test(message);
             if (!timedOut || attempt >= SEED_EMBED_ATTEMPTS) throw err;
-            logger.warn(`Vector seeding: embedding "${title}" timed out (attempt ${attempt} of ${SEED_EMBED_ATTEMPTS}), trying again`);
+            logger.warn(`Embedding "${title}" timed out (attempt ${attempt} of ${SEED_EMBED_ATTEMPTS}), trying again`);
         }
     }
 }

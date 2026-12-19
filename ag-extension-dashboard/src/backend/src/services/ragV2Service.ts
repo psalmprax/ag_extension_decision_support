@@ -14,7 +14,7 @@ import { query } from '@/services/databaseService';
 import { getEmbedding } from '@/services/embeddingCache';
 import { logger } from '@/utils/logger';
 import { normalizeAgronomicQuery } from '@/utils/agronomicQueryNormalizer';
-import type { SearchResult } from '@/services/vectorService';
+import { retryEmbeddingTimeouts, type SearchResult } from '@/services/vectorService';
 import { chunkDocument, chunkEmbeddingInput } from '@/services/knowledge/chunking';
 import { CROP_PATTERN } from '@/services/knowledge/cropTerms';
 import { orderByRerank, scoreCandidates } from '@/services/knowledge/reranker';
@@ -112,7 +112,8 @@ export class RAGV2Service {
 
         let embedded = 0;
         for (let i = 0; i < chunks.length; i++) {
-            const embedding = await getEmbedding(chunkEmbeddingInput(title, chunks[i]!));
+            const input = chunkEmbeddingInput(title, chunks[i]!);
+            const embedding = await retryEmbeddingTimeouts(`${title ?? articleId}, chunk ${i + 1}`, () => getEmbedding(input));
             const inserted = await query(
                 `INSERT INTO knowledge_chunks (id, article_id, chunk_index, content, embedding, source_content_hash)
                  SELECT $1, id, $3, $4, $5::double precision[], encode(sha256(convert_to($6::text, 'UTF8')), 'hex')

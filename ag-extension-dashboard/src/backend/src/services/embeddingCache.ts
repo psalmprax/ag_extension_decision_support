@@ -85,58 +85,69 @@ export async function getEmbedding(text: string): Promise<number[]> {
     }
     cache.delete(key);
 
-    const existing = inFlight.get(key);
-    if (existing) {
+    let operation = inFlight.get(key);
+    const coalesced = operation !== undefined;
+    if (operation) {
         counters.coalesced++;
-        const result = (await existing).slice();
-        counters.successfulCoalesced++;
-        return result;
-    }
-    if (inFlight.size >= MAX_IN_FLIGHT) {
-        counters.capacityRejected++;
-        throw new Error('Embedding generation capacity exhausted');
+    } else {
+        if (inFlight.size >= MAX_IN_FLIGHT) {
+            counters.capacityRejected++;
+            throw new Error('Embedding generation capacity exhausted');
+        }
+        counters.providerStarts++;
+        operation = startProviderCall(key, text);
     }
 
-    counters.providerStarts++;
+    // Each caller waits DEADLINE_MS from its own call. Timing out does not cancel the
+    // provider call: a retry joins it rather than failing at once, and its result is cached.
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Keep a slot until the actual provider operation settles, even if the
-    // caller times out. A timeout does not imply cancellation at the provider.
-    const provider = Promise.resolve().then(() => AIRouter.routeRequest('embed', {
+    const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Embedding generation timed out after 3500ms')), DEADLINE_MS);
+    });
+    try {
+        const embedding = await Promise.race([operation, deadline]);
+        if (coalesced) counters.successfulCoalesced++;
+        return embedding.slice();
+    } catch (error) {
+        counters.failures++;
+        throw error;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/**
+ * One provider call for `key`, checked and cached when it answers. It holds an in-flight
+ * slot until it settles, whether or not anyone is still waiting for it.
+ */
+function startProviderCall(key: string, text: string): Promise<number[]> {
+    const operation = Promise.resolve().then(() => AIRouter.routeRequest('embed', {
         text,
         options: {
             preferredProvider: config.ai.embeddings.provider,
             model: config.ai.embeddings.model,
             dimensions: EMBEDDING_DIMENSIONS,
         },
-    }));
-    const pending = Promise.race([
-        provider,
-        new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error('Embedding generation timed out after 3500ms')), DEADLINE_MS);
-        }),
-    ]).then(result => {
+    })).then(result => {
         const embedding: number[] = result?.embedding ?? [];
         assertEmbeddingDimensions(embedding);
         const snapshot = embedding.slice();
         cache.set(key, { embedding: snapshot, timestamp: Date.now() });
         evict();
         return snapshot;
-    }).catch(error => {
-        counters.failures++;
-        throw error;
-    }).finally(() => {
-        if (timer !== undefined) clearTimeout(timer);
     });
-    inFlight.set(key, pending);
-    // Wait for both the provider and the result processing to settle before
-    // releasing the slot. Consume rejections on this bookkeeping path.
-    void Promise.allSettled([provider, pending]).then(() => {
-        if (inFlight.get(key) === pending) inFlight.delete(key);
-    });
-    return (await pending).slice();
+    inFlight.set(key, operation);
+    // Free the slot however the call ends; this also consumes a rejection nobody waits for.
+    const release = () => { if (inFlight.get(key) === operation) inFlight.delete(key); };
+    void operation.then(release, release);
+    return operation;
 }
 
-/** Process-local counters; providerStarts counts router invocations, not billed attempts. */
+/**
+ * Process-local counters; providerStarts counts router invocations, not billed attempts.
+ * Other counts are per call to getEmbedding: failures are calls that timed out or got an error
+ * or an invalid vector (capacityRejected counts the calls refused for want of a slot).
+ */
 export function getEmbeddingCacheStats() {
     return {
         size: cache.size, maxSize: MAX_ENTRIES,

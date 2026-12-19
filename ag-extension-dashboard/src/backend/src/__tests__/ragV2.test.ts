@@ -56,7 +56,8 @@ function fakeEmbedding(dim = 768): number[] {
 describe('RAGV2Service', () => {
 
     beforeEach(() => {
-        jest.clearAllMocks();
+        // Also drops answers and defaults an earlier test queued, so tests do not depend on order.
+        jest.resetAllMocks();
     });
 
     // ── Entity Extraction ────────────────────────────────────────────────────
@@ -261,6 +262,20 @@ describe('RAGV2Service', () => {
             mockQuery.mockResolvedValue(mockResult([], 1));
 
             await expect(RAGV2Service.chunkAndEmbedArticle('art-5', longText, {})).rejects.toThrow('Embedding failed');
+        });
+
+        // One slow embedding call used to end the retrieval evaluation's corpus build.
+        it('tries a chunk again, with the same text, when its embedding only timed out', async () => {
+            mockGetEmbedding
+                .mockRejectedValueOnce(new Error('Embedding generation timed out after 3500ms'))
+                .mockResolvedValue(fakeEmbedding());
+            mockQuery.mockResolvedValue(mockResult([], 1));
+
+            const count = await RAGV2Service.chunkAndEmbedArticle('art-6', 'Maize is a cereal crop grown in tropical regions.', {});
+
+            expect(count).toBe(1);
+            expect(mockGetEmbedding).toHaveBeenCalledTimes(2);
+            expect(mockGetEmbedding.mock.calls[1][0]).toBe(mockGetEmbedding.mock.calls[0][0]);
         });
     });
 

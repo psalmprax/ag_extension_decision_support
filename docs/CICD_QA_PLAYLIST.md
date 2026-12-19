@@ -843,6 +843,29 @@ schema drifted from stage's (migrations recorded as applied without running; see
 failed on production. Regression coverage: `scripts/migration-rehearsal.test.cjs` and
 `checkSchemaReadiness.test.ts`.
 
+### Q77. Scenario: Live checks' retrieval evaluation says "Only 29/30 seed articles are embedded", or the stage smoke's "embedding: app path" timed out. Is the embeddings provider down?
+
+**A.** Usually not: compare the smoke's direct line, "embedding: <provider> (selected)", which calls
+the provider without the router. Until 2026-12-19 the router checked a provider's health before an
+embedding whenever its last result had expired (kept 120 s when healthy, 45 s when not). For most
+providers that probe is a chat request; from a fresh process it could take longer than
+`getEmbedding`'s 3.5 s budget, so the first embedding timed out, and after 4 s the probe gave up and
+marked the provider unhealthy, so every embedding was refused for 45 s (no other configured provider
+embeds). The seeder's retries failed at once, because they joined the call that had already timed
+out, and chunking had no retry at all. Now embeddings skip the probe and go by their own failures (an
+embedding that fails keeps embeddings, not chat, off that provider for 45 s, 2 minutes after a rate
+limit, 15 minutes after a rejected key or exhausted quota), each caller waits its own 3.5 s for the
+one provider call of its text, whose answer is cached even after the first caller gave up, and
+seeding and chunking try a timed-out text up to three times. A provider that hangs is taken off
+embeddings when its own call times out: 15 s for AIHubMix, up to two minutes for the OpenAI or Azure
+clients (60 s and one retry). If it still happens, either one text took the provider over about
+10 s (all three tries wait for the same call, which may log no error at all), or one embedding
+failed with an error, which takes embeddings off that provider as above, so the next articles fail
+at once with "All AI providers failed" (those are not retried): the evaluation's log shows that
+first error. Regression coverage: `aiProviderFailureScope.test.ts`,
+`embeddingCache.cost.test.ts`, `ragV2.test.ts` and `seedEmbeddingSlowProvider.test.ts` (the
+seeder's retries and the cache together).
+
 ---
 
 ## 13. Release evidence template

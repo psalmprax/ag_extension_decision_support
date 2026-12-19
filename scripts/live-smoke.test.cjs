@@ -40,9 +40,16 @@ function makeDist({ primary = 'aihubmix', fallback = 'openrouter', embeddings = 
     write('services/embeddingCache.js', `
         const app = ${JSON.stringify({ dims: width, ...app })};
         let calls = 0;
-        exports.getEmbedding = async () => {
+        let firstText;
+        exports.getEmbedding = async (text) => {
             calls += 1;
-            if (app.timeoutsFirst && calls === 1) throw new Error('Embedding generation timed out after 3500ms');
+            if (calls === 1) firstText = text;
+            if (app.timeoutsFirst && calls === 1) {
+                await new Promise(resolve => setTimeout(resolve, 5)); // a timeout takes time
+                throw new Error('Embedding generation timed out after 3500ms');
+            }
+            // A retry must ask for the same text, so it joins the call still running.
+            if (app.timeoutsFirst && text !== firstText) throw new Error('the retry asked for a different text');
             if (app.throws) throw new Error(app.throws);
             return new Array(app.dims).fill(0.1);
         };`);

@@ -84,15 +84,17 @@ async function checkText(factory, type) {
 
 /** The app's own path: router + fallback chain + width assertion. */
 async function checkAppEmbedding(getEmbedding, width) {
-    const run = () => withTimeout(getEmbedding(`maize leaf rust ${Date.now()}`), 30_000, 'getEmbedding');
+    // One text for both tries, so a retry waits for the provider call the first one left running.
+    const text = `maize leaf rust ${Date.now()}`;
+    const run = () => withTimeout(getEmbedding(text), 30_000, 'getEmbedding');
     const started = Date.now();
     let note = '';
     let vector;
     try {
         vector = await run();
     } catch (error) {
-        // A fresh process pays provider health checks inside getEmbedding's 3.5 s
-        // budget; the running app has them cached. Retry once, and say so.
+        // A fresh process opens its first connection to the provider inside
+        // getEmbedding's 3.5 s budget. Retry once, and say so.
         if (!/timed out/.test(String(error?.message))) throw error;
         note = ', passed on retry after a cold-start timeout';
         vector = await run();

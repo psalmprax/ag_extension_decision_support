@@ -227,8 +227,11 @@ export class AIProviderFactory {
             }
 
             const failedUntil = this.operationFailures.get(failureKey);
+            // For most providers the health probe is a chat request, so it says nothing about the
+            // embeddings model. A slow probe used up an embedding's 3.5 s budget and then took
+            // embeddings out for 45 s; embeddings go by their own failures instead.
             const isHealthy = (failedUntil === undefined || Date.now() >= failedUntil) &&
-                await this.checkProviderHealth(providerType, provider);
+                (context.failureScope === 'embeddings' || await this.checkProviderHealth(providerType, provider));
             if (!isHealthy) {
                 await this.recordProviderAttempt(providerType, attempt, startedAt, context, 'error', 'provider_unhealthy');
                 logger.warn(`AI provider ${providerType} unhealthy, trying next...`);
@@ -241,7 +244,13 @@ export class AIProviderFactory {
             // rather than the farmer getting a blank message. An empty transcript is a real
             // result (a silent voice note), so speech is left alone.
             if (context.failureScope !== 'speech' && isEmptyAnswer(result)) throw new Error('empty reply');
-            this.healthCache.set(providerType, { isHealthy: true, expiresAt: Date.now() + 120_000 });
+            // A success saves chat the probe (a rerank right after an embedding has 4 s), but an
+            // embedding, which skips the probe, does not overturn a chat probe that just failed.
+            const health = this.healthCache.get(providerType);
+            const probeJustFailed = health !== undefined && !health.isHealthy && Date.now() < health.expiresAt;
+            if (context.failureScope !== 'embeddings' || !probeJustFailed) {
+                this.healthCache.set(providerType, { isHealthy: true, expiresAt: Date.now() + 120_000 });
+            }
             this.operationFailures.delete(failureKey);
             await this.recordProviderAttempt(providerType, attempt, startedAt, context, 'success', undefined, result);
             tagProvider(result, providerType);
