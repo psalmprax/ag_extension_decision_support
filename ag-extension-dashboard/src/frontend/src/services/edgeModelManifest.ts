@@ -69,8 +69,8 @@ const MIN_CONFIDENT_AT = 0.5;
 export function confidentThreshold(entry: EdgeModelEntry): number | null {
   const calibration = entry.calibration;
   const sureAt = calibration?.confidentAt;
-  if (typeof sureAt !== 'number' || !Number.isFinite(sureAt) || sureAt > 1) return null;
-  if ((entry.fieldEvaluation?.images ?? 0) < MIN_CALIBRATION_IMAGES || calibration!.target < 0.9) return null;
+  if (typeof sureAt !== 'number' || !Number.isFinite(sureAt) || sureAt < 0 || sureAt > 1) return null;
+  if ((entry.fieldEvaluation?.images ?? 0) < MIN_CALIBRATION_IMAGES || !Number.isFinite(calibration!.target) || calibration!.target < 0.9 || calibration!.target > 1) return null;
   return Math.max(sureAt, MIN_CONFIDENT_AT);
 }
 
@@ -81,7 +81,12 @@ export function confidentThreshold(entry: EdgeModelEntry): number | null {
 export function cropMaySkipOnlineCheck(entry: EdgeModelEntry, crop: string | null): boolean {
   if (!crop) return false;
   const listed = entry.calibration?.cropsMeetingTarget;
-  return !Array.isArray(listed) || listed.includes(crop);
+  const sample = entry.calibration?.crops?.[crop];
+  return Array.isArray(listed) && listed.includes(crop) && Boolean(sample
+    && Number.isInteger(sample.imagesAtConfidentAt) && sample.imagesAtConfidentAt >= 20
+    && Number.isInteger(sample.images) && sample.images >= sample.imagesAtConfidentAt
+    && sample.top1AccuracyAtConfidentAt >= (entry.calibration?.target ?? 1)
+    && sample.top1AccuracyAtConfidentAt <= 1);
 }
 
 /** A short, stable hash of a string (djb2), for a version tag when no SHA-256 was recorded. */
@@ -110,10 +115,11 @@ export function meetsFieldFloor(entry: EdgeModelEntry): boolean {
   return Boolean(
     evaluation
       && !evaluation.smoke
-      && evaluation.images >= FIELD_EVALUATION_FLOOR.images
-      && evaluation.top3Accuracy >= FIELD_EVALUATION_FLOOR.top3Accuracy
-      && evaluation.cropTop1Accuracy >= FIELD_EVALUATION_FLOOR.cropTop1Accuracy
-      && entry.labels.length > 1
+      && Number.isInteger(evaluation.images) && evaluation.images >= FIELD_EVALUATION_FLOOR.images
+      && evaluation.top3Accuracy >= FIELD_EVALUATION_FLOOR.top3Accuracy && evaluation.top3Accuracy <= 1
+      && evaluation.cropTop1Accuracy >= FIELD_EVALUATION_FLOOR.cropTop1Accuracy && evaluation.cropTop1Accuracy <= 1
+      && evaluation.top1Accuracy >= 0 && evaluation.top1Accuracy <= evaluation.top3Accuracy
+      && Array.isArray(entry.labels) && entry.labels.length > 1
   );
 }
 
@@ -142,7 +148,15 @@ function readManifest(): Promise<Manifest> {
 
 /** The models in the manifest that passed the field evaluation; none when it cannot be read. */
 export async function releasedEdgeModels(): Promise<EdgeModelEntry[]> {
-  return ((await readManifest()).models ?? []).filter(meetsFieldFloor);
+  const models = (await readManifest())?.models;
+  return Array.isArray(models) ? models.filter(model => Boolean(model
+    && typeof model.file === 'string' && /^[a-zA-Z0-9_-]+\.onnx$/.test(model.file)
+    && typeof model.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(model.sha256)
+    && Number.isInteger(model.inputSize) && model.inputSize >= 32 && model.inputSize <= 512
+    && (model.output === 'logits' || model.output === 'probabilities')
+    && meetsFieldFloor(model) && model.labels.length <= 2048
+    && model.labels.every(label => typeof label === 'string' && label.length > 0)
+    && new Set(model.labels).size === model.labels.length)) : [];
 }
 
 /**
@@ -150,7 +164,7 @@ export async function releasedEdgeModels(): Promise<EdgeModelEntry[]> {
  * app can say why no disease model runs. Null when there is none, or it was only a smoke run.
  */
 export async function rejectedCandidate(): Promise<ModelCandidate | null> {
-  const candidate = (await readManifest()).lastCandidate;
+  const candidate = (await readManifest())?.lastCandidate;
   if (!candidate?.fieldEvaluation || candidate.fieldEvaluation.smoke) return null;
   const passes = meetsFieldFloor({ file: '', name: candidate.name, labels: ['a', 'b'], output: 'probabilities', inputSize: 0, fieldEvaluation: candidate.fieldEvaluation });
   return passes ? null : candidate;
@@ -164,9 +178,42 @@ export function resetEdgeModelManifest(): void {
 /** Turns raw model output into probabilities that add up to 1. */
 export function toProbabilities(values: Float32Array, output: EdgeModelEntry['output']): number[] {
   const list = Array.from(values);
+  if (!list.length || list.some(value => !Number.isFinite(value))) return [];
   if (output === 'probabilities') return list;
   const max = Math.max(...list);
   const exps = list.map(value => Math.exp(value - max));
   const total = exps.reduce((sum, value) => sum + value, 0);
   return exps.map(value => value / total);
+}
+
+/** Verify the exact downloaded bytes before passing them to the runtime. */
+export async function fetchVerifiedModel(entry: EdgeModelEntry): Promise<ArrayBuffer> {
+  const maxBytes = 64 * 1024 * 1024;
+  if (!entry.sha256 || !globalThis.crypto?.subtle) throw new Error('Model integrity unavailable');
+  const response = await fetch(modelUrl(entry), { signal: AbortSignal.timeout(60_000) });
+  if (!response.ok || !response.body) throw new Error('Model download failed');
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > maxBytes) throw new Error('Model exceeds offline size limit');
+      chunks.push(value);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const actual = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+  if (actual !== entry.sha256.toLowerCase()) throw new Error('Model integrity check failed');
+  return bytes.buffer;
 }

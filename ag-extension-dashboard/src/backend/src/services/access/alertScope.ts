@@ -57,7 +57,7 @@ export async function alertScopeSql(principal: ScopePrincipal | null, firstParam
     if (!tenantId && principal.role !== 'farmer') return null;
     const broadcasts = !viewerIsDemo(principal) && Boolean(tenantId);
     const scope = await farmerScopeSql(principal, 'scope_f', firstParam + (broadcasts ? 1 : 0));
-    const visible = (id: string) => `EXISTS (SELECT 1 FROM farmers scope_f WHERE scope_f.id = ${id} AND ${scope.sql})`;
+    const visible = (id: string) => `EXISTS (SELECT 1 FROM farmers scope_f WHERE scope_f.id = ${id} AND scope_f.tenant_id IS NOT DISTINCT FROM alerts.tenant_id AND ${scope.sql})`;
     const naming = `EXISTS (SELECT 1 FROM unnest(affected_farmers) AS named(id) WHERE ${visible('named.id')})`;
     return {
         clause: broadcasts

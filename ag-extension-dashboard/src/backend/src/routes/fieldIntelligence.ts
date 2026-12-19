@@ -13,7 +13,7 @@ import { weatherIndexService } from '@/services/weatherIndexService';
 import { misExportService, MisDataset, type MisScope } from '@/services/misExportService';
 import { resolvePrincipalRegion } from '@/services/messageAccessService';
 import { adviceEfficacyService } from '@/services/adviceEfficacyService';
-import { FARMER_OF, principalOf, requireFarmerAccess, requireRecordOfVisibleFarmer } from '@/services/access/farmerScope';
+import { FARMER_OF, principalOf, farmerScopeSql, requireFarmerAccess, requireRecordOfVisibleFarmer } from '@/services/access/farmerScope';
 
 const router = Router();
 type AuthedRequest = Request & { user?: { userId: string; role: string } };
@@ -25,16 +25,17 @@ router.use(authorize(['admin', 'regional_manager', 'extension_officer']));
 router.get('/route-plan', async (req: AuthedRequest, res: Response) => {
     try {
         const maxStops = Math.min(parseInt((req.query.maxStops as string) || '10', 10) || 10, 20);
-        const followups = await adviceEfficacyService.getFollowUpQueue(req.user!.userId);
+        const followups = await adviceEfficacyService.getFollowUpQueue(principalOf(req)!);
         if (followups.length === 0) {
             return res.json({ success: true, data: { stops: [], totalKm: 0 } });
         }
 
         // Officer's start point: centroid of their farmers (or first located follow-up).
+        const scope = await farmerScopeSql(principalOf(req)!, 'f', 2);
         const { rows: officerLoc } = await query<{ lat: number | null; lng: number | null }>(
             `SELECT AVG(f.location_lat) AS lat, AVG(f.location_lng) AS lng
-             FROM farmers f WHERE f.assigned_officer_id = $1 AND f.location_lat IS NOT NULL`,
-            [req.user!.userId]
+             FROM farmers f WHERE f.assigned_officer_id = $1 AND f.location_lat IS NOT NULL AND ${scope.sql}`,
+            [req.user!.userId, ...scope.params]
         );
 
         const stops: RouteStop[] = followups

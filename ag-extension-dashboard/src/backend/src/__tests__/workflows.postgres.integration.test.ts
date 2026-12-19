@@ -307,8 +307,8 @@ app.use('/workflows', workflows);
       await signed(request(app).put('/workflows/' + workflow)).send({ title: 'Unkeyed', expectedVersion: 1 }).expect(400);
       await signed(request(app).post('/workflows/' + workflow + '/publish')).send({ expectedVersion: 1 }).expect(400);
       await signed(request(app).delete('/workflows/' + workflow)).expect(400);
-      await signed(request(app).delete('/workflows/' + workflow)).set('X-Workflow-Version', '2').expect(409);
-      await signed(request(app).delete('/workflows/' + workflow)).set('X-Workflow-Version', '1').expect(200);
+      await signed(request(app).delete('/workflows/' + workflow)).set('X-Workflow-Version', '2').set('X-Workflow-Request-Key', randomUUID()).expect(409);
+      await signed(request(app).delete('/workflows/' + workflow)).set('X-Workflow-Version', '1').set('X-Workflow-Request-Key', randomUUID()).expect(200);
     } finally {
       if (previous === undefined) delete process.env.REQUIRE_VERSIONED_WORKFLOW_WRITES;
       else process.env.REQUIRE_VERSIONED_WORKFLOW_WRITES = previous;
@@ -337,8 +337,12 @@ app.use('/workflows', workflows);
     }).expect(200);
     await bound(request(app).post('/workflows/write-receipt')).send({ requestKey: updateKey }).expect(404);
     await bound(request(app).delete('/workflows/' + id)).expect(400);
-    await bound(request(app).delete('/workflows/' + id)).set('X-Workflow-Version', '2').expect(409);
-    await bound(request(app).delete('/workflows/' + id)).set('X-Workflow-Version', '3').expect(200);
+    await bound(request(app).delete('/workflows/' + id)).set('X-Workflow-Version', '2').set('X-Workflow-Request-Key', randomUUID()).expect(409);
+    const deleteKey = randomUUID();
+    const remove = (version: string) => bound(request(app).delete('/workflows/' + id))
+      .set('X-Workflow-Version', version).set('X-Workflow-Request-Key', deleteKey);
+    await Promise.all([remove('3').expect(200), remove('3').expect(200)]);
+    await remove('2').expect(409);
   });
 
   it('refuses old tenant and role bindings even for the same actor', async () => {

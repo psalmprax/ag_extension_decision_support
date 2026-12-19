@@ -5,7 +5,7 @@ import { validate } from '@/middleware/validate';
 import { authorize } from '@/middleware/authorize';
 import { getBearerToken } from '@/middleware/authCookie';
 import { query } from '@/services/databaseService';
-import { executeWorkflowOperation, executeWorkflowWrite, settleWorkflowWrite } from '@/services/workflowWriteIdentity';
+import { executeWorkflowDelete, executeWorkflowOperation, executeWorkflowWrite, settleWorkflowWrite } from '@/services/workflowWriteIdentity';
 import { logger } from '@/utils/logger';
 import { safeError } from '@/utils/safeResponse';
 import type { AuthenticatedRequestUser } from '@/types/rowTypes';
@@ -413,14 +413,18 @@ router.delete(
     try {
       const { id } = req.params;
       const versionHeader = req.get('X-Workflow-Version');
+      const requestKey = req.get('X-Workflow-Request-Key');
+      if ((strictWorkflowWrites(req) || requestKey !== undefined) && !z.string().uuid().safeParse(requestKey).success) {
+        return safeError(res, 400, 'Workflow request key required for deletion');
+      }
       const expectedVersion = versionHeader === undefined ? undefined : Number(versionHeader);
-      if ((strictWorkflowWrites(req) || versionHeader !== undefined)
+      if ((strictWorkflowWrites(req) || versionHeader !== undefined || requestKey !== undefined)
           && (!versionHeader || !/^[1-9][0-9]*$/.test(versionHeader)
               || !Number.isSafeInteger(expectedVersion) || (expectedVersion ?? 0) > 2147483647)) {
         return safeError(res, 400, 'Expected version required for workflow deletion');
       }
       const scope = accountScope(req, 3, true);
-      const result = await executeWorkflowOperation(req.user, async execute => {
+      const result = await executeWorkflowDelete(req.user, requestKey, id, expectedVersion, async execute => {
         const { rows } = await execute<{ id: string }>(
           `DELETE FROM advisory_workflows WHERE id = $1 AND ($2::integer IS NULL OR version = $2) AND ${scope.sql} RETURNING id`,
           [id, expectedVersion ?? null, ...scope.params],

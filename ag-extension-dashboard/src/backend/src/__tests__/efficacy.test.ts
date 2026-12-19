@@ -65,7 +65,7 @@ describe('POST /efficacy/outcomes', () => {
     /** The visit belongs to the outcome's farmer; the insert returns the stored row. */
     function databaseWithVisit(visitFarmerId: string) {
         mockQuery.mockImplementation(async (sql: string) => {
-            if (sql.includes('FROM visits')) return { rows: [{ farmer_id: visitFarmerId }], rowCount: 1 };
+            if (sql.startsWith('SELECT farmer_id FROM visits')) return { rows: [{ farmer_id: visitFarmerId }], rowCount: 1 };
             return {
                 rows: [{ id: 'oc-1', visit_id: validOutcome.visitId, farmer_id: validOutcome.farmerId, crop: 'maize', advice_category: 'fall_armyworm', outcome: 'improved', measured_at: new Date() }],
                 rowCount: 1,
@@ -86,6 +86,14 @@ describe('POST /efficacy/outcomes', () => {
         mockFarmerAccess.mockResolvedValue({ id: validOutcome.farmerId });
         const res = await request(app).post('/api/v1/efficacy/outcomes').set(officerHeader).send(validOutcome);
         expect(res.status).toBe(403);
+    });
+
+    it('rejects unbound outcomes', async () => {
+        mockFarmerAccess.mockResolvedValue({ id: validOutcome.farmerId });
+        const res = await request(app).post('/api/v1/efficacy/outcomes').set(officerHeader)
+            .send({ ...validOutcome, visitId: undefined, farmerId: undefined });
+        expect(res.status).toBe(403);
+        expect(mockQuery).not.toHaveBeenCalled();
     });
 
     it('records an outcome with the officer from the auth context', async () => {
@@ -122,6 +130,7 @@ describe('GET /efficacy/summary', () => {
         expect(res.body.data.totalOutcomes).toBe(14);
         expect(res.body.data.successCount).toBe(9);
         expect(res.body.data.overallSuccessRate).toBe(64);
+        expect(res.body.data.causalEffectEstablished).toBe(false);
         expect(res.body.data.byCategory[0].successRate).toBe(80);
     });
 
@@ -131,6 +140,7 @@ describe('GET /efficacy/summary', () => {
         const call = mockQuery.mock.calls.find(c => String(c[0]).includes('FROM recommendation_outcomes'));
         expect(call).toBeDefined();
         expect(call[1]).toContain('off-1');
+        expect(call[0]).toContain('scope_f.tenant_id');
     });
 });
 

@@ -285,10 +285,12 @@ describe('Advisory Workflows API (/api/v1/workflows)', () => {
     await bound(request(app).delete('/api/v1/workflows/wf-1')).expect(400);
     await bound(request(app).delete('/api/v1/workflows/wf-1')).set('X-Workflow-Version', '1e2').expect(400);
     expect(mockQuery).not.toHaveBeenCalled();
-    mockQuery.mockResolvedValueOnce({ rows: [] });
-    await bound(request(app).delete('/api/v1/workflows/wf-1')).set('X-Workflow-Version', '2').expect(409);
-    expect(mockQuery.mock.calls[0]?.[0]).toContain('version = $2');
-    expect(mockQuery.mock.calls[0]?.[1]).toEqual(['wf-1', 2, 'off-1', 'extension_officer']);
+    await bound(request(app).delete('/api/v1/workflows/wf-1')).set('X-Workflow-Version', '2').expect(400);
+    mockQuery.mockResolvedValueOnce({ rows: [{ created_by: 'off-1' }] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] });
+    await bound(request(app).delete('/api/v1/workflows/wf-1')).set('X-Workflow-Version', '2')
+      .set('X-Workflow-Request-Key', 'e0f7d8d0-7021-4aba-8e0d-115bd120ed82').expect(409);
+    expect(mockQuery.mock.calls[1]?.[0]).toContain('version = $2');
+    expect(mockQuery.mock.calls[1]?.[1]).toEqual(['wf-1', 2, 'off-1', 'extension_officer']);
   });
 
   it('strict write rollout rejects unkeyed legacy requests before database access', async () => {

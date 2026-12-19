@@ -19,6 +19,12 @@ describe('bounded public regional artifact input', () => {
     it('accepts a declared source artifact with bounded typed observations', () => {
         expect(regionalArtifactSchema.safeParse(artifact).success).toBe(true);
     });
+    it('rejects physically inconsistent complete soil texture without fabricating a normalized composition', () => {
+        const soil = { ...artifact, sourceId: 'soilgrids', sourceReference: 'https://isric.org/',
+            observations: [{ depth: '0-5cm', sandPct: 60, siltPct: 60, clayPct: 20 }] };
+        expect(regionalArtifactSchema.safeParse(soil).success).toBe(false);
+        expect(regionalArtifactSchema.safeParse({ ...soil, observations: [{ depth: '0-5cm', sandPct: 50, siltPct: 30, clayPct: 20 }] }).success).toBe(true);
+    });
     it.each([
         { ...artifact, gridLatitude: -13.123456 },
         { ...artifact, sourceReference: 'https://power.larc.nasa.gov/?token=private' },

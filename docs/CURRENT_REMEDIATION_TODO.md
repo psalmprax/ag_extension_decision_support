@@ -70,3 +70,33 @@ review, labelled/consented field data, actual device/field tests and independent
 peer review cannot be manufactured by a code change. Do not count these as completed or
 use them to excuse unfinished engineering. No deployment, production mutation or
 scientific acceptance is authorized by this queue alone.
+
+## Continuation: scope, replay, calibrated offline inference and integrity
+
+The following changes build on `f109c254c3c86a9c2a943a6ea53692f2152ef1e0`.
+They are not a blanket closure of the 14 workstreams. The existing acceptance
+criteria and original AG/COST IDs above remain authoritative.
+
+| Workstream | Implemented in this continuation | Still open |
+|---|---|---|
+| Tenant and alert isolation | Match named alerts to the farmer's tenant in both visibility and projected farmer IDs. Outcome summaries and follow-ups share farmer scope; route centroid is scoped. Outcome INSERT rechecks farmer, visit and scanned image association. | Remaining routes, background jobs, global-admin policy and concurrent revocation audit. |
+| Deployment safety | SHA-256 of the backup before and after the restore rehearsal; protected digest sidecar only after successful rehearsal. | Host-level deployment coordination, signed/immutable backup provenance, actual restore drill and measured RPO/RTO. |
+| Database reconciliation | Read-only aggregate `scripts/lifecycle-integrity-preflight.sql` reports membership, manager, assignment, outcome-reference and basic catalog inconsistencies without exporting identifiers. | Execute against authorised actual clone; complete catalog/migration comparison and separately reviewed repairs. |
+| Workflow durability | DELETE accepts a UUID `X-Workflow-Request-Key` with expected `X-Workflow-Version`; strict clients require both. Atomic, actor/role/tenant/ID/version-bound content-free tombstones support lost-response replay; stale/mismatched requests conflict. | Legacy client retirement, receipt retention, failover and broader workflow operations. |
+| Privacy and retention | Embedding cache partitioned by authenticated actor (anonymous requests by correlation ID), with periodic TTL removal. | Physical provider/backup erasure, subject-targeted cache removal, rights and retention across all replicas, and review of background cache use. |
+| Organisation lifecycle | Reconciliation inventory exposes conflicting user/membership/manager/assignment state; existing guarded approval and deactivation retained. | Explicit transfer/revocation/offboarding UI and safe reassignment policy; no automatic change to real affiliations. |
+| Distributed resilience | Deletion retries serialize on unique transactional receipts; embedding cache remains capacity bounded. | Real multi-replica Redis/DB failover and cancellation/monitoring verification. |
+| Scientific evidence | Quarantine accepts review/revocation/expiry status as well as tags, including normalized case. Sources retrieved are not claim verification; UI no longer uses a green verification shield for that badge. | Versioned claim registry, claim-to-source entailment, independent review, jurisdictional and multilingual evidence. |
+| Data Foundry | Complete texture totals must be within five percentage points of 100%; reject inconsistent composition rather than normalizing it. Finite soil conversion factors required. | Licensed data, full lineage, market coverage and independent source reconciliation. |
+| Offline intelligence | Validate manifest shape, SHA-256 model bytes (64 MiB limit), output labels and probability distribution; skipping online checks requires explicit crop-specific sample evidence (20 or more photos, matching training gate). Unverifiable models fall back to heuristic. | Signed manifest/package, real released model and frozen field corpus, low-end device and voice/language validation. |
+| Cost optimization | Actor-scoped deduplication retains same-actor savings without cross-actor sharing. | Actual billing, distributed attribution and budget enforcement; no measured monetary saving claimed. |
+| Outcome and learning | Require a visible farmer, validate visit/image references, and mark summaries observational rather than causal. | Consented data, duplicates/retention, selection bias, causal and experimental design, governed learning. |
+| Maintainability/accessibility | Reuse shared scope and add accessible status for evidence notices, neutral source badge. | Screen-reader/keyboard testing across application, remaining type/component debt. |
+| Documentation | This continuation records actual partial closure and remaining acceptance; new PostgreSQL scope regression is added to migration CI. | Exact-head hosted CI and external field/operational evidence. |
+
+Verification in a disposable development environment: frontend edge model
+suite (21 tests); backend scope, workflow, provider and policy regression
+suites; real PostgreSQL workflow, artifact and alert/outcome fixtures; deployment
+rehearsal mock suite (27 tests). PostgreSQL tests used synthetic fixtures and
+selected migrated definitions, not a restored production backup. No deployment
+or scientific validation is implied.
