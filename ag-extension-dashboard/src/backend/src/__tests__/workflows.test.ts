@@ -280,6 +280,33 @@ describe('Advisory Workflows API (/api/v1/workflows)', () => {
     expect(mockQuery).not.toHaveBeenCalled();
   });
 
+  it('rejects unversioned deletion for bound browser requests and protects a stale revision', async () => {
+    const bound = (r: request.Test) => r.set('Authorization', `Bearer ${officerToken}`).set('X-Workflow-Actor', 'off-1');
+    await bound(request(app).delete('/api/v1/workflows/wf-1')).expect(400);
+    await bound(request(app).delete('/api/v1/workflows/wf-1')).set('X-Workflow-Version', '1e2').expect(400);
+    expect(mockQuery).not.toHaveBeenCalled();
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+    await bound(request(app).delete('/api/v1/workflows/wf-1')).set('X-Workflow-Version', '2').expect(409);
+    expect(mockQuery.mock.calls[0]?.[0]).toContain('version = $2');
+    expect(mockQuery.mock.calls[0]?.[1]).toEqual(['wf-1', 2, 'off-1', 'extension_officer']);
+  });
+
+  it('strict write rollout rejects unkeyed legacy requests before database access', async () => {
+    const previous = process.env.REQUIRE_VERSIONED_WORKFLOW_WRITES;
+    process.env.REQUIRE_VERSIONED_WORKFLOW_WRITES = 'true';
+    try {
+      const signed = (r: request.Test) => r.set('Authorization', `Bearer ${officerToken}`);
+      await signed(request(app).post('/api/v1/workflows')).send({ title: 'Unkeyed' }).expect(400);
+      await signed(request(app).put('/api/v1/workflows/wf-1')).send({ title: 'Unkeyed', expectedVersion: 1 }).expect(400);
+      await signed(request(app).post('/api/v1/workflows/wf-1/publish')).send({ expectedVersion: 1 }).expect(400);
+      await signed(request(app).delete('/api/v1/workflows/wf-1')).expect(400);
+      expect(mockQuery).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.REQUIRE_VERSIONED_WORKFLOW_WRITES;
+      else process.env.REQUIRE_VERSIONED_WORKFLOW_WRITES = previous;
+    }
+  });
+
   it('refuses to list protocols without a signed-in staff member', async () => {
     await request(app).get('/api/v1/workflows').expect(401);
   });

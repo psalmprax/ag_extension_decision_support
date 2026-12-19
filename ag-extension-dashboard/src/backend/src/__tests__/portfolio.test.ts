@@ -28,6 +28,11 @@ jest.mock('../utils/logger', () => ({
     },
 }));
 
+jest.mock('../services/dataGovernanceService', () => ({
+    ...jest.requireActual('../services/dataGovernanceService'),
+    getPrincipalTenantId: jest.fn().mockResolvedValue('aaaaaaaa-0000-4000-8000-000000000001'),
+}));
+
 // Bypass auth middleware — reject missing tokens (401), inject a fake user on success
 jest.mock('../middleware/authorize', () => ({
     authorize: () => (req: { user?: unknown; headers?: { authorization?: string } }, res: { status: (code: number) => { json: (body: unknown) => void } }, next: () => void) => {
@@ -45,6 +50,8 @@ jest.mock('../middleware/authorize', () => ({
     UserRole: ['admin', 'regional_manager', 'extension_officer', 'farmer'],
 }));
 
+import { getPrincipalTenantId } from '../services/dataGovernanceService';
+import { cacheGet, cacheSet } from '../services/cacheService';
 import { query, getPool } from '../services/databaseService';
 const mockQuery = query as jest.Mock;
 const mockGetPool = getPool as jest.Mock;
@@ -139,6 +146,15 @@ describe('Portfolio Route — Row type correctness (snake_case → camelCase DTO
 
         expect(response.status).toBe(200);
         expect(response.body.success).toBe(true);
+        expect(response.headers['cache-control']).toBe('no-store');
+        expect(cacheGet).not.toHaveBeenCalled();
+        expect(cacheSet).not.toHaveBeenCalled();
+        const prioritySql = String(mockQuery.mock.calls[5][0]);
+        expect(prioritySql).toContain('a.tenant_id IS NOT DISTINCT FROM f.tenant_id');
+        expect(prioritySql).toContain('expires_at IS NULL OR expires_at > NOW()');
+        expect(prioritySql).toContain('f.id = ANY(a.affected_farmers)');
+        expect(prioritySql).toContain('cardinality(a.affected_farmers)');
+        expect(prioritySql).toContain('a.tenant_id IS NOT NULL');
 
         // Summary: snake_case `count` string parsed to camelCase number
         const summary = response.body.data.summary;
@@ -166,8 +182,6 @@ describe('Portfolio Route — Row type correctness (snake_case → camelCase DTO
 
     it('GET /portfolio/recommendations returns camelCase RecommendedVisitDTO + AlertSummaryDTO', async () => {
         mockQuery.mockResolvedValueOnce({ rows: recommendedVisitRows, rowCount: 1 });
-        // The officer's organisation, for the alerts they may see (services/access/alertScope).
-        mockQuery.mockResolvedValueOnce({ rows: [{ tenant_id: 'aaaaaaaa-0000-4000-8000-000000000001' }], rowCount: 1 });
         mockQuery.mockResolvedValueOnce({ rows: alertRows, rowCount: 1 });
 
         const response = await request(app)
@@ -190,6 +204,13 @@ describe('Portfolio Route — Row type correctness (snake_case → camelCase DTO
         });
         expect(visits[0].estimatedtime).toBeUndefined();
         expect(visits[0].farmer_id).toBeUndefined();
+
+        const recommendationSql = String(mockQuery.mock.calls[0][0]);
+        expect(recommendationSql).toContain('a.tenant_id IS NOT DISTINCT FROM f.tenant_id');
+        expect(recommendationSql).toContain('expires_at IS NULL OR expires_at > NOW()');
+        expect(recommendationSql).toContain('f.id = ANY(a.affected_farmers)');
+        expect(recommendationSql).toContain('cardinality(a.affected_farmers)');
+        expect(response.headers['cache-control']).toBe('no-store');
 
         // Alerts pass through with no field renames
         expect(response.body.data.alerts).toEqual([
@@ -267,6 +288,12 @@ describe('Portfolio Route — Negative paths', () => {
         expect(response.status).toBe(401);
         expect(response.body.success).toBe(false);
         // No query should be attempted without a valid token
+        expect(mockQuery).not.toHaveBeenCalled();
+    });
+
+    it('refuses a staff account without a current tenant before any portfolio query', async () => {
+        jest.mocked(getPrincipalTenantId).mockResolvedValueOnce(null);
+        await request(app).get('/api/v1/portfolio').set('Authorization', `Bearer ${officerToken}`).expect(403);
         expect(mockQuery).not.toHaveBeenCalled();
     });
 

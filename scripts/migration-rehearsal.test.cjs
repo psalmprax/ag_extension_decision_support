@@ -571,7 +571,12 @@ test('both deploys rehearse after their dump and before the database password or
         `bash ../scripts/rehearsed-backend-image.sh verify --repair "\${HOME:?}/backups/pre-deploy" || exit 1\n            echo "Running database migrations..."\n            docker compose $COMPOSE_FILES run --rm -e SKIP_MIGRATIONS=true backend`,
     ]);
     const productionEnds = ends;
-    assert.equal(count(job, verify('pre-deploy')), 2);
+    assert.equal(count(job, verify('pre-deploy')), 3);
+    const retry = job.slice(cutover, migrateCheck);
+    const retryGuard = retry.indexOf(verify('pre-deploy'));
+    const retryUp = retry.indexOf('--force-recreate --remove-orphans --no-build backend frontend agent-zero crew-ai discovery-scraper', 1);
+    assert.ok(retryGuard >= 0 && retryGuard < retryUp, 'the retry must check the rehearsed tag before starting the backend');
+    assert.doesNotMatch(retry, /docker rm -f ag-dashboard-db|up -d --build app-db redis/);
     assert.equal(count(job, 'verify --repair'), 1);
     assert.ok(!/\n {6}- name:/.test(job.slice(start, cutover)), 'the rehearsal, the checks and the cutover are not one step');
     assert.ok(/\n {6}- name:/.test(job.slice(cutover, migrateCheck)));

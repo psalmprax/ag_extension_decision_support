@@ -1,5 +1,8 @@
 # AG-Extension — Implementation handover and remaining TODOs
 
+> Historical snapshot and acceptance criteria. For active scheduling after PR #286 merged, use [CURRENT_REMEDIATION_TODO.md](CURRENT_REMEDIATION_TODO.md). Original acceptance gates remain in force.
+
+
 Snapshot: 2026-12-15. Target: stage. PR [#286](https://github.com/psalmprax/ag_extension_decision_support/pull/286). Published head at inspection: `f050ff221966693afe5b4bbc88fd4dfee91e167c` (183 commits, 256 changed files). Stage base: `79c726435dbc026d554c8f77a09abb7b25986e47`. Prepared audit/test candidate: `400ea6240a94bee97f72225019814596f6915c8a`. This handover commit incorporates that candidate and targeted regression fixture/inventory repairs. Exact-head tests required after publication.
 
 ## Acceptance and merge disposition
