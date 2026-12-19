@@ -60,6 +60,7 @@ describe('alerts: which alerts, and which of their farmers, each person sees', (
         expect(sql).toContain(`${LISTED_FARMERS} AND `);
         expect(sql).toContain(`${BROADCASTS}1`);
         expect(sql).toContain('OR EXISTS (SELECT 1 FROM unnest(affected_farmers) AS named(id) WHERE EXISTS (SELECT 1 FROM farmers scope_f WHERE scope_f.id = named.id');
+        expect(sql).toContain('scope_f.tenant_id IS NOT DISTINCT FROM alerts.tenant_id');
         expect(sql).toContain('scope_f.region = $2');
         expect(sql).toContain('scope_f.tenant_id = (SELECT org_u.tenant_id FROM users org_u WHERE org_u.id = $3');
         expect(params).toEqual([ORG, 'Northern Region (Mzuzu)', 'rm-mzuzu']);

@@ -5,7 +5,7 @@ import { validate } from '@/middleware/validate';
 import { authorize } from '@/middleware/authorize';
 import { getBearerToken } from '@/middleware/authCookie';
 import { query } from '@/services/databaseService';
-import { executeWorkflowOperation, executeWorkflowWrite, settleWorkflowWrite } from '@/services/workflowWriteIdentity';
+import { executeWorkflowDelete, executeWorkflowOperation, executeWorkflowWrite, settleWorkflowWrite } from '@/services/workflowWriteIdentity';
 import { logger } from '@/utils/logger';
 import { safeError } from '@/utils/safeResponse';
 import type { AuthenticatedRequestUser } from '@/types/rowTypes';
@@ -39,6 +39,13 @@ function workflowTokenHash(req: Request): string | undefined {
 }
 function boundBrowser(req: Request): boolean {
   return req.get('X-Workflow-Actor') !== undefined;
+}
+
+// Roll out strict writes after legacy API consumers have migrated. The browser
+// already sends keys and revisions; it must never fall back to unversioned writes.
+function strictWorkflowWrites(req: Request): boolean {
+  return process.env.REQUIRE_VERSIONED_WORKFLOW_WRITES === 'true'
+    || boundBrowser(req) || expectedTenant(req) !== undefined;
 }
 
 /** Check the current account and organization in the actual statement. */
@@ -192,7 +199,7 @@ router.post(
       const user = req.user;
       const { requestKey, ...payload } = req.body as z.infer<typeof createWorkflowSchema>;
       const { title, description, category, status, stepsJson } = payload;
-      if ((boundBrowser(req) || expectedTenant(req) !== undefined) && !requestKey) return safeError(res, 400, 'Workflow request key required');
+      if (strictWorkflowWrites(req) && !requestKey) return safeError(res, 400, 'Workflow request key required');
 
       const result = await executeWorkflowWrite<AdvisoryWorkflowRow>(user, requestKey, 'create', payload, async execute => {
       const { rows } = await execute<AdvisoryWorkflowRow>(
@@ -307,7 +314,7 @@ router.put(
       const { id } = req.params;
       const { requestKey, ...payload } = req.body as z.infer<typeof updateWorkflowSchema>;
       const { title, description, category, status, stepsJson, expectedVersion } = payload;
-      if ((boundBrowser(req) || expectedTenant(req) !== undefined) && !requestKey) return safeError(res, 400, 'Workflow request key required');
+      if (strictWorkflowWrites(req) && !requestKey) return safeError(res, 400, 'Workflow request key required');
       if (requestKey && expectedVersion === undefined) return safeError(res, 400, 'Expected version required for keyed writes');
       const scope = accountScope(req, 8, true);
       // One row-level update: omitted fields stay unchanged, even after another
@@ -352,7 +359,7 @@ router.post(
       const { id } = req.params;
       const { requestKey, ...snapshot } = (req.body as z.infer<typeof publishSnapshotSchema>) ?? {};
       const expectedVersion = snapshot.expectedVersion;
-      if ((boundBrowser(req) || expectedTenant(req) !== undefined) && !requestKey) return safeError(res, 400, 'Workflow request key required');
+      if (strictWorkflowWrites(req) && !requestKey) return safeError(res, 400, 'Workflow request key required');
       if (requestKey && expectedVersion === undefined) return safeError(res, 400, 'Expected version required for keyed writes');
       const hasSnapshot = snapshot !== undefined && Object.keys(snapshot).some(key => key !== 'expectedVersion');
       if (snapshot && hasSnapshot && (snapshot.title === undefined || snapshot.description === undefined
@@ -405,17 +412,28 @@ router.delete(
   async (req: AuthedRequest, res: Response) => {
     try {
       const { id } = req.params;
-      const scope = accountScope(req, 2, true);
-      const result = await executeWorkflowOperation(req.user, async execute => {
+      const versionHeader = req.get('X-Workflow-Version');
+      const requestKey = req.get('X-Workflow-Request-Key');
+      if ((strictWorkflowWrites(req) || requestKey !== undefined) && !z.string().uuid().safeParse(requestKey).success) {
+        return safeError(res, 400, 'Workflow request key required for deletion');
+      }
+      const expectedVersion = versionHeader === undefined ? undefined : Number(versionHeader);
+      if ((strictWorkflowWrites(req) || versionHeader !== undefined || requestKey !== undefined)
+          && (!versionHeader || !/^[1-9][0-9]*$/.test(versionHeader)
+              || !Number.isSafeInteger(expectedVersion) || (expectedVersion ?? 0) > 2147483647)) {
+        return safeError(res, 400, 'Expected version required for workflow deletion');
+      }
+      const scope = accountScope(req, 3, true);
+      const result = await executeWorkflowDelete(req.user, requestKey, id, expectedVersion, async execute => {
         const { rows } = await execute<{ id: string }>(
-          `DELETE FROM advisory_workflows WHERE id = $1 AND ${scope.sql} RETURNING id`,
-          [id, ...scope.params],
+          `DELETE FROM advisory_workflows WHERE id = $1 AND ($2::integer IS NULL OR version = $2) AND ${scope.sql} RETURNING id`,
+          [id, expectedVersion ?? null, ...scope.params],
         );
         return rows[0];
       }, expectedTenant(req), workflowTokenHash(req));
 
       if (result.kind !== 'ok') {
-        return res.status(404).json({ success: false, error: 'Advisory workflow not found' });
+        return unavailable(res, expectedVersion);
       }
 
       return res.json({

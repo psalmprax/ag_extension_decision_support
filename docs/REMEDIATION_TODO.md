@@ -1,5 +1,8 @@
 # AG-Extension — Implementation TODO and acceptance checklist
 
+> Historical snapshot and acceptance criteria. For active scheduling after PR #286 merged, use [CURRENT_REMEDIATION_TODO.md](CURRENT_REMEDIATION_TODO.md). Original acceptance gates remain in force.
+
+
 Updated 2026-12-14. Source findings: [remediation register](REMEDIATION_REGISTER.md). Evidence ledger: [progress log](REMEDIATION_PROGRESS.md). Scope: consolidated PR [#286](https://github.com/psalmprax/ag_extension_decision_support/pull/286), target stage; #283 superseded. This is a working checklist, not a completion claim.
 
 ## Mandatory development policy

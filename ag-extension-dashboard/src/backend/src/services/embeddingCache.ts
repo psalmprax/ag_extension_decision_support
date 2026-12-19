@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AIRouter } from '@/services/aiProvider/aiProvider';
 import { config } from '@/config';
+import { getRequestContext } from '@/services/requestContext';
 
 /**
  * Single source of truth for embedding generation.
@@ -34,6 +35,13 @@ const inFlight = new Map<string, Promise<number[]>>();
 const counters = { requests: 0, hits: 0, coalesced: 0, successfulCoalesced: 0, providerStarts: 0, failures: 0, capacityRejected: 0 };
 const TTL_MS = 10 * 60 * 1000; // 10 minutes
 const EVICT_COUNT = Math.floor(MAX_ENTRIES * 0.2); // Remove 20% on eviction
+
+function pruneExpired(): void {
+    const now = Date.now();
+    for (const [key, value] of cache) if (now - value.timestamp >= TTL_MS) cache.delete(key);
+}
+const expiryTimer = setInterval(pruneExpired, 60_000);
+expiryTimer.unref();
 
 function evict(): void {
     if (cache.size <= MAX_ENTRIES) return;
@@ -72,8 +80,10 @@ export function assertEmbeddingDimensions(embedding: number[]): void {
  */
 export async function getEmbedding(text: string): Promise<number[]> {
     // Do not equate distinct strings: case and whitespace can affect embeddings.
+    const context = getRequestContext();
+    const scope = context ? ['request', context.userId ?? context.correlationId] : ['background'];
     const key = createHash('sha256').update(JSON.stringify([
-        config.ai.embeddings.provider, config.ai.embeddings.model, EMBEDDING_DIMENSIONS, text,
+        scope, config.ai.embeddings.provider, config.ai.embeddings.model, EMBEDDING_DIMENSIONS, text,
     ])).digest('hex');
     counters.requests++;
     const cached = cache.get(key);

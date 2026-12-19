@@ -10,6 +10,7 @@ import {
   Volume2,
   VolumeX,
   Network,
+  BookOpen,
   ShieldCheck,
   AlertTriangle,
   Bookmark,
@@ -235,7 +236,7 @@ const SynthesisView: React.FC<SynthesisViewProps> = ({
 
       <div className="p-6 sm:p-10 rounded-lg bg-white dark:bg-white/[0.03] border border-slate-900/[0.08] dark:border-white/[0.08] space-y-6">
         {result.evidenceStatus && (
-          <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-800 dark:text-amber-200">
+          <div role="status" className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-800 dark:text-amber-200">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <div>
               <p className="text-xs font-medium  ">{t('ui_airesult_evidence_status_notice')}</p>
@@ -481,9 +482,9 @@ const AIResultHeader: React.FC<{
             </span>
           )}
           {result.evidenceStatus === 'verified_sources' && (
-            <span className="text-xxs font-medium px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
-              <ShieldCheck className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-              With sources
+            <span className="text-xxs font-medium px-2 py-0.5 rounded-md bg-slate-500/10 text-slate-700 dark:text-theme-text-secondary border border-slate-500/30 flex items-center gap-1">
+              <BookOpen aria-hidden="true" className="w-3 h-3" />
+              Sources retrieved
             </span>
           )}
         </div>

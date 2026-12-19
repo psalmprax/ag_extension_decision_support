@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
@@ -218,12 +219,15 @@ function rehearse(env = {}, newestDump = dumpText, { leftover = false, record = 
     const calls = fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean);
     const kept = read(path.join(dumps, `migration-rehearsal_${label}.log`));
     const recorded = read(recordPath);
+    const backup = path.join(dumps, `20261216_030000_${label}.sql.gz`);
+    const backupHash = createHash('sha256').update(fs.readFileSync(backup)).digest('hex');
+    const backupDigest = read(backup + '.sha256');
     const lockPath = path.join(dir, 'rehearsal.lock');
     const lockMode = fs.existsSync(lockPath) ? fs.statSync(lockPath).mode & 0o777 : null;
     const first = { status: Number(read(path.join(state, 'first.status'))), output: read(path.join(state, 'first.out')) };
     const leftBehind = ['running', 'volume'].filter(name => fs.existsSync(path.join(state, name)));
     fs.rmSync(dir, { recursive: true, force: true });
-    return { status: result.status, stdout: result.stdout, stderr: result.stderr, calls, kept, recorded, first, leftBehind, lockMode };
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr, calls, kept, recorded, first, leftBehind, lockMode, backupDigest, backupHash };
 }
 const started = calls => calls.some(call => call.startsWith(`run -d --name ${isolated} `));
 // The rehearsal ends by removing its container, then the container's volume.
@@ -276,6 +280,7 @@ test('rehearses the newest matching dump in a database container of its own, wit
     assert.match(stdout, /Migration-owned database schema readiness verified/);
     // The image that passed is recorded for the cutover's check, once its copy is gone.
     assert.equal(result.recorded, 'sha256:new\n');
+    assert.equal(result.backupDigest?.split(' ')[0], result.backupHash);
     // The live database is only read: its size and its roles.
     for (const call of calls.filter(call => call.startsWith(`psql[${live}]`))) assert.match(call, /pg_database_size|FROM pg_roles/);
     // Nothing read the caller's input (a deploy script can be fed to its shell that way).
@@ -571,7 +576,12 @@ test('both deploys rehearse after their dump and before the database password or
         `bash ../scripts/rehearsed-backend-image.sh verify --repair "\${HOME:?}/backups/pre-deploy" || exit 1\n            echo "Running database migrations..."\n            docker compose $COMPOSE_FILES run --rm -e SKIP_MIGRATIONS=true backend`,
     ]);
     const productionEnds = ends;
-    assert.equal(count(job, verify('pre-deploy')), 2);
+    assert.equal(count(job, verify('pre-deploy')), 3);
+    const retry = job.slice(cutover, migrateCheck);
+    const retryGuard = retry.indexOf(verify('pre-deploy'));
+    const retryUp = retry.indexOf('--force-recreate --remove-orphans --no-build backend frontend agent-zero crew-ai discovery-scraper', 1);
+    assert.ok(retryGuard >= 0 && retryGuard < retryUp, 'the retry must check the rehearsed tag before starting the backend');
+    assert.doesNotMatch(retry, /docker rm -f ag-dashboard-db|up -d --build app-db redis/);
     assert.equal(count(job, 'verify --repair'), 1);
     assert.ok(!/\n {6}- name:/.test(job.slice(start, cutover)), 'the rehearsal, the checks and the cutover are not one step');
     assert.ok(/\n {6}- name:/.test(job.slice(cutover, migrateCheck)));

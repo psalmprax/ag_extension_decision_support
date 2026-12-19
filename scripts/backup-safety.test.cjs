@@ -312,3 +312,22 @@ test('manual stage safe deploy also stops before cutover when the dump fails', (
   // The dump's own line stops the deploy (the rehearsal after it has its own `|| exit 1`).
   assert.match(stage.slice(dump, stage.indexOf('\n', dump)), /\|\| exit 1$/);
 });
+
+test('retired legacy deploy rejects every environment without invoking git or docker', () => {
+  const script = path.join(__dirname, 'deploy-safe.sh');
+  const dir = tmp();
+  try {
+    const marker = path.join(dir, 'command-run');
+    for (const command of ['git', 'docker', 'docker-compose']) {
+      fs.writeFileSync(path.join(dir, command), '#!/bin/sh\ntouch "$MARKER"\nexit 0\n', { mode: 0o755 });
+    }
+    for (const args of [[], ['production'], ['prod'], ['stage'], ['staging'], ['unknown']]) {
+      const result = spawnSync('bash', [script, ...args], {
+        env: { ...process.env, PATH: dir + ':/usr/bin:/bin', MARKER: marker }, encoding: 'utf8',
+      });
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /Legacy deploy disabled/);
+      assert.equal(fs.existsSync(marker), false);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

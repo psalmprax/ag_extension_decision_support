@@ -1,3 +1,4 @@
+import { webcrypto } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 const ort = vi.hoisted(() => ({
@@ -15,6 +16,7 @@ import { diagnosePlantOffline, resetEdgeModel } from '@/services/edgePlantVision
 const LABELS = ['cassava___mosaic', 'corn___rust', 'corn___healthy'];
 const passing: EdgeModelEntry = {
   file: 'plant-disease.onnx',
+  sha256: '9372c470eeadd5ecd9c3c74c2b3cb633f8e2f2fad799250a0f70d652b6b825e4',
   name: 'mobilenetv3_small_100, field photos test',
   labels: LABELS,
   output: 'probabilities',
@@ -27,7 +29,10 @@ const withEvaluation = (changes: Partial<NonNullable<EdgeModelEntry['fieldEvalua
 });
 
 function serveManifest(models: EdgeModelEntry[]) {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ models }) }));
+  vi.stubGlobal('crypto', webcrypto);
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('manifest.json')
+    ? { ok: true, json: () => Promise.resolve({ models }) }
+    : new Response('model')));
 }
 
 // jsdom canvases have no pixels: paint a green leaf with a rust-brown half.
@@ -101,7 +106,7 @@ describe('which on-device models may run', () => {
   it('gives each model its own address, so a phone never keeps an old model under a new list of labels', () => {
     const retrained = { ...passing, fieldEvaluation: { ...passing.fieldEvaluation!, top1Accuracy: 0.63 } };
     expect(modelUrl(passing)).toBe(modelUrl({ ...passing }));
-    expect(modelUrl(retrained)).not.toBe(modelUrl(passing));
+    expect(modelUrl({ ...retrained, sha256: undefined })).not.toBe(modelUrl({ ...passing, sha256: undefined }));
     expect(modelUrl({ ...passing, sha256: 'ab12cd34ef56ab78cd90ef12' })).toBe('/models/plant-disease.onnx?v=ab12cd34ef56ab78');
     expect(modelUrl({ ...passing, sha256: 'ff12cd34ef56ab78cd90ef12' })).not.toBe(modelUrl({ ...passing, sha256: 'ab12cd34ef56ab78cd90ef12' }));
   });
@@ -130,7 +135,7 @@ describe('an offline photo check', () => {
       run: vi.fn().mockResolvedValue({ probabilities: { data: new Float32Array([0.05, 0.9, 0.05]) } }),
     });
     const result = await diagnosePlantOffline(leafCanvas(), 'Maize');
-    expect(ort.InferenceSession.create).toHaveBeenCalledWith(modelUrl(passing), expect.anything());
+    expect(ort.InferenceSession.create).toHaveBeenCalledWith(expect.any(ArrayBuffer), expect.anything());
     expect(modelUrl(passing)).toMatch(/^\/models\/plant-disease\.onnx\?v=[0-9a-z]+$/);
     expect(result.origin).toBe('onnx');
     // Maize "rust" may be common or southern rust, so it is not named as either.
@@ -152,7 +157,7 @@ describe('an offline photo check', () => {
   }
   const calibrated: EdgeModelEntry = {
     ...passing,
-    calibration: { basis: 'published test splits', target: 0.9, confidentAt: 0.8, points: [] },
+    calibration: { basis: 'published test splits', target: 0.9, confidentAt: 0.8, points: [], cropsMeetingTarget: ['corn'], crops: { corn: { images: 100, imagesAtConfidentAt: 40, top1AccuracyAtConfidentAt: 0.95 } } },
   };
 
   it('says an answer is sure enough to skip the online check only from the calibrated confidence', async () => {
@@ -180,6 +185,22 @@ describe('an offline photo check', () => {
     resetEdgeModel();
     serveModelAnswer({ ...calibrated, calibration: { ...calibrated.calibration!, cropsMeetingTarget: ['corn'] } }, [0.05, 0.9, 0.05]);
     expect((await diagnosePlantOffline(leafCanvas(), 'Maize')).confidentEnough).toBe(true);
+  });
+
+  it('does not trust an unlisted crop or mismatched model bytes', async () => {
+    serveModelAnswer({ ...calibrated, calibration: { ...calibrated.calibration!, cropsMeetingTarget: undefined } }, [0.05, 0.9, 0.05]);
+    expect((await diagnosePlantOffline(leafCanvas(), 'Maize')).confidentEnough).toBe(false);
+    resetEdgeModelManifest();
+    resetEdgeModel();
+    ort.InferenceSession.create.mockClear();
+    serveModelAnswer({ ...passing, sha256: '0'.repeat(64) }, [0.05, 0.9, 0.05]);
+    expect((await diagnosePlantOffline(leafCanvas(), 'Maize')).origin).toBe('heuristic');
+    expect(ort.InferenceSession.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed or mismatched classifier output', async () => {
+    serveModelAnswer(passing, [0.01, 0.98]);
+    expect((await diagnosePlantOffline(leafCanvas(), 'Maize')).origin).toBe('heuristic');
   });
 
   it('is never sure without a calibration in the manifest', async () => {

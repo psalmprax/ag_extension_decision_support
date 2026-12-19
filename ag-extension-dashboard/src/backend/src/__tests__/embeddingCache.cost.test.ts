@@ -1,3 +1,4 @@
+import { runWithRequestContext } from '@/services/requestContext';
 import { AIRouter } from '@/services/aiProvider/aiProvider';
 import { getEmbedding, getEmbeddingCacheStats } from '@/services/embeddingCache';
 
@@ -30,6 +31,13 @@ describe('embedding cache cost and concurrency controls', () => {
         expect(after.successfulCoalesced - before.successfulCoalesced).toBe(2);
         expect(after.hits - before.hits).toBe(1);
         expect(after.avoidedRouterCalls - before.avoidedRouterCalls).toBe(3);
+    });
+
+    it('never shares private query vectors or pending requests across actors', async () => {
+        route.mockResolvedValue(result);
+        const ask = (userId: string) => runWithRequestContext({ userId, correlationId: userId }, () => getEmbedding('private crop observation'));
+        await Promise.all([ask('alice'), ask('bob'), ask('alice')]);
+        expect(route).toHaveBeenCalledTimes(2);
     });
 
     it('keeps case and whitespace distinct', async () => {

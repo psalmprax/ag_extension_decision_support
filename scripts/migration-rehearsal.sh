@@ -140,6 +140,7 @@ work=$(mktemp -d)
 dumps=("$dir"/*_"$label".sql.gz)
 dump="${dumps[${#dumps[@]} - 1]}"
 [ -f "$dump" ] || fail "there is no pre-deploy dump named *_$label.sql.gz in $dir."
+dump_hash=$(sha256sum -- "$dump") || fail "the pre-deploy dump could not be hashed."
 gzip -t "$dump" 2>/dev/null || fail "$dump is not a readable gzip file."
 complete=$(gzip -dc "$dump" | tail -n 20 | grep -c '^-- PostgreSQL database dump complete' || true)
 [ "$complete" -ge 1 ] || fail "$dump is incomplete."
@@ -285,6 +286,11 @@ cat "$work/readiness.log"
 # the rehearsed image recorded.
 remove_copy || fail "the rehearsal's copy could not be removed, or Docker could not confirm that it is gone; remove what is left with: docker rm -fv $isolated; docker volume rm $data_volume"
 started=0
+[ "$(sha256sum -- "$dump")" = "$dump_hash" ] || fail "the pre-deploy dump changed during rehearsal."
+# Record the exact restored backup separately from the image receipt. No data rows
+# or credentials are logged; the sidecar remains with the protected backup.
+printf '%s\n' "$dump_hash" > "$work/dump.sha256" || fail "the backup digest could not be written."
+mv -f -- "$work/dump.sha256" "$dump.sha256" || fail "the backup digest could not be recorded."
 printf '%s\n' "$image_id" > "$record" || fail "the rehearsed image could not be recorded in $record."
 passed=1
 echo "Migration rehearsal passed: the new migrations apply to a copy of the live database and the new backend's start-up check passes on it."

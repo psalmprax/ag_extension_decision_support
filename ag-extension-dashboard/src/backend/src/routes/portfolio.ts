@@ -16,26 +16,25 @@ import {
   mapFarmerDetailRow,
 } from '@/types/dtos';
 import { query, getPool } from '@/services/databaseService';
-import { cacheGet, cacheSet } from '@/services/cacheService';
 import { logger } from '@/utils/logger';
 import { authorize } from '@/middleware/authorize';
 import * as XLSX from 'xlsx';
 import { safeError } from '@/utils/safeResponse';
 import { getPrincipalTenantId } from '@/services/dataGovernanceService';
-import { demoSql, linkedDemoSql } from '@/services/demoScope';
+import { demoFarmerSql, linkedDemoSql } from '@/services/demoScope';
 import { principalOf, requireFarmerAccess } from '@/services/access/farmerScope';
-import { alertScopeSql, ALERT_IN_FORCE, ALERT_SEVERITY_ORDER } from '@/services/access/alertScope';
+import { alertScopeSql, ALERT_IN_FORCE, ALERT_SEVERITY_ORDER, portfolioFarmerAlertExists } from '@/services/access/alertScope';
 
 const router = Router();
 
 // Apply authentication to all portfolio routes
 router.use(authorize(['admin', 'regional_manager', 'extension_officer', 'farmer']));
 
-async function getPortfolioScope(req: Request): Promise<{ officerId: string; tenantId: string | null } | null> {
+async function getPortfolioScope(req: Request): Promise<{ officerId: string; tenantId: string } | null> {
     const userId = req.user?.userId;
     if (!userId) return null;
-    const tenantId = process.env.NODE_ENV === 'test' ? null : await getPrincipalTenantId(userId);
-    if (!tenantId && process.env.NODE_ENV !== 'test') return null;
+    const tenantId = await getPrincipalTenantId(userId);
+    if (!tenantId) return null;
     const requestedOfficer = typeof req.query.officerId === 'string' ? req.query.officerId : null;
     const officerId = req.user?.role === 'admin' && requestedOfficer ? requestedOfficer : userId;
     return { officerId, tenantId };
@@ -44,16 +43,13 @@ async function getPortfolioScope(req: Request): Promise<{ officerId: string; ten
 // Portfolio overview for extension officer
 router.get('/', async (req: Request, res: Response) => {
     try {
+        res.setHeader('Cache-Control', 'no-store');
         const scope = await getPortfolioScope(req);
         if (!scope) return res.status(403).json({ success: false, error: 'Tenant membership required' });
         const { officerId: oId, tenantId } = scope;
-        const farmerTenantFilter = `${tenantId ? ' AND f.tenant_id = $2' : ''} AND ${demoSql('f', req.user)}`;
-        const visitTenantFilter = `${tenantId ? ' AND EXISTS (SELECT 1 FROM farmers sf WHERE sf.id = visits.farmer_id AND sf.tenant_id = $2)' : ''} AND ${linkedDemoSql('visits', req.user)}`;
-        const cacheKey = `portfolio:${oId}:${tenantId || 'legacy'}`;
-        const cached = await cacheGet(cacheKey);
-        if (cached) {
-            return res.json(JSON.parse(cached));
-        }
+        const farmerTenantFilter = ` AND f.tenant_id = $2 AND ${demoFarmerSql('f', req.user)}`;
+        const visitTenantFilter = ` AND EXISTS (SELECT 1 FROM farmers sf WHERE sf.id = visits.farmer_id AND sf.tenant_id = $2 AND (sf.assigned_officer_id = $1 OR sf.user_id = $1)) AND ${linkedDemoSql('visits', req.user)}`;
+        // Recompute on every request: cached portfolios predate reassignment, revocation and alert expiry.
 
         const pool = getPool();
 
@@ -79,7 +75,9 @@ router.get('/', async (req: Request, res: Response) => {
                 WHERE v.officer_id = $1
                 AND v.follow_up_required = true
                 AND v.completed_at > NOW() - INTERVAL '30 days'
-                ${tenantId ? 'AND f.tenant_id = $2' : ''}
+                AND (f.assigned_officer_id = $1 OR f.user_id = $1)
+                AND ${demoFarmerSql('f', req.user)}
+                AND f.tenant_id = $2
             `, [oId, tenantId])
         ]);
 
@@ -89,7 +87,7 @@ router.get('/', async (req: Request, res: Response) => {
                    f.first_name || ' ' || f.last_name as name,
                    'Follow-up required' as reason,
                    CASE
-                       WHEN EXISTS (SELECT 1 FROM alerts a WHERE a.is_active = true AND (f.id = ANY(a.affected_farmers) OR a.location = f.region)) THEN 'high'
+                       WHEN ${portfolioFarmerAlertExists(principalOf(req))} THEN 'high'
                        WHEN v.follow_up_required THEN 'medium'
                        ELSE 'low'
                    END as severity,
@@ -119,7 +117,6 @@ router.get('/', async (req: Request, res: Response) => {
             recentVisits: [],
         };
 
-        await cacheSet(cacheKey, JSON.stringify({ success: true, data: portfolio }), 300);
         res.json({ success: true, data: portfolio });
     } catch (error) {
         logger.error('Portfolio error:', error);
@@ -130,10 +127,11 @@ router.get('/', async (req: Request, res: Response) => {
 // Get prioritized recommendations
 router.get('/recommendations', async (req: Request, res: Response) => {
     try {
+        res.setHeader('Cache-Control', 'no-store');
         const scope = await getPortfolioScope(req);
         if (!scope) return res.status(403).json({ success: false, error: 'Tenant membership required' });
         const { officerId: oId, tenantId } = scope;
-        const farmerTenantFilter = `${tenantId ? ' AND f.tenant_id = $2' : ''} AND ${demoSql('f', req.user)}`;
+        const farmerTenantFilter = ` AND f.tenant_id = $2 AND ${demoFarmerSql('f', req.user)}`;
         const targetDate = typeof req.query.date === 'string' ? req.query.date : new Date().toISOString().split('T')[0];
 
         const pool = getPool();
@@ -149,7 +147,7 @@ router.get('/recommendations', async (req: Request, res: Response) => {
                    f.location_lat as lat,
                    f.location_lng as lng,
                    CASE
-                       WHEN EXISTS (SELECT 1 FROM alerts a WHERE a.is_active = true) THEN 'Disease alert'
+                       WHEN ${portfolioFarmerAlertExists(principalOf(req))} THEN 'Disease alert'
                        WHEN v.follow_up_required THEN 'Follow-up required'
                        ELSE 'Routine check'
                    END as reason,
@@ -201,6 +199,7 @@ router.get('/recommendations', async (req: Request, res: Response) => {
 router.get('/farmers/:id', requireFarmerAccess('id'), async (req: Request, res: Response) => {
     try {
         const { id } = req.params;
+        res.setHeader('Cache-Control', 'no-store');
         const scope = await getPortfolioScope(req);
         if (!scope) return res.status(403).json({ success: false, error: 'Tenant membership required' });
         const { tenantId } = scope;
@@ -223,8 +222,8 @@ router.get('/farmers/:id', requireFarmerAccess('id'), async (req: Request, res: 
                        f.language_preference,
                        (SELECT MAX(v.completed_at) FROM visits v WHERE v.farmer_id = f.id AND v.status = 'completed') as last_visit
                 FROM farmers f
-                WHERE f.id = $1 AND ${demoSql('f', req.user)}
-                  ${tenantId ? 'AND f.tenant_id = $2' : ''}
+                WHERE f.id = $1 AND ${demoFarmerSql('f', req.user)}
+                  AND f.tenant_id = $2
             `, [id, tenantId]);
             farmer = result.rows[0] ?? null;
         }
@@ -315,6 +314,7 @@ function buildVisitsSheet(visits: PortfolioExportVisitRow[]) {
 // Export portfolio as Excel
 router.get('/export/excel', async (req: Request, res: Response) => {
     try {
+        res.setHeader('Cache-Control', 'no-store');
         const scope = await getPortfolioScope(req);
         if (!scope) return res.status(403).json({ success: false, error: 'Tenant membership required' });
         const { officerId: oId, tenantId } = scope;
@@ -338,8 +338,8 @@ router.get('/export/excel', async (req: Request, res: Response) => {
                    (SELECT COUNT(*) FROM visits v WHERE v.farmer_id = f.id AND v.status = 'completed') as total_visits,
                    (SELECT MAX(v.completed_at) FROM visits v WHERE v.farmer_id = f.id AND v.status = 'completed') as last_visit_date
             FROM farmers f
-            WHERE (f.assigned_officer_id = $1 OR f.user_id = $1) AND ${demoSql('f', req.user)}
-              ${tenantId ? 'AND f.tenant_id = $2' : ''}
+            WHERE (f.assigned_officer_id = $1 OR f.user_id = $1) AND ${demoFarmerSql('f', req.user)}
+              AND f.tenant_id = $2
             ORDER BY f.last_name, f.first_name
         `, [oId, tenantId]);
 
@@ -364,7 +364,9 @@ router.get('/export/excel', async (req: Request, res: Response) => {
             FROM visits v
             JOIN farmers f ON f.id = v.farmer_id
             WHERE v.officer_id = $1 AND v.status = 'scheduled' AND v.scheduled_at > NOW()
-              ${tenantId ? 'AND f.tenant_id = $2' : ''}
+              AND (f.assigned_officer_id = $1 OR f.user_id = $1)
+              AND ${demoFarmerSql('f', req.user)}
+              AND f.tenant_id = $2
             ORDER BY v.scheduled_at
             LIMIT 50
         `, [oId, tenantId]);

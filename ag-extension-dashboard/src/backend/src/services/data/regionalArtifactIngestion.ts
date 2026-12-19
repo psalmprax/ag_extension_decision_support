@@ -33,7 +33,13 @@ const soil = z.object({
   sandPct: z.number().finite().min(0).max(100).optional(),
   siltPct: z.number().finite().min(0).max(100).optional(),
   clayPct: z.number().finite().min(0).max(100).optional(),
-}).strict().refine(row => Object.keys(row).length > 1, 'At least one modelled soil property is required');
+}).strict().refine(row => Object.keys(row).length > 1, 'At least one modelled soil property is required')
+  .refine(row => {
+    // All three fractions describe one composition. Allow small model/rounding
+    // discrepancies, but never silently normalize a physically inconsistent record.
+    if (row.sandPct === undefined || row.siltPct === undefined || row.clayPct === undefined) return true;
+    return Math.abs(row.sandPct + row.siltPct + row.clayPct - 100) <= 5;
+  }, 'Complete soil texture fractions must total 100% within five percentage points');
 
 const sourceHosts: Record<string, readonly string[]> = {
   'nasa-power': ['power.larc.nasa.gov'],
