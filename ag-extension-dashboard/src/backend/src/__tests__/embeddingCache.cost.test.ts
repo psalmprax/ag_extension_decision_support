@@ -31,12 +31,39 @@ describe('embedding cache cost and concurrency controls', () => {
         expect(after.successfulCoalesced - before.successfulCoalesced).toBe(2);
         expect(after.hits - before.hits).toBe(1);
         expect(after.avoidedRouterCalls - before.avoidedRouterCalls).toBe(3);
+        expect(after.inFlight).toBe(before.inFlight);
     });
 
     it('never shares private query vectors or pending requests across actors', async () => {
         route.mockResolvedValue(result);
         const ask = (userId: string) => runWithRequestContext({ userId, correlationId: userId }, () => getEmbedding('private crop observation'));
         await Promise.all([ask('alice'), ask('bob'), ask('alice')]);
+        expect(route).toHaveBeenCalledTimes(2);
+    });
+
+    it('partitions authenticated and anonymous cache namespaces even with equal identifiers', async () => {
+        route.mockResolvedValue(result);
+        const actor = () => runWithRequestContext({ userId: 'identifier', correlationId: 'different' }, () => getEmbedding('scope collision'));
+        const anonymous = () => runWithRequestContext({ correlationId: 'identifier' }, () => getEmbedding('scope collision'));
+        await Promise.all([actor(), anonymous(), actor(), anonymous()]);
+        expect(route).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps a slow provider call private across retries and actors', async () => {
+        jest.useFakeTimers();
+        let finish!: (value: typeof result) => void;
+        route.mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce(result);
+        const ask = (userId: string) => runWithRequestContext({ userId, correlationId: userId }, () => getEmbedding('scoped slow'));
+        const first = expect(ask('actor-one')).rejects.toThrow('timed out');
+        await jest.advanceTimersByTimeAsync(3500);
+        await first;
+        const retry = ask('actor-one');
+        await expect(ask('actor-two')).resolves.toEqual(vector);
+        expect(route).toHaveBeenCalledTimes(2);
+        finish(result);
+        await expect(retry).resolves.toEqual(vector);
+        await settle();
+        await expect(ask('actor-one')).resolves.toEqual(vector);
         expect(route).toHaveBeenCalledTimes(2);
     });
 
@@ -82,19 +109,62 @@ describe('embedding cache cost and concurrency controls', () => {
         expect(route).toHaveBeenCalledTimes(2);
     });
 
-    it('retains the in-flight slot after timeout until provider settlement and does not cache late results', async () => {
+    // Live checks' retrieval evaluation: the first seed article's provider call outran the
+    // 3.5 s budget and both retries failed at once, joined to the call that had timed out.
+    it('lets a retry after a timeout wait for the provider call still running, and caches its result', async () => {
         jest.useFakeTimers();
         let finish!: (value: typeof result) => void;
         route.mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce(result);
+        const slotsBefore = getEmbeddingCacheStats().inFlight;
         const first = getEmbedding('timeout');
         const rejected = expect(first).rejects.toThrow('timed out');
         await jest.advanceTimersByTimeAsync(3500);
         await rejected;
-        await expect(getEmbedding('timeout')).rejects.toThrow('timed out');
+        // The call that timed out still holds its slot until the provider answers.
+        expect(getEmbeddingCacheStats().inFlight).toBe(slotsBefore + 1);
+        const retry = getEmbedding('timeout');
+        await jest.advanceTimersByTimeAsync(1500);
+        finish(result);
+        await expect(retry).resolves.toEqual(vector);
+        expect(route).toHaveBeenCalledTimes(1);
+        await settle();
+        expect(getEmbeddingCacheStats().inFlight).toBe(slotsBefore);
+        await expect(getEmbedding('timeout')).resolves.toEqual(vector);
+        expect(route).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives each caller its own deadline while one provider call stays slow', async () => {
+        jest.useFakeTimers();
+        let finish!: (value: typeof result) => void;
+        route.mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce(result);
+        const first = expect(getEmbedding('slow')).rejects.toThrow('timed out');
+        await jest.advanceTimersByTimeAsync(3000);
+        let secondSettled = false;
+        const second = getEmbedding('slow');
+        void second.then(() => { secondSettled = true; }, () => { secondSettled = true; });
+        const secondRejected = expect(second).rejects.toThrow('timed out');
+        await jest.advanceTimersByTimeAsync(500);
+        await first;
+        expect(secondSettled).toBe(false);
+        await jest.advanceTimersByTimeAsync(3000);
+        await secondRejected;
         expect(route).toHaveBeenCalledTimes(1);
         finish(result);
         await settle();
-        await expect(getEmbedding('timeout')).resolves.toEqual(vector);
+        await expect(getEmbedding('slow')).resolves.toEqual(vector);
+        expect(route).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts a new provider call once a timed-out call has failed', async () => {
+        jest.useFakeTimers();
+        let fail!: (error: Error) => void;
+        route.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; })).mockResolvedValueOnce(result);
+        const first = expect(getEmbedding('slow-then-failed')).rejects.toThrow('timed out');
+        await jest.advanceTimersByTimeAsync(3500);
+        await first;
+        fail(new Error('provider failed late'));
+        await settle();
+        await expect(getEmbedding('slow-then-failed')).resolves.toEqual(vector);
         expect(route).toHaveBeenCalledTimes(2);
     });
 });

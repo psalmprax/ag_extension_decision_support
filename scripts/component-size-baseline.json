@@ -9,7 +9,7 @@
   "components/FarmerDetailPanel.tsx": 440,
   "components/FloatingAIPill.tsx": 743,
   "components/HelpCenterModal.tsx": 412,
-  "components/KnowledgeBase/AIResult.tsx": 740,
+  "components/KnowledgeBase/AIResult.tsx": 649,
   "components/KnowledgeBase/ReasoningVisuals.tsx": 355,
   "components/KnowledgeBase/index.tsx": 871,
   "components/LiveActivityStream.tsx": 520,

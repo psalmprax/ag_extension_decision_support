@@ -91,6 +91,79 @@ describe('AI provider failure scope', () => {
     });
 });
 
+/**
+ * Every provider's health probe is a chat request. In Live checks' retrieval evaluation a slow
+ * probe used up the first embedding's 3.5 s budget, then marked the provider unhealthy, and
+ * embeddings stopped for 45 s. Embeddings now go by their own failures, not the chat probe.
+ */
+describe('embeddings and the chat health probe', () => {
+    const embeddingFn = () => jest.fn<ReturnType<AICapability['createEmbedding']>, Parameters<AICapability['createEmbedding']>>();
+    const chatFn = () => jest.fn<ReturnType<AICapability['generateText']>, Parameters<AICapability['generateText']>>();
+
+    it('serves embeddings from a provider whose chat probe failed, and chat still keeps away', async () => {
+        const healthCheck = jest.fn(async () => false);
+        const generateText = chatFn().mockResolvedValue({ text: 'pong', model: 'chat-model' });
+        const createEmbedding = embeddingFn().mockResolvedValue({ embedding: [0.3, 0.4], model: 'test-embedding' });
+        const provider = fakeProvider('groq', true, { healthCheck, generateText, createEmbedding });
+        const getProvider = jest.spyOn(AIProviderFactory, 'getProvider')
+            .mockImplementation(async type => (type === 'groq' ? provider : fakeProvider(type ?? 'openai', false)));
+
+        await expect(AIRouter.routeRequest('generate', { prompt: 'ping', options: { preferredProvider: 'groq' } })).rejects.toThrow();
+        expect(healthCheck).toHaveBeenCalledTimes(1);
+        expect(generateText).not.toHaveBeenCalled();
+        const embedding = await AIRouter.routeRequest('embed', { text: 'maize', options: { preferredProvider: 'groq' } });
+        expect(embedding).toMatchObject({ embedding: [0.3, 0.4] });
+        expect(healthCheck).toHaveBeenCalledTimes(1);
+        // The embedding's success does not overturn the chat probe that just failed.
+        await expect(AIRouter.routeRequest('generate', { prompt: 'ping', options: { preferredProvider: 'groq' } })).rejects.toThrow();
+        expect(generateText).not.toHaveBeenCalled();
+        getProvider.mockRestore();
+    });
+
+    it('lets chat skip the probe after an embedding succeeded', async () => {
+        const healthCheck = jest.fn(async () => true);
+        const generateText = chatFn().mockResolvedValue({ text: 'Rerank: 2, 1, 3', model: 'chat-model' });
+        const createEmbedding = embeddingFn().mockResolvedValue({ embedding: [0.7, 0.8], model: 'test-embedding' });
+        const provider = fakeProvider('freebuff', true, { healthCheck, generateText, createEmbedding });
+        const getProvider = jest.spyOn(AIProviderFactory, 'getProvider')
+            .mockImplementation(async type => (type === 'freebuff' ? provider : fakeProvider(type ?? 'openai', false)));
+
+        await AIRouter.routeRequest('embed', { text: 'beans', options: { preferredProvider: 'freebuff' } });
+        await expect(AIRouter.routeRequest('generate', { prompt: 'rerank', options: { preferredProvider: 'freebuff' } }))
+            .resolves.toMatchObject({ text: 'Rerank: 2, 1, 3' });
+        expect(healthCheck).not.toHaveBeenCalled();
+        getProvider.mockRestore();
+    });
+
+    it('does not wait for a chat probe before the first embedding', async () => {
+        const healthCheck = jest.fn(() => new Promise<boolean>(() => undefined));
+        const createEmbedding = embeddingFn().mockResolvedValue({ embedding: [0.5, 0.6], model: 'test-embedding' });
+        const provider = fakeProvider('anthropic', true, { healthCheck, createEmbedding });
+        const getProvider = jest.spyOn(AIProviderFactory, 'getProvider')
+            .mockImplementation(async type => (type === 'anthropic' ? provider : fakeProvider(type ?? 'openai', false)));
+
+        await expect(AIRouter.routeRequest('embed', { text: 'cassava', options: { preferredProvider: 'anthropic' } }))
+            .resolves.toMatchObject({ embedding: [0.5, 0.6] });
+        expect(healthCheck).not.toHaveBeenCalled();
+        getProvider.mockRestore();
+    });
+
+    it('still keeps embeddings away from a provider whose embedding failed, but not its chat', async () => {
+        const generateText = chatFn().mockResolvedValue({ text: 'Plant after the first rains.', model: 'chat-model' });
+        const createEmbedding = embeddingFn().mockRejectedValue(Object.assign(new Error('upstream error'), { response: { status: 503 } }));
+        const provider = fakeProvider('huggingface', true, { generateText, createEmbedding });
+        const getProvider = jest.spyOn(AIProviderFactory, 'getProvider')
+            .mockImplementation(async type => (type === 'huggingface' ? provider : fakeProvider(type ?? 'openai', false)));
+
+        await expect(AIRouter.routeRequest('embed', { text: 'sorghum', options: { preferredProvider: 'huggingface' } })).rejects.toThrow();
+        await expect(AIRouter.routeRequest('embed', { text: 'sorghum', options: { preferredProvider: 'huggingface' } })).rejects.toThrow();
+        expect(createEmbedding).toHaveBeenCalledTimes(1);
+        await expect(AIRouter.routeRequest('generate', { prompt: 'When to plant sorghum?', options: { preferredProvider: 'huggingface' } }))
+            .resolves.toMatchObject({ text: 'Plant after the first rains.' });
+        getProvider.mockRestore();
+    });
+});
+
 describe('empty transcripts', () => {
     it('returns an empty transcript as it is, without trying other providers', async () => {
         const speechToText = jest.fn<ReturnType<AICapability['speechToText']>, Parameters<AICapability['speechToText']>>()

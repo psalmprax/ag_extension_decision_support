@@ -89,25 +89,6 @@ export function cropMaySkipOnlineCheck(entry: EdgeModelEntry, crop: string | nul
     && sample.top1AccuracyAtConfidentAt <= 1);
 }
 
-/** A short, stable hash of a string (djb2), for a version tag when no SHA-256 was recorded. */
-function shortHash(text: string): string {
-  let hash = 5381;
-  for (let i = 0; i < text.length; i += 1) hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
-  return hash.toString(36);
-}
-
-/**
- * Where to load a model from. Phones keep a downloaded model for up to 30 days under its
- * address, so each model gets its own: the file's SHA-256, or else a hash of its name, labels
- * and scores. A new model under the same file name is then downloaded, never mixed with the
- * old model's weights.
- */
-export function modelUrl(entry: EdgeModelEntry): string {
-  const version = entry.sha256?.slice(0, 16)
-    ?? shortHash(JSON.stringify([entry.name, entry.labels, entry.inputSize, entry.fieldEvaluation ?? null]));
-  return `/models/${encodeURIComponent(entry.file)}?v=${version}`;
-}
-
 export const FIELD_EVALUATION_FLOOR = { images: 300, top3Accuracy: 0.7, cropTop1Accuracy: 0.6 } as const;
 
 export function meetsFieldFloor(entry: EdgeModelEntry): boolean {
@@ -189,8 +170,13 @@ export function toProbabilities(values: Float32Array, output: EdgeModelEntry['ou
 /** Verify the exact downloaded bytes before passing them to the runtime. */
 export async function fetchVerifiedModel(entry: EdgeModelEntry): Promise<ArrayBuffer> {
   const maxBytes = 64 * 1024 * 1024;
-  if (!entry.sha256 || !globalThis.crypto?.subtle) throw new Error('Model integrity unavailable');
-  const response = await fetch(modelUrl(entry), { signal: AbortSignal.timeout(60_000) });
+  if (typeof entry.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(entry.sha256) || !globalThis.crypto?.subtle) {
+    throw new Error('Model integrity unavailable');
+  }
+  // The byte digest, not a mutable model name or evaluation score, versions the cached download.
+  const version = entry.sha256.toLowerCase().slice(0, 16);
+  const url = `/models/${encodeURIComponent(entry.file)}?v=${version}`;
+  const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok || !response.body) throw new Error('Model download failed');
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];

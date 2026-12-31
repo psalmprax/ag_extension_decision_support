@@ -1,4 +1,4 @@
-import { webcrypto } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 const ort = vi.hoisted(() => ({
@@ -10,7 +10,7 @@ const ort = vi.hoisted(() => ({
 }));
 vi.mock('onnxruntime-web/wasm', () => ort);
 
-import { FIELD_EVALUATION_FLOOR, confidentThreshold, meetsFieldFloor, modelUrl, rejectedCandidate, releasedEdgeModels, resetEdgeModelManifest, toProbabilities, type EdgeModelEntry } from '@/services/edgeModelManifest';
+import { FIELD_EVALUATION_FLOOR, confidentThreshold, meetsFieldFloor, fetchVerifiedModel, rejectedCandidate, releasedEdgeModels, resetEdgeModelManifest, toProbabilities, type EdgeModelEntry } from '@/services/edgeModelManifest';
 import { diagnosePlantOffline, resetEdgeModel } from '@/services/edgePlantVisionClassifier';
 
 const LABELS = ['cassava___mosaic', 'corn___rust', 'corn___healthy'];
@@ -103,12 +103,25 @@ describe('which on-device models may run', () => {
     expect(await releasedEdgeModels()).toEqual([]);
   });
 
-  it('gives each model its own address, so a phone never keeps an old model under a new list of labels', () => {
+  it('versions model downloads by verified bytes and rejects missing digests without a network call', async () => {
     const retrained = { ...passing, fieldEvaluation: { ...passing.fieldEvaluation!, top1Accuracy: 0.63 } };
-    expect(modelUrl(passing)).toBe(modelUrl({ ...passing }));
-    expect(modelUrl({ ...retrained, sha256: undefined })).not.toBe(modelUrl({ ...passing, sha256: undefined }));
-    expect(modelUrl({ ...passing, sha256: 'ab12cd34ef56ab78cd90ef12' })).toBe('/models/plant-disease.onnx?v=ab12cd34ef56ab78');
-    expect(modelUrl({ ...passing, sha256: 'ff12cd34ef56ab78cd90ef12' })).not.toBe(modelUrl({ ...passing, sha256: 'ab12cd34ef56ab78cd90ef12' }));
+    const newBytes = 'updated model';
+    const newSha256 = createHash('sha256').update(newBytes).digest('hex');
+    vi.stubGlobal('crypto', webcrypto);
+    const fetchModel = vi.fn(async () => new Response('model'));
+    vi.stubGlobal('fetch', fetchModel);
+
+    await fetchVerifiedModel(passing);
+    await fetchVerifiedModel(retrained);
+    expect(fetchModel).toHaveBeenNthCalledWith(1, '/models/plant-disease.onnx?v=9372c470eeadd5ec', expect.anything());
+    expect(fetchModel).toHaveBeenNthCalledWith(2, '/models/plant-disease.onnx?v=9372c470eeadd5ec', expect.anything());
+
+    fetchModel.mockResolvedValueOnce(new Response(newBytes));
+    await fetchVerifiedModel({ ...passing, sha256: newSha256 });
+    expect(fetchModel).toHaveBeenNthCalledWith(3, `/models/plant-disease.onnx?v=${newSha256.slice(0, 16)}`, expect.anything());
+    await expect(fetchVerifiedModel({ ...passing, sha256: undefined })).rejects.toThrow('integrity unavailable');
+    await expect(fetchVerifiedModel({ ...passing, sha256: 'not-a-digest' })).rejects.toThrow('integrity unavailable');
+    expect(fetchModel).toHaveBeenCalledTimes(3);
   });
 
   it('turns logits into probabilities and leaves probabilities alone', () => {
@@ -136,7 +149,7 @@ describe('an offline photo check', () => {
     });
     const result = await diagnosePlantOffline(leafCanvas(), 'Maize');
     expect(ort.InferenceSession.create).toHaveBeenCalledWith(expect.any(ArrayBuffer), expect.anything());
-    expect(modelUrl(passing)).toMatch(/^\/models\/plant-disease\.onnx\?v=[0-9a-z]+$/);
+    expect(fetch).toHaveBeenCalledWith('/models/plant-disease.onnx?v=9372c470eeadd5ec', expect.anything());
     expect(result.origin).toBe('onnx');
     // Maize "rust" may be common or southern rust, so it is not named as either.
     expect(result.primaryDiagnosis.condition).toBe('Maize rust');
