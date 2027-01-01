@@ -1,5 +1,6 @@
 import { query } from './databaseService';
 import { logger } from '@/utils/logger';
+import { farmerScopeSql, rowsOfVisibleFarmersSql, type ScopePrincipal } from '@/services/access/farmerScope';
 
 export type OutcomeVerdict =
     | 'resolved'
@@ -68,11 +69,17 @@ const mapOutcomeRow = (row: OutcomeRow): OutcomeRecord => ({
 
 
 export const adviceEfficacyService = {
-    async recordOutcome(input: OutcomeInput): Promise<OutcomeRecord> {
+    async recordOutcome(input: OutcomeInput, principal: ScopePrincipal): Promise<OutcomeRecord | null> {
+        const scope = await farmerScopeSql(principal, 'f', 10);
         const { rows } = await query<OutcomeRow>(
             `INSERT INTO recommendation_outcomes
                  (visit_id, farmer_id, officer_id, crop, advice_category, advice_summary, outcome, follow_up_photo_id, officer_notes)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             SELECT $1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8::uuid, $9
+             FROM farmers f WHERE f.id = $2 AND ${scope.sql}
+               AND ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM visits v WHERE v.id = $1 AND v.farmer_id = f.id))
+               AND ($8::uuid IS NULL OR EXISTS (SELECT 1 FROM upload_records u
+                 WHERE u.id = $8 AND u.farmer_id = f.id AND u.tenant_id IS NOT DISTINCT FROM f.tenant_id
+                   AND u.status = 'active' AND u.deleted_at IS NULL AND u.scan_status = 'clean' AND u.mime_type LIKE 'image/%'))
              RETURNING id, visit_id, farmer_id, crop, advice_category, outcome, measured_at`,
             [
                 input.visitId || null,
@@ -84,14 +91,16 @@ export const adviceEfficacyService = {
                 input.outcome,
                 input.followUpPhotoId || null,
                 input.officerNotes || null,
+                ...scope.params,
             ]
         );
+        if (!rows[0]) return null;
         logger.info(`Outcome recorded for visit ${input.visitId ?? '-'}: ${input.outcome}`);
         return mapOutcomeRow(rows[0]);
     },
 
-    async getEfficacySummary(options: { officerId?: string; crop?: string; days?: number } = {}) {
-        const days = options.days ?? 90;
+    async getEfficacySummary(options: { principal: ScopePrincipal; officerId?: string; crop?: string; days?: number }) {
+        const days = Math.max(1, Math.min(365, options.days ?? 90));
         const params: unknown[] = [days];
         const clauses: string[] = ['measured_at >= NOW() - ($1 || \' days\')::interval'];
 
@@ -104,6 +113,9 @@ export const adviceEfficacyService = {
             clauses.push(`crop = $${params.length}`);
         }
 
+        const scope = await rowsOfVisibleFarmersSql(options.principal, 'recommendation_outcomes.farmer_id', params.length + 1);
+        clauses.push(scope.sql);
+        params.push(...scope.params);
         const { rows } = await query<SummaryRow>(
             `SELECT crop, advice_category,
                     COUNT(*)::text AS total,
@@ -133,6 +145,8 @@ export const adviceEfficacyService = {
 
         return {
             windowDays: days,
+            evidenceType: 'observational_followup' as const,
+            causalEffectEstablished: false,
             totalOutcomes: total,
             successCount,
             overallSuccessRate: total > 0 ? Math.round((successCount / total) * 100) : 0,
@@ -140,7 +154,8 @@ export const adviceEfficacyService = {
         };
     },
 
-    async getFollowUpQueue(officerId: string, withinDays = 14) {
+    async getFollowUpQueue(principal: ScopePrincipal, withinDays = 14) {
+        const scope = await rowsOfVisibleFarmersSql(principal, 'v.farmer_id', 3);
         // Completed advice visits, past their follow-up window, with no outcome recorded yet.
         const { rows } = await query<{
             id: string;
@@ -164,13 +179,14 @@ export const adviceEfficacyService = {
              FROM visits v
              LEFT JOIN farmers f ON f.id = v.farmer_id
              WHERE v.officer_id = $1
+               AND ${scope.sql}
                AND v.status = 'completed'
                AND COALESCE(v.completed_at, v.scheduled_at) <= NOW() - ($2 || ' days')::interval
                AND (v.follow_up_required = true OR v.notes IS NOT NULL OR v.outcomes IS NOT NULL)
                AND NOT EXISTS (SELECT 1 FROM recommendation_outcomes ro WHERE ro.visit_id = v.id)
              ORDER BY visit_date ASC
              LIMIT 100`,
-            [officerId, String(withinDays)]
+            [principal.userId, String(withinDays), ...scope.params]
         );
 
         return rows.map(row => ({

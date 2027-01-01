@@ -1,3 +1,4 @@
+import { runWithRequestContext } from '@/services/requestContext';
 import { AIRouter } from '@/services/aiProvider/aiProvider';
 import { getEmbedding, getEmbeddingCacheStats } from '@/services/embeddingCache';
 
@@ -31,6 +32,39 @@ describe('embedding cache cost and concurrency controls', () => {
         expect(after.hits - before.hits).toBe(1);
         expect(after.avoidedRouterCalls - before.avoidedRouterCalls).toBe(3);
         expect(after.inFlight).toBe(before.inFlight);
+    });
+
+    it('never shares private query vectors or pending requests across actors', async () => {
+        route.mockResolvedValue(result);
+        const ask = (userId: string) => runWithRequestContext({ userId, correlationId: userId }, () => getEmbedding('private crop observation'));
+        await Promise.all([ask('alice'), ask('bob'), ask('alice')]);
+        expect(route).toHaveBeenCalledTimes(2);
+    });
+
+    it('partitions authenticated and anonymous cache namespaces even with equal identifiers', async () => {
+        route.mockResolvedValue(result);
+        const actor = () => runWithRequestContext({ userId: 'identifier', correlationId: 'different' }, () => getEmbedding('scope collision'));
+        const anonymous = () => runWithRequestContext({ correlationId: 'identifier' }, () => getEmbedding('scope collision'));
+        await Promise.all([actor(), anonymous(), actor(), anonymous()]);
+        expect(route).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps a slow provider call private across retries and actors', async () => {
+        jest.useFakeTimers();
+        let finish!: (value: typeof result) => void;
+        route.mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce(result);
+        const ask = (userId: string) => runWithRequestContext({ userId, correlationId: userId }, () => getEmbedding('scoped slow'));
+        const first = expect(ask('actor-one')).rejects.toThrow('timed out');
+        await jest.advanceTimersByTimeAsync(3500);
+        await first;
+        const retry = ask('actor-one');
+        await expect(ask('actor-two')).resolves.toEqual(vector);
+        expect(route).toHaveBeenCalledTimes(2);
+        finish(result);
+        await expect(retry).resolves.toEqual(vector);
+        await settle();
+        await expect(ask('actor-one')).resolves.toEqual(vector);
+        expect(route).toHaveBeenCalledTimes(2);
     });
 
     it('keeps case and whitespace distinct', async () => {

@@ -23,7 +23,8 @@ export function isQuarantined(res: SearchResult): boolean {
   const meta = metaOf(res);
   if (meta.groundingAllowed === false || meta.quarantine === true) return true;
   const tags = Array.isArray(meta.tags) ? meta.tags.map(String) : [];
-  const status = typeof meta.dataStatus === 'string' ? meta.dataStatus : '';
+  const status = typeof meta.dataStatus === 'string' ? meta.dataStatus.trim().toLowerCase() : '';
+  const blocked = ['unverified_scrape', 'pending_review', 'rejected', 'revoked', 'expired'];
   const source = typeof meta.source === 'string' ? meta.source.trim() : '';
   let faostatUrl = false;
   if (typeof meta.sourceUrl === 'string') {
@@ -36,7 +37,7 @@ export function isQuarantined(res: SearchResult): boolean {
     }
   }
   // 'pending_review': uploaded by an officer, waiting for a manager or administrator.
-  return tags.includes('unverified_scrape') || tags.includes('pending_review') || status === 'unverified_scrape' ||
+  return tags.some(tag => blocked.includes(tag.trim().toLowerCase())) || blocked.includes(status) ||
     /^faostat(?:[\s_-]|$)/i.test(source) || faostatUrl;
 }
 

@@ -169,3 +169,50 @@ export async function settleWorkflowWrite(actor: AuthenticatedRequestUser | unde
     return { kind: 'ok', row: result.rows[0] ?? { resolution: 'settled' } };
   });
 }
+
+/** A delete receipt is a content-free tombstone bound to actor, tenant, ID and revision. */
+export async function executeWorkflowDelete(
+  actor: AuthenticatedRequestUser | undefined,
+  requestKey: string | undefined,
+  id: string,
+  version: number | undefined,
+  remove: (execute: Execute) => Promise<{ id: string } | undefined>,
+  expectedTenant?: string | null,
+  presentedTokenHash?: string,
+): Promise<Outcome<{ id: string }>> {
+  if (!requestKey) return executeWorkflowOperation(actor, remove, expectedTenant, presentedTokenHash);
+  if (!actor || actor.isDemo || version === undefined) return { kind: 'unavailable' };
+  const keyHash = digest(requestKey);
+  return withTransaction(async client => {
+    await client.query("SET LOCAL statement_timeout = '10s'");
+    const authorization = await lockWorkflowAccount(client, actor, expectedTenant, presentedTokenHash);
+    if (authorization.kind !== 'ok') return { kind: authorization.kind };
+    const requestHash = digest(canonical({ operation: 'delete', id, version, account: authorization.account }));
+    const reservation = await client.query(
+      `INSERT INTO advisory_workflow_write_identities (created_by, request_key_hash, request_hash)
+       VALUES ($1, $2, $3) ON CONFLICT (created_by, request_key_hash) DO NOTHING RETURNING created_by`,
+      [actor.userId, keyHash, requestHash],
+    );
+    if (!reservation.rows.length) {
+      const previous = await client.query<{ request_hash: string; workflow_id: string | null; workflow_version: number | null }>(
+        'SELECT request_hash, workflow_id, workflow_version FROM advisory_workflow_write_identities WHERE created_by = $1 AND request_key_hash = $2',
+        [actor.userId, keyHash],
+      );
+      const receipt = previous.rows[0];
+      return receipt?.request_hash === requestHash && receipt.workflow_id === null && receipt.workflow_version === version
+        ? { kind: 'ok', row: { id } } : { kind: 'conflict' };
+    }
+    const execute: Execute = async <R>(sql: string, params: unknown[]) => ({ rows: (await client.query(sql, params)).rows as R[] });
+    const row = await remove(execute);
+    if (!row) {
+      await client.query('DELETE FROM advisory_workflow_write_identities WHERE created_by = $1 AND request_key_hash = $2', [actor.userId, keyHash]);
+      return { kind: 'unavailable' };
+    }
+    const recorded = await client.query(
+      'UPDATE advisory_workflow_write_identities SET workflow_version = $3 WHERE created_by = $1 AND request_key_hash = $2',
+      [actor.userId, keyHash, version],
+    );
+    if (recorded.rowCount !== 1) throw new Error('Workflow delete receipt was not recorded');
+    return { kind: 'ok', row };
+  });
+}

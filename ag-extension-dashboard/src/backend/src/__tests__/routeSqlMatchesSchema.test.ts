@@ -69,6 +69,7 @@ describe('SQL names only columns the schema has', () => {
 
     it('portfolio risk reads alerts by affected_farmers and location, not a missing affected_regions column', async () => {
         currentRole = 'extension_officer';
+        mockQuery.mockResolvedValueOnce({ rows: [{ tenant_id: 'aaaaaaaa-0000-4000-8000-000000000001' }], rowCount: 1 });
         await request(app).get('/api/v1/portfolio').set('Authorization', 'Bearer x');
         const sql = sqlSent().join('\n');
         expect(sql).not.toMatch(/affected_regions/);

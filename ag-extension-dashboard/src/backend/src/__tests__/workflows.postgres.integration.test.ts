@@ -298,6 +298,23 @@ app.use('/workflows', workflows);
       .toEqual({ title: 'Original', version: 1 });
   });
 
+  it('can require keys and revisions from every client during strict rollout', async () => {
+    const previous = process.env.REQUIRE_VERSIONED_WORKFLOW_WRITES;
+    process.env.REQUIRE_VERSIONED_WORKFLOW_WRITES = 'true';
+    try {
+      const signed = (r: request.Test) => r.set('x-test-actor', actor);
+      await signed(request(app).post('/workflows')).send({ title: 'Unkeyed' }).expect(400);
+      await signed(request(app).put('/workflows/' + workflow)).send({ title: 'Unkeyed', expectedVersion: 1 }).expect(400);
+      await signed(request(app).post('/workflows/' + workflow + '/publish')).send({ expectedVersion: 1 }).expect(400);
+      await signed(request(app).delete('/workflows/' + workflow)).expect(400);
+      await signed(request(app).delete('/workflows/' + workflow)).set('X-Workflow-Version', '2').set('X-Workflow-Request-Key', randomUUID()).expect(409);
+      await signed(request(app).delete('/workflows/' + workflow)).set('X-Workflow-Version', '1').set('X-Workflow-Request-Key', randomUUID()).expect(200);
+    } finally {
+      if (previous === undefined) delete process.env.REQUIRE_VERSIONED_WORKFLOW_WRITES;
+      else process.env.REQUIRE_VERSIONED_WORKFLOW_WRITES = previous;
+    }
+  });
+
   it('accepts current tenant bindings across filtered lists, receipt reads and versioned writes', async () => {
     const bound = (r: request.Test) => r.set('x-test-actor', actor)
       .set('X-Workflow-Actor', actor).set('X-Workflow-Tenant', tenant).set('X-Workflow-Role', 'extension_officer');
@@ -319,7 +336,13 @@ app.use('/workflows', workflows);
       expectedVersion: 2, requestKey: randomUUID(),
     }).expect(200);
     await bound(request(app).post('/workflows/write-receipt')).send({ requestKey: updateKey }).expect(404);
-    await bound(request(app).delete('/workflows/' + id)).expect(200);
+    await bound(request(app).delete('/workflows/' + id)).expect(400);
+    await bound(request(app).delete('/workflows/' + id)).set('X-Workflow-Version', '2').set('X-Workflow-Request-Key', randomUUID()).expect(409);
+    const deleteKey = randomUUID();
+    const remove = (version: string) => bound(request(app).delete('/workflows/' + id))
+      .set('X-Workflow-Version', version).set('X-Workflow-Request-Key', deleteKey);
+    await Promise.all([remove('3').expect(200), remove('3').expect(200)]);
+    await remove('2').expect(409);
   });
 
   it('refuses old tenant and role bindings even for the same actor', async () => {

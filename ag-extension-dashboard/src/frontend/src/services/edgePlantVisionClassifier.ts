@@ -12,7 +12,7 @@
  *     the online model.
  */
 
-import { confidentThreshold, cropMaySkipOnlineCheck, modelUrl, releasedEdgeModels, toProbabilities, type EdgeModelEntry } from './edgeModelManifest';
+import { confidentThreshold, cropMaySkipOnlineCheck, fetchVerifiedModel, releasedEdgeModels, toProbabilities, type EdgeModelEntry } from './edgeModelManifest';
 import { LABEL_CONDITIONS, cropDisplayName, cropOfLabel, isHealthyLabel, labelDisplayName, matchCrop, modelCrops } from './edgeModelLabels';
 
 export interface EdgeVisualMetrics {
@@ -113,7 +113,7 @@ export function shouldConfirmEdgeDiagnosis(
 // ── Released on-device model (lazy, loaded once) ───────────────────────────
 type OrtSession = { inputNames?: string[]; run: (feeds: Record<string, unknown>) => Promise<Record<string, { data: Float32Array }>> };
 type OrtModule = {
-  InferenceSession: { create: (path: string, opts: unknown) => Promise<OrtSession> };
+  InferenceSession: { create: (path: ArrayBuffer, opts: unknown) => Promise<OrtSession> };
   Tensor: new (type: string, data: Float32Array, dims: number[]) => unknown;
   env: { wasm: Record<string, unknown> };
 };
@@ -152,7 +152,7 @@ function loadReleasedModel(): Promise<LoadedModel | null> {
     if (!ort) return null;
     configureOrtWasm(ort);
     try {
-      const session = await ort.InferenceSession.create(modelUrl(model), { executionProviders: ['wasm'], graphOptimizationLevel: 'basic' });
+      const session = await ort.InferenceSession.create(await fetchVerifiedModel(model), { executionProviders: ['wasm'], graphOptimizationLevel: 'basic' });
       return { session, ort, model };
     } catch (error) {
       console.warn(`On-device model ${model.file} could not load; using the colour check.`, error);
@@ -255,6 +255,8 @@ async function runReleasedModel(canvas: HTMLCanvasElement, cropHint?: string): P
  * labels are ranked; probabilities are shown as the model gave them, not rescaled.
  */
 export function rankModelOutput(probabilities: number[], model: EdgeModelEntry, crop: string | null): ModelAnswer | null {
+  if (probabilities.length !== model.labels.length || probabilities.some(p => !Number.isFinite(p) || p < 0 || p > 1)
+    || Math.abs(probabilities.reduce((sum, p) => sum + p, 0) - 1) > 0.01) return null;
   const ranked = probabilities.map((p, i) => ({ p, label: model.labels[i] ?? `class_${i}` })).sort((a, b) => b.p - a.p);
   const shown = crop ? ranked.filter(r => cropOfLabel(r.label) === crop) : ranked;
   if (shown.length === 0) return null;

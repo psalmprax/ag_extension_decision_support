@@ -6,6 +6,7 @@ import { safeError } from '@/utils/safeResponse';
 import { logger } from '@/utils/logger';
 import { adviceEfficacyService, OUTCOME_VERDICTS } from '@/services/adviceEfficacyService';
 import { getFarmerForPrincipal } from '@/services/dataGovernanceService';
+import { principalOf } from '@/services/access/farmerScope';
 import { query } from '@/services/databaseService';
 
 const router = Router();
@@ -31,7 +32,7 @@ router.use(authorize(['admin', 'regional_manager', 'extension_officer']));
  * only in their region (getFarmerForPrincipal). A visit decides the farmer.
  */
 async function outcomeFarmer(req: AuthedRequest): Promise<{ farmerId: string | null } | null> {
-    const principal = { userId: req.user!.userId, role: req.user!.role };
+    const principal = principalOf(req)!;
     let farmerId: string | null = req.body.farmerId ?? null;
     if (req.body.visitId) {
         const visit = await query<{ farmer_id: string | null }>('SELECT farmer_id FROM visits WHERE id = $1', [req.body.visitId]);
@@ -39,7 +40,17 @@ async function outcomeFarmer(req: AuthedRequest): Promise<{ farmerId: string | n
         if (!visitFarmer || (farmerId && farmerId !== visitFarmer)) return null;
         farmerId = visitFarmer;
     }
-    if (farmerId && !(await getFarmerForPrincipal(farmerId, principal))) return null;
+    if (!farmerId || !(await getFarmerForPrincipal(farmerId, principal))) return null;
+    if (req.body.followUpPhotoId) {
+        const photo = await query(
+            `SELECT u.id FROM upload_records u JOIN farmers f ON f.id = u.farmer_id
+             WHERE u.id = $1 AND u.farmer_id = $2 AND u.tenant_id IS NOT DISTINCT FROM f.tenant_id
+               AND u.status = 'active' AND u.deleted_at IS NULL AND u.scan_status = 'clean'
+               AND u.mime_type LIKE 'image/%'`,
+            [req.body.followUpPhotoId, farmerId]
+        );
+        if (!photo.rows.length) return null;
+    }
     return { farmerId };
 }
 
@@ -62,7 +73,8 @@ router.post('/outcomes', validate({ body: outcomeSchema }), async (req: AuthedRe
             outcome: req.body.outcome,
             followUpPhotoId: req.body.followUpPhotoId ?? null,
             officerNotes: req.body.officerNotes ?? null,
-        });
+        }, principalOf(req)!);
+        if (!record) return res.status(403).json({ success: false, error: 'Outcome is no longer in scope' });
         return res.status(201).json({ success: true, data: record });
     } catch (error) {
         logger.error('Failed to record recommendation outcome:', error);
@@ -75,11 +87,11 @@ router.post('/outcomes', validate({ body: outcomeSchema }), async (req: AuthedRe
  */
 router.get('/summary', async (req: AuthedRequest, res: Response) => {
     try {
-        const days = Math.min(parseInt((req.query.days as string) || '90', 10) || 90, 365);
+        const days = Math.max(1, Math.min(parseInt((req.query.days as string) || '90', 10) || 90, 365));
         const crop = typeof req.query.crop === 'string' ? req.query.crop : undefined;
         // Officers see their own efficacy; managers/admins see region-wide.
         const officerId = req.user!.role === 'extension_officer' ? req.user!.userId : undefined;
-        const summary = await adviceEfficacyService.getEfficacySummary({ officerId, crop, days });
+        const summary = await adviceEfficacyService.getEfficacySummary({ principal: principalOf(req)!, officerId, crop, days });
         return res.json({ success: true, data: summary });
     } catch (error) {
         logger.error('Failed to load efficacy summary:', error);
@@ -92,7 +104,7 @@ router.get('/summary', async (req: AuthedRequest, res: Response) => {
  */
 router.get('/followups', async (req: AuthedRequest, res: Response) => {
     try {
-        const queue = await adviceEfficacyService.getFollowUpQueue(req.user!.userId);
+        const queue = await adviceEfficacyService.getFollowUpQueue(principalOf(req)!);
         return res.json({ success: true, data: queue });
     } catch (error) {
         logger.error('Failed to load follow-up queue:', error);

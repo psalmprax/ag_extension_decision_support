@@ -7,7 +7,8 @@ Use the following sources according to their purpose. Design and historical plan
 | Product overview and setup | [README](../README.md) |
 | Engineering contribution process | [CONTRIBUTING](../CONTRIBUTING.md) |
 | Architecture and lifecycle | [Architecture pillars](../ARCHITECTURE_PILLARS.md), [software architecture lifecycle](SOFTWARE_ARCHITECTURE_LIFECYCLE.md) |
-| Current remediation requirements | [REMEDIATION_TODO](REMEDIATION_TODO.md) |
+| Current remediation implementation queue | [CURRENT_REMEDIATION_TODO](CURRENT_REMEDIATION_TODO.md) |
+| Original remediation acceptance criteria and historical checklist | [REMEDIATION_TODO](REMEDIATION_TODO.md) |
 | Dated implementation evidence and validation | [REMEDIATION_PROGRESS](REMEDIATION_PROGRESS.md) |
 | Safety and engineering protocols | [Anti-Flaws](../Anti-Flaws.md), [Anti-Flop](../anti_flop.md), [Anti-Hallucination](../anti_hallucination.md) |
 | Additional integration backlog | [TODO_INTEGRATIONS](../TODO_INTEGRATIONS.md) |

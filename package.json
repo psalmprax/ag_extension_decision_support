@@ -59,11 +59,18 @@
     "fallow-type-aware": {
       "typescript": "~5.3.3"
     },
-    "ws": "^8.23.1",
-    "tar": "^8.0.4"
+    "tar": "^8.2.4",
+    "ws@8.x": "^8.23.4",
+    "axios": "^1.23.0",
+    "domutils@4.x": "^4.1.2",
+    "linkedom": {
+      "htmlparser2": "^11.0.0"
+    },
+    "js-yaml@3.x": "^3.15.3",
+    "js-yaml@4.x": "^4.3.3"
   },
   "devDependencies": {
-    "@opengsd/gsd-pi": "^1.2.0",
+    "@opengsd/gsd-pi": "^1.24.3",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/exporter-trace-otlp-http": "^0.300.0",
     "@opentelemetry/resources": "^3.0.0",

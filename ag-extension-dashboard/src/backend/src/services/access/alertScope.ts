@@ -20,6 +20,24 @@ export const ALERT_IN_FORCE = 'is_active = true AND (expires_at IS NULL OR expir
 export const ALERT_SEVERITY_ORDER = "CASE severity WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 ELSE 4 END";
 
 /**
+ * A portfolio farmer (outer alias f) is affected by an active alert only when named
+ * in that alert in the same tenant, or by a real, same-tenant broadcast in their
+ * region (or an organisation-wide broadcast). A region name alone is not identity.
+ * The caller must independently restrict the outer farmer to the viewer's scope.
+ */
+export function portfolioFarmerAlertExists(viewer: ScopePrincipal | null): string {
+    if (!viewer) return 'FALSE';
+    const broadcast = viewerIsDemo(viewer) ? '' : `
+        OR (COALESCE(cardinality(a.affected_farmers), 0) = 0
+            AND a.tenant_id IS NOT NULL AND (a.location IS NULL OR a.location = f.region))`;
+    return `EXISTS (SELECT 1 FROM alerts a
+        WHERE ${ALERT_IN_FORCE}
+          AND a.tenant_id IS NOT DISTINCT FROM f.tenant_id
+          AND (f.id = ANY(a.affected_farmers)${broadcast}))`;
+}
+
+
+/**
  * The one rule for which alerts a person sees, and which of each alert's farmers, for every
  * list that shows alerts (the alerts list, the map, the officer's recommendations) and for
  * resolving one. An administrator sees every alert and every farmer it names. Anyone else
@@ -39,7 +57,7 @@ export async function alertScopeSql(principal: ScopePrincipal | null, firstParam
     if (!tenantId && principal.role !== 'farmer') return null;
     const broadcasts = !viewerIsDemo(principal) && Boolean(tenantId);
     const scope = await farmerScopeSql(principal, 'scope_f', firstParam + (broadcasts ? 1 : 0));
-    const visible = (id: string) => `EXISTS (SELECT 1 FROM farmers scope_f WHERE scope_f.id = ${id} AND ${scope.sql})`;
+    const visible = (id: string) => `EXISTS (SELECT 1 FROM farmers scope_f WHERE scope_f.id = ${id} AND scope_f.tenant_id IS NOT DISTINCT FROM alerts.tenant_id AND ${scope.sql})`;
     const naming = `EXISTS (SELECT 1 FROM unnest(affected_farmers) AS named(id) WHERE ${visible('named.id')})`;
     return {
         clause: broadcasts

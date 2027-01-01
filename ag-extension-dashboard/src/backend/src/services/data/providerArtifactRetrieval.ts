@@ -40,7 +40,7 @@ const weatherResponse=z.object({
   header:z.object({fill_value:z.number().finite()}),
 });
 const soilResponse=z.object({properties:z.object({layers:z.array(z.object({
-  name:z.string(),unit_measure:z.object({d_factor:z.number().positive()}),
+  name:z.string(),unit_measure:z.object({d_factor:z.number().finite().positive()}),
   depths:z.array(z.object({label:z.string(),values:z.object({mean:z.number().finite().nullable()})})),
 })).max(30)})});
 

@@ -1,5 +1,8 @@
 # Cost-aware intelligence — deferred implementation and acceptance register
 
+> Historical snapshot and acceptance criteria. For active scheduling after PR #286 merged, use [CURRENT_REMEDIATION_TODO.md](CURRENT_REMEDIATION_TODO.md). Original acceptance gates remain in force.
+
+
 Date: 2026-12-15. AG-023 / AG-018, R1. User-directed decision: document and defer the cost workstream and proceed to other R1 TODOs. None of COST-01–07 is formally accepted. Do not equate implementation with actual savings.
 
 | ID | Implemented / candidate evidence | Remaining code and acceptance work |
